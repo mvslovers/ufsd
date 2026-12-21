@@ -1,12 +1,30 @@
 # UFS370 Disk Image Format Specification
 
-**Version 1.0 — March 2026**
+**Version 1.1 — December 2026** (checked against ufsd 1.5.2)
 
-Complete specification of the UFS370 on-disk format as implemented in
-[ufs370](https://github.com/mvslovers/ufs370) and
-[ufs370-tools](https://github.com/mvslovers/ufs370-tools).
-Sufficient to implement a standalone toolchain (mkufs, fsck, mount)
-on macOS, Linux, or any POSIX platform — no MVS dependency required.
+Complete specification of the UFS370 on-disk format. The format comes
+from [ufs370](https://github.com/mvslovers/ufs370) and
+[ufs370-tools](https://github.com/mvslovers/ufs370-tools), which are no
+longer developed. It is written today by:
+
+- **UFSD** (this repository): the server, and the formatter `UFSFMT`
+  (`src/ufsfmt.c`, geometry in `src/ufsfmtg.c`);
+- **[ufsd-utils](https://github.com/mvslovers/ufsd-utils)**, whose image
+  writer (`pkg/ufs/image.go`) is the reference implementation that
+  `UFSFMT` follows byte for byte.
+
+The structure layouts below match `include/ufsd.h`. Where UFSD reads or
+writes the format in its own way, a **UFSD implementation note** says so.
+This document is sufficient to implement a standalone toolchain (mkufs,
+fsck, mount) on macOS, Linux, or any POSIX platform — no MVS dependency
+required.
+
+**Changes in 1.1:** the free block chain (section 7) is described as
+UFSD and `UFSFMT` actually lay it down and read it, including the inode
+scan that UFSD falls back on; freed inodes are cleared on disk (section
+8); the format algorithm (section 10) follows `UFSFMT`; the mount checks
+(section 11) are listed; a block size must be a power of two to mount
+(section 2.1).
 
 ---
 
@@ -21,8 +39,9 @@ All strings are **EBCDIC** on MVS, but a host-side tool would typically
 convert to/from ASCII at the I/O boundary.
 
 The image is divided into fixed-size **sectors** (physical blocks).
-Sector 0 is the boot block, sector 1 is the superblock, sectors 2..N
-are the inode list, and sectors N+1..end are data blocks.
+Sector 0 is the boot block, sector 1 is the superblock, sectors
+2..datablock_start-1 are the inode list, and sectors
+datablock_start..end are data blocks.
 
 ---
 
@@ -36,13 +55,21 @@ Valid values:
 | Block Size | Inodes/Block | Dirents/Block | Typical Use |
 |-----------|-------------|--------------|-------------|
 | 512 | 4 | 8 | Minimal, testing |
-| 1024 | 8 | 16 | Default (FORMAT tool) |
+| 1024 | 8 | 16 | |
 | 2048 | 16 | 32 | Medium |
-| 4096 | 32 | 64 | **Recommended for 3390** |
+| 4096 | 32 | 64 | **Default of `UFSFMT`, recommended** |
 | 8192 | 64 | 128 | Maximum |
 
-Block size must be a multiple of 512 and at most 8192.
-The recommended size for modern use is **4096 bytes**.
+`UFSFMT` accepts any multiple of 512 up to 8192. The superblock,
+however, records the block size only as `blksize_shift` (log2), and
+UFSD refuses a mount when `1 << blksize_shift` differs from the block
+size of the data set (`UFSD062E`, section 11). A block size that is not
+a power of two (1536, 3072, ...) can therefore be formatted but not
+mounted. Use one of the five sizes in the table. (Derived from
+`src/ufsfmtg.c` and `ufsd_sb_read` in `src/ufsd#sbl.c`; not run.)
+
+On MVS the block size of the disk is the `BLKSIZE` of the data set: UFSD
+takes it from the data set label at open, not from the boot block.
 
 ### 2.2 Disk Layout
 
@@ -176,10 +203,18 @@ On version 0 disks, the superblock timestamps are 32-bit `time_t`
 (seconds since Unix epoch), which overflow after year 2106.
 
 **UFSD implementation note (`unused3`, offset 0x1FC):** Although the
-format defines this field as reserved/zero, UFSD reuses it at runtime as
-a free-block scan cursor. Because the superblock is written back as a
-whole 512-byte block, a **non-zero** value can reach disk. A host-side
-tool must not assume `unused3 == 0` and should ignore the field on read.
+format defines this field as reserved/zero, UFSD stores in it the block
+number at which its last free block scan (section 7.5) stopped, and
+resets it to 0 on `F UFSD,REBUILD`. UFSD never reads the value back:
+every scan starts at `datablock_start`. Because the superblock is
+written back as a whole, a **non-zero** value can reach disk. A
+host-side tool must not assume `unused3 == 0` and should ignore the
+field on read.
+
+**UFSD implementation note (stale cache entries):** a pop from either
+cache zeroes the slot it took, but `UFSFMT` and ufsd-utils leave the
+root directory's block number in `freeblock[nfreeblock]` on a fresh
+disk. Only entries below `nfreeblock` / `nfreeinode` are meaningful.
 
 ---
 
@@ -240,9 +275,15 @@ v1.useconds = (uint32_t)(v2_ms % 1000) × 1000
 ### 5.3 Inode Numbering
 
 - Inode 0: Reserved (never used)
-- Inode 1: BALBLK (monument, never used)
+- Inode 1: BALBLK (monument, never used). `UFSFMT` and ufsd-utils fill
+  its slot with `0xFF`, so its mode reads `0xFFFF` and no scan takes it
+  for free; its `addr[]` entries are `0xFFFFFFFF`, beyond any volume,
+  and are ignored.
 - Inode 2: **Root directory** (always)
 - Inode 3+: Available for allocation
+
+An inode is **free** when its `mode` is 0. Section 8 says how UFSD
+keeps that true.
 
 Given an inode number `ino`:
 ```
@@ -341,55 +382,73 @@ Every directory contains at least two entries:
 - `.` (self, points to own inode)
 - `..` (parent, points to parent inode; root's `..` points to itself)
 
+> **UFSD implementation note:** UFSD reads and writes the blocks of a
+> directory through `addr[0..15]` only (`src/ufsd#dir.c`), so a
+> directory holds at most `16 × blksize / 64` entries, `.` and `..`
+> included: 1024 at a block size of 4096. A directory written by another
+> tool that uses its indirect block is not read past `addr[15]`.
+
 ### 6.1 Path Resolution
 
 Paths are `/`-separated. Resolution starts at the root inode (2) for
 absolute paths, or at the session's current working directory inode
 for relative paths. Each component is looked up by scanning directory
 entries (linear search). `UFS_NAME_MAX` = 59 characters.
-`UFS_PATH_MAX` = 256 characters.
+`UFS_PATH_MAX` = 256 characters. (The UFSD client library sends a path
+of at most 255 characters; see the _UFSD Reference_, "Limits".)
 
 ---
 
 ## 7. Free Block Management
 
-Free blocks are managed via a **chained free-block list** rooted in
-the superblock's `freeblock[]` cache.
+Free blocks are managed as in Unix V7: a cache of up to 51 block numbers
+in the superblock, and a **chain** of free-list blocks on disk that
+refills it.
 
 ### 7.1 Superblock Free Cache
 
-`sb.freeblock[0..nfreeblock-1]` contains up to 51 free block numbers.
-When a block is needed, pop from this cache. When empty, the first
-entry in the cache points to a **chain block** on disk containing the
-next batch.
+`sb.freeblock[0..nfreeblock-1]` holds up to 51 free block numbers. A
+block is allocated by popping the **last** entry
+(`freeblock[--nfreeblock]`), so the cache is a stack.
+
+`sb.total_freeblock` is the count of free data blocks on the whole
+disk, not only those in the cache.
 
 ### 7.2 Chain Block Format
 
-A chain block has the same structure as the first 208 bytes of the
-superblock's free area:
+A chain block is a free data block whose first 208 bytes hold the next
+batch of free block numbers, in the same shape as the cache:
 
 ```
 Offset  Size  Type       Field       Description
 ------  ----  ---------  ---------   -----------
-0x00    4     UINT32     nfreeblock  Number of entries (max 51)
+0x00    4     UINT32     nfreeblock  Number of entries (1..51)
 0x04    204   UINT32[51] freeblock   Free block numbers
 ```
 
-`freeblock[0]` is the next chain block. When `nfreeblock` entries are
-consumed, read the block at `freeblock[0]` to refill the cache.
+The rest of the block is zero. `freeblock[0]` of each batch is the next
+chain block, and it is also a free block in its own right.
 
 ### 7.3 Allocation Algorithm
 
 ```
-1. If sb.nfreeblock > 0:
-     block = sb.freeblock[--sb.nfreeblock]
-     return block
-2. Else:
-     chain_block = sb.freeblock[0]
-     read chain_block into buffer
-     copy buffer's freeblock[] and nfreeblock into sb
-     goto step 1
+1. block = sb.freeblock[--sb.nfreeblock]
+2. If sb.nfreeblock == 0:
+     read block; if it is a valid chain block, copy its nfreeblock and
+     freeblock[] into the cache
+3. return block        (the chain block itself is handed out as data)
 ```
+
+The block taken last from a batch, `freeblock[0]`, is the next chain
+block. Its contents are copied into the cache before the caller gets
+the block and overwrites it.
+
+> **UFSD implementation note (chain validation):** UFSD accepts a chain
+> block only when `1 <= nfreeblock <= 51` and every entry is below
+> `volume_size`. Anything else counts as a broken chain, and UFSD falls
+> back on the scan of section 7.5. The last block of a disk whose free
+> list fits entirely in the superblock is no chain block, and the scan
+> takes over when that one is popped.
 
 ### 7.4 Deallocation
 
@@ -404,21 +463,68 @@ Push the freed block number onto the superblock cache:
 ```
 
 > **UFSD implementation note:** UFSD does **not** implement step 2. On
-> free-cache overflow (`nfreeblock == 51`) it simply drops the freed
-> block (leaked until the next remount or a REBUILD scan) instead of
-> spilling the cache into a chain block. UFSD therefore only *consumes*
-> V7 chain blocks — refilling the superblock cache when it empties (see
-> 7.3) — and never *produces* them. Chain blocks exist on disk only if
-> they were created at format time by `mkufs`.
+> free-cache overflow (`nfreeblock == 51`) it drops the block number,
+> but still counts it in `total_freeblock`. The block is found again by
+> the next scan (section 7.5), not by a remount. UFSD therefore only
+> *consumes* chain blocks and never *produces* them: chain blocks exist
+> on disk only where the formatter wrote them.
+
+### 7.5 UFSD: The Free Block Scan
+
+When the cache is empty on entry to an allocation, or the chain block
+in step 2 of 7.3 is not valid, UFSD rebuilds the cache by scanning the
+disk (`sb_scan_refill` in `src/ufsd#sbl.c`):
+
+1. Mark blocks 0 and 1 and every inode-list block as used.
+2. Read every inode from 1 to the last slot of the inode list. An inode
+   with `mode == 0` and `nlink == 0` is free and skipped. For every
+   other inode, mark its `addr[0..15]`, its single indirect block
+   `addr[16]`, and every entry of that indirect block as used. Entries
+   of 0 or not below `volume_size` are ignored.
+3. Fill the cache, ascending from `datablock_start`, with the first (up
+   to 51) blocks that are not marked.
+
+The scan believes only the inode list **on disk**. Blocks that UFSD has
+handed out but not yet written into an inode on disk are marked as well
+(UFSD 1.5.2, ufsd#169):
+
+- the block just popped in step 1 of 7.3, when the pop emptied the
+  cache;
+- the blocks of the file being written, held in its in-memory inode,
+  including the entries of its indirect block. For that reason UFSD
+  writes a new indirect block (zeroed) to disk before it allocates the
+  first data block the indirect block points to.
+
+A scan that cannot read an indirect block gives up and leaves the cache
+empty, so the allocation fails with "no space" rather than hand out a
+block that may be in use.
+
+`F UFSD,REBUILD` runs the same scan unconditionally, for both caches
+(section 8), and writes the superblock only if the block scan succeeded.
+
+The scan does not recompute `total_freeblock`; that count is kept only
+by allocation and deallocation.
 
 ---
 
 ## 8. Free Inode Management
 
-Similar to free blocks. `sb.freeinode[0..nfreeinode-1]` caches up to
-64 free inode numbers. Unlike blocks, there is no chain — when the
-cache is empty, the inode list is scanned linearly for `mode == 0`
-entries to refill.
+`sb.freeinode[0..nfreeinode-1]` caches up to 64 free inode numbers and
+is popped from the end, like the block cache. There is no chain: when
+the cache is empty, the inode list is scanned linearly for inodes with
+`mode == 0`, and the first (up to 64) refill the cache.
+`sb.total_freeinode` counts the free inodes of the whole disk; UFSD's
+scan reads the whole inode list (skipping inode 1) and, when it finds
+any, sets `total_freeinode` to the number it found.
+
+> **UFSD implementation note (freed inodes are cleared):** since UFSD
+> 1.5.1 (ufsd#130), removing a file or directory writes its inode back
+> as 128 zero bytes before the number is pushed onto the cache. If the
+> cache is full the number is dropped, and the scan finds the inode
+> again by `mode == 0`. UFSD 1.5.0 and earlier did not clear the inode,
+> so an inode dropped on overflow was lost for good; neither a scan nor
+> `F UFSD,REBUILD` finds such an inode, and only a new format recovers
+> it.
 
 ---
 
@@ -473,91 +579,122 @@ image provides `/`, additional images mount on subdirectories.
 
 ---
 
-## 10. Creating a Disk Image (Host-Side Algorithm)
+## 10. Creating a Disk Image
 
-### 10.1 Phase 1: Zero-Fill
+This is the algorithm of `UFSFMT` (`src/ufsfmt.c`, geometry in
+`src/ufsfmtg.c`), which produces images byte-compatible with ufsd-utils
+(`pkg/ufs/image.go`, `func Create`). A host-side tool that follows it
+writes the same bytes.
 
-Create a file of `total_blocks × blksize` bytes, all zeros.
+### 10.1 Geometry
 
-### 10.2 Phase 2: Write Boot Block
-
-At sector 0:
 ```
-bytes 0–1:   0x0002                    (UFS type)
-bytes 2–3:   0xFFFD                    (~0x0002)
-bytes 4–5:   blksize (big-endian)
-bytes 6–7:   0x0000                    (padding)
-bytes 8–15:  create_time (time64, ms since epoch, big-endian)
-bytes 16–23: update_time (same as create_time)
-byte  24:    0x01                      (version = 1)
-bytes 25–255: 0x00                     (reserved)
+inodes_per_block = blksize / 128
+inode_blocks     = max(2, round(total_blocks / inodes_per_block × inode_pct / 100))
+inode_slots      = inode_blocks × inodes_per_block
+datablock_start  = 2 + inode_blocks
+data_blocks      = total_blocks - datablock_start        (at least 1)
+blksize_shift    = log2(blksize)
 ```
 
-### 10.3 Phase 3: Write Superblock
+`inode_pct` is the `INODES` parameter of `UFSFMT`: 1.0 to 50.0, default
+10.0. It is a percentage of the blocks that would give every block its
+own inode, not of the volume. `round` is round-half-up, computed in
+this order (as `math.Round` in image.go). `UFSFMT` needs at least 8
+blocks.
 
-Calculate:
+**Free block cache and root block.** The cache is seeded with the first
+`min(51, data_blocks)` data blocks, ascending: `freeblock[i] =
+datablock_start + i`. The root directory's block is then popped off the
+top, so
+
 ```
-inode_blocks = max(2, round(total_blocks / inodes_per_block × inode_pct / 100))
-datablock_start = 2 + inode_blocks
-total_inodes = inode_blocks × inodes_per_block
-total_data_blocks = total_blocks - datablock_start
+nfreeblock      = min(51, data_blocks) - 1
+root_block      = freeblock[nfreeblock]       (datablock_start + 50 when
+                                                data_blocks >= 51)
+total_freeblock = data_blocks - 1
 ```
 
-Write 512 bytes at sector 1 with the `ufs_superblock` structure.
-Set `update_time = 0`, `create_time = 0` (version 1 uses boot extension).
+The popped value stays in `freeblock[nfreeblock]` (see the note in
+section 4).
 
-### 10.4 Phase 4: Write Inode Blocks
+**Free inode cache.** Slots 0 and 1 of the first inode block (inodes 1
+and 2) are taken, so
 
-For each inode block (sectors 2 through datablock_start - 1):
-- Fill with 0xFF (marks uninitialized)
-- For each inode slot: clear to 0x00 (marks as free, `mode == 0`)
-- Exception: inode 0 and inode 1 remain 0xFF (reserved)
+```
+freeinode       = 3, 4, 5, ...   (min(64, inode_slots - 2) entries)
+nfreeinode      = min(64, inode_slots - 2)
+total_freeinode = inode_slots - 2
+```
 
-### 10.5 Phase 5: Build Free Block Chain
+### 10.2 The Order of the Writes
 
-Starting from `datablock_start`, build the chain:
-1. Fill `sb.freeblock[]` with up to 51 block numbers
-2. For remaining blocks: write chain blocks (each containing up to 51
-   pointers, with `freeblock[0]` pointing to the next chain block)
-3. Update `sb.total_freeblock` and `sb.nfreeblock`
+`UFSFMT` writes the boot block **last**. Until then sector 0 is zero,
+and an interrupted format leaves a data set that UFSD will not mount
+and `UFSFMT` will format again without `FORCE`.
 
-### 10.6 Phase 6: Create Root Directory
-
-1. Allocate inode 2 (root) from free inode cache
-2. Allocate one data block for the root directory
-3. Write root inode:
+1. **Fill:** zero the primary extent of the data set, block by block;
+   the number of blocks written is `total_blocks`. `UFSFMT` stops with
+   `UFSFMT24E` at 1,048,576 blocks, a safeguard of the program, not a
+   limit of the format.
+2. **Inode list:** sectors 2 to `datablock_start - 1`, all zero, except
+   slots 0 and 1 of sector 2 (inodes 1 and 2), which are filled with
+   `0xFF`.
+3. **Free block chain:** the blocks from `datablock_start +
+   min(51, data_blocks)` to the end are written into chain blocks
+   (section 7.2) of up to 51 entries, ascending. The first chain block
+   is stored in `datablock_start`, which is `freeblock[0]` of the
+   superblock cache; each following one is stored in the lowest block
+   (`freeblock[0]`) of the batch before it. The last batch may hold
+   fewer than 51 entries. A disk whose free list fits in the superblock
+   gets no chain block.
+4. **Root directory:** read sector 2 back, set slot 1 (inode 2) to zero
+   and then:
    - `mode = 0x41ED` (directory + 0755)
    - `nlink = 2`
    - `filesize = 128` (2 × 64-byte entries)
-   - `addr[0] = allocated_block`
-   - `ctime/mtime/atime = now` (time64 format)
-   - `owner` = the owner given to the formatter, all-NUL when none was
-     given (which means *unowned*)
-   - `group` = likewise, all-NUL when none was given
-   - (UFSD note: directories that UFSD itself creates at runtime — e.g.
-     auto-created mount points via its internal `mkdir_p` — inherit
-     `owner`/`group` from the directory they are created in, so a mount
-     point carries the same owner as the rest of the parent filesystem.
-     An empty owner is inherited as empty and means *unowned*; nothing
-     substitutes a value for it. Neither field is read by any permission
-     check — write access is decided by the mount's `OWNER()`.)
-4. Write root data block:
-   - Entry 0: `inode=2, name="."`
-   - Entry 1: `inode=2, name=".."` (root parent is itself)
-5. Write back superblock (freeblock/freeinode caches updated)
+   - `addr[0] = root_block`
+   - `ctime/mtime/atime = now` (V2, milliseconds)
+   - `codepage = 0`
+   - `owner` = the owner given to the formatter, NUL-padded, all-NUL
+     when none was given (which means *unowned*)
+   - `group` = likewise
 
-### 10.7 Phase 7: Verify
+   and write the root directory block: entry 0 `inode=2, name="."`,
+   entry 1 `inode=2, name=".."` (the root is its own parent), the rest
+   zero. Names are EBCDIC.
+5. **Superblock** at sector 1, from the geometry: `datablock_start`,
+   `volume_size = total_blocks`, the lock, modified and read-only bytes
+   0, `update_time = create_time = 0`, the counts and caches of 10.1,
+   `inodes_per_block`, `blksize_shift`, `ilist_sector = 2`.
+6. **Boot block** at sector 0 — the commit point:
+   ```
+   bytes 0–1:    0x0002                    (UFS type)
+   bytes 2–3:    0xFFFD                    (~0x0002)
+   bytes 4–5:    blksize (big-endian)
+   bytes 6–7:    0x0000                    (padding)
+   bytes 8–15:   create_time (time64, ms since epoch, big-endian)
+   bytes 16–23:  update_time (same as create_time)
+   byte  24:     0x01                      (version = 1)
+   bytes 25–end: 0x00
+   ```
 
-Read back boot block, superblock, and root inode. Verify checksums,
-counts, and root directory structure.
+> **UFSD implementation note:** directories that UFSD itself creates
+> at runtime — e.g. auto-created mount points via its internal
+> `mkdir_p` — inherit `owner`/`group` from the directory they are
+> created in, so a mount point carries the same owner as the rest of the
+> parent filesystem. An empty owner is inherited as empty and means
+> *unowned*; nothing substitutes a value for it. Neither field is read
+> by any permission check — write access is decided by the mount's
+> `OWNER()`.
 
 ---
 
-## 11. Reading a Disk Image (Host-Side Algorithm)
+## 11. Reading a Disk Image
 
 ```
 1. Open image file
-2. Read sector 0 → validate boot.type == 2, boot.check == ~type
+2. Read sector 0 → validate boot.type == 2, boot.type + boot.check == 0xFFFF
 3. blksize = boot.blksize
 4. Check boot extension version (byte 0x18)
 5. Read sector 1 → superblock
@@ -566,6 +703,20 @@ counts, and root directory structure.
 8. Resolve paths by scanning directory entries
 9. Read file data via inode addr[] (direct + indirect)
 ```
+
+> **UFSD implementation note (mount checks):** on MVS the block size
+> comes from the data set label (the DCB after OPEN), not from the boot
+> block. UFSD then refuses the mount when
+> - the boot block's `type` is not 2 or `type + check` is not `0xFFFF`
+>   (`UFSD044E`), or
+> - the superblock fails any of: `volume_size != 0`,
+>   `2 <= datablock_start < volume_size`, `inodes_per_block != 0`,
+>   `blksize_shift != 0`, `1 << blksize_shift ==` the block size of the
+>   data set, `nfreeblock <= 51`, `nfreeinode <= 64`,
+>   `ilist_sector == 2` (`UFSD062E`, then `UFSD124E`).
+>
+> The superblock check is what refuses a data set whose `BLKSIZE`
+> differs from the block size it was formatted with.
 
 ---
 
