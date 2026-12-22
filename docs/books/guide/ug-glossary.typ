@@ -63,6 +63,9 @@ its own.
   [superblock], [The second block of a _file system_. It describes the
     geometry and the free space, and UFSD writes it back at a stop and at an
     unmount (@ug-ops-stop).],
+  [symbolic link], [A name that holds the text of another path, its target. A
+    path that crosses it goes on at the target. UFSD stores symbolic links from
+    release 1.7.0 (@ug-libufs-symlink).],
   [UCLIN], [The SMP statements that edit the inventory directly. They remove
     the _FMID_ of UFSD (@ug-remove-uclin).],
   [UFSD], [The started task and subsystem that serves the file systems.],

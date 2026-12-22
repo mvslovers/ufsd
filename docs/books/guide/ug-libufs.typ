@@ -25,7 +25,9 @@ release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
 two were checked against the source and not run. The
 output shown is what the programs printed. Nothing else was tried: where the
-text says that something was not run, it was not run.
+text says that something was not run, it was not run. The section on symbolic
+links (@ug-libufs-symlink) is the exception to the version above: its program
+was built and run with the library and the server of release 1.7.0.
 
 == What You Need <ug-libufs-need>
 
@@ -184,6 +186,137 @@ not closed holds one of the 64 sessions of UFSD until the operator releases it
 with #cmd("SESSIONS PRUNE") (@ug-ops-stats). Close files and sessions on every
 path out of the program.
 
+== Symbolic Links <ug-libufs-symlink>
+
+#idx("symbolic link")
+#idx("ufs_symlink")
+#idx("ufs_readlink")
+#idx("ufs_lstat")
+A symbolic link is a name that holds the text of another path, its _target_.
+A path that crosses the link goes on at the target. Use a link to give a file
+or a directory a second name, or a stable name to something that you move.
+UFSD stores symbolic links from release 1.7.0. The calls are
+#cmd("ufs_symlink") (make a link), #cmd("ufs_readlink") (read its target) and
+#cmd("ufs_lstat") (describe the link itself). A server of an earlier release
+does not know these requests and answers 24 (NOTIMPL) (checked in the source of
+the releases 1.5.0 and later). A program that uses them needs the library of
+release 1.7.0 or later and a server of release 1.7.0 or later.
+
+The program below makes four links in a directory, lists the directory, reads
+a target, follows the links, and removes them again. It is built and deployed
+as the first program was (@ug-libufs-build). The library and the server were
+built from the source that release 1.7.0 takes over, with CC/370 (cc370) 1.6.3
+and LIBC/370 (libc370) 2.29.2. The banner of that server still read
+#cmd("UFSD001I UFSD 1.6.0-DEV READY"). The program ran as a batch job in a
+test system, with the same JCL as the first program.
+
+#code(read("../ex/ug-libufs/ufssym.c"), numbers: true)
+
+The output of the program, in the #cmd("SYSPRINT") data set of the job, is:
+
+#screen(raw(read("../ex/ug-libufs/sym.txt")))
+
+#tab(caption: [What the output shows])[
+  #table(columns: (2.2in, 1fr),
+    [Lines], [What happened],
+    [The first four #cmd("symlink") lines], [#cmd("ufs_symlink(ufs, target, path)")
+      makes the link #cmd("path") with the content #cmd("target"). It returns 0,
+      or a return code. The target is stored as it is and is not looked at: the
+      third link names a file that does not exist, and the fourth names itself.
+      A relative target (#cmd("data.txt")) is read from the directory that
+      holds the link, not from the working directory of the session. An
+      absolute target (#cmd("/tmp/symdemo")) starts at the root of the tree,
+      and the mount table decides which file system it is on.],
+    [#cmd("symlink short again"), rc=32], [The name exists. #cmd("ufs_symlink")
+      never replaces a name, whatever it is: a file, a directory, a link or a
+      link that leads nowhere. Remove it first.],
+    [The five #cmd("entry") lines after #cmd(".") and #cmd("..")], [A link has the
+      type character #cmd("l") in #cmd("attr[0]") and the mode
+      #cmd("rwxrwxrwx"). Its size is the length of its target in characters:
+      #cmd("short") has 8, the length of #cmd("data.txt"). The owner is empty,
+      as in the first program, because #cmd("/tmp") does not name one
+      (@ug-libufs-auth).],
+    [#cmd("readlink short"), rc=0], [#cmd("ufs_readlink") copies the target into
+      your buffer with its terminating null character. It returns 0, or a
+      return code.],
+    [#cmd("readlink home, 8 bytes"), rc=64], [The buffer of 8 bytes cannot hold
+      #cmd("/tmp/symdemo") and its null character. #cmd("ufs_readlink") then
+      returns 64 (NAMETOOLONG) and writes nothing, because a cut-off target is
+      another path. Give it a buffer that has room for the longest target you
+      expect and one byte more.],
+    [#cmd("readlink data.txt"), rc=20], [A path that is not a link gives 20
+      (INVALID).],
+    [#cmd("stat") and #cmd("lstat")], [#cmd("ufs_stat") follows the link and
+      describes #cmd("data.txt"): the type #cmd("-"), 21 bytes, and the name of
+      the file that the link leads to. #cmd("ufs_lstat") describes the link
+      itself: the type #cmd("l"), 8 bytes, the name #cmd("short").],
+    [The two #cmd("open") lines], [#cmd("ufs_fopen") follows a link in the last
+      component, and every link in the other components. The second path
+      crosses three links in a row (#cmd("home") leads to the directory that
+      holds #cmd("home")) and reaches the file.],
+    [#cmd("stat dangling"), rc=28, and #cmd("lstat dangling"), rc=0],
+      [A link that leads nowhere is a link all the same. #cmd("ufs_stat") on it
+      gives 28 (NOFILE), #cmd("ufs_lstat") describes it.],
+    [#cmd("stat loop"), rc=76], [A path may cross at most 8 links. The link
+      that points to itself exhausts them, and #cmd("ufs_stat") returns 76
+      (LOOP).],
+    [#cmd("remove short"), rc=0], [#cmd("ufs_remove") removes the link and not
+      what it leads to: #cmd("data.txt") is still there. The link gives its
+      inode and its block back.],
+  )
+]
+
+=== Which Calls Follow a Link <ug-libufs-follow>
+
+#idx("symbolic link", "following")
+Every call that takes a path follows the links in all components but the last.
+For the last component it depends on what the call does:
+
+#tab(caption: [A link in the last component of a path])[
+  #table(columns: (2.6in, 1fr),
+    [Call], [A link in the last component],
+    [#cmd("ufs_stat"), #cmd("ufs_fopen"), #cmd("ufs_chgdir"),
+      #cmd("ufs_diropen")], [Is followed. The call acts on what the link leads
+      to. #cmd("ufs_chgdir") and #cmd("ufs_diropen") on a link to a file get 36
+      (NOTDIR), #cmd("ufs_fopen") on a link to a directory gets 40 (ISDIR).],
+    [#cmd("ufs_lstat"), #cmd("ufs_readlink"), #cmd("ufs_remove")], [Is not
+      followed. The call acts on the link.],
+    [#cmd("ufs_symlink"), #cmd("ufs_mkdir")], [Is not followed. A link is a name
+      that exists, whatever it leads to: the call gets 32 (EXIST).
+      #cmd("ufs_mkdir") on a link that leads nowhere does not create the
+      directory that the link names.],
+    [#cmd("ufs_rmdir")], [Is not followed. A link is not a directory: the call
+      gets 36 (NOTDIR), and the directory that the link leads to stays.],
+  )
+]
+
+#cmd("ufs_fopen") for writing on a link that leads nowhere creates the file
+that the link names, as #cmd("open") does in Unix, if the directory of that
+name exists. If it does not, the call returns NULL with 28 (NOFILE). For
+reading, a link that leads nowhere gives 28.
+
+A path is read one name at a time, and a link in it is replaced by its target
+and the rest of the path. The eight links are counted over the whole path: a
+link to a link counts twice. The ninth link gives 76 (LOOP). A name of 60
+characters or more in a path gives 64 (NAMETOOLONG), and a name in the
+directory part of a path that is a file and not a directory gives 36
+(NOTDIR). A path that is longer than 511 characters after its links have been
+replaced gives 64, too. The _UFSD Reference_ has the rules in full (the chapter
+"The Client Library libufs").
+
+A link may leave its file system. A path that crosses the mount point of
+another file system goes on there, in the middle of the path as well as at its
+end, and #cmd("..") in the root of a mounted file system is the directory that
+holds the mount point. Links follow the same rules, so an absolute target can
+lead into another mount, and a relative target can climb out of one mount and
+into another.
+
+Each link takes one inode and one block of its file system, however short its
+target is. #cmd("ufs_symlink") sends the target and the path in one request of
+256 bytes, so the two together have at most 254 characters, and a link has a
+target of up to 253. #cmd("ufs_symlink") refuses a longer pair with 20
+(INVALID) before it sends anything.
+
 == Handling Errors <ug-libufs-errors>
 
 #idx("libufs", "errors")
@@ -195,9 +328,11 @@ each in its own way:
   #table(columns: (2.2in, 1fr),
     [Calls], [A failure shows as],
     [#cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
-      #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_setuser")],
+      #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_lstat"),
+      #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser")],
       [A return value other than 0. It is the return code of UFSD (28, 32, 68, \...),
-      or -1 if the request did not reach UFSD at all.],
+      or -1 if the request did not reach UFSD at all. The calls for symbolic
+      links (from release 1.7.0) can give 76 (LOOP) as well.],
     [#cmd("ufs_fopen")], [NULL. The return code is in #cmd("ufs_last_rc").],
     [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_fputs"),
       #cmd("ufs_fgets")], [Fewer items than asked for, or NULL, or the end-of-file
@@ -216,10 +351,11 @@ with the names, never with the numbers.
 calls of the first two rows of the table above set it on success as well as on
 failure, except #cmd("ufs_setuser") when it returns -1 or when #cmd("ufs") or
 #cmd("userid") is NULL (it returns 20 and sends nothing), and #cmd("ufs_stat")
-when the library refuses the call before it sends a request (a NULL argument,
-an empty path, a path of 256 characters or more). #cmd("ufs_chgdir"),
-#cmd("ufs_mkdir"), #cmd("ufs_rmdir") and #cmd("ufs_remove") store 20 (INVALID)
-for an empty path or a path of 256 characters or more. The calls on
+and #cmd("ufs_lstat") when the library refuses the call before it sends a
+request (a NULL argument, an empty path, a path of 256 characters or more).
+#cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
+#cmd("ufs_symlink") and #cmd("ufs_readlink") store 20 (INVALID) for an empty path
+or a path of 256 characters or more. The calls on
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
@@ -406,7 +542,10 @@ ones that were measured in the output of @ug-libufs-errors (the program
       a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path
       of 256 characters or more\; the first four also set #cmd("ufs_last_rc"),
-      #cmd("ufs_stat") does not. #cmd("ufs_diropen") returns NULL, and
+      #cmd("ufs_stat") does not. From release 1.7.0 the same holds for
+      #cmd("ufs_lstat") (like #cmd("ufs_stat")), #cmd("ufs_readlink") (like the
+      first four) and #cmd("ufs_symlink"), which refuses a target and a path of
+      255 characters or more together (@ug-libufs-symlink). #cmd("ufs_diropen") returns NULL, and
       #cmd("ufs_fopen") returns NULL for a path of 252 characters or more\;
       neither sets #cmd("ufs_last_rc"). UFSD 1.5.0 cut a path of 256
       characters or more to 255 in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
@@ -427,7 +566,9 @@ ones a program meets, with what was measured on the test system:
     [Limit], [What happens],
     [Length of a name: 59], [A name of 59 characters works. One of 60 is not
       found, and #cmd("ufs_fopen") returns NULL with the code 28 (NOFILE), also
-      when it should create the file.],
+      when it should create the file. From release 1.7.0 the code is 64
+      (NAMETOOLONG), for a name anywhere in a path and for every call that
+      takes a path.],
     [Sessions: 64], [The 65th #cmd("ufsnew") returns NULL.],
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count

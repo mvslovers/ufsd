@@ -14,7 +14,12 @@ server of the TK5 image, which is UFSD 1.4.0. The functions that were measured
 are the same in the releases 1.5.1 and 1.5.2 (the library did not change
 between them) except where the text names a difference
 (a path of 256 characters or more, and a read answered inline in #cmd("ufs_fread"));
-the server of release 1.5.2 was not run with this library.
+the server of release 1.5.2 was not run with this library. The functions for
+symbolic links (#cmd("ufs_symlink"), #cmd("ufs_readlink") and
+#cmd("ufs_lstat")) are new in release 1.7.0. They were checked against the
+source of that release and run against a server built from it (see the
+_UFSD User's Guide_); where an entry says "from release 1.7.0", an earlier
+library or server does not have the behaviour.
 
 == Conventions <ref-lib-conv>
 
@@ -78,6 +83,9 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_dirread")], [#cmd("UFS#DRD")], [Directories],
     [#cmd("ufs_dirclose")], [#cmd("UFS#DCLS")], [Directories],
     [#cmd("ufs_stat")], [#cmd("UFS#STAT")], [Directories],
+    [#cmd("ufs_lstat")], [#cmd("UFS#LSTA")], [Directories],
+    [#cmd("ufs_symlink")], [#cmd("UFS#SYML")], [Directories],
+    [#cmd("ufs_readlink")], [#cmd("UFS#RDLK")], [Directories],
     [#cmd("ufs_fopen")], [#cmd("UFS#FOPN")], [Files],
     [#cmd("ufs_fclose")], [#cmd("UFS#FCLS")], [Files],
     [#cmd("ufs_fsync")], [#cmd("UFS#FSYN")], [Files],
@@ -129,13 +137,14 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [Field], [Type], [Contents],
     [#cmd("inode_number")], [unsigned], [The number of the inode.],
     [#cmd("filesize")], [unsigned], [The size in bytes. A directory has the
-      size of its entries.],
+      size of its entries. A symbolic link has the length of its target.],
     [#cmd("name")], [char[60]], [The name, ended by a null character. It is cut
       at 59 characters.],
     [#cmd("attr")], [char[11]], [Ten characters and a null character. The first
-      is #cmd("d") for a directory or #cmd("-") for anything else (no other
-      type character occurs), then #cmd("rwx") for the owner, the group and the
-      others, with #cmd("-") for a missing bit.],
+      is #cmd("d") for a directory, #cmd("l") for a symbolic link (from release
+      1.7.0) or #cmd("-") for anything else (no other type character occurs),
+      then #cmd("rwx") for the owner, the group and the others, with #cmd("-")
+      for a missing bit.],
     [#cmd("owner")], [char[9]], [The owner, which is empty for a file that was
       created without one.],
     [#cmd("group")], [char[9]], [The group.],
@@ -216,20 +225,26 @@ Returns the code that a function stored in the session handle last, or -1 if
 #cmd("ufs") is NULL. The functions that store it are #cmd("ufs_chgdir"),
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_stat"),
 #cmd("ufs_fopen"), #cmd("ufs_setuser") and, for one failure,
-#cmd("ufs_diropen"). They store 0 on success. No other function stores it. A
+#cmd("ufs_diropen"), and from release 1.7.0 #cmd("ufs_lstat"),
+#cmd("ufs_symlink") and #cmd("ufs_readlink"). They store 0 on success. No
+other function stores it. A
 function that fails before it sends the request stores nothing in these cases:
 a NULL #cmd("ufs") (the other arguments, too, for #cmd("ufs_stat"),
-#cmd("ufs_fopen") and #cmd("ufs_setuser")), an empty path or a path of 256
-characters or more for #cmd("ufs_stat"), a path of 252 characters or more for
-#cmd("ufs_fopen"). #cmd("ufs_setuser") stores nothing for -1 either.
-#cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
-#cmd("ufs_remove") do store #cmd("UFSD_RC_INVALID") when the library refuses
-an empty path or a path of 256 characters or more.
+#cmd("ufs_lstat"), #cmd("ufs_fopen") and #cmd("ufs_setuser")), an empty path or
+a path of 256 characters or more for #cmd("ufs_stat") and #cmd("ufs_lstat"), a
+path of 252 characters or more for #cmd("ufs_fopen"). #cmd("ufs_setuser")
+stores nothing for -1 either. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
+#cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_symlink") and
+#cmd("ufs_readlink") do store #cmd("UFSD_RC_INVALID") when the library refuses
+an empty path or a path of 256 characters or more (for #cmd("ufs_symlink"), an
+empty target or a target and a path of 255 characters or more together).
 
 == Directory Functions <ref-lib-dir>
 
 A path is absolute if it begins with a slash. Otherwise UFSD takes it from the
 working directory of the session. A name in a path has at most 59 characters.
+How UFSD resolves a path, and what a symbolic link in it does, is in
+@ref-lib-links.
 A directory holds 1024 entries at the block size of 4096, the entries
 #cmd(".") and #cmd("..") included; the next #cmd("ufs_fopen") that creates a
 file or #cmd("ufs_mkdir") gets #cmd("UFSD_RC_NOSPACE"), also when the disk is
@@ -244,11 +259,86 @@ empty (@ref-lim-limits).
       cut a path of 256 characters or more to 255 and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
     [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set.],
-    [#cmd("ufs_stat")], [255], [Returns #cmd("UFSD_RC_INVALID"); the code is not
-      stored for #cmd("ufs_last_rc").],
+    [#cmd("ufs_stat"), #cmd("ufs_lstat")], [255], [Return #cmd("UFSD_RC_INVALID");
+      the code is not stored for #cmd("ufs_last_rc").],
+    [#cmd("ufs_readlink")], [255], [Returns #cmd("UFSD_RC_INVALID") before a
+      request is sent; the code is stored for #cmd("ufs_last_rc").],
+    [#cmd("ufs_symlink")], [254 for target and path together], [Returns
+      #cmd("UFSD_RC_INVALID") before a request is sent, if the target and the
+      path have 255 characters or more together; the code is stored for
+      #cmd("ufs_last_rc"). Target and path travel in one request of 256 bytes,
+      each with its null character.],
     [#cmd("ufs_fopen")], [251], [Returns NULL; #cmd("ufs_last_rc") is not set.],
   )
 ]
+
+=== Paths and Symbolic Links <ref-lib-links>
+
+#idx("symbolic link")
+#idx("path resolution")
+This section holds from release 1.7.0. Every call that takes a path hands it to
+UFSD, and UFSD resolves it name by name:
+
++ *The start.* A path with a leading slash starts at the root of the tree. The
+  file system is the one of the longest mount point that is a prefix of the
+  path, by whole names; if there is none, it is the root file system. Any other
+  path starts at the working directory of the session, on the file system that
+  holds it.
++ *The names.* Repeated slashes count as one. A name has at most 59 characters;
+  a longer one gives 64 (NAMETOOLONG). A directory of the path that does not
+  exist gives 28 (NOFILE), one that is a file gives 36 (NOTDIR). Up to release
+  1.6.0 a longer name gave 28 (NOFILE), and a file in the directory part was
+  read as a directory: its data blocks were taken for entries.
++ *Mounts.* A mount point is the root of the file system that is mounted on it,
+  also in the middle of a path. #cmd("..") in the root of a mounted file system
+  is the directory that holds the mount point.
++ *A symbolic link* is replaced by its target, and the rest of the path is
+  appended after a slash. A relative target starts in the directory that holds
+  the link. An absolute target starts at the root of the tree and finds its file
+  system through the mount points, so it may leave the file system of the link.
+  #cmd("..") after a link is the parent of the directory that the link leads to.
++ *The limit.* One path may cross 8 links; the ninth gives 76 (LOOP). The
+  links are counted over the whole path: those in the directory part and the one
+  in the last name, and the links that a target crosses in turn. If the path
+  grows to 512 characters or more while the links are replaced, the call gets
+  64 (NAMETOOLONG). The links are not cached: each costs one read of a block.
+
+The last name is followed or not as the call needs:
+
+#tab(caption: [The calls and a link in the last name])[
+  #table(columns: (2.3in, 0.9in, 1fr),
+    [Call], [Followed], [Result for a link],
+    [#cmd("ufs_stat")], [yes], [Describes what the link leads to; 28 (NOFILE)
+      if that does not exist.],
+    [#cmd("ufs_fopen")], [yes], [Opens what the link leads to. For reading, 28
+      (NOFILE) if that does not exist. For writing, a link that leads nowhere
+      creates the name it points at, if its directory exists, as #cmd("open")
+      does in Unix. 40 (ISDIR) for a directory.],
+    [#cmd("ufs_chgdir"), #cmd("ufs_diropen")], [yes], [Act on the directory that
+      the link leads to; 36 (NOTDIR) if that is a file, 28 (NOFILE) if it does
+      not exist.],
+    [#cmd("ufs_lstat")], [no], [Describes the link.],
+    [#cmd("ufs_readlink")], [no], [Reads the link.],
+    [#cmd("ufs_remove")], [no], [Removes the link and gives its inode and its
+      block back. What the link leads to is not touched.],
+    [#cmd("ufs_symlink")], [no], [A name that exists is 32 (EXIST), whatever it
+      is.],
+    [#cmd("ufs_mkdir")], [no], [A link is a name that exists: 32 (EXIST). The
+      call does not create the directory that a link without a target names.],
+    [#cmd("ufs_rmdir")], [no], [36 (NOTDIR). The directory that the link leads
+      to stays.],
+  )
+]
+
+The codes 28, 36, 64 and 76 can come from the resolution of any call that takes
+a path, in addition to the codes of its entry. 52 (IO) comes if a link on the
+disk is damaged: its size is more than 255 or more than a block, its block is
+missing or cannot be read, or its target holds a null character. A link of the
+size 0 gives 28 (NOFILE).
+
+A link is an inode of its own and holds its target in one data block
+(@ref-lim-format). A target is stored as it was given and is not checked when
+the link is made.
 
 === ufs_chgdir <ref-lib-chgdir>
 
@@ -290,7 +380,8 @@ empty or NULL path or one of 256 characters or more.
 int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
-Removes an empty directory.
+Removes an empty directory. A symbolic link is not removed by this call, not
+even one that leads to a directory: use #cmd("ufs_remove").
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
@@ -304,7 +395,9 @@ root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"),
 int ufs_remove(UFS *ufs, const char *path);
 ```)
 
-Removes a file. A directory is removed by #cmd("ufs_rmdir").
+Removes a file. A directory is removed by #cmd("ufs_rmdir"). A symbolic link is
+removed by this call, also one that leads to a directory or nowhere, and only
+the link: what it leads to stays (from release 1.7.0).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
@@ -368,11 +461,92 @@ int ufs_stat(UFS *ufs, const char *path, UFSDLIST *out);
 
 Fills #cmd("out") with the entry of a path, as #cmd("ufs_dirread") gives it.
 
+From release 1.7.0 a symbolic link in the last name of the path is followed:
+#cmd("out") describes what the link leads to, with its name. #cmd("ufs_lstat")
+describes the link. For the root of a file system and for a mount point the
+name is #cmd("/").
+
 *Return value:* 0, or a return code, or -1. #cmd("UFSD_RC_NOFILE") if the path
 does not exist, #cmd("UFSD_RC_IO") if the file system cannot be read.
 #cmd("UFSD_RC_INVALID") if an argument is NULL, the path is empty, or the path
 is 256 characters or longer. None of these three cases stores the code for
 #cmd("ufs_last_rc"), because the library refuses them before it sends a request.
+From release 1.7.0 also the codes of @ref-lib-links.
+
+=== ufs_lstat <ref-lib-lstat>
+
+#idx("ufs_lstat")
+#screen(```
+int ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out);
+```)
+
+From release 1.7.0. As #cmd("ufs_stat"), but a symbolic link in the last name of
+the path is not followed. #cmd("out") describes the link: #cmd("attr[0]") is
+#cmd("l"), #cmd("filesize") is the length of the target and #cmd("name") is the
+name of the link. The links in the other names of the path are followed. For
+anything that is not a link the answer is that of #cmd("ufs_stat").
+
+*Return value:* as #cmd("ufs_stat"), and the code is stored or not under the
+same conditions. A server of an earlier release answers
+#cmd("UFSD_RC_NOTIMPL").
+
+=== ufs_symlink <ref-lib-symlink>
+
+#idx("ufs_symlink")
+#screen(```
+int ufs_symlink(UFS *ufs, const char *target, const char *path);
+```)
+
+From release 1.7.0. Creates the symbolic link #cmd("path") with the content
+#cmd("target"). The target is any text of at least one character. It is stored
+as given and is not looked at: it need not exist, and it may name the link
+itself. The parent directory of #cmd("path") has to exist. A link has the mode
+#cmd("rwxrwxrwx"); its owner and its group are those of the session, as for a
+file. It takes one inode and one data block of the file system, whatever the
+length of the target. The last name of #cmd("path") is not followed: a name that
+exists, a file, a directory, a link, a link that leads nowhere, the root or a
+mount point, is not replaced.
+
+#cmd("target") and #cmd("path") together have at most 254 characters, because
+they travel in one request of 256 bytes, each with its null character. The
+target of a link that this call has made has therefore at most 253.
+
+*Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_EXIST"),
+#cmd("UFSD_RC_NOFILE") (the directory of the path does not exist),
+#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NAMETOOLONG"), #cmd("UFSD_RC_LOOP"),
+#cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"),
+#cmd("UFSD_RC_NOSPACE"), #cmd("UFSD_RC_IO") and #cmd("UFSD_RC_INVALID") (a NULL or
+empty target or path, or 255 characters or more together; the library refuses
+these before it sends a request). A path that fails (28, 36, 64, 76) and a name
+that exists (32) are reported before 68 and 72. The code is stored for
+#cmd("ufs_last_rc"). A server of an earlier release answers
+#cmd("UFSD_RC_NOTIMPL").
+
+=== ufs_readlink <ref-lib-readlink>
+
+#idx("ufs_readlink")
+#screen(```
+int ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size);
+```)
+
+From release 1.7.0. Copies the target of the symbolic link #cmd("path") into
+#cmd("buf"), with its null character. The last name of the path is not
+followed. #cmd("size") is the size of #cmd("buf"). If it is less than the length
+of the target plus one, the call returns #cmd("UFSD_RC_NAMETOOLONG") and writes
+nothing, because a cut-off target is another path. A target of the longest
+possible length, 255 characters, needs 256 bytes.
+
+*Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
+#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_LOOP"), #cmd("UFSD_RC_NAMETOOLONG") (a
+name of the path longer than 59 characters, or a buffer that is too small),
+#cmd("UFSD_RC_IO") (a link that is damaged on the disk) and
+#cmd("UFSD_RC_INVALID"): the path is not a symbolic link (a file, a directory,
+the root or a mount point), or a NULL or empty path, a NULL #cmd("buf"), a
+#cmd("size") of 0, a path of 256 characters or more, or an answer that is not a
+target. The code is stored for #cmd("ufs_last_rc"). A path that is not a link
+gives 20, and UFSD counts 20 as an error in the counter #cmd("ERRORS") of
+#cmd("STATS") (@ref-cmd-stats). A server of an earlier release answers
+#cmd("UFSD_RC_NOTIMPL").
 
 == File Functions <ref-lib-file>
 
@@ -392,8 +566,9 @@ the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
 #cmd("ufs_set_create_perm") is not sent to UFSD.
 
 *Return value:* the handle, or NULL with the code in #cmd("ufs_last_rc"):
-#cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if the name is longer than
-59 characters, or a directory of the path is missing), #cmd("UFSD_RC_ROFS"),
+#cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if a directory of the path
+is missing\; a name longer than 59 characters gave this code up to release 1.6.0,
+and gives 64 from release 1.7.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
 #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block, or the
 directory holds 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
@@ -590,6 +765,50 @@ program. They send nothing to UFSD.
       returns 0 and does not check the password. Use #cmd("ufs_setuser").],
   )
 ]
+
+== Function Codes <ref-lib-codes>
+
+#idx("function codes")
+#idx("libufs", "function codes")
+Each request that #cmd("libufs") sends to UFSD carries a function code. The
+trace (#cmd("TRACE DUMP"), @ref-cmd-trace) shows it in the field #cmd("RC=") of
+the event 0001, and #cmd("UFSD151E") names a code that UFSD does not know. The
+table gives the code of each request and the functions that send it.
+
+#tab(caption: [The function codes of the requests])[
+  #table(columns: (0.8in, 1.1in, 1fr),
+    [Code], [Request], [Sent by],
+    [0010], [SESS_OPEN], [#cmd("ufsnew")],
+    [0011], [SESS_CLOSE], [#cmd("ufsfree")],
+    [0012], [SETUSER], [#cmd("ufs_setuser")],
+    [0020], [FOPEN], [#cmd("ufs_fopen")],
+    [0021], [FCLOSE], [#cmd("ufs_fclose")],
+    [0022], [FREAD], [#cmd("ufs_fread"), and #cmd("ufs_fgets") and
+      #cmd("ufs_fgetc") when they refill their buffer],
+    [0023], [FWRITE], [#cmd("ufs_fwrite"), and #cmd("ufs_fputs"),
+      #cmd("ufs_fputc"), #cmd("ufs_fsync") and #cmd("ufs_fclose") when they send
+      the collected text],
+    [0030], [MKDIR], [#cmd("ufs_mkdir")],
+    [0031], [CHGDIR], [#cmd("ufs_chgdir")],
+    [0032], [RMDIR], [#cmd("ufs_rmdir")],
+    [0033], [REMOVE], [#cmd("ufs_remove")],
+    [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 1.7.0)],
+    [0040], [DIROPEN], [#cmd("ufs_diropen")],
+    [0041], [DIRREAD], [#cmd("ufs_diropen"), once for each entry. #cmd("ufs_dirread")
+      sends nothing: the entries are in the memory of the program.],
+    [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
+    [0060], [STAT], [#cmd("ufs_stat")],
+    [0061], [READLINK], [#cmd("ufs_readlink") (from release 1.7.0)],
+    [0062], [LSTAT], [#cmd("ufs_lstat") (from release 1.7.0)],
+  )
+]
+
+The codes 0001 (a round trip without work), 0024 (seek), and 0050 (the working
+directory) are known to the header, but no function of #cmd("libufs") sends
+them. The codes 0065 and 0066 are reserved for later releases. UFSD answers a
+code that it has no handler for, in the range 0001 to 00FF, with
+#cmd("UFSD_RC_NOTIMPL"), and a code outside that range with
+#cmd("UFSD_RC_BADFUNC") and #cmd("UFSD151E").
 
 == Limits of the Library <ref-lib-limits>
 

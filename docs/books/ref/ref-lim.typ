@@ -38,14 +38,17 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Length of #cmd("DSN()")], [44], [Longer values are cut.],
     [Length of #cmd("PATH()")], [127], [Longer values are cut.],
     [Length of #cmd("OWNER()")], [8], [Longer values are cut.],
-    [Length of a file name], [59], [A longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file.],
+    [Length of a file name], [59], [A longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file. From release 1.7.0 the code is 64 (NAMETOOLONG), for a name anywhere in a path.],
+    [Symbolic links in one path], [8], [From release 1.7.0. The links are counted over the whole path, those in the directory part, the one in the last name and those that a target crosses. The ninth gives the return code 76 (LOOP). A path that grows to 512 characters or more while its links are replaced gives 64 (NAMETOOLONG) (@ref-lib-links).],
+    [Length of the target of a symbolic link], [253], [From release 1.7.0, for a link that #cmd("ufs_symlink") makes: target and path have 254 characters together at most. #cmd("ufs_readlink") answers a target of up to 255 characters.],
     [Length of a path in a request], [255], [The client library sends a path of up
       to 255 characters whole and refuses a longer one before it sends any
       request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path of 256
       characters or more\; the first four also set #cmd("last_rc"). #cmd("ufs_diropen")
-      returns NULL. #cmd("ufs_fopen") takes 251 characters and returns NULL for a
-      longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
+      returns NULL. From release 1.7.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
+      and #cmd("ufs_readlink") like #cmd("ufs_remove"). #cmd("ufs_fopen") takes 251
+      characters and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
       in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
       #cmd("ufs_remove") and sent it with its 256th character in place of the
       terminating null\; UFSD 1.5.1 and later refuse it. Keep paths well below 250
@@ -225,8 +228,8 @@ in the boot block.
 #tab(caption: [The inode, 128 bytes])[
   #table(columns: (0.8in, 0.8in, 1fr),
     [Offset], [Length], [Content],
-    [000], [2], [The mode: the type (directory or regular file) and the
-      permission bits.],
+    [000], [2], [The mode: the type (directory, regular file or, from release
+      1.7.0, symbolic link) and the permission bits.],
     [002], [2], [The number of links.],
     [004], [4], [The size of the file in bytes.],
     [008], [8], [The time of the creation.],
@@ -244,6 +247,20 @@ The mode, the owner and the group are information only. UFSD makes no check
 of them for any access. Whether a client may write is decided by the mode of
 the mount (read only or read/write) and by the #cmd("OWNER()") of the mount
 (@ref-cfg-access).
+
+#idx("symbolic link", "disk format")
+The type is the upper four bits of the mode: hex 4000 for a directory, hex 8000
+for a regular file and, from release 1.7.0, hex A000 for a symbolic link. The
+inode of a symbolic link has the mode hex A1FF (type A000 and the permissions
+0777), one link, and in the size the length of the target in bytes. The first
+block number holds the target: one block, whose first bytes are the target
+without a terminating zero, as the client gave it. A link of 253 characters or
+fewer takes one block of any block size from 512. UFSD reads a link whose size
+is more than 255 or more than a block, whose block number is 0 or whose target
+holds a zero byte as a damaged link and gives the return code 52 (IO). A link
+of the size 0 gives 28 (NOFILE). The format of the disk does not change: UFSD
+of an earlier release treats such an inode as a file of that size and does not
+follow it.
 
 === The Directory Entry
 
@@ -272,7 +289,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [24], [0018], [NOTIMPL], [The function is not implemented.],
     [28], [001C], [NOFILE], [The file or the path does not exist.],
     [32], [0020], [EXIST], [The file or the directory exists already.],
-    [36], [0024], [NOTDIR], [A part of the path is not a directory.],
+    [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 1.7.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
     [44], [002C], [NOSPACE], [No free block, or the file reached its largest size
       (@ref-lim-file).],
@@ -280,10 +297,12 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [52], [0034], [IO], [An input/output error.],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
-    [64], [0040], [NAMETOOLONG], [A component of a mount point path is longer than 59 characters. Only UFSD itself gives this code, when it creates the mount points at the start. A client never gets it.],
+    [64], [0040], [NAMETOOLONG], [A name in a path is longer than 59 characters. From release 1.7.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Up to release 1.6.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
     [68], [0044], [ROFS], [The file system is mounted read only.],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
       of the mount (@ref-cfg-access).],
+    [76], [004C], [LOOP], [From release 1.7.0: a path crosses more than 8 symbolic
+      links (@ref-lib-links).],
   )
 ]
 

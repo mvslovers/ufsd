@@ -1,0 +1,25 @@
+symlink short -> data.txt          rc=0
+symlink home  -> /tmp/symdemo  rc=0
+symlink dangling -> nowhere        rc=0
+symlink loop -> loop               rc=0
+symlink short again                rc=32
+entry   drwxr-xr-x             128 .
+entry   drwxr-xr-x IBMUSER     128 ..
+entry   lrwxrwxrwx               7 dangling
+entry   -rw-r--r--              21 data.txt
+entry   lrwxrwxrwx              12 home
+entry   lrwxrwxrwx               4 loop
+entry   lrwxrwxrwx               8 short
+readlink short                     rc=0 target="data.txt"
+readlink home, 8 bytes             rc=64
+readlink data.txt                  rc=20
+stat    -rw-r--r--              21 data.txt
+lstat   lrwxrwxrwx               8 short
+open    /tmp/symdemo/short: Hello through a link
+open    /tmp/symdemo/home/home/home/data.txt: Hello through a link
+stat    dangling                   rc=28
+lstat   dangling                   rc=0
+stat    loop                       rc=76
+remove  short                      rc=0
+stat    data.txt                   rc=0
+rmdir   /tmp/symdemo               rc=0

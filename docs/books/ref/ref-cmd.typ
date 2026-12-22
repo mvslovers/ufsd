@@ -227,7 +227,8 @@ of the session. All four are in hexadecimal.
 #tab(caption: [The events of the trace])[
   #table(columns: (0.7in, 1.6in, 1fr),
     [F], [Event], [What RC holds],
-    [0001], [A request arrived.], [The function code of the request.],
+    [0001], [A request arrived.], [The function code of the request
+      (@ref-lib-codes).],
     [0002], [The request is complete.], [The return code of the request
       (@ref-lim-rc).],
     [0010], [A session was opened.], [0.],
