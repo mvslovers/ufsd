@@ -186,6 +186,15 @@ sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c",
            "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsfmtg.c"]
 
+# TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
+# real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
+# only the block device and wtof() are stand-ins. Host-only (mvs = false): needs
+# the stand-in headers and its own stubs.
+[test.TSTUFSMK]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsmk.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
+
 # TSTUFSRC — the same guard on real control blocks (CVT/ASVT/PSA), which
 # only the target has. Reads storage; registers nothing.
 [test.TSTUFSRC]

@@ -1,4 +1,4 @@
-/* TSTUFSBA.C - no block is handed out twice (#169)
+/* TSTUFSBA.C - no block is handed out twice (#169, #171)
 **
 ** Host-only.  A client writes files through libufs; the request goes to the
 ** real file layer (src/ufsd#fil.c), directory layer (src/ufsd#dir.c), inode
@@ -713,12 +713,225 @@ test_full_volume(void)
     free(data);
 }
 
+/* ============================================================
+** A chain block handed out by the scan (#171)
+** ============================================================ */
+
+/* The scan fills the cache with the lowest free blocks of the volume, in
+** ascending order, so the entry popped last is the lowest free block.  On
+** a volume that carries the V7 chain, that block can be a chain block that
+** is still intact on the disk, and the blocks it lists are the ones the
+** scan handed out before it, or blocks that files took long ago.  When the
+** cache empties on it, the allocator reads it as a chain and the blocks it
+** lists are handed out a second time.
+**
+** The property is the same as above: after the writes no block is
+** referenced twice and no block in the cache is in use.  Two ways into the
+** scan on a chained volume: REBUILD (the operator path, which the 1.5.2
+** release advised after the upgrade), and a cache that ran dry (the state
+** an earlier release could leave in the superblock). */
+
+static void
+scenario_after_scan(const char *label, int rebuild)
+{
+    RUN      r = { "", 4096, 1400, 1, 200, KB32, 4096, 0 };
+    UFS     *ufs = start(r.blksize, r.nblk, r.chain);
+    AUDIT    a;
+    char     msg[160];
+    unsigned errors = 0;
+    unsigned bad;
+
+    r.label = label;
+    snprintf(msg, sizeof msg, "%s: session and /w", label);
+    CHECK(ufs != NULL, msg);
+    if (ufs == NULL) return;
+
+    if (rebuild) {
+        snprintf(msg, sizeof msg, "%s: REBUILD ran", label);
+        CHECK_EQ(ufsd_sb_rebuild_free(&g_disk), UFSD_RC_OK, msg);
+    } else {
+        g_disk.sb.nfreeblock = 0;           /* the next alloc scans */
+    }
+
+    bad = run_files(ufs, &r, &a, &errors);
+    printf("  %s: %u scans, %u wrong blocks, %u shared, %u cached+used, "
+           "%u cached twice, %u errors\n",
+           label, g_scans, bad, a.shared, a.cache_used, a.cache_twice,
+           errors);
+
+    snprintf(msg, sizeof msg, "%s: no request failed", label);
+    CHECK_EQ(errors, 0, msg);
+    snprintf(msg, sizeof msg, "%s: every block reads back as written", label);
+    CHECK_EQ(bad, 0, msg);
+    snprintf(msg, sizeof msg, "%s: no block referenced twice", label);
+    CHECK_EQ(a.shared, 0, msg);
+    snprintf(msg, sizeof msg, "%s: no free-cache block is in use", label);
+    CHECK_EQ(a.cache_used, 0, msg);
+    snprintf(msg, sizeof msg, "%s: no block in the free cache twice", label);
+    CHECK_EQ(a.cache_twice, 0, msg);
+    ufsfree(&ufs);
+}
+
+/* REBUILD on a volume in use: the chain is consumed part of the way, so the
+** next chain block is intact and lists blocks that are still free -- the
+** lowest free blocks, which is exactly what the scan puts into the cache.
+** Then files are removed (the cache overflows) and more are written. */
+static void
+test_rebuild_on_used_volume(void)
+{
+    static const char *label = "4K blocks, chain, REBUILD after 20 files";
+    RUN            r = { "", 4096, 1400, 1, 60, KB32, 4096, 0 };
+    UFS           *ufs = start(r.blksize, r.nblk, r.chain);
+    unsigned char *buf;
+    unsigned char *want;
+    unsigned       errors = 0;
+    unsigned       bad = 0;
+    int            i;
+    char           path[32];
+    AUDIT          a;
+
+    r.label = label;
+    CHECK(ufs != NULL, "REBUILD after 20 files: session and /w");
+    if (ufs == NULL) return;
+    buf  = (unsigned char *)malloc(r.fbytes);
+    want = (unsigned char *)malloc(r.fbytes);
+    CHECK(buf != NULL && want != NULL, "REBUILD after 20 files: buffers");
+    if (buf == NULL || want == NULL) {
+        free(buf);
+        free(want);
+        ufsfree(&ufs);
+        return;
+    }
+
+    for (i = 0; i < 20; i++) write_file(ufs, &r, i, want, &errors);
+    CHECK_EQ(ufsd_sb_rebuild_free(&g_disk), UFSD_RC_OK,
+             "REBUILD after 20 files: REBUILD ran");
+    for (i = 0; i < 10; i++) {
+        snprintf(path, sizeof path, "/w/t%d", i);
+        if (ufs_remove(ufs, path) != UFSD_RC_OK) errors++;
+    }
+    for (i = 20; i < r.nfiles; i++) write_file(ufs, &r, i, want, &errors);
+
+    audit(&a);
+    for (i = 10; i < r.nfiles; i++)
+        bad += verify_file(ufs, &r, i, buf, want, &errors);
+    printf("  %s: %u scans, %u wrong blocks, %u shared, %u cached+used, "
+           "%u cached twice, %u errors\n",
+           label, g_scans, bad, a.shared, a.cache_used, a.cache_twice,
+           errors);
+
+    CHECK_EQ(errors, 0, "REBUILD after 20 files: no request failed");
+    CHECK_EQ(bad, 0, "REBUILD after 20 files: every block reads back as written");
+    CHECK_EQ(a.shared, 0, "REBUILD after 20 files: no block referenced twice");
+    CHECK_EQ(a.cache_used, 0, "REBUILD after 20 files: no free-cache block is in use");
+    CHECK_EQ(a.cache_twice, 0, "REBUILD after 20 files: no block in the free cache twice");
+    ufsfree(&ufs);
+    free(buf);
+    free(want);
+}
+
+static void
+test_stale_chain_after_scan(void)
+{
+    scenario_after_scan("4K blocks, chain, REBUILD on the fresh volume", 1);
+    scenario_after_scan("4K blocks, chain, cache ran dry", 0);
+    test_rebuild_on_used_volume();
+}
+
+/* A block freed into an empty cache is the entry popped last, and the
+** allocator reads it as a chain block.  Its content is whatever the file
+** held: here the first words of a removed file name blocks of another file,
+** as a file of small integers might.  The volume is full, so the only
+** blocks the new file may get are the eight the removed file gave back. */
+static void
+test_freed_block_as_chain(void)
+{
+    UFS           *ufs = start(512U, 400U, 0);
+    unsigned char *data;
+    unsigned char *got;
+    unsigned       w1 = 99;
+    unsigned       w2 = 99;
+    unsigned       w = 0;
+    unsigned       nfile = 0;
+    unsigned      *chain;
+    int            fd;
+    int            rc = UFSD_RC_OK;
+    int            rc1;
+    int            rc2;
+    UFSDLIST       st;
+    UFSD_DINODE    d0, d1;
+    UFSFILE       *fp;
+    AUDIT          a;
+    char           path[32];
+
+    CHECK(ufs != NULL, "freed block as chain: session and /w");
+    if (!ufs) return;
+    data = (unsigned char *)malloc(4096U);
+    got  = (unsigned char *)malloc(4096U);
+    fill(data, 4096U, 3, 1);
+
+    /* Fill the volume with files of eight blocks until a write runs out. */
+    while (rc == UFSD_RC_OK && nfile < 100U) {
+        snprintf(path, sizeof path, "/w/f%u", nfile++);
+        fd = srv_open(path);
+        rc = srv_write(fd, data, 4096U, &w);
+        srv_close(fd);
+    }
+    CHECK_EQ(rc, UFSD_RC_NOSPACE, "freed block as chain: the volume fills up");
+    CHECK_EQ(unreferenced_blocks(), 0, "freed block as chain: no block left");
+    CHECK(nfile > 2U, "freed block as chain: at least two whole files");
+
+    /* The first block of f0 names the first five blocks of f1. */
+    CHECK_EQ(ufs_stat(ufs, "/w/f0", &st), UFSD_RC_OK, "freed block as chain: stat f0");
+    CHECK_EQ(ufsd_ino_read(&g_disk, st.inode_number, &d0), UFSD_RC_OK,
+             "freed block as chain: inode of f0");
+    CHECK_EQ(ufs_stat(ufs, "/w/f1", &st), UFSD_RC_OK, "freed block as chain: stat f1");
+    CHECK_EQ(ufsd_ino_read(&g_disk, st.inode_number, &d1), UFSD_RC_OK,
+             "freed block as chain: inode of f1");
+    chain = (unsigned *)sector(d0.addr[0]);
+    chain[0] = 5;
+    for (unsigned i = 0; i < 5; i++) chain[i + 1] = d1.addr[i];
+
+    CHECK_EQ(ufs_remove(ufs, "/w/f0"), UFSD_RC_OK, "freed block as chain: f0 removed");
+
+    /* A new file of 16 blocks: 8 can be had, then the volume is full. */
+    fd  = srv_open("/w/g");
+    rc1 = srv_write(fd, data, 4096U, &w1);
+    rc2 = srv_write(fd, data, 4096U, &w2);
+    srv_close(fd);
+    printf("  freed block as chain: first call rc %d, %u bytes; second call "
+           "rc %d, %u bytes\n", rc1, w1, rc2, w2);
+    CHECK_EQ(rc1, UFSD_RC_OK, "freed block as chain: the eight freed blocks are written");
+    CHECK_EQ(w1, 4096U, "freed block as chain: all 4096 bytes of the first call");
+    CHECK_EQ(rc2, UFSD_RC_NOSPACE, "freed block as chain: the second call finds no space");
+    CHECK_EQ(w2, 0, "freed block as chain: and writes nothing");
+
+    audit(&a);
+    CHECK_EQ(a.shared, 0, "freed block as chain: no block referenced twice");
+    CHECK_EQ(a.cache_used, 0, "freed block as chain: no free-cache block is in use");
+
+    /* f1 still reads as written. */
+    fp = ufs_fopen(ufs, "/w/f1", "r");
+    CHECK(fp != NULL, "freed block as chain: f1 opens");
+    if (fp != NULL) {
+        w = ufs_fread(got, 1, 4096U, fp);
+        ufs_fclose(&fp);
+        CHECK_EQ(w, 4096U, "freed block as chain: f1 is still 4096 bytes");
+        CHECK_EQ(memcmp(got, data, 4096U), 0, "freed block as chain: f1 reads back as written");
+    }
+    ufsfree(&ufs);
+    free(data);
+    free(got);
+}
+
 int
 main(void)
 {
-    printf("TSTUFSBA: block allocation (#169)\n");
+    printf("TSTUFSBA: block allocation (#169, #171)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
+    test_stale_chain_after_scan();
+    test_freed_block_as_chain();
     return mbt_test_summary("TSTUFSBA");
 }
