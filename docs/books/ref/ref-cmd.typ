@@ -252,7 +252,7 @@ The table is meant for the support of the product, not for the operator.
 REBUILD scans the inodes of every read/write file system and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
 files use. It does not repair files that were stored wrongly before: files that
-already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.6.0 it guarantees this
+already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.5.3 it guarantees this
 about the list of free blocks: after the scan the list names only blocks that
 no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 "no chain block follows" and scans the inodes again when the list is used up

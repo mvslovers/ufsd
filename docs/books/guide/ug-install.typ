@@ -417,16 +417,16 @@ predecessor. #cmd("TUFS151") is 1.5.1, and #cmd("TUFS152"), the FMID of this
 release, deletes #cmd("TUFS151"). An older owner of #cmd("MOD(UFSD)") stays,
 and then SMP installs nothing.
 
-=== After the Upgrade to 1.6.0: the First Mount Scans <ug-install-rebuild-once>
+=== After the Upgrade to 1.5.3: the First Mount Scans <ug-install-rebuild-once>
 
 #idx("REBUILD")
 #idx("upgrade")
 #idx("UFSD158I")
-Nothing is left to do for the free lists after an upgrade to 1.6.0, whichever
+Nothing is left to do for the free lists after an upgrade to 1.5.3, whichever
 release you come from. A list of free blocks that an earlier release built by a
 scan can end on a block that still looks like a chain block from format time,
 and the first write that empties such a list then takes blocks that files are
-using. The list that release 1.6.0 builds ends with the end mark, which prevents
+using. The list that release 1.5.3 builds ends with the end mark, which prevents
 that (@ug-ops-rebuild). UFSD rebuilds a list without the mark by itself, once, at
 the first read/write mount of the file system, which is the start of UFSD for
 the file systems of the configuration member. You do not need to enter

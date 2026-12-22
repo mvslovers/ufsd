@@ -534,10 +534,10 @@ Each release has an FMID of its own and deletes only its predecessor's:
 `TUFS151` is 1.5.1, and `TUFS152` (this release) deletes `TUFS151`. An older
 owner of `MOD(UFSD)` is left in place, and then SMP installs nothing.
 
-**The first read/write mount after the upgrade to 1.6.0 scans the file system.**
+**The first read/write mount after the upgrade to 1.5.3 scans the file system.**
 A free list that an earlier release built by a scan can end on a block that still
 looks like a chain block from format time, and the first write that empties it then
-takes blocks that files are using. The list of 1.6.0 ends with an end mark, which
+takes blocks that files are using. The list of 1.5.3 ends with an end mark, which
 prevents that. UFSD rebuilds a list without the mark by itself, once, at the first
 read/write mount, so there is no `F UFSD,REBUILD` to enter. Each such file system
 shows the messages of the scan and then `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO

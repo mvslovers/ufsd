@@ -122,7 +122,7 @@ the free space from the second number.
 The first entry of the cache of free blocks can be a 0, the end mark of the
 list. It says that no chain block follows: when the entries above it are used
 up, UFSD scans the inodes for free blocks instead of reading a block as a chain.
-A scan of release 1.6.0 (#cmd("F UFSD,REBUILD"), or a write that finds the list
+A scan of release 1.5.3 (#cmd("F UFSD,REBUILD"), or a write that finds the list
 empty) writes the mark and then up to 50 blocks, and a block freed into an
 empty cache is put above a mark as well. So the number of entries counts the
 mark, and 51 entries are 50 blocks. #cmd("UFSFMT") does not write the mark. The
