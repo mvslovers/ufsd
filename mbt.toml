@@ -315,6 +315,19 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs its own ufsd_blk_read/write
 sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c"]
 
+# TSTUFSCG — the cylinder group cache and the indirect block buffer of format 2
+# (#254). Links the real src/ufsd#cgc.c over one RAM volume per mount whose
+# ufsd_blk_read/write count the records they move and can be made to fail;
+# checks the storage figures, attach/detach, the one group held, the least
+# recently used order, a dirty victim going to its owner, a failing owner
+# (also with one buffer), detach of one mount, the indirect buffer, and runs 64
+# mounts on 1, 8 and 64 buffers against a model. Host-only (mvs = false): the
+# stand-ins are the test's own.
+[test.TSTUFSCG]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs its own ufsd_blk_read/write
+sources = ["test/host/tstufscg.c", "src/ufsd#cgc.c"]
+
 # TSTUFSRQ — the request queue loses no request when a client pushes while the
 # server takes the last one (#159). Links src/ufsd#rq.c with a stand-in for the
 # CS (src/ufsd#rqc.c on the target) that runs a second "CPU" between a read and
