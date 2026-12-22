@@ -409,7 +409,9 @@ is an ordinary entry; nothing in the entry marks a link.
 An indirect block is a sector filled with UINT32 block addresses.
 Entries per indirect block: `blksize / sizeof(UINT32)` = `blksize / 4`.
 
-An address value of 0 means "not allocated" (sparse file / hole).
+An address value of 0 means "not allocated" (sparse file / hole). UFSD 1.7.0
+reads a hole as zeros up to `filesize` and `FTRUNCATE` to a longer size makes
+one (the new range takes no block); see also the implementation note below.
 
 Maximum file sizes by block size, with `n = blksize / 4` and
 `16 + n + n²` blocks, capped at 4,294,967,295 bytes (UFSD 1.7.0):

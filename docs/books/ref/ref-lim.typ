@@ -152,11 +152,40 @@ single indirect block that it lists, and every block listed in those as used.
 format does not change (@ref-lim-format), but UFSD 1.6 and earlier do not follow
 the double indirect block. They read a file only up to the end of the range of
 the single indirect block (4.06 MB at the block size 4096), as if it had a hole
-there, and a directory only through its 16 direct blocks. Their scan of the free
-blocks (#cmd("F UFSD,REBUILD"), and the write that finds the list empty) does
-not mark the blocks behind the double indirect block as used, so it can give them
-to other files. Do not mount a file system that holds such a file or directory
-with an earlier release. Remove the file or the directory first.]
+there (@ref-lim-hole), and a directory only through its 16 direct blocks. Their
+scan of the free blocks (#cmd("F UFSD,REBUILD"), and the write that finds the
+list empty) does not mark the blocks behind the double indirect block as used,
+so it can give them to other files. Do not mount a file system that holds such a
+file or directory with an earlier release. Remove the file or the directory
+first.]
+
+=== Holes in a File <ref-lim-hole>
+
+#idx("hole")
+#idx("sparse file")
+From release 1.7.0 a file can have holes. A hole is a range inside the size of the
+file for which the file holds no block: the entry for it, in the inode or in an
+indirect block, is 0 (@ref-lim-format). A hole reads as zeros and takes no
+block, so a file can be larger than the blocks it holds. #cmd("ufs_ftruncate")
+(@ref-lib-ftruncate) makes a hole when it sets a longer size, and so does a write
+at a position past the end of a file whose size was cut. A write into a hole takes
+a block for the part it touches, and #cmd("ufs_fread") reads zeros through a hole
+up to the size of the file. UFSD 1.6 and earlier ended the read at the first entry
+of 0.
+
+The blocks that a shorter size gives back are free at once. The field
+#cmd("bfree") of #cmd("ufs_statfs") (@ref-lib-statfs), which is the second number
+after #cmd("FREEBLK=") in #cmd("UFSD018I"), shows them. In a test of UFSD 1.7.0, a
+file of 100 MB was written on a file system of 4096-byte blocks. The file system
+had 26189 blocks free before and 563 after the write, so the file held 25626
+blocks, the data blocks and the indirect blocks. After the file was cut to 0 bytes
+and removed, the file system had 26189 blocks free again. A longer size takes no
+block.
+
+The disk format does not change (@ref-lim-format). A disk that UFSD 1.7.0 has
+written, with holes in files, can be mounted by UFSD 1.6 and earlier. There a hole
+inside a file ends the read: it stops at the first entry of 0, as at the end of
+the file, and the rest of the file is not seen.
 
 == Free Space <ref-lim-free>
 
@@ -298,7 +327,8 @@ in the boot block.
     [032], [2], [The code page, 0 for the default.],
     [034], [76], [Nineteen block numbers: sixteen direct blocks, the single
       indirect block and the double indirect block. The last one, for a triple
-      indirect block, is not used.],
+      indirect block, is not used. An entry of 0 inside the size of the file is a
+      hole (@ref-lim-hole).],
   )
 ]
 
@@ -456,7 +486,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
     [44], [002C], [NOSPACE], [No free block, or the file reached its largest size
       (@ref-lim-file). A write that would pass 4 GB − 1 is refused as a
-      whole.],
+      whole. From release 1.7.0, #cmd("ufs_ftruncate") gets it for a size that
+      needs more blocks than the largest file has.],
     [48], [0030], [NOINODES], [No free inode.],
     [52], [0034], [IO], [An input/output error. An indirect block of a file that
       cannot be read gives it as well (@ref-lim-file).],

@@ -6,6 +6,34 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
+## 1.7.0 (not yet released)
+
+### Added
+
+- **A new request, `FTRUNCATE` (`0x0025`), and the library function
+  `ufs_ftruncate(fp, length)`** (ufsd#214). It sets the size of a file that is
+  open for writing. A shorter size gives back the blocks past the new end, with
+  the indirect blocks that become empty, and zeros the rest of the block that
+  ends the file, so that the cut data does not come back when the file grows
+  again. A longer size sets the size and takes no block: the new range is a hole
+  that reads as zeros. The position of the handle does not move. The library
+  sends the text collected by `ufs_fputs` and `ufs_fputc` first, and drops the
+  bytes that `ufs_fgets` and `ufs_fgetc` have read ahead and not returned. The
+  return codes are in the _UFSD Reference_ (the entry `ufs_ftruncate`).
+
+### Changed
+
+- `FREAD` reads zeros through a hole, up to the size of the file. It used to end
+  the read at the first block-map entry of 0 inside the file.
+
+### Read this first
+
+- **The disk format does not change.** A disk that release 1.7.0 has written
+  with holes in files mounts on release 1.6.x. There a hole inside a file ends
+  the read, as the end of the file does: 1.6.x `FREAD` stops at the first
+  block-map entry of 0, and the rest of the file is not seen. (The books say
+  more about holes in the _UFSD Reference_, chapter "Limits and Disk Format".)
+
 ## 1.6.0 (not yet released)
 
 ### Read this first
