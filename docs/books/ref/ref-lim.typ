@@ -152,10 +152,10 @@ single indirect block that it lists, and every block listed in those as used.
 format does not change (@ref-lim-format), but UFSD 1.6 and earlier do not follow
 the double indirect block. They read a file only up to the end of the range of
 the single indirect block (4.06 MB at the block size 4096), as if it had a hole
-there (@ref-lim-hole), and a directory only through its 16 direct blocks. Their scan of the free
-blocks (#cmd("F UFSD,REBUILD"), and the write that finds the list empty) does
-not mark the blocks behind the double indirect block as used, so it can give them
-to other files. Do not mount a file system that holds such a file or directory
+there (@ref-lim-hole), and a directory only through its 16 direct blocks. Their
+scan of the free blocks (#cmd("F UFSD,REBUILD"), and the write that finds the
+list empty) does not mark the blocks behind the double indirect block as used,
+so it can give them to other files. Do not mount a file system that holds such a file or directory
 with an earlier release. Remove the file or the directory first.]
 
 === Holes in a File <ref-lim-hole>

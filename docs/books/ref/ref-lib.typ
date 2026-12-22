@@ -1049,9 +1049,10 @@ returns the code of that failure and does not send the request.
 UFSD reads what can fail before it changes anything: the request, the block that
 will end the file, and every indirect block that it will give back. A file
 whose block cannot be read stays as it was, with the code 52. A write error
-after UFSD has given back blocks is the exception: the call returns 52, the
-size stays as it was, the inode no longer names the blocks that are free, and
-what is gone reads as holes.
+after UFSD has given back blocks is the exception: the call returns 52 and the
+inode no longer names the blocks that are free. The new size may or may not have
+been written; read it with #cmd("ufs_stat"). Where the size was not set, what is
+gone reads as holes.
 
 === ufs_feof, ufs_ferror and ufs_clearerr <ref-lib-feof>
 
