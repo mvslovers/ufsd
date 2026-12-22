@@ -85,6 +85,7 @@ typedef struct ufsd_config     UFSD_CONFIG;
 #define UFSD_IFMT   0xF000U  /* file type mask  */
 #define UFSD_IFDIR  0x4000U  /* directory       */
 #define UFSD_IFREG  0x8000U  /* regular file    */
+#define UFSD_IFLNK  0xA000U  /* symbolic link: data is the target path */
 
 /* File open mode flags (AP-1e) */
 #define UFSD_OPEN_READ   0x01U  /* open for reading                           */
@@ -389,11 +390,18 @@ struct ufsd_anchor {
 #define UFSREQ_CHGDIR       0x0031U  /* AP-1e: change directory      */
 #define UFSREQ_RMDIR        0x0032U  /* AP-1e: remove directory      */
 #define UFSREQ_REMOVE       0x0033U  /* AP-1e: remove file           */
+#define UFSREQ_SYMLINK      0x0036U  /* create a symbolic link       */
 #define UFSREQ_DIROPEN      0x0040U  /* AP-1f: open directory            */
 #define UFSREQ_DIRREAD      0x0041U  /* AP-1f: read directory entry      */
 #define UFSREQ_DIRCLOSE     0x0042U  /* AP-1f: close directory handle    */
 #define UFSREQ_GETCWD       0x0050U  /* AP-1f: get current work dir  */
 #define UFSREQ_STAT         0x0060U  /* stat file/dir metadata       */
+#define UFSREQ_READLINK     0x0061U  /* read the target of a symlink */
+#define UFSREQ_LSTAT        0x0062U  /* stat, final symlink not followed */
+/* Reserved for the permission step: no handler yet, a request with one of
+** these codes is answered UFSD_RC_NOTIMPL. */
+#define UFSREQ_CHMOD        0x0065U
+#define UFSREQ_CHOWN        0x0066U
 #define UFSREQ_MAX          0x00FFU
 
 /* Return codes (shared with libufs.h) */
@@ -776,5 +784,62 @@ void ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)             asm("UFSD@G
 int  ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                        UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@FDS");
+
+/* ufsd#fil.c -- helpers the symbolic link handlers (ufsd#sym.c) share with
+** the file handlers.  ufsd_req_string_ok: the NUL of the string at
+** req->data[off] lies inside the data_len bytes the request carries.
+** ufsd_check_write: UFSD_RC_OK, or why a write to disk is refused.
+** ufsd_stamp: ctime, mtime and atime of dino set to now.
+** ufsd_inode_release: clear the inode on disk, then give it back. */
+int  ufsd_req_string_ok(const UFSREQ *req, unsigned off)             asm("UFSD@RSO");
+int  ufsd_check_write(UFSD_DISK *disk, UFSD_SESSION *sess)           asm("UFSD@CKW");
+void ufsd_stamp(UFSD_DINODE *dino)                                   asm("UFSD@STP");
+int  ufsd_inode_release(UFSD_DISK *disk, unsigned ino)               asm("UFSD@IRL");
+
+/* ============================================================
+** ufsd#sym.c -- path resolution and symbolic links
+**
+** ufsd_resolve walks a path component by component and follows symbolic
+** links (inodes of type UFSD_IFLNK, whose data is the target string).
+** Links in the directory part of a path are always followed; the one in
+** the last component only without UFSD_RES_NOFOLLOW.  A relative target is
+** resolved against the directory that holds the link, an absolute one
+** against the root of the tree -- through the mount table, so it may leave
+** the filesystem the link is on.  After UFSD_MAX_LINKS links in one
+** resolution it gives UFSD_RC_LOOP.  Nothing is cached: every link costs
+** one block read.
+**
+** The result mirrors what a handler needs to act on the last component:
+**
+**   ino         inode of the last component on r->disk; 0 when it does not
+**               exist (the directory part does, else the rc is NOFILE)
+**   parent_ino  directory that holds, or would hold, the last component;
+**               0 for the root of a filesystem, which has none
+**   name        the last component, "" for a root
+**
+** Returns UFSD_RC_OK, UFSD_RC_NOFILE (a directory component does not
+** exist), UFSD_RC_NOTDIR (a directory component is not a directory),
+** UFSD_RC_LOOP, UFSD_RC_NAMETOOLONG (a component over UFSD_NAME_MAX, or
+** the path grown past UFSD_RESOLVE_MAX by a link target) or UFSD_RC_IO.
+** ============================================================ */
+#define UFSD_RES_NOFOLLOW   0x00000001U  /* do not follow the last component */
+#define UFSD_MAX_LINKS      8U           /* links per resolution             */
+#define UFSD_RESOLVE_MAX    512U         /* longest path while resolving     */
+
+typedef struct ufsd_resolved UFSD_RESOLVED;
+struct ufsd_resolved {
+    UFSD_DISK  *disk;                   /* filesystem of ino / parent_ino  */
+    int         didx;                   /* its index in stc->disks[]       */
+    unsigned    ino;                    /* last component, 0 = absent      */
+    unsigned    parent_ino;             /* directory holding it, 0 = root  */
+    char        name[UFSD_NAME_MAX + 1];/* last component, "" = root       */
+};
+
+int  ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
+                  unsigned flags, UFSD_RESOLVED *out)                asm("UFSD@RSV");
+int  ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
+                      char *resp_data, unsigned *resp_data_len)      asm("UFSD@SYL");
+int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
+                       char *resp_data, unsigned *resp_data_len)     asm("UFSD@RDL");
 
 #endif /* UFSD_H */

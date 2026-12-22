@@ -488,6 +488,28 @@ diropen_fail(UFS *ufs, UFSDDESC *ddesc, UFSDLIST *entries, unsigned fd)
     return NULL;
 }
 
+/* ============================================================
+** mode_attr
+**
+** "drwxrwxrwx" style attribute string from an inode mode.  The first
+** character is the type: d directory, l symbolic link, - anything else.
+** ============================================================ */
+static void
+mode_attr(unsigned short mode, char *attr)
+{
+    const char *perms = "rwxrwxrwx";
+    int         k;
+
+    switch (mode & 0xF000U) {
+    case 0x4000U: attr[0] = 'd'; break;
+    case 0xA000U: attr[0] = 'l'; break;
+    default:      attr[0] = '-'; break;
+    }
+    for (k = 0; k < 9; k++)
+        attr[1 + k] = (mode & (1 << (8 - k))) ? perms[k] : '-';
+    attr[10] = '\0';
+}
+
 /* Read one raw DIRREAD entry from the server, populate a UFSDLIST */
 static int
 dirread_one(UFSDDESC *ddesc, UFSDLIST *out)
@@ -515,14 +537,7 @@ dirread_one(UFSDDESC *ddesc, UFSDLIST *out)
     out->filesize     = *(unsigned *)(ufsssob.data + 4);
 
     mode = *(unsigned short *)(ufsssob.data + 8);
-    {
-        const char *perms = "rwxrwxrwx";
-        int k;
-        out->attr[0] = ((mode & 0xF000U) == 0x4000U) ? 'd' : '-';
-        for (k = 0; k < 9; k++)
-            out->attr[1 + k] = (mode & (1 << (8 - k))) ? perms[k] : '-';
-        out->attr[10] = '\0';
-    }
+    mode_attr(mode, out->attr);
 
     memcpy(out->name, ufsssob.data + 12, 59);
     out->name[59] = '\0';
@@ -659,8 +674,9 @@ ufs_dirclose(UFSDDESC **pddesc)
 ** Stat (metadata lookup without open)
 ** ============================================================ */
 
-int
-ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)
+/* STAT and LSTAT differ only in the function code. */
+static int
+stat_req(unsigned func, UFS *ufs, const char *path, UFSDLIST *out)
 {
     UFSSSOB        ufsssob;
     unsigned       pathlen;
@@ -674,7 +690,7 @@ ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)
 
     memset(&ufsssob, 0, sizeof(ufsssob));
     memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_STAT;
+    ufsssob.func     = func;
     ufsssob.token    = ufs->token;
     ufsssob.data_len = pathlen + 1U;
     memcpy(ufsssob.data, path, pathlen + 1U);
@@ -697,14 +713,7 @@ ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)
     out->filesize     = *(unsigned *)(ufsssob.data + 4);
 
     mode = *(unsigned short *)(ufsssob.data + 8);
-    {
-        const char *perms = "rwxrwxrwx";
-        int k;
-        out->attr[0] = ((mode & 0xF000U) == 0x4000U) ? 'd' : '-';
-        for (k = 0; k < 9; k++)
-            out->attr[1 + k] = (mode & (1 << (8 - k))) ? perms[k] : '-';
-        out->attr[10] = '\0';
-    }
+    mode_attr(mode, out->attr);
 
     out->nlink = *(unsigned short *)(ufsssob.data + 10);
 
@@ -718,6 +727,118 @@ ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)
     memcpy(out->group, ufsssob.data + 89, 9);
     out->group[8] = '\0';
 
+    ufs->last_rc = UFSD_RC_OK;
+    return UFSD_RC_OK;
+}
+
+int
+ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)
+{
+    return stat_req(UFSREQ_STAT, ufs, path, out);
+}
+
+/* ufs_stat() that does not follow a symbolic link in the last component:
+** it describes the link itself (attr[0] is 'l'). */
+int
+ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out)
+{
+    return stat_req(UFSREQ_LSTAT, ufs, path, out);
+}
+
+/* ============================================================
+** Symbolic links
+** ============================================================ */
+
+/* Create the symbolic link `path` whose content is `target`.  The target is
+** stored as given and is not looked at.  Target and path travel together in
+** the inline area, each with its NUL, so together they take 254 characters
+** at most; a longer pair is refused with UFSD_RC_INVALID before it is sent. */
+int
+ufs_symlink(UFS *ufs, const char *target, const char *path)
+{
+    UFSSSOB  ufsssob;
+    unsigned tlen;
+    unsigned plen;
+
+    if (!ufs) return -1;
+    if (!target || target[0] == '\0' || !path || path[0] == '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    tlen = strlen(target);
+    plen = strlen(path);
+    if (tlen + 1U + plen + 1U > (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func     = UFSREQ_SYMLINK;
+    ufsssob.token    = ufs->token;
+    ufsssob.data_len = tlen + 1U + plen + 1U;
+    memcpy(ufsssob.data, target, tlen + 1U);
+    memcpy(ufsssob.data + tlen + 1U, path, plen + 1U);
+
+    if (libufs_issue(&ufsssob) != SSRTOK) {
+        ufs->last_rc = -1;
+        return -1;
+    }
+    ufs->last_rc = ufsssob.rc;
+    return ufsssob.rc;
+}
+
+/* Copy the target of the symbolic link `path` into buf (NUL-terminated).
+** A buffer too small for the target and its NUL is refused with
+** UFSD_RC_NAMETOOLONG and written to not at all: a cut-off target is a
+** different path.  A path that is not a symbolic link gives UFSD_RC_INVALID. */
+int
+ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size)
+{
+    UFSSSOB  ufsssob;
+    unsigned pathlen;
+
+    if (!ufs) return -1;
+    if (!path || path[0] == '\0' || !buf || size == 0U) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    pathlen = strlen(path);
+    if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func     = UFSREQ_READLINK;
+    ufsssob.token    = ufs->token;
+    ufsssob.data_len = pathlen + 1U;
+    memcpy(ufsssob.data, path, pathlen + 1U);
+
+    if (libufs_issue(&ufsssob) != SSRTOK) {
+        ufs->last_rc = -1;
+        return -1;
+    }
+    if (ufsssob.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufsssob.rc;
+        return ufsssob.rc;
+    }
+
+    /* The answer is the target and its NUL; anything else is not ours. */
+    if (ufsssob.data_len < 2U || ufsssob.data_len > (unsigned)UFSREQ_MAX_INLINE
+        || ufsssob.data[ufsssob.data_len - 1U] != '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    if (ufsssob.data_len > size) {
+        ufs->last_rc = UFSD_RC_NAMETOOLONG;
+        return UFSD_RC_NAMETOOLONG;
+    }
+
+    memcpy(buf, ufsssob.data, ufsssob.data_len);
     ufs->last_rc = UFSD_RC_OK;
     return UFSD_RC_OK;
 }
