@@ -9,7 +9,7 @@
 **        UFSREQ_DIROPEN/DIRREAD/DIRCLOSE handlers.
 **
 ** AP-1e Simplifications (all intentional for Phase 1 PoC):
-**   - Direct blocks only (addr[0..15]); indirect blocks deferred
+**   - Block map: direct, single and double indirect (ufsd#bmp.c)
 **   - No permission/ACEE checks
 **   - Timestamps: mtime64() wallclock (AP-1g)
 **   - Superblock freeblock cache refill deferred
@@ -58,12 +58,14 @@ static int
 dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
 {
     UFSD_DINODE  dino;
+    UFSD_BMWALK  w;
     UFSD_DIRENT *de;
     char        *buf;
     unsigned     i;
     unsigned     j;
     unsigned     nde;
     unsigned     n_blocks;
+    unsigned     phys;
     int          empty;
 
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
@@ -75,11 +77,19 @@ dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
     buf = (char *)malloc(disk->blksize);
     if (!buf) return 0;
 
+    ufsd_bmap_init(&w, disk, &dino);
     empty = 1;
 
-    for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks && empty; i++) {
-        if (dino.addr[i] == 0) continue;
-        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) continue;
+    for (i = 0; i < n_blocks && empty; i++) {
+        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK) {
+            empty = 0;
+            break;
+        }
+        if (phys == 0) continue;
+        if (ufsd_blk_read(disk, phys, buf) != UFSD_RC_OK) {
+            empty = 0;
+            break;
+        }
         de = (UFSD_DIRENT *)buf;
         for (j = 0; j < nde; j++, de++) {
             if (de->ino == 0) continue;
@@ -90,191 +100,9 @@ dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
         }
     }
 
+    ufsd_bmap_end(&w);
     free(buf);
     return empty;
-}
-
-/* ============================================================
-** Indirect block helpers
-**
-** addr[0..15]  = direct block addresses
-** addr[16]     = single indirect (block of UINT32 addresses)
-** addr[17..18] = double/triple indirect (not implemented)
-**
-** With 4K blocks: 1024 entries per indirect block.
-** Max file size with single indirect: 16*4K + 1024*4K = 4.06 MB.
-** ============================================================ */
-
-
-/* Resolve logical block index to physical block number.
-** Returns physical block number, or 0 if not allocated. */
-static unsigned
-blk_resolve(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned blk_idx)
-{
-    unsigned *ind;
-    char     *ibuf;
-    unsigned  phys;
-    unsigned  ind_off;
-
-    if (blk_idx < UFSD_NADDR_DIRECT)
-        return dino->addr[blk_idx];
-
-    /* Single indirect */
-    if (blk_idx < UFSD_NADDR_DIRECT + (unsigned)disk->blksize / 4U) {
-        if (dino->addr[UFSD_NADDR_SINDIRECT] == 0) return 0;
-
-        ibuf = (char *)malloc(disk->blksize);
-        if (!ibuf) return 0;
-        if (ufsd_blk_read(disk, dino->addr[UFSD_NADDR_SINDIRECT], ibuf)
-            != UFSD_RC_OK) {
-            free(ibuf);
-            return 0;
-        }
-        ind     = (unsigned *)ibuf;
-        ind_off = blk_idx - UFSD_NADDR_DIRECT;
-        phys    = ind[ind_off];
-        free(ibuf);
-        return phys;
-    }
-
-    return 0;  /* double/triple indirect not implemented */
-}
-
-/* Allocate a data block for logical index blk_idx.
-** Handles indirect block allocation if needed.
-** On success, stores the physical block number in *out_sector,
-** sets *sb_dirty = 1, and returns UFSD_RC_OK.
-** The caller must zero the data block if it is new.
-**
-** The blocks assigned here live in *dino, which the caller writes only when
-** its loop ends, so *dino is handed to the allocator: its free block scan
-** must not give them out again.  A new indirect block is zeroed on disk
-** before the first block it points to is allocated, because the scan reads
-** the entries of an indirect block from disk. */
-static int
-blk_alloc_at(UFSD_DISK *disk, UFSD_DINODE *dino,
-             unsigned blk_idx, unsigned *out_sector, int *sb_dirty)
-{
-    unsigned  ind_blk;
-    unsigned  new_blk;
-    unsigned  ind_off;
-    unsigned *ind;
-    char     *ibuf;
-    int       rc;
-
-    if (blk_idx < UFSD_NADDR_DIRECT) {
-        /* Direct block */
-        if (ufsd_sb_alloc_block_for(disk, dino, &new_blk) != UFSD_RC_OK)
-            return UFSD_RC_NOSPACE;
-        dino->addr[blk_idx] = new_blk;
-        *out_sector = new_blk;
-        *sb_dirty   = 1;
-        return UFSD_RC_OK;
-    }
-
-    /* Single indirect */
-    if (blk_idx >= UFSD_NADDR_DIRECT + (unsigned)disk->blksize / 4U)
-        return UFSD_RC_NOSPACE;  /* beyond single indirect range */
-
-    ind_off = blk_idx - UFSD_NADDR_DIRECT;
-
-    ibuf = (char *)malloc(disk->blksize);
-    if (!ibuf) return UFSD_RC_IO;
-
-    /* Allocate the indirect block itself if it does not exist yet */
-    if (dino->addr[UFSD_NADDR_SINDIRECT] == 0) {
-        if (ufsd_sb_alloc_block_for(disk, dino, &ind_blk) != UFSD_RC_OK) {
-            free(ibuf);
-            return UFSD_RC_NOSPACE;
-        }
-        memset(ibuf, 0, disk->blksize);
-        if (ufsd_blk_write(disk, ind_blk, ibuf) != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, ind_blk);
-            free(ibuf);
-            return UFSD_RC_IO;
-        }
-        dino->addr[UFSD_NADDR_SINDIRECT] = ind_blk;
-        *sb_dirty = 1;
-    } else {
-        if (ufsd_blk_read(disk, dino->addr[UFSD_NADDR_SINDIRECT], ibuf)
-            != UFSD_RC_OK) {
-            free(ibuf);
-            return UFSD_RC_IO;
-        }
-    }
-
-    /* Allocate the data block */
-    if (ufsd_sb_alloc_block_for(disk, dino, &new_blk) != UFSD_RC_OK) {
-        free(ibuf);
-        return UFSD_RC_NOSPACE;
-    }
-
-    ind = (unsigned *)ibuf;
-    ind[ind_off] = new_blk;
-
-    /* Write updated indirect block back */
-    rc = ufsd_blk_write(disk, dino->addr[UFSD_NADDR_SINDIRECT], ibuf);
-    free(ibuf);
-    if (rc != UFSD_RC_OK) return UFSD_RC_IO;
-
-    *out_sector = new_blk;
-    *sb_dirty   = 1;
-    return UFSD_RC_OK;
-}
-
-/* Free all data blocks of an inode, including indirect blocks.
-** Does NOT free the inode itself.
-**
-** Returns UFSD_RC_OK, or UFSD_RC_IO when the indirect block cannot be
-** read.  In that case addr[UFSD_NADDR_SINDIRECT] is deliberately left
-** intact and the indirect block itself is not freed: the data blocks
-** behind it stay reachable from the inode, so a MODIFY REBUILD scan
-** still counts them as used.  Freeing the indirect block and zeroing
-** the pointer is what would make them unreachable for good.
-**
-** Callers report the failure instead of continuing.  The direct blocks
-** freed before the failure are already in the superblock cache, and the
-** disk is left in a state MODIFY REBUILD reconciles. */
-static int
-blk_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
-{
-    unsigned  i;
-    unsigned  nind;
-    unsigned *ind;
-    char     *ibuf;
-
-    /* Free direct blocks */
-    for (i = 0; i < UFSD_NADDR_DIRECT; i++) {
-        if (dino->addr[i] != 0) {
-            ufsd_sb_free_block(disk, dino->addr[i]);
-            dino->addr[i] = 0;
-        }
-    }
-
-    /* Free single indirect block and its data blocks */
-    if (dino->addr[UFSD_NADDR_SINDIRECT] != 0) {
-        ibuf = (char *)malloc(disk->blksize);
-        if (!ibuf) return UFSD_RC_IO;
-
-        if (ufsd_blk_read(disk, dino->addr[UFSD_NADDR_SINDIRECT], ibuf)
-            != UFSD_RC_OK) {
-            free(ibuf);
-            return UFSD_RC_IO;
-        }
-
-        ind  = (unsigned *)ibuf;
-        nind = (unsigned)disk->blksize / 4U;
-        for (i = 0; i < nind; i++) {
-            if (ind[i] != 0)
-                ufsd_sb_free_block(disk, ind[i]);
-        }
-        free(ibuf);
-
-        ufsd_sb_free_block(disk, dino->addr[UFSD_NADDR_SINDIRECT]);
-        dino->addr[UFSD_NADDR_SINDIRECT] = 0;
-    }
-
-    return UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -379,7 +207,7 @@ ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)
 int
 ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)
 {
-    return blk_free_all(disk, dino);
+    return ufsd_bmap_free_all(disk, dino);
 }
 
 static int
@@ -553,7 +381,7 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     rc = ufsd_nam_dir_nlink(disk, parent_ino, -1);
     if (rc != UFSD_RC_OK) return rc;
 
-    rc = blk_free_all(disk, &dino);
+    rc = ufsd_bmap_free_all(disk, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
     rc = ufsd_inode_release(disk, dir_ino);
@@ -731,7 +559,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             if (wrc != UFSD_RC_OK) return wrc;
             /* Fail before the inode is stamped as empty: on error the
             ** file keeps both its blocks and its size. */
-            rc = blk_free_all(disk, &dino);
+            rc = ufsd_bmap_free_all(disk, &dino);
             if (rc != UFSD_RC_OK) return rc;
 
             dino.filesize = 0;
@@ -862,6 +690,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned     blk_off;
     unsigned     chunk;
     unsigned     bytes_read;
+    UFSD_BMWALK  w;
+    unsigned     bsz;       /* block size, read once: the block buffer is this long */
     int          rc;
 
     if (req->data_len < 8U) return UFSD_RC_INVALID;
@@ -884,7 +714,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    blk = (char *)malloc(disk->blksize);
+    bsz = (unsigned)disk->blksize;
+    blk = (char *)malloc(bsz);
     if (!blk) return UFSD_RC_IO;
 
     /*
@@ -911,14 +742,16 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     bytes_read = 0;
     rc         = UFSD_RC_OK;
+    ufsd_bmap_init(&w, disk, &dino);
 
     while (bytes_read < count && gfile->position < dino.filesize) {
         unsigned phys;
 
-        blk_idx = gfile->position / (unsigned)disk->blksize;
-        blk_off = gfile->position % (unsigned)disk->blksize;
+        blk_idx = gfile->position / bsz;
+        blk_off = gfile->position % bsz;
 
-        phys = blk_resolve(disk, &dino, blk_idx);
+        rc = ufsd_bmap_get(&w, blk_idx, &phys);
+        if (rc != UFSD_RC_OK) break;
         if (phys == 0) break;
 
         if (ufsd_blk_read(disk, phys, blk) != UFSD_RC_OK) {
@@ -926,7 +759,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             break;
         }
 
-        chunk = (unsigned)disk->blksize - blk_off;
+        chunk = bsz - blk_off;
         if (gfile->position + chunk > dino.filesize)
             chunk = dino.filesize - gfile->position;
         if (chunk > count - bytes_read)
@@ -937,6 +770,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         gfile->position += chunk;
     }
 
+    ufsd_bmap_end(&w);
     free(blk);
 
     *(unsigned *)resp_data = bytes_read;
@@ -981,6 +815,8 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned        blk_off;
     unsigned        chunk;
     unsigned        sector;
+    UFSD_BMWALK     w;
+    unsigned        bsz;    /* block size, read once: the block buffer is this long */
     int             rc;
     int             sb_dirty;
     int             wrc;
@@ -1029,26 +865,34 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
 
+    /* filesize is 32 bits: a write that would pass 4 GB - 1 is refused as
+    ** a whole, before it takes a block, rather than wrapping the position. */
+    if (count > 0xFFFFFFFFU - gfile->position) return UFSD_RC_NOSPACE;
+
     rc = ufsd_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    blk = (char *)malloc(disk->blksize);
+    bsz = (unsigned)disk->blksize;
+    blk = (char *)malloc(bsz);
     if (!blk) return UFSD_RC_IO;
 
     bytes_written = 0;
     rc            = UFSD_RC_OK;
     sb_dirty      = 0;
+    ufsd_bmap_init(&w, disk, &dino);
 
     while (bytes_written < count) {
-        blk_idx = gfile->position / (unsigned)disk->blksize;
-        blk_off = gfile->position % (unsigned)disk->blksize;
+        blk_idx = gfile->position / bsz;
+        blk_off = gfile->position % bsz;
 
-        sector = blk_resolve(disk, &dino, blk_idx);
+        rc = ufsd_bmap_get(&w, blk_idx, &sector);
+        if (rc != UFSD_RC_OK) break;
         if (sector == 0) {
-            /* Allocate new data block (direct or indirect) */
-            rc = blk_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
+            /* Allocate new data block (direct, single or double indirect) */
+            rc = ufsd_bmap_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
             if (rc != UFSD_RC_OK) break;
-            memset(blk, 0, disk->blksize);
+            ufsd_bmap_reset(&w);        /* an indirect block changed */
+            memset(blk, 0, bsz);
         } else {
             if (ufsd_blk_read(disk, sector, blk) != UFSD_RC_OK) {
                 rc = UFSD_RC_IO;
@@ -1056,7 +900,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             }
         }
 
-        chunk = (unsigned)disk->blksize - blk_off;
+        chunk = bsz - blk_off;
         if (chunk > count - bytes_written)
             chunk = count - bytes_written;
 
@@ -1071,6 +915,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         gfile->position += chunk;
     }
 
+    ufsd_bmap_end(&w);
     free(blk);
 
     /* Update inode filesize and mtime after successful write */
@@ -1210,8 +1055,10 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_GFILE  *gfile;
     UFSD_DINODE  dino;
     UFSD_DINODE  edino;
+    UFSD_BMWALK  w;
     UFSD_DIRENT *de;
     char        *blk;
+    unsigned     phys;
     int          fd;
     unsigned     gidx;
     unsigned     blk_size;
@@ -1247,14 +1094,20 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (!blk) return UFSD_RC_IO;
 
     found_ino = 0;
-    entry_pos = 0;
+    ufsd_bmap_init(&w, disk, &dino);
 
-    for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks && found_ino == 0; i++) {
-        if (dino.addr[i] == 0) {
+    /* The position counts entries, nde to a block: start at the block that
+    ** holds it, a large directory is not read from its first block on
+    ** every call. */
+    i         = gfile->position / nde;
+    entry_pos = i * nde;
+
+    for ( ; i < n_blocks && found_ino == 0; i++) {
+        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK || phys == 0) {
             entry_pos += nde;
             continue;
         }
-        if (ufsd_blk_read(disk, dino.addr[i], blk) != UFSD_RC_OK) {
+        if (ufsd_blk_read(disk, phys, blk) != UFSD_RC_OK) {
             entry_pos += nde;
             continue;
         }
@@ -1335,6 +1188,7 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         }
     }
 
+    ufsd_bmap_end(&w);
     free(blk);
 
     if (found_ino == 0) {
