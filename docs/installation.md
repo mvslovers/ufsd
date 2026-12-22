@@ -614,6 +614,31 @@ restart as the final word: it names the version and the commit the running
 module was built from. (`UFSD005I` reports the libc370 it was linked against,
 not the UFSD build -- it will not tell you whether the upgrade took.)
 
+### After the upgrade to 1.6.0: run REBUILD once
+
+Release 1.6.0 needs one more step, whichever release you come from. **Run
+`F UFSD,REBUILD` once after the upgrade, on every read/write file system, before
+anything writes to it.**
+
+A free list that an earlier release built by a scan (`F UFSD,REBUILD`, or a
+write that found the list empty) can end on a block that still looks like a
+chain block from format time. The first write that empties that list then takes
+blocks that files are using. The REBUILD of this release ends the list so that
+this cannot happen. The REBUILD of 1.5.2 did not, so a disk on which it was run
+must be scanned again with this release.
+
+After a REBUILD of this release the free list names only blocks that no file
+uses, and it stays that way while the list is used up. Files that already share
+a block, which releases before 1.5.2 could cause, stay damaged. `REBUILD` does
+not repair them; "Read this first" of 1.5.2 in `CHANGELOG.md` says what to do.
+
+Start UFSD after the upgrade (`/S UFSD`) and enter the command before your
+clients write. It scans every read/write file system and holds up all clients
+while it runs. On each file system the answer shows
+`UFSD070I FREE BLOCK SCAN: FOUND 50 BLOCKS (CACHE REFILLED TO 51)`: a scan of
+1.6.0 finds at most 50 blocks, because the first entry of the list is the end
+mark. A `FOUND 51 BLOCKS` would be the scan of an earlier release.
+
 ### Coming from 1.2.x
 
 1.2.0, 1.2.1 and 1.2.2 put their datasets in `UFSD.V1R2M0.*`, `UFSD.V1R2M1.*`
