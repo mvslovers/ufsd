@@ -127,7 +127,9 @@ empty) writes the mark and then up to 50 blocks, and a block freed into an
 empty cache is put above a mark as well. So the number of entries counts the
 mark, and 51 entries are 50 blocks. #cmd("UFSFMT") does not write the mark. The
 free blocks of a new disk are in chain blocks (@ref-lim-format) that UFSD reads
-as chain blocks. A cache that a scan of an earlier release built has no mark.
+as chain blocks. A cache that a scan of an earlier release built has no mark, and UFSD rebuilds it
+at the first read/write mount of the file system: the mount scans as REBUILD does and
+writes the mark (#cmd("UFSD158I")). So the first read/write mount of a new disk scans, too. A read-only mount does not scan and does not write.
 
 #note[*Removed inodes* (ufsd\#130): UFSD 1.5.1 clears the inode of a removed
 file or directory on the disk, so the cache refill and #cmd("F UFSD,REBUILD")

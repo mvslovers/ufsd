@@ -534,6 +534,22 @@ Each release has an FMID of its own and deletes only its predecessor's:
 `TUFS151` is 1.5.1, and `TUFS152` (this release) deletes `TUFS151`. An older
 owner of `MOD(UFSD)` is left in place, and then SMP installs nothing.
 
+**The first read/write mount after the upgrade to 1.6.0 scans the file system.**
+A free list that an earlier release built by a scan can end on a block that still
+looks like a chain block from format time, and the first write that empties it then
+takes blocks that files are using. The list of 1.6.0 ends with an end mark, which
+prevents that. UFSD rebuilds a list without the mark by itself, once, at the first
+read/write mount, so there is no `F UFSD,REBUILD` to enter. Each such file system
+shows the messages of the scan and then `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
+END MARK, REBUILT (FREEBLK=n)` at the start, and the next start is silent. The scan
+takes as long as a `REBUILD` of that file system, so the first start can take longer
+on a large disk. A read-only mount neither scans nor writes. If the scan fails,
+`UFSD159W` says so and the file system is mounted all the same. If the scan itself
+failed, nothing has been written. If only the write of the superblock failed, the list
+in memory is complete, but the disk may not carry the mark. Either way the next mount
+scans again: remove the cause and enter `F UFSD,REBUILD`. Files that already share a
+block stay damaged (see 1.5.2 in `CHANGELOG.md`).
+
 An upgrade from the immediately preceding release is **step 3 and step 5, and
 nothing else**. The dataset names do
 not change between releases, and the SYSMOD removes its predecessor on its own
