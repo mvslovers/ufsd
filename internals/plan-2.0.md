@@ -181,8 +181,10 @@ its boot area unused and its superblock at byte offset 8192. The magic number
 4096-byte BDAM records that is record 2, offset 1372; UFSD reads by byte
 offset, so the check does not depend on the block size of the data set. In the
 spike image (`internals/spike-ufs1/q2-tools/data/ufs1-be.img.gz`) the word at
-9564 is `00 01 19 54`, the bytes at 8192 are zero, and the pattern occurs
-nowhere else in the 2 MiB.
+9564 is `00 01 19 54` and the bytes at 8192 are zero. The pattern occurs
+once more, at byte 17756 (16384 + 1372): the backup superblock of cylinder
+group 0, at `fs_sblkno` 16 x 1024. That copy repeats the magic; detection
+reads only byte 9564.
 
 UFSD 2.0.0 checks for the format 1 boot block first, then for the UFS1 magic
 at byte 9564. The spike measured that UFSD 1.x refuses a UFS1 data set
