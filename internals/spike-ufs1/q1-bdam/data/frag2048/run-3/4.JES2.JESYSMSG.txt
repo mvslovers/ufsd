@@ -1,0 +1,38 @@
+IEF236I ALLOC. FOR BDAMRUN BENCH
+IEF237I 251  ALLOCATED TO STEPLIB
+IEF237I JES2 ALLOCATED TO SYSPRINT
+IEF237I JES2 ALLOCATED TO SYSTERM
+IEF237I JES2 ALLOCATED TO SYSUDUMP
+IEF237I 251  ALLOCATED TO DISKB
+IEF237I 180  ALLOCATED TO SYS00066
+IEF237I 251  ALLOCATED TO DISKA
+IEF237I JES2 ALLOCATED TO SYSIN
+IEF142I BDAMRUN BENCH - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   BDAMBNCH.DEV.LINKLIB                         KEPT          *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   JES2.JOB00061.SO0102                         SYSOUT
+IEF285I   JES2.JOB00061.SO0103                         SYSOUT
+IEF285I   JES2.JOB00061.SO0104                         SYSOUT
+IEF285I   IBMUSER.BDAM.DISKB                           KEPT          *--153,750
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   UCPUB000                                     KEPT          *--------0
+IEF285I   VOL SER NOS= PUB000.
+IEF285I   IBMUSER.BDAM.DISKA                           KEPT          *--318,750
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   JES2.JOB00061.SI0101                         SYSIN
+IEF373I STEP /BENCH   / START 26356.0456
+IEF374I STEP /BENCH   / STOP  26356.0501 CPU    3MIN 30.96SEC SRB    0MIN 26.58SEC VIRT   792K SYS   204K
+**** JOB NAME: BDAMRUN  JOBCARD READ 2026/356 04:56:12 370/148 VS2 R03.8 MVSC ******************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          1  USER CORE:        792K  START TIME:   04:56:12     CPU TIME:    00:03:57.54  ACTIVE TIME:  00:05:23.59 *
+*  STEP NAME:     BENCH     SYSTEM CORE:      204K  STOP TIME:    05:01:36     SRB TIME:    00:00:26.58  ALLOC TIME:   04:56:12    *
+*  PROGRAM NAME:  BDAMBNCH  REGION SIZE:     2048K  ELAPSED TIME: 00:05:23.65  TCB TIME:    00:03:30.96  PROGRAM LOAD: 04:56:12    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                            2,524,097      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  251/D3350    153750  180/D3380         0  251/D3350    318750                                             *
+************************************************************************************************************************************
+IEF375I  JOB /BDAMRUN / START 26356.0456
+IEF376I  JOB /BDAMRUN / STOP  26356.0501 CPU    3MIN 30.96SEC SRB    0MIN 26.58SEC

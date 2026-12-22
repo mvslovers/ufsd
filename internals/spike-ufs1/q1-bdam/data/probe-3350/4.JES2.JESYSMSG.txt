@@ -1,0 +1,166 @@
+IEF236I ALLOC. FOR BDAMPRB DEL
+IEF237I 251  ALLOCATED TO P1
+IEF237I 251  ALLOCATED TO P2
+IEF237I 251  ALLOCATED TO P3
+IEF237I 251  ALLOCATED TO P4
+IEF237I 251  ALLOCATED TO P5
+IEF142I BDAMPRB DEL - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   IBMUSER.BDAM.P512                            DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF283I   IBMUSER.BDAM.P1024                           NOT DELETED 8
+IEF283I   VOL SER NOS= WORK00 1.
+IEF285I   IBMUSER.BDAM.P2048                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF283I   IBMUSER.BDAM.P4096                           NOT DELETED 8
+IEF283I   VOL SER NOS= WORK00 1.
+IEF285I   IBMUSER.BDAM.P8192                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF373I STEP /DEL     / START 26356.0441
+IEF374I STEP /DEL     / STOP  26356.0441 CPU    0MIN 00.01SEC SRB    0MIN 00.00SEC VIRT     4K SYS   188K
+**** JOB NAME: BDAMPRB  JOBCARD READ 2026/356 04:41:29 370/148 VS2 R03.8 MVSC ******************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          1  USER CORE:          4K  START TIME:   04:41:29     CPU TIME:    00:00:00.01  ACTIVE TIME:  00:00:00.00 *
+*  STEP NAME:     DEL       SYSTEM CORE:      188K  STOP TIME:    04:41:29     SRB TIME:    00:00:00.00  ALLOC TIME:   04:41:29    *
+*  PROGRAM NAME:  IEFBR14   REGION SIZE:      512K  ELAPSED TIME: 00:00:00.02  TCB TIME:    00:00:00.01  PROGRAM LOAD: 04:41:29    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                    2      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  251/D3350         0  251/D3350         0  251/D3350         0  251/D3350         0                        *
+************************************************************************************************************************************
+IEF236I ALLOC. FOR BDAMPRB ALLOC
+IEF237I 251  ALLOCATED TO P512
+IEF237I 180  ALLOCATED TO SYS00043
+IEF237I 251  ALLOCATED TO P1024
+IEF237I 251  ALLOCATED TO P2048
+IEF237I 251  ALLOCATED TO P4096
+IEF237I 251  ALLOCATED TO P8192
+IEF142I BDAMPRB ALLOC - STEP WAS EXECUTED - COND CODE 0000
+IEF287I   IBMUSER.BDAM.P512                            NOT CATLGD  2 *--------0
+IEF287I   VOL SER NOS= WORK00.
+IEF285I   UCPUB000                                     KEPT          *--------0
+IEF285I   VOL SER NOS= PUB000.
+IEF285I   IBMUSER.BDAM.P1024                           CATALOGED     *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF287I   IBMUSER.BDAM.P2048                           NOT CATLGD  2 *--------0
+IEF287I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P4096                           CATALOGED     *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF287I   IBMUSER.BDAM.P8192                           NOT CATLGD  2 *--------0
+IEF287I   VOL SER NOS= WORK00.
+IEF373I STEP /ALLOC   / START 26356.0441
+IEF374I STEP /ALLOC   / STOP  26356.0441 CPU    0MIN 00.00SEC SRB    0MIN 00.00SEC VIRT     4K SYS   192K
+************************************************************************************************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          2  USER CORE:          4K  START TIME:   04:41:29     CPU TIME:    00:00:00.00  ACTIVE TIME:  00:00:00.00 *
+*  STEP NAME:     ALLOC     SYSTEM CORE:      192K  STOP TIME:    04:41:29     SRB TIME:    00:00:00.00  ALLOC TIME:   04:41:29    *
+*  PROGRAM NAME:  IEFBR14   REGION SIZE:      512K  ELAPSED TIME: 00:00:00.06  TCB TIME:    00:00:00.00  PROGRAM LOAD: 04:41:29    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                    1      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  180/D3380         0  251/D3350         0  251/D3350         0  251/D3350         0  251/D3350         0   *
+************************************************************************************************************************************
+IEF236I ALLOC. FOR BDAMPRB BENCH
+IEF237I 251  ALLOCATED TO STEPLIB
+IEF237I JES2 ALLOCATED TO SYSPRINT
+IEF237I JES2 ALLOCATED TO SYSTERM
+IEF237I JES2 ALLOCATED TO SYSUDUMP
+IEF237I 251  ALLOCATED TO P512
+IEF237I 180  ALLOCATED TO SYS00045
+IEF237I 251  ALLOCATED TO P1024
+IEF237I 251  ALLOCATED TO P2048
+IEF237I 251  ALLOCATED TO P4096
+IEF237I 251  ALLOCATED TO P8192
+IEF237I JES2 ALLOCATED TO SYSIN
+IEC031I D37-04,IFG0554T,BDAMPRB,BENCH,P512,251,WORK00,IBMUSER.BDAM.P512
+IEC031I D37-04,IFG0554T,BDAMPRB,BENCH,P1024,251,WORK00,
+IEC031I IBMUSER.BDAM.P1024
+IEC031I D37-04,IFG0554T,BDAMPRB,BENCH,P2048,251,WORK00,
+IEC031I IBMUSER.BDAM.P2048
+IEC031I D37-04,IFG0554T,BDAMPRB,BENCH,P4096,251,WORK00,
+IEC031I IBMUSER.BDAM.P4096
+IEC031I D37-04,IFG0554T,BDAMPRB,BENCH,P8192,251,WORK00,
+IEC031I IBMUSER.BDAM.P8192
+IEF142I BDAMPRB BENCH - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   BDAMBNCH.DEV.LINKLIB                         KEPT          *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   JES2.JOB00055.SO0102                         SYSOUT
+IEF285I   JES2.JOB00055.SO0103                         SYSOUT
+IEF285I   JES2.JOB00055.SO0104                         SYSOUT
+IEF285I   IBMUSER.BDAM.P512                            KEPT          *------135
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   UCPUB000                                     KEPT          *--------0
+IEF285I   VOL SER NOS= PUB000.
+IEF285I   IBMUSER.BDAM.P1024                           KEPT          *-------75
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P2048                           KEPT          *-------40
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P4096                           KEPT          *-------20
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P8192                           KEPT          *-------10
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   JES2.JOB00055.SI0101                         SYSIN
+IEF373I STEP /BENCH   / START 26356.0441
+IEF374I STEP /BENCH   / STOP  26356.0441 CPU    0MIN 00.27SEC SRB    0MIN 00.03SEC VIRT   708K SYS   224K
+************************************************************************************************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          3  USER CORE:        708K  START TIME:   04:41:29     CPU TIME:    00:00:00.30  ACTIVE TIME:  00:00:00.49 *
+*  STEP NAME:     BENCH     SYSTEM CORE:      224K  STOP TIME:    04:41:30     SRB TIME:    00:00:00.03  ALLOC TIME:   04:41:29    *
+*  PROGRAM NAME:  BDAMBNCH  REGION SIZE:     2048K  ELAPSED TIME: 00:00:00.54  TCB TIME:    00:00:00.27  PROGRAM LOAD: 04:41:29    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                1,615      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  251/D3350       135  180/D3380         0  251/D3350        75  251/D3350        40  251/D3350        20   *
+*   251/D3350        10                                                                                                            *
+************************************************************************************************************************************
+IEF236I ALLOC. FOR BDAMPRB DEL2
+IEF237I 251  ALLOCATED TO P1
+IEF237I 180  ALLOCATED TO SYS00047
+IEF237I 251  ALLOCATED TO P2
+IEF237I 251  ALLOCATED TO P3
+IEF237I 251  ALLOCATED TO P4
+IEF237I 251  ALLOCATED TO P5
+IEF142I BDAMPRB DEL2 - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   IBMUSER.BDAM.P512                            UNCATALOGED   *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P512                            DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   UCPUB000                                     KEPT          *--------0
+IEF285I   VOL SER NOS= PUB000.
+IEF285I   IBMUSER.BDAM.P1024                           UNCATALOGED   *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P1024                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P2048                           UNCATALOGED   *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P2048                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P4096                           UNCATALOGED   *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P4096                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P8192                           UNCATALOGED   *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   IBMUSER.BDAM.P8192                           DELETED       *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF373I STEP /DEL2    / START 26356.0441
+IEF374I STEP /DEL2    / STOP  26356.0441 CPU    0MIN 00.01SEC SRB    0MIN 00.00SEC VIRT     4K SYS   192K
+************************************************************************************************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          4  USER CORE:          4K  START TIME:   04:41:30     CPU TIME:    00:00:00.01  ACTIVE TIME:  00:00:00.00 *
+*  STEP NAME:     DEL2      SYSTEM CORE:      192K  STOP TIME:    04:41:30     SRB TIME:    00:00:00.00  ALLOC TIME:   04:41:30    *
+*  PROGRAM NAME:  IEFBR14   REGION SIZE:      512K  ELAPSED TIME: 00:00:00.10  TCB TIME:    00:00:00.01  PROGRAM LOAD: 04:41:30    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                    3      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  180/D3380         0  251/D3350         0  251/D3350         0  251/D3350         0  251/D3350         0   *
+************************************************************************************************************************************
+IEF375I  JOB /BDAMPRB / START 26356.0441
+IEF376I  JOB /BDAMPRB / STOP  26356.0441 CPU    0MIN 00.29SEC SRB    0MIN 00.03SEC
