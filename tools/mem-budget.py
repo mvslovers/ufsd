@@ -1,0 +1,855 @@
+#!/usr/bin/env python3
+"""Measure UFSD's storage and check it against the budget in internals/plan-2.0.md.
+
+What it measures (everything on the host, no MVS needed)
+--------------------------------------------------------
+Code       Length of every load module, from `ld370 --map`: UFSD, UFSDSSIR
+           (loaded into CSA), UFSDCLNP, UFSFMT, and the client library
+           (client/libufs.o, linked into every consumer).  Split into UFSD's
+           own objects and what autocall pulls from libc370.
+Control    sizeof() of every control block, as cc370 lays it out: a probe
+blocks     file is compiled with `cc370 -S` and the DC constants are read from
+           the assembler text.  The host compiler is not used for sizes.
+Heap       libc370's malloc() is one GETMAIN of (size + 8) rounded up to a
+           multiple of 64 (src/mvs/storage/@@getm.asm, libc370 2.24.1; the
+           same rounding is in getmain()).  heap() below applies it, so a
+           4,096-byte block is asked for as 4,160.  MVS then hands out whole
+           4 KB pages for such a request: measured on MVS 3.8j (see
+           --mvs-probe), consecutive malloc(4096) blocks lie 8,192 bytes
+           apart, malloc(4088) 4,096.  vsize() is that address-space cost.
+Frames     Stack frame of every function (`PDPPRLG ... FRAME=n` in the
+           `cc370 -S` output) and every writable or large data area
+           (`DS XLn`), per object.
+Sites      Every malloc/calloc/realloc/getmain in src/ and client/, with the
+           size expression, so a new buffer shows up in a diff of this output.
+Peaks      With --peaks: the server's heap high-water mark per request, from a
+           host build of the real file layer over a RAM volume, with every
+           allocation of the server sources counted as heap() would.
+
+The budget (LIMITS) is the table in "Memory budget" of internals/plan-2.0.md.
+`--check` exits 1 when a measured value is over its limit; a step B or step C
+PR quotes this output.
+
+Usage: tools/mem-budget.py [--check] [--json] [--peaks]
+       tools/mem-budget.py --mvs-probe > tstmbgm.c   print the MVS heap probe (C)
+       run from anywhere inside the repository; needs mbt, cc370, ld370 on
+       PATH.  --peaks also needs gcc.  It rebuilds build/ (mbt clean first).
+"""
+
+import argparse
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def heap(n):
+    """Bytes libc370 malloc()/calloc()/getmain() takes from MVS for n bytes."""
+    return (n + 8 + 63) & ~63
+
+
+def vsize(n):
+    """Address space MVS gives a malloc(n): whole 4 KB pages once the request
+    no longer shares a page with another (measured, --mvs-probe); below two
+    blocks to a page it is packed, and heap() is the cost."""
+    h = heap(n)
+    return h if h <= 2048 else -(-h // 4096) * 4096
+
+
+# Names used in more than one place
+K_UFSD = "code.UFSD"
+K_SLOT = "sess.slot"
+K_UFS = "sess.ufs"
+K_DISK = "mount.disk"
+K_DCB = "mount.dcb"
+K_TABLE = "mount.table"
+K_ANCHOR = "csa.anchor"
+K_REQPOOL = "csa.reqpool"
+K_BUFPOOL = "csa.bufpool"
+K_TRACE = "csa.trace"
+K_MTOTAL = "mount.total"
+H_UFSD = "ufsd.h"
+H_LIBUFS = "libufs.h"
+H_OSIO = "mvs/osio.h"
+
+
+# What the plan measured Ist against: main at b6cce58 (mbt.toml 1.6.0-dev, all
+# of step A except FTRUNCATE).  When 1.7.0 is tagged, run this script on the tag
+# and replace both numbers; the limits below follow.
+BASE_UFSD = 172944
+BASE_LIBUFS = 25000
+
+# The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
+# not exceed its value.  The figure names are the keys of figures().
+LIMITS = {
+    K_UFSD:              BASE_UFSD + 40960,    # step B +28 KB, step C +12 KB
+    "code.libufs":       BASE_LIBUFS + 4096,
+    K_SLOT:              556 + 72,             # identity: uid, gid, 16 groups
+    K_UFS:               320,
+    "sess.client":       320,
+    "file.gft":          40,                   # 64-bit position, lock state
+    "file.fd":           8,
+    "file.client":       8256,                 # UFSFILE, as asked for
+    K_DISK:              768,
+    K_DCB:               128,
+    K_TABLE:             16,
+    K_ANCHOR:            192,
+    K_REQPOOL:           heap(32 * (304 + 72)),  # identity stamped in a request
+    K_BUFPOOL:           65664,
+    K_TRACE:             4160,
+    "request.peak.max":  8 * 4160,             # eight block buffers
+    "frame.max":         4096,                 # no stack frame above 4 KB
+    "data.max":          4096,                 # no static data area above 4 KB
+}
+
+
+def run(cmd, cwd=ROOT, check=True):
+    p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    if check and p.returncode != 0:
+        sys.exit("mem-budget: %s failed (rc %d):\n%s"
+                 % (" ".join(cmd[:3]), p.returncode, p.stdout[-2000:]))
+    return p.stdout
+
+
+# ------------------------------------------------------------------
+# Build, and the exact commands mbt uses
+# ------------------------------------------------------------------
+
+def build_commands():
+    """mbt clean, then mbt build --all -v; return the cc370 and ld370 lines."""
+    run(["mbt", "clean"])
+    out = run(["mbt", "build", "--all", "-v"])
+    cc, ld = [], []
+    for line in out.splitlines():
+        if line.startswith("cc370 "):
+            cc.append(shlex.split(line))
+        elif line.startswith("ld370 "):
+            ld.append(shlex.split(line))
+    if not cc or not ld:
+        sys.exit("mem-budget: mbt build -v printed no cc370/ld370 commands")
+    return cc, ld
+
+
+INCLUDES = ["-I", "include", "-I", ".mbt/include", "-I", ".mbt"]
+
+
+def asm_for(cc, tmp):
+    """Compile every source again with -S; return {source: assembler text}."""
+    asm = {}
+    for cmd in cc:
+        src = cmd[cmd.index("-c") + 1]
+        args = [a for a in cmd if a not in ("-MMD", "-MP")]
+        i = args.index("-c")
+        args[i] = "-S"
+        o = args.index("-o")
+        s = os.path.join(tmp, os.path.basename(src) + ".s")
+        args[o + 1] = s
+        run(args)
+        with open(s) as f:
+            asm[src] = f.read()
+    return asm, INCLUDES
+
+
+def link_maps(ld, tmp):
+    """Re-run each ld370 with --map; return {module: parsed map}."""
+    maps = {}
+    for cmd in ld:
+        name = cmd[cmd.index("-o") + 1].split("/")[-1]
+        args = [a for a in cmd if a != "-iebcopy"]
+        o = args.index("-o")
+        mp = os.path.join(tmp, name + ".map")
+        args[o:o + 2] = ["--map", mp, "-o", os.path.join(tmp, name + ".lm")]
+        run(args)
+        maps[name] = parse_map(open(mp).read())
+    return maps
+
+
+def parse_map(text):
+    m = re.match(r"LD370 MAP\s+(\S+)\s+ENTRY\s+\S+\s+\S+\s+LENGTH\s+([0-9A-F]+)",
+                 text)
+    own = lib = 0
+    members = []
+    for line in text.splitlines():
+        s = re.match(r"\s+PC\s+([0-9A-F]+)\s+([0-9A-F]+)\s+(.*)", line)
+        if not s:
+            continue
+        n = int(s.group(2), 16)
+        src = s.group(3)
+        if "(" in src:
+            lib += n
+        else:
+            own += n
+        members.append((src.split()[0], n))
+    return {"length": int(m.group(2), 16), "own": own, "lib": lib,
+            "members": members}
+
+
+# ------------------------------------------------------------------
+# Control block sizes
+# ------------------------------------------------------------------
+
+# (label, header, C type).  The last column of the plan table says where each
+# is used.
+SIZEOF = [
+    ("UFSD_DISK",      H_UFSD, "UFSD_DISK"),
+    ("UFSD_SB",        H_UFSD, "UFSD_SB"),
+    ("UFSD_MOUNTPT",   H_UFSD, "UFSD_MOUNTPT"),
+    ("UFSD_MOUNT_CFG", H_UFSD, "UFSD_MOUNT_CFG"),
+    ("UFSD_CONFIG",    H_UFSD, "UFSD_CONFIG"),
+    ("UFSD_STC",       H_UFSD, "UFSD_STC"),
+    ("UFSD_SESSION",   H_UFSD, "UFSD_SESSION"),
+    ("UFSD_FD",        H_UFSD, "UFSD_FD"),
+    ("UFSD_UFS",       H_UFSD, "UFSD_UFS"),
+    ("UFSD_GFILE",     H_UFSD, "UFSD_GFILE"),
+    ("UFSD_ANCHOR",    H_UFSD, "UFSD_ANCHOR"),
+    ("UFSREQ",         H_UFSD, "UFSREQ"),
+    ("UFSBUF",         H_UFSD, "UFSBUF"),
+    ("UFSD_TRACE",     H_UFSD, "UFSD_TRACE"),
+    ("UFS",            H_LIBUFS, "UFS"),
+    ("UFSFILE",        H_LIBUFS, "UFSFILE"),
+    ("UFSDDESC",       H_LIBUFS, "UFSDDESC"),
+    ("UFSDLIST",       H_LIBUFS, "UFSDLIST"),
+    ("DCB",            H_OSIO, "DCB"),
+]
+
+
+def struct_sizes(incl, tmp):
+    res = {}
+    for hdr in (H_UFSD, H_LIBUFS, H_OSIO):
+        items = [x for x in SIZEOF if x[1] == hdr]
+        src = os.path.join(tmp, "sz_%s.c" % hdr.replace("/", "_").replace(".", "_"))
+        with open(src, "w") as f:
+            f.write('#include "%s"\n' % hdr if hdr != H_OSIO
+                    else "#include <%s>\n" % hdr)
+            f.write("const unsigned szs[] = {%s};\n"
+                    % ", ".join("sizeof(%s)" % x[2] for x in items))
+        out = os.path.join(tmp, os.path.basename(src) + ".s")
+        run(["cc370", "-O1", "-std=gnu99"] + incl + ["-S", src, "-o", out])
+        vals = [int(v) for v in re.findall(r"DC\s+F'(\d+)'", open(out).read())]
+        if len(vals) != len(items):
+            sys.exit("mem-budget: sizeof probe for %s gave %d values, wanted %d"
+                     % (hdr, len(vals), len(items)))
+        for x, v in zip(items, vals):
+            res[x[0]] = v
+    return res
+
+
+# ------------------------------------------------------------------
+# Frames, data areas, allocation sites
+# ------------------------------------------------------------------
+
+FUNC_RE = re.compile(r"\* (?:Function (\S+?),|X-func (\S+) prologue)")
+FRAME_RE = re.compile(r"PDPPRLG .*FRAME=(\d+)")
+XVAR_RE = re.compile(r"\* X-var (\S+)")
+LABEL_RE = re.compile(r"(\S+)\s+EQU\s+\*")
+DS_RE = re.compile(r"\s+DS\s+XL(\d+)")
+
+
+def scan_asm(src, text, frames, data):
+    """One assembler file: every frame size with its function, every `DS XLn`
+    with the label before it."""
+    func, label = "?", None
+    for line in text.splitlines():
+        m = FUNC_RE.match(line)
+        if m:
+            func = m.group(1) or m.group(2)
+        m = FRAME_RE.search(line)
+        if m:
+            frames.append((int(m.group(1)), src, func))
+        m = XVAR_RE.match(line)
+        if m:
+            label = m.group(1)
+        m = LABEL_RE.match(line)
+        if m and not m.group(1).startswith("@@"):
+            label = m.group(1)
+        m = DS_RE.match(line)
+        if m:
+            data.append((int(m.group(1)), src, label or "?"))
+
+
+def frames_and_data(asm):
+    frames, data = [], []
+    for src, text in asm.items():
+        scan_asm(src, text, frames, data)
+    frames.sort(reverse=True)
+    data.sort(reverse=True)
+    return frames, data
+
+
+SITE = re.compile(r"\b(malloc|calloc|realloc|getmain)\s*\(")
+
+
+def alloc_sites():
+    sites = []
+    for path in sorted(glob.glob(os.path.join(ROOT, "src", "*.c")) +
+                       glob.glob(os.path.join(ROOT, "client", "libufs.c"))):
+        rel = os.path.relpath(path, ROOT)
+        with open(path, errors="replace") as f:
+            for n, line in enumerate(f, 1):
+                s = line.strip()
+                if s.startswith(("/*", "*", "**", "//")):
+                    continue
+                m = SITE.search(line)
+                if m:
+                    sites.append((rel, n, s))
+    return sites
+
+
+# ------------------------------------------------------------------
+# Per-request heap peaks (host build over the real file layer)
+# ------------------------------------------------------------------
+
+SHIM_C = r"""
+/* Counts the server's heap use inside one ufsd_fil_dispatch() call, as
+** libc370 would hand it out: every request is rounded to (n + 8) up to 64. */
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include "ufsd.h"
+
+#define MAGIC 0x4D42554CU
+typedef struct hdr { unsigned magic, size, counted, pad; } HDR;   /* 16 bytes */
+
+extern void *__real_malloc(size_t);
+extern void *__real_calloc(size_t, size_t);
+extern void *__real_realloc(void *, size_t);
+extern void  __real_free(void *);
+extern int   __real_ufsd_fil_dispatch(UFSD_ANCHOR *, UFSD_SESSION *, UFSREQ *,
+                                      char *, unsigned *);
+
+static int      armed;
+static unsigned live, peak, nlive, npeak, vlive, vpeak;
+static struct { unsigned calls, peak, npeak, vpeak; } tab[256];
+
+static unsigned heap(size_t n) { return (unsigned)((n + 8 + 63) & ~(size_t)63); }
+static unsigned vsize(size_t n)
+{
+    unsigned h = heap(n);
+    return h <= 2048 ? h : (h + 4095) / 4096 * 4096;
+}
+
+static void *grab(size_t n, int zero)
+{
+    HDR *h = (HDR *)(zero ? __real_calloc(1, n + sizeof(HDR))
+                          : __real_malloc(n + sizeof(HDR)));
+    if (!h) return NULL;
+    h->magic = MAGIC; h->size = (unsigned)n; h->counted = (unsigned)armed;
+    if (armed) {
+        live += heap(n); nlive++; vlive += vsize(n);
+        if (vlive > vpeak) vpeak = vlive;
+        if (live > peak) peak = live;
+        if (nlive > npeak) npeak = nlive;
+    }
+    return h + 1;
+}
+
+void *__wrap_malloc(size_t n)  { return grab(n, 0); }
+void *__wrap_calloc(size_t a, size_t b) { return grab(a * b, 1); }
+
+void __wrap_free(void *p)
+{
+    HDR *h;
+    if (!p) return;
+    h = (HDR *)p - 1;
+    if (h->magic != MAGIC) { __real_free(p); return; }
+    if (h->counted) { live -= heap(h->size); nlive--; vlive -= vsize(h->size); }
+    h->magic = 0;
+    __real_free(h);
+}
+
+void *__wrap_realloc(void *p, size_t n)
+{
+    void *q;
+    HDR *h;
+    if (!p) return grab(n, 0);
+    h = (HDR *)p - 1;
+    q = grab(n, 0);
+    if (q) memcpy(q, p, h->size < n ? h->size : n);
+    __wrap_free(p);
+    return q;
+}
+
+int __wrap_ufsd_fil_dispatch(UFSD_ANCHOR *a, UFSD_SESSION *s, UFSREQ *req,
+                             char *resp, unsigned *rlen)
+{
+    unsigned f = req->func & 0xFF;
+    int rc;
+    live = peak = nlive = npeak = vlive = vpeak = 0;
+    armed = 1;
+    rc = __real_ufsd_fil_dispatch(a, s, req, resp, rlen);
+    armed = 0;
+    tab[f].calls++;
+    if (peak > tab[f].peak) tab[f].peak = peak;
+    if (npeak > tab[f].npeak) tab[f].npeak = npeak;
+    if (vpeak > tab[f].vpeak) tab[f].vpeak = vpeak;
+    return rc;
+}
+
+void mb_report(const char *label)
+{
+    unsigned f;
+    for (f = 0; f < 256; f++)
+        if (tab[f].calls)
+            printf("PEAK %s 0x%04X %u %u %u %u\n", label, f, tab[f].calls,
+                   tab[f].peak, tab[f].npeak, tab[f].vpeak);
+    memset(tab, 0, sizeof tab);
+}
+"""
+
+PROBE_C = r"""
+#include "ufsvol.h"
+#include <stdio.h>
+
+extern void mb_report(const char *);
+
+#define BIG   (4600U * 1024U)      /* past the single indirect range at 4 KB */
+
+static void
+battery(UFS *ufs, unsigned blksize)
+{
+    unsigned char *buf = (unsigned char *)malloc(4096U);
+    UFSFILE  *fp;
+    UFSDDESC *dd;
+    UFSDLIST  st;
+    UFSSTATFS sf;
+    char      tgt[64];
+    unsigned  off, n;
+
+    (void)blksize;
+    fill(buf, 4096U, 1, 1);
+    ufs_mkdir(ufs, "/w/a");
+    ufs_mkdir(ufs, "/w/b");
+
+    /* a file that reaches the double indirect block, written 4096 at a time */
+    fp = ufs_fopen(ufs, "/w/a/big", "w");
+    if (fp) {
+        for (off = 0; off < BIG; off += 4096U)
+            if (ufs_fwrite(buf, 1, 4096U, fp) < 4096U) break;
+        ufs_fclose(&fp);
+    }
+    fp = ufs_fopen(ufs, "/w/a/big", "r");
+    if (fp) {
+        while ((n = ufs_fread(buf, 1, 4096U, fp)) > 0) {}
+        ufs_fclose(&fp);
+    }
+    /* small writes and reads, below the request buffer */
+    fp = ufs_fopen(ufs, "/w/a/small", "w");
+    if (fp) {
+        ufs_fwrite(buf, 1, 100U, fp);
+        ufs_fclose(&fp);
+    }
+    fp = ufs_fopen(ufs, "/w/a/small", "r");
+    if (fp) {
+        ufs_fread(buf, 1, 100U, fp);
+        ufs_fclose(&fp);
+    }
+    ufs_stat(ufs, "/w/a/small", &st);
+    ufs_stat(ufs, "/w/a/big", &st);
+    dd = ufs_diropen(ufs, "/w/a", NULL);
+    if (dd) {
+        while (ufs_dirread(dd) != NULL) {}
+        ufs_dirclose(&dd);
+    }
+    ufs_link(ufs, "/w/a/small", "/w/a/hard");
+    ufs_symlink(ufs, "/w/a/small", "/w/a/soft");
+    ufs_readlink(ufs, "/w/a/soft", tgt, sizeof tgt);
+    ufs_lstat(ufs, "/w/a/soft", &st);
+    ufs_stat(ufs, "/w/a/soft", &st);
+    ufs_utime(ufs, "/w/a/small", NULL, NULL);
+    ufs_statfs(ufs, "/w", &sf);
+    ufs_chgdir(ufs, "/w/a");
+    ufs_chgdir(ufs, "/");
+    ufs_rename(ufs, "/w/a/small", "/w/b/small");
+    ufs_rename(ufs, "/w/a", "/w/c");
+    ufs_remove(ufs, "/w/b/small");
+    ufs_remove(ufs, "/w/c/hard");
+    ufs_remove(ufs, "/w/c/soft");
+    ufs_remove(ufs, "/w/c/big");
+    ufs_rmdir(ufs, "/w/b");
+    ufs_rmdir(ufs, "/w/c");
+    free(buf);
+}
+
+int
+main(void)
+{
+    UFS *ufs;
+
+    /* chain != 0: the V7 free chain UFSFMT writes; 0: every refill is a scan */
+    format(4096U, 8192U, 1, 50.0);
+    ufs = ufsnew();
+    if (!ufs || ufs_mkdir(ufs, "/w") != UFSD_RC_OK) return 2;
+    battery(ufs, 4096U);
+    ufsfree(&ufs);
+    mb_report("chain");
+
+    /* no chain: the first allocation that finds the cache empty scans the
+    ** volume for free blocks (UFSD070I) */
+    format(4096U, 8192U, 0, 50.0);
+    ufs = ufsnew();
+    if (!ufs || ufs_mkdir(ufs, "/w") != UFSD_RC_OK) return 2;
+    battery(ufs, 4096U);
+    ufsfree(&ufs);
+    mb_report("scan");
+    printf("SCANS %u\n", g_scans);
+    return 0;
+}
+"""
+
+
+def peaks(tmp):
+    """Heap high-water mark per request code, from a host build of the real
+    file layer (the sources of test TSTUFSBA) over a RAM volume."""
+    import tomllib
+    with open(os.path.join(ROOT, "mbt.toml"), "rb") as f:
+        srcs = tomllib.load(f)["test"]["TSTUFSBA"]["sources"]
+    srcs = [s for s in srcs if not s.startswith("test/")]
+    probe = os.path.join(tmp, "mbprobe.c")
+    shim = os.path.join(tmp, "mbshim.c")
+    open(probe, "w").write(PROBE_C)
+    open(shim, "w").write(SHIM_C)
+    exe = os.path.join(tmp, "mbprobe")
+    wraps = ["-Wl,--wrap=%s" % n for n in
+             ("malloc", "calloc", "realloc", "free", "ufsd_fil_dispatch")]
+    run(["gcc", "-std=gnu99", "-O1", "-w"] + INCLUDES +
+        ["-Dasm(x)=", "-I", "test/host/include", "-I", "test/host",
+         probe, shim] + srcs + wraps + ["-o", exe])
+    out = run([exe])
+    names = {}
+    for m in re.finditer(r"#define\s+UFSREQ_(\w+)\s+0x([0-9A-Fa-f]+)U",
+                         open(os.path.join(ROOT, "include", H_UFSD)).read()):
+        names[int(m.group(2), 16)] = m.group(1)
+    res = {}
+    for line in out.splitlines():
+        m = re.match(r"PEAK (\w+) 0x([0-9A-F]+) (\d+) (\d+) (\d+) (\d+)", line)
+        if m:
+            code = int(m.group(2), 16)
+            nm = names.get(code, "0x%02X" % code)
+            if m.group(1) == "scan":
+                nm += "+scan"
+            res[nm] = {"calls": int(m.group(3)), "peak": int(m.group(4)),
+                       "allocs": int(m.group(5)), "pages": int(m.group(6))}
+    return res
+
+
+# ------------------------------------------------------------------
+# The numbers of the plan table
+# ------------------------------------------------------------------
+
+def figures(mod, sz):
+    """Every value the plan's table quotes, computed from the measurements.
+    ".req" is what UFSD asks malloc/getmain for (heap()); ".vm" the address
+    space MVS gives for it (vsize())."""
+    f = {}
+    f[K_UFSD] = mod["UFSD"]["length"]
+    f["code.UFSD.own"] = mod["UFSD"]["own"]
+    f["code.UFSD.libc"] = mod["UFSD"]["lib"]
+    f["code.UFSDSSIR"] = mod["UFSDSSIR"]["length"]
+    f["code.UFSDCLNP"] = mod["UFSDCLNP"]["length"]
+    f["code.UFSFMT"] = mod["UFSFMT"]["length"]
+    f["code.libufs"] = mod["libufs"]["length"]
+
+    # Start-up allocations (UFSD private region)
+    f["start.sessions.req"] = heap(64 * sz["UFSD_SESSION"])
+    f["start.sessions.vm"] = vsize(64 * sz["UFSD_SESSION"])
+    f["start.gft.req"] = heap(256 * sz["UFSD_GFILE"])
+    f["start.gft.vm"] = vsize(256 * sz["UFSD_GFILE"])
+    # CSA, subpool 241 (page granularity there is not measured)
+    f[K_ANCHOR] = heap(sz["UFSD_ANCHOR"])
+    f[K_REQPOOL] = heap(32 * sz["UFSREQ"])
+    f[K_BUFPOOL] = heap(16 * sz["UFSBUF"])
+    f[K_TRACE] = heap(256 * sz["UFSD_TRACE"])
+    f["csa.total"] = (f[K_ANCHOR] + f[K_REQPOOL] + f[K_BUFPOOL]
+                      + f[K_TRACE] + f["code.UFSDSSIR"])
+
+    # One mounted filesystem, format 1
+    f[K_DISK] = heap(sz["UFSD_DISK"])
+    f[K_DCB] = heap(sz["DCB"])
+    f[K_TABLE] = 4 + sz["UFSD_MOUNTPT"]          # disks[] + mountpt[]
+    f[K_MTOTAL] = f[K_DISK] + f[K_DCB] + f[K_TABLE]
+    # the start-up read of UFSDPRM: a stack local of ufsd_ufs_init
+    f["start.config.now"] = sz["UFSD_CONFIG"]
+    f["start.config.at64"] = (sz["UFSD_CONFIG"]
+                              - 16 * sz["UFSD_MOUNT_CFG"]
+                              + 64 * sz["UFSD_MOUNT_CFG"])
+
+    # One session
+    f[K_SLOT] = sz["UFSD_SESSION"]                 # preallocated, 64 slots
+    f[K_UFS] = heap(sz["UFSD_UFS"])
+    f["sess.server"] = f[K_SLOT] + f[K_UFS]
+    f["sess.client"] = heap(sz["UFS"])
+
+    # One open file
+    f["file.gft"] = sz["UFSD_GFILE"]                    # preallocated, 256
+    f["file.fd"] = sz["UFSD_FD"]                        # preallocated, 64/sess
+    f["file.client"] = heap(sz["UFSFILE"])
+    f["file.client.vm"] = vsize(sz["UFSFILE"])
+    f["dir.client.per_entry"] = sz["UFSDLIST"]
+    f["dir.client.handle"] = heap(sz["UFSDDESC"])
+    return f
+
+
+# Spike (internals/spike-ufs1/RESULT.md, part 3): the storage of one mounted
+# format 2 filesystem, 4096-byte blocks, 1024-byte fragments, 16 MB groups.
+# Not measured on production code: there is none yet.
+def fmt2_mount(groups, cached, bsize=4096, fsize=1024):
+    cssize = -(-16 * groups // fsize) * fsize        # 16 bytes per group
+    req = 1416 + bsize + cssize + cached * (3072 + 12)
+    return req, vsize(req)
+
+
+def profile(f, mounts=6, sessions=8):
+    """What a small site pays, in address space (private region), as UFSD
+    stands and as the limits allow.  CSA and client storage are separate."""
+    now = {
+        "UFSD load module": f[K_UFSD],
+        "session and file tables": f["start.sessions.vm"] + f["start.gft.vm"],
+        "%d mounts (format 1)" % mounts: mounts * f[K_MTOTAL],
+        "%d sessions" % sessions: sessions * f[K_UFS],
+        "one write request in flight (6 block buffers)": 6 * vsize(4096),
+    }
+    lim = {
+        "UFSD load module": LIMITS[K_UFSD],
+        "session and file tables": vsize(64 * 628) + vsize(256 * 40)
+                                   + vsize(4080) + vsize(36856),
+        "%d mounts (format 2, 1 cached group)" % mounts:
+            mounts * (fmt2_mount(17, 1)[1] + f[K_MTOTAL]),
+        "%d sessions" % sessions: sessions * f[K_UFS],
+        "one write request in flight (8 block buffers)": 8 * vsize(4096),
+    }
+    return now, lim
+
+
+# ------------------------------------------------------------------
+# Report
+# ------------------------------------------------------------------
+
+def report(mod, sz, f, frames, data, sites):
+    out = []
+    p = out.append
+    p("== Code (bytes, ld370 --map) ==")
+    for n in ("UFSD", "UFSDSSIR", "UFSDCLNP", "UFSFMT", "libufs"):
+        m = mod[n]
+        p("  %-9s %8d  (own objects %d, libc370 %d)"
+          % (n, m["length"], m["own"], m["lib"]))
+    p("  UFSD, own objects, largest:")
+    for n, src in sorted(((n, s) for s, n in mod["UFSD"]["members"]
+                         if "libc" not in s), reverse=True)[:8]:
+        p("    %7d  %s" % (n, src))
+    p("")
+    p("== Control blocks (bytes, cc370; heap = asked for, vm = address space) ==")
+    for label, _, _ in SIZEOF:
+        p("  %-15s %6d   heap %6d   vm %6d"
+          % (label, sz[label], heap(sz[label]), vsize(sz[label])))
+    p("")
+    p("== Derived figures ==")
+    for k in sorted(f):
+        p("  %-24s %8d" % (k, f[k]))
+    p("")
+    p("== Format 2 mount, spike formula (requested bytes, one allocation) ==")
+    p("  groups cached  requested  address space")
+    for g, c in ((17, 1), (17, 2), (17, 4), (33, 1), (96, 1), (96, 2)):
+        req, vm = fmt2_mount(g, c)
+        p("  %3d volume groups, %d cached: %6d  %6d" % (g, c, req, vm))
+    p("")
+    p("== Free block scan bitmap on format 1 (calloc, one bit per block) ==")
+    for name, blocks in (("3350, 260 MB", 16650 * 4), ("3380, 518 MB", 13275 * 10),
+                         ("3390 limit, 1535 MB", 32767 * 12)):
+        p("  %-22s %7d blocks: %6d bytes, address space %6d"
+          % (name, blocks, heap(-(-blocks // 8)), vsize(-(-blocks // 8))))
+    p("")
+    now, lim = profile(f)
+    p("== Profile: 6 mounts, 8 sessions, one write in flight (address space) ==")
+    p("  %-46s %9s %9s" % ("", "as built", "limit"))
+    for (kn, vn), (kl, vl) in zip(now.items(), lim.items()):
+        p("  %-46s %9d %9d  %s" % (kn, vn, vl, kl if kl != kn else ""))
+    p("  %-46s %9d %9d" % ("sum", sum(now.values()), sum(lim.values())))
+    p("")
+    p("== Stack frames >= 512 bytes ==")
+    for n, src, fn in frames:
+        if n < 512:
+            break
+        p("  %6d  %-22s %s" % (n, os.path.basename(src), fn))
+    p("  ufsd_ufs_init reads UFSDPRM into a stack local UFSD_CONFIG: %d bytes now,"
+      % f["start.config.now"])
+    p("  %d bytes with 64 mounts (the frame grows by the same)"
+      % f["start.config.at64"])
+    p("")
+    p("== Data areas >= 256 bytes (DS XLn in the assembler output) ==")
+    big = [d for d in data if d[0] >= 256]
+    for n, src, lab in big:
+        p("  %6d  %-22s %s" % (n, os.path.basename(src), lab))
+    if not big:
+        p("  none")
+    p("")
+    p("== Allocation sites ==")
+    for rel, n, s in sites:
+        p("  %s:%d  %s" % (rel, n, s))
+    return "\n".join(out)
+
+
+def check(f, quiet=False):
+    """Compare every figure that has a limit; return the names that are over."""
+    over = []
+    say = (lambda *a: None) if quiet else print
+    say("")
+    say("== Limits (internals/plan-2.0.md, Memory budget) ==")
+    for key in sorted(LIMITS):
+        lim = LIMITS[key]
+        val = f.get(key)
+        if val is None:
+            say("  skip %-24s not measured in this run" % key)
+            continue
+        ok = val <= lim
+        if not ok:
+            over.append(key)
+        say("  %-4s %-24s %8d  (limit %d)" % ("OK" if ok else "OVER", key, val, lim))
+    return over
+
+
+def dirty_tree():
+    """UFSD includes the build stamp; with uncommitted tracked changes it also
+    carries the UFSD006W text, which adds to the module length."""
+    out = run(["git", "status", "--porcelain", "--untracked-files=no"],
+              check=False)
+    return bool(out.strip())
+
+
+MVS_PROBE_C = r"""/* Heap probe for MVS: what do consecutive malloc() blocks cost in address
+** space?  Prints the commonest distance between consecutive blocks of one
+** size.  Run as a batch program in a throwaway container:
+**   copy to test/mvs/tstmbgm.c, add to mbt.toml
+**     [test.TSTMBGM]
+**     rent = false
+**     host = false
+**     sources = ["test/mvs/tstmbgm.c"]
+**   mbt test --mvs --only TSTMBGM --target env
+**   and read SYSPRINT of the batch step (lines MBGM ...). */
+#include <mbtcheck.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define K 24
+
+static void group(unsigned n)
+{
+    void *p[K];
+    int d[K], cnt[K], nd = 0, i, j, best = 0;
+
+    for (i = 0; i < K; i++) p[i] = malloc(n);
+    for (i = 0; i + 1 < K; i++) {
+        int delta = (int)((unsigned)p[i + 1] - (unsigned)p[i]);
+        for (j = 0; j < nd && d[j] != delta; j++) {}
+        if (j == nd) { d[nd] = delta; cnt[nd++] = 0; }
+        cnt[j]++;
+    }
+    for (j = 1; j < nd; j++) if (cnt[j] > cnt[best]) best = j;
+    printf("MBGM n=%6u first=%08X commonest step=%d (%d of %d)\n",
+           n, (unsigned)p[0], d[best], cnt[best], K - 1);
+    for (i = 0; i < K; i++) free(p[i]);
+}
+
+int main(void)
+{
+    static const unsigned sz[] = {2048, 3000, 4000, 4024, 4025, 4056, 4057,
+        4088, 4089, 4096, 8184, 8185, 8192, 8228, 12280, 12288, 16376, 16384,
+        32760, 32768, 35584, 0};
+    unsigned i;
+
+    for (i = 0; sz[i]; i++) group(sz[i]);
+    return mbt_test_summary("TSTMBGM");
+}
+"""
+
+
+def measure(tmp, with_peaks):
+    """Build, measure, and return everything the report and the check need."""
+    cc, ld = build_commands()
+    asm, incl = asm_for(cc, tmp)
+    mod = link_maps(ld, tmp)
+    # The client library is an archive, not a module: link it alone to get
+    # the length of its code.
+    libdir = [x for x in ld[0] if x.startswith("-L")][0]
+    mp = os.path.join(tmp, "libufs.map")
+    run(["ld370", libdir, "-e", "UFSNEW", "build/libufs.o", "-lcc370rt", "-lc",
+         "--map", mp, "-o", os.path.join(tmp, "libufs.lm")])
+    with open(mp) as fh:
+        mod["libufs"] = parse_map(fh.read())
+
+    sz = struct_sizes(incl, tmp)
+    f = figures(mod, sz)
+    frames, data = frames_and_data(asm)
+    f["frame.max"] = frames[0][0]
+    f["data.max"] = data[0][0] if data else 0
+    pk = peaks(tmp) if with_peaks else {}
+    if pk:
+        f["request.peak.max"] = max(v["peak"] for k, v in pk.items()
+                                    if "+scan" not in k)
+    return {"mod": mod, "sz": sz, "f": f, "frames": frames, "data": data,
+            "sites": alloc_sites(), "pk": pk}
+
+
+def print_peaks(pk):
+    print("")
+    print("== Server heap peak per request (host build, real file layer) ==")
+    print("  asked for = heap(); pages = address space (vsize()); "
+          "+scan: the volume had no free chain")
+    for name, v in sorted(pk.items(), key=lambda kv: -kv[1]["peak"]):
+        if v["peak"] > 4160 or name in ("FOPEN", "MKDIR", "STAT"):
+            print("  %-12s calls %5d  asked %6d in %d allocation(s), pages %6d"
+                  % (name, v["calls"], v["peak"], v["allocs"], v["pages"]))
+    print("  every other request: one block buffer, 4160 asked, 8192 pages")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--check", action="store_true",
+                    help="exit 1 when a figure is over its limit")
+    ap.add_argument("--json", action="store_true", help="print the figures as JSON")
+    ap.add_argument("--peaks", action="store_true",
+                    help="also measure the server heap peak per request")
+    ap.add_argument("--mvs-probe", action="store_true",
+                    help="print the MVS heap probe (C) and exit")
+    a = ap.parse_args()
+
+    if a.mvs_probe:
+        sys.stdout.write(MVS_PROBE_C)
+        return 0
+
+    for tool in ("mbt", "cc370", "ld370"):
+        if subprocess.run(["which", tool], stdout=subprocess.DEVNULL).returncode:
+            sys.exit("mem-budget: %s is not on PATH" % tool)
+
+    tmp = tempfile.mkdtemp(prefix="mem-budget.")
+    try:
+        m = measure(tmp, a.peaks)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    f = m["f"]
+    dirty = dirty_tree()
+    over = check(f, quiet=True)
+    if a.json:
+        print(json.dumps({"sizeof": m["sz"], "figures": f, "peaks": m["pk"],
+                          "frames": m["frames"][:20], "data": m["data"][:20],
+                          "dirty_tree": dirty, "over": over}, indent=1))
+        return 1 if (a.check and over) else 0
+    if dirty:
+        print("NOTE: the tree has uncommitted tracked changes; UFSD then "
+              "carries the UFSD006W text and is about 72 bytes longer than "
+              "the commit it is built from.\n")
+    print(report(m["mod"], m["sz"], f, m["frames"], m["data"], m["sites"]))
+    if m["pk"]:
+        print_peaks(m["pk"])
+    check(f)
+    return 1 if (a.check and over) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
