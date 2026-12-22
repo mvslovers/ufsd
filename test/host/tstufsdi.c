@@ -1002,15 +1002,36 @@ test_indirect_unreadable(void)
              "unreadable: free_from through a bad double indirect block");
     CHECK_EQ(d.addr[17], g_nblk + 5U, "unreadable: the pointer is kept");
 
-    /* A double indirect block that lists a bad single indirect block. */
-    memset(&d, 0, sizeof d);
-    d.addr[17] = g_disk.sb.datablock_start + 10U;
-    memset(sector(d.addr[17]), 0, g_blk);
-    ((unsigned *)sector(d.addr[17]))[3] = g_nblk + 9U;
-    CHECK_EQ(ufsd_bmap_free_all(&g_disk, &d), UFSD_RC_IO,
-             "unreadable: free_all through a bad single under the double");
-    CHECK_EQ(d.addr[17], g_disk.sb.datablock_start + 10U,
-             "unreadable: the double indirect block stays");
+    /* A double indirect block that lists a good and a bad single indirect
+    ** block: the read error comes before anything is given back. */
+    {
+        unsigned  base = g_disk.sb.datablock_start;
+        unsigned *dbl  = (unsigned *)sector(base + 10U);
+        unsigned *sgl  = (unsigned *)sector(base + 11U);
+        unsigned  tf   = g_disk.sb.total_freeblock;
+
+        memset(&d, 0, sizeof d);
+        d.addr[0]  = base + 20U;
+        d.addr[16] = base + 12U;
+        d.addr[17] = base + 10U;
+        memset(sector(base + 12U), 0, g_blk);
+        ((unsigned *)sector(base + 12U))[0] = base + 21U;
+        memset(dbl, 0, g_blk);
+        memset(sgl, 0, g_blk);
+        sgl[0] = base + 22U;
+        sgl[1] = base + 23U;
+        dbl[3] = base + 11U;
+        dbl[5] = g_nblk + 9U;
+        CHECK_EQ(ufsd_bmap_free_all(&g_disk, &d), UFSD_RC_IO,
+                 "unreadable: free_all through a bad single under the double");
+        CHECK_EQ(g_disk.sb.total_freeblock, tf,
+                 "unreadable: no block was given back");
+        CHECK_EQ(d.addr[0], base + 20U, "unreadable: the direct block stays");
+        CHECK_EQ(d.addr[16], base + 12U, "unreadable: the single block stays");
+        CHECK_EQ(d.addr[17], base + 10U, "unreadable: the double block stays");
+        CHECK_EQ(dbl[3], base + 11U, "unreadable: the good single stays listed");
+        CHECK_EQ(sgl[0], base + 22U, "unreadable: and its entries stay");
+    }
     ufsfree(&ufs);
 }
 

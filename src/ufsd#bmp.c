@@ -363,14 +363,13 @@ bmp_any(const unsigned *ind, unsigned from, unsigned to)
 ** then the caller's to free.  Otherwise the block is written back first,
 ** with the entries gone, and only then are the data blocks given back, so
 ** that no block is in the free cache while the disk still names it.
-** buf is a block-sized buffer of the caller's. */
+** buf and wbuf are block-sized buffers of the caller's. */
 static int
 bmp_trim_single(UFSD_DISK *disk, unsigned blk, unsigned lo, char *buf,
-                int *emptied)
+                char *wbuf, int *emptied)
 {
     unsigned  n = bmp_n(disk);
     unsigned *ind = (unsigned *)buf;
-    unsigned *keep;
     unsigned  i;
 
     *emptied = 0;
@@ -385,15 +384,9 @@ bmp_trim_single(UFSD_DISK *disk, unsigned blk, unsigned lo, char *buf,
 
     if (!bmp_any(ind, lo, n)) return UFSD_RC_OK;        /* nothing to do */
 
-    keep = (unsigned *)malloc(disk->blksize);
-    if (!keep) return UFSD_RC_IO;
-    memcpy(keep, buf, disk->blksize);
-    memset(keep + lo, 0, (n - lo) * sizeof(unsigned));
-    if (ufsd_blk_write(disk, blk, keep) != UFSD_RC_OK) {
-        free(keep);
-        return UFSD_RC_IO;
-    }
-    free(keep);
+    memcpy(wbuf, buf, disk->blksize);
+    memset(((unsigned *)wbuf) + lo, 0, (n - lo) * sizeof(unsigned));
+    if (ufsd_blk_write(disk, blk, wbuf) != UFSD_RC_OK) return UFSD_RC_IO;
     for (i = lo; i < n; i++)
         if (ind[i] != 0) ufsd_sb_free_block(disk, ind[i]);
     return UFSD_RC_OK;
@@ -413,55 +406,76 @@ bmp_trim_single(UFSD_DISK *disk, unsigned blk, unsigned lo, char *buf,
 ** The blocks go into the superblock's free cache one by one; what the cache
 ** has no room for is found again by the next scan (as with any free).
 **
-** Returns UFSD_RC_OK or UFSD_RC_IO.  On UFSD_RC_IO the work stops where it
-** was: an indirect block that could not be read keeps its pointer, so
-** every block that was not freed stays reachable from *dino and a MODIFY
-** REBUILD scan counts it as used.  The blocks freed before the failure
-** are already given back, and *dino no longer points to them: the caller
-** must still write *dino, as it does after a success.  An indirect block
-** that could not be written back is the one case where the disk still
+** Everything that can fail without changing anything comes first: the
+** buffers are taken and every indirect block that is to be given back is
+** read once before the first block is freed.  Returns UFSD_RC_OK or
+** UFSD_RC_IO; an error from that part leaves *dino, the disk and the free
+** cache as they were, and every block stays reachable from *dino.
+**
+** An error after the first block was freed (a second read of an indirect
+** block, a write) stops the work where it was: *dino no longer points to
+** what was given back, and the caller must still write it.  An indirect
+** block that could not be written back is the one case where the disk still
 ** names blocks that were given back; MODIFY REBUILD reconciles it.
 **
-** Recursion: none.  Stack: a few locals; up to three block-sized buffers on
-** the heap.
+** Recursion: none.  The heap holds up to three block-sized buffers.
 ** ============================================================ */
 int
 ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned first_lbn)
 {
     unsigned  n = bmp_n(disk);
-    unsigned  i, di, di0, lo, blk;
-    unsigned *dind;
-    char     *dbuf;
-    char     *sbuf;
-    int       emptied, changed, rc;
+    unsigned  i, di, di0, k0, lo, dblk, sblk;
+    unsigned *dind = NULL;
+    char     *dbuf = NULL;
+    char     *sbuf = NULL;
+    char     *wbuf = NULL;
+    int       do_dbl, do_sgl, emptied, changed, rc;
 
-    /* Double indirect: lbn 16 + n .. 16 + n + n*n - 1 */
-    blk = dino->addr[BMP_DINDIRECT];
-    if (blk != 0 && first_lbn < UFSD_NADDR_DIRECT + n + n * n) {
-        unsigned k0 = first_lbn > UFSD_NADDR_DIRECT + n
-                    ? first_lbn - UFSD_NADDR_DIRECT - n : 0U;
+    dblk   = dino->addr[BMP_DINDIRECT];
+    sblk   = dino->addr[BMP_SINDIRECT];
+    do_dbl = dblk != 0 && first_lbn < UFSD_NADDR_DIRECT + n + n * n;
+    do_sgl = sblk != 0 && first_lbn < UFSD_NADDR_DIRECT + n;
+    k0     = first_lbn > UFSD_NADDR_DIRECT + n
+           ? first_lbn - UFSD_NADDR_DIRECT - n : 0U;
+    di0    = k0 / n;
+    rc     = UFSD_RC_OK;
 
-        dbuf = (char *)malloc(disk->blksize);
+    /* Nothing is freed before this part is over. */
+    if (do_dbl || do_sgl) {
         sbuf = (char *)malloc(disk->blksize);
-        if (!dbuf || !sbuf) {
-            free(dbuf);
-            free(sbuf);
-            return UFSD_RC_IO;
+        wbuf = (char *)malloc(disk->blksize);
+        if (do_dbl) dbuf = (char *)malloc(disk->blksize);
+        if (!sbuf || !wbuf || (do_dbl && !dbuf)) {
+            rc = UFSD_RC_IO;
+            goto out;
         }
-        if (ufsd_blk_read(disk, blk, dbuf) != UFSD_RC_OK) {
-            free(dbuf);
-            free(sbuf);
-            return UFSD_RC_IO;
+    }
+    if (do_dbl) {
+        dind = (unsigned *)dbuf;
+        if (ufsd_blk_read(disk, dblk, dbuf) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            goto out;
         }
-        dind    = (unsigned *)dbuf;
-        di0     = k0 / n;
-        changed = 0;
-        rc      = UFSD_RC_OK;
+        for (di = di0; di < n; di++) {
+            if (dind[di] != 0
+                && ufsd_blk_read(disk, dind[di], sbuf) != UFSD_RC_OK) {
+                rc = UFSD_RC_IO;
+                goto out;
+            }
+        }
+    }
+    if (do_sgl && ufsd_blk_read(disk, sblk, sbuf) != UFSD_RC_OK) {
+        rc = UFSD_RC_IO;
+        goto out;
+    }
 
+    /* Double indirect: lbn 16 + n .. 16 + n + n*n - 1.  Highest first. */
+    if (do_dbl) {
+        changed = 0;
         for (di = n; di-- > di0; ) {
             if (dind[di] == 0) continue;
             lo = (di == di0) ? k0 % n : 0U;
-            rc = bmp_trim_single(disk, dind[di], lo, sbuf, &emptied);
+            rc = bmp_trim_single(disk, dind[di], lo, sbuf, wbuf, &emptied);
             if (rc != UFSD_RC_OK) break;
             if (emptied) {
                 ufsd_sb_free_block(disk, dind[di]);
@@ -471,29 +485,23 @@ ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned first_lbn)
         }
 
         if (rc == UFSD_RC_OK && !bmp_any(dind, 0, n)) {
-            ufsd_sb_free_block(disk, blk);
+            ufsd_sb_free_block(disk, dblk);
             dino->addr[BMP_DINDIRECT] = 0;
         } else if (changed
-                   && ufsd_blk_write(disk, blk, dbuf) != UFSD_RC_OK
+                   && ufsd_blk_write(disk, dblk, dbuf) != UFSD_RC_OK
                    && rc == UFSD_RC_OK) {
             rc = UFSD_RC_IO;
         }
-        free(dbuf);
-        free(sbuf);
-        if (rc != UFSD_RC_OK) return rc;
+        if (rc != UFSD_RC_OK) goto out;
     }
 
     /* Single indirect: lbn 16 .. 16 + n - 1 */
-    blk = dino->addr[BMP_SINDIRECT];
-    if (blk != 0 && first_lbn < UFSD_NADDR_DIRECT + n) {
-        sbuf = (char *)malloc(disk->blksize);
-        if (!sbuf) return UFSD_RC_IO;
+    if (do_sgl) {
         lo = first_lbn > UFSD_NADDR_DIRECT ? first_lbn - UFSD_NADDR_DIRECT : 0U;
-        rc = bmp_trim_single(disk, blk, lo, sbuf, &emptied);
-        free(sbuf);
-        if (rc != UFSD_RC_OK) return rc;
+        rc = bmp_trim_single(disk, sblk, lo, sbuf, wbuf, &emptied);
+        if (rc != UFSD_RC_OK) goto out;
         if (emptied) {
-            ufsd_sb_free_block(disk, blk);
+            ufsd_sb_free_block(disk, sblk);
             dino->addr[BMP_SINDIRECT] = 0;
         }
     }
@@ -506,7 +514,11 @@ ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned first_lbn)
         }
     }
 
-    return UFSD_RC_OK;
+out:
+    free(dbuf);
+    free(sbuf);
+    free(wbuf);
+    return rc;
 }
 
 int
