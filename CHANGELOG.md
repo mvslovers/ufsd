@@ -10,15 +10,25 @@ Earlier releases are described on their GitHub release pages.
 
 ### Read this first
 
-- **Run `F UFSD,REBUILD` once after the upgrade, on every read/write file
-  system, before anything writes to it.** A free list that an earlier release
-  built by a scan (`F UFSD,REBUILD`, or a write that found the list empty) can
-  end on a block that still looks like a chain block from format time, and the
-  first write that empties that list then takes blocks that files are using
-  (see the table below). The REBUILD of this release ends the list so that this
-  cannot happen; the REBUILD of 1.5.2 did not, so a disk on which it was run
-  must be scanned again with this release.
-- After a REBUILD of this release the free list names only blocks that no file
+- **The first read/write mount after the upgrade scans the file system; you do
+  not run `F UFSD,REBUILD`.** A free list that an earlier release built by a
+  scan (`F UFSD,REBUILD`, or a write that found the list empty) can end on a
+  block that still looks like a chain block from format time, and the first
+  write that empties that list then takes blocks that files are using (see the
+  table below). The list of this release ends with an end mark, which prevents
+  that. A list without the mark is rebuilt, once, at the first read/write
+  mount, by the same scan as `F UFSD,REBUILD`, and the disk carries the mark
+  afterwards. Each such mount says `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
+  END MARK, REBUILT (FREEBLK=n)`; if the scan fails, `UFSD159W` says so, the
+  file system is mounted all the same (if the scan itself failed, nothing has
+  been written; if only the write of the superblock failed, the list in memory
+  is complete but the disk may not carry the mark; either way the next mount
+  scans again; run `F UFSD,REBUILD` once the cause is gone). A read-only mount never scans and never
+  writes. The scan takes as long as a `REBUILD` of that file system, so the first
+  start after the upgrade can take longer on a large disk. A disk that
+  `UFSFMT` has formatted gets the scan at its first read/write mount too,
+  because the utility does not write the mark.
+- After a scan of this release the free list names only blocks that no file
   uses, and it stays that way while the list is used up. Files that already
   share a block stay damaged (see 1.5.2).
 

@@ -259,7 +259,9 @@ no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 down to the mark, so the list keeps naming only free blocks while it is used
 up. The scan puts the mark first and then up to 50 blocks, so the list holds
 at most 51 entries and #cmd("FREEBLK=") in #cmd("UFSD074I") counts the mark. A
-list that a scan of an earlier release built has no end mark. For each file
+list that a scan of an earlier release built has no end mark. UFSD rebuilds such a
+list by itself at the first read/write mount of the file system, with the same scan
+(#cmd("UFSD158I"), #cmd("UFSD159W")), so REBUILD is not needed for that. For each file
 system it answers:
 
 #screen(```

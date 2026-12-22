@@ -512,6 +512,37 @@ predecessor. #cmd("TUFS151") is 1.5.1, and #cmd("TUFS152"), the FMID of this
 release, deletes #cmd("TUFS151"). An older owner of #cmd("MOD(UFSD)") stays,
 and then SMP installs nothing.
 
+=== After the Upgrade to 1.6.0: the First Mount Scans <ug-install-rebuild-once>
+
+#idx("REBUILD")
+#idx("upgrade")
+#idx("UFSD158I")
+Nothing is left to do for the free lists after an upgrade to 1.6.0, whichever
+release you come from. A list of free blocks that an earlier release built by a
+scan can end on a block that still looks like a chain block from format time,
+and the first write that empties such a list then takes blocks that files are
+using. The list that release 1.6.0 builds ends with the end mark, which prevents
+that (@ug-ops-rebuild). UFSD rebuilds a list without the mark by itself, once, at
+the first read/write mount of the file system, which is the start of UFSD for
+the file systems of the configuration member. You do not need to enter
+#cmd("F UFSD,REBUILD").
+
+For each such file system the start shows the messages of the scan and then
+#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"). The
+disk carries the mark after that, and the next start is silent. A file system
+that is mounted read-only is not scanned and not written. It is rebuilt at its
+first read/write mount. The scan holds up UFSD for as long as a #cmd("REBUILD") of that file
+system takes, so the first start after the upgrade can take longer on a large disk, and
+clients wait until it is over. If the scan fails, #cmd("UFSD159W") says so, the file
+system is mounted all the same. If the scan itself failed, nothing has been written. If
+only the write of the superblock failed, the list in memory is complete, but the disk may
+not carry the mark. Either way the next mount scans again. Remove the cause and
+enter #cmd("F UFSD,REBUILD"). Both messages are in the appendix "Messages" of the
+_UFSD Reference_.
+
+Files that already share a block, which releases before 1.5.2 could cause,
+stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
+
 === From 1.5.1 <ug-install-from151>
 
 An upgrade from the release just before is the steps in @ug-install-upload
