@@ -1,0 +1,193 @@
+#as370-sym	1
+#source	ffsmkfs.s
+#note	one record per as370 symbol-table entry, in as370's own order (first definition
+#note	or first reference), not sorted.
+#note	value and length are decimal. value is section-relative for a symbol in a DSECT
+#note	and absolute -- the section origin already added -- for any other defined symbol.
+#note	To resolve a displacement: among the records whose sect is the addressed
+#note	section's, with defined=1 AND type not ABS, take the nearest value at or below
+#note	the target. ABS is excluded because an absolute EQU keeps the section its card
+#note	was written in while holding no address in it -- every module writes R0 EQU 0
+#note	through R15 EQU 15 inside a CSECT, and a scan that keeps them answers R4 for
+#note	4(,12). as370 skips ABS in the same two places, expr_sect and using_for.
+#note	Where defined=0 the symbol was referenced and never defined: value and length say
+#note	nothing and the record must be skipped by anything scanning for an address.
+#note	sect 0 is no section at all -- an external reference, or a symbol never defined.
+#note	An empty name is a section the source never named: the implicit private code
+#note	(type PC) or an unnamed DSECT (dsect=1). sectname is empty for the same reason.
+#columns	name	value	length	type	sect	sectname	dsect	esdid	defined	entry
+CALLOC	0	0	ER	0		0	2	0	0
+FREE	0	0	ER	0		0	3	0	0
+	0	0	PC	1		0	1	1	0
+R0	0	1	ABS	1		0	0	1	0
+R1	1	1	ABS	1		0	0	1	0
+R2	2	1	ABS	1		0	0	1	0
+R3	3	1	ABS	1		0	0	1	0
+R4	4	1	ABS	1		0	0	1	0
+R5	5	1	ABS	1		0	0	1	0
+R6	6	1	ABS	1		0	0	1	0
+R7	7	1	ABS	1		0	0	1	0
+R8	8	1	ABS	1		0	0	1	0
+R9	9	1	ABS	1		0	0	1	0
+R10	10	1	ABS	1		0	0	1	0
+R11	11	1	ABS	1		0	0	1	0
+R12	12	1	ABS	1		0	0	1	0
+R13	13	1	ABS	1		0	0	1	0
+R14	14	1	ABS	1		0	0	1	0
+R15	15	1	ABS	1		0	0	1	0
+DSA	0	0	REL	2	DSA	1	0	1	0
+DSAFLAGS	0	4	REL	2	DSA	1	0	1	0
+DSAPREV	4	4	REL	2	DSA	1	0	1	0
+DSANEXT	8	4	REL	2	DSA	1	0	1	0
+DSAR14	12	4	REL	2	DSA	1	0	1	0
+DSAR15	16	4	REL	2	DSA	1	0	1	0
+DSAR0	20	4	REL	2	DSA	1	0	1	0
+DSAR1	24	4	REL	2	DSA	1	0	1	0
+DSAR2	28	4	REL	2	DSA	1	0	1	0
+DSAR3	32	4	REL	2	DSA	1	0	1	0
+DSAR4	36	4	REL	2	DSA	1	0	1	0
+DSAR5	40	4	REL	2	DSA	1	0	1	0
+DSAR6	44	4	REL	2	DSA	1	0	1	0
+DSAR7	48	4	REL	2	DSA	1	0	1	0
+DSAR8	52	4	REL	2	DSA	1	0	1	0
+DSAR9	56	4	REL	2	DSA	1	0	1	0
+DSAR10	60	4	REL	2	DSA	1	0	1	0
+DSAR11	64	4	REL	2	DSA	1	0	1	0
+DSAR12	68	4	REL	2	DSA	1	0	1	0
+DSALWA	72	4	REL	2	DSA	1	0	1	0
+DSANAB	76	4	REL	2	DSA	1	0	1	0
+@@F2	0	2	REL	1		0	0	1	0
+@@FEN0	48	1	REL	1		0	0	1	0
+@@PG0	50	1	REL	1		0	0	1	0
+@@L4	72	1	REL	1		0	0	1	0
+@@L6	90	1	REL	1		0	0	1	0
+@@PGT0	120	1	REL	1		0	0	1	0
+@@F3	124	2	REL	1		0	0	1	0
+@@FEN1	168	1	REL	1		0	0	1	0
+@@PG1	170	1	REL	1		0	0	1	0
+@@L8	204	1	REL	1		0	0	1	0
+@@PGT1	228	1	REL	1		0	0	1	0
+@@F4	232	2	REL	1		0	0	1	0
+@@FEN2	280	1	REL	1		0	0	1	0
+@@PG2	282	1	REL	1		0	0	1	0
+@@PGT2	364	1	REL	1		0	0	1	0
+@@F5	368	2	REL	1		0	0	1	0
+@@FEN3	416	1	REL	1		0	0	1	0
+@@PG3	418	1	REL	1		0	0	1	0
+@@L11	536	1	REL	1		0	0	1	0
+@@L14	850	1	REL	1		0	0	1	0
+@@L15	866	1	REL	1		0	0	1	0
+@@L16	878	1	REL	1		0	0	1	0
+@@L13	912	1	REL	1		0	0	1	0
+@@L30	936	1	REL	1		0	0	1	0
+@@L23	944	1	REL	1		0	0	1	0
+@@L36	994	1	REL	1		0	0	1	0
+@@L24	1090	1	REL	1		0	0	1	0
+@@L25	1106	1	REL	1		0	0	1	0
+@@L26	1118	1	REL	1		0	0	1	0
+@@L27	1204	1	REL	1		0	0	1	0
+@@L28	1214	1	REL	1		0	0	1	0
+@@L29	1222	1	REL	1		0	0	1	0
+@@L34	1264	1	REL	1		0	0	1	0
+@@L10	1620	1	REL	1		0	0	1	0
+@@PGT3	1688	1	REL	1		0	0	1	0
+@@F6	1692	2	REL	1		0	0	1	0
+@@FEN4	1736	1	REL	1		0	0	1	0
+@@PG4	1738	1	REL	1		0	0	1	0
+@@L38	1878	1	REL	1		0	0	1	0
+@@L39	1888	1	REL	1		0	0	1	0
+@@L40	1896	1	REL	1		0	0	1	0
+@@L42	2152	1	REL	1		0	0	1	0
+@@L43	2296	1	REL	1		0	0	1	0
+@@L45	2308	1	REL	1		0	0	1	0
+@@L46	2378	1	REL	1		0	0	1	0
+@@L47	2394	1	REL	1		0	0	1	0
+@@L48	2406	1	REL	1		0	0	1	0
+@@L49	2510	1	REL	1		0	0	1	0
+@@L50	2526	1	REL	1		0	0	1	0
+@@L51	2538	1	REL	1		0	0	1	0
+@@L52	2608	1	REL	1		0	0	1	0
+@@L53	2624	1	REL	1		0	0	1	0
+@@L54	2636	1	REL	1		0	0	1	0
+@@L55	2740	1	REL	1		0	0	1	0
+@@L56	2756	1	REL	1		0	0	1	0
+@@L57	2768	1	REL	1		0	0	1	0
+@@L58	2838	1	REL	1		0	0	1	0
+@@L59	2854	1	REL	1		0	0	1	0
+@@L60	2866	1	REL	1		0	0	1	0
+@@PGT4	2980	1	REL	1		0	0	1	0
+@@F7	2984	2	REL	1		0	0	1	0
+@@FEN5	3032	1	REL	1		0	0	1	0
+@@PG5	3034	1	REL	1		0	0	1	0
+@@L62	3374	1	REL	1		0	0	1	0
+@@L63	3384	1	REL	1		0	0	1	0
+@@L64	3392	1	REL	1		0	0	1	0
+@@L66	3504	1	REL	1		0	0	1	0
+@@L67	3520	1	REL	1		0	0	1	0
+@@L68	3532	1	REL	1		0	0	1	0
+@@L69	3564	1	REL	1		0	0	1	0
+@@L71	3680	1	REL	1		0	0	1	0
+@@L72	3696	1	REL	1		0	0	1	0
+@@L73	3708	1	REL	1		0	0	1	0
+@@L74	3820	1	REL	1		0	0	1	0
+@@L75	3836	1	REL	1		0	0	1	0
+@@L76	3848	1	REL	1		0	0	1	0
+@@L77	3958	1	REL	1		0	0	1	0
+@@L78	3974	1	REL	1		0	0	1	0
+@@L79	3986	1	REL	1		0	0	1	0
+@@L70	3994	1	REL	1		0	0	1	0
+@@L101	4004	1	REL	1		0	0	1	0
+@@L83	4070	1	REL	1		0	0	1	0
+@@L84	4080	1	REL	1		0	0	1	0
+@@L85	4088	1	REL	1		0	0	1	0
+@@L88	4148	1	REL	1		0	0	1	0
+@@L89	4162	1	REL	1		0	0	1	0
+@@L90	4176	1	REL	1		0	0	1	0
+@@L91	4304	1	REL	1		0	0	1	0
+@@L92	4320	1	REL	1		0	0	1	0
+@@L93	4332	1	REL	1		0	0	1	0
+@@L94	4414	1	REL	1		0	0	1	0
+@@L95	4430	1	REL	1		0	0	1	0
+@@L96	4442	1	REL	1		0	0	1	0
+@@L98	4606	1	REL	1		0	0	1	0
+@@L99	4622	1	REL	1		0	0	1	0
+@@L100	4634	1	REL	1		0	0	1	0
+@@L82	4686	1	REL	1		0	0	1	0
+@@L81	4698	1	REL	1		0	0	1	0
+@@L103	4798	1	REL	1		0	0	1	0
+@@L104	4814	1	REL	1		0	0	1	0
+@@L105	4826	1	REL	1		0	0	1	0
+@@L106	4986	1	REL	1		0	0	1	0
+@@L107	5002	1	REL	1		0	0	1	0
+@@L108	5014	1	REL	1		0	0	1	0
+@@L109	5118	1	REL	1		0	0	1	0
+@@L110	5230	1	REL	1		0	0	1	0
+@@L111	5246	1	REL	1		0	0	1	0
+@@L112	5258	1	REL	1		0	0	1	0
+@@L113	5450	1	REL	1		0	0	1	0
+@@L114	5466	1	REL	1		0	0	1	0
+@@L115	5478	1	REL	1		0	0	1	0
+@@L61	5522	1	REL	1		0	0	1	0
+@@PGT5	5564	1	REL	1		0	0	1	0
+@@F8	5568	2	REL	1		0	0	1	0
+@@FEN6	5616	1	REL	1		0	0	1	0
+@@PG6	5618	1	REL	1		0	0	1	0
+@@L119	5726	1	REL	1		0	0	1	0
+@@L118	5738	1	REL	1		0	0	1	0
+@@L124	5772	1	REL	1		0	0	1	0
+@@L120	5832	1	REL	1		0	0	1	0
+@@L126	5910	1	REL	1		0	0	1	0
+@@L125	5996	1	REL	1		0	0	1	0
+@@PGT6	6088	1	REL	1		0	0	1	0
+FFS@MKFS	6092	2	REL	1		0	0	1	1
+@@FEN7	6144	1	REL	1		0	0	1	0
+@@PG7	6146	1	REL	1		0	0	1	0
+@@L133	6276	1	REL	1		0	0	1	0
+@@L134	6286	1	REL	1		0	0	1	0
+@@L135	6294	1	REL	1		0	0	1	0
+@@L132	6340	1	REL	1		0	0	1	0
+@@L131	6352	1	REL	1		0	0	1	0
+@@L137	6456	1	REL	1		0	0	1	0
+@@L138	6484	1	REL	1		0	0	1	0
+@@L130	6504	1	REL	1		0	0	1	0
+@@PGT7	6564	1	REL	1		0	0	1	0
