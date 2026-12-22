@@ -65,6 +65,7 @@ t_free(void *p)
 #define free(p)   t_free(p)
 
 #include "../../src/ufsd#fil.c"
+#include "namstub.h"
 
 #undef malloc
 #undef free

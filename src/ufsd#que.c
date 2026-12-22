@@ -198,6 +198,10 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_LSTAT:
     case UFSREQ_SYMLINK:
     case UFSREQ_READLINK:
+    case UFSREQ_RENAME:
+    case UFSREQ_LINK:
+    case UFSREQ_UTIME:
+    case UFSREQ_STATFS:
         sess = ufsd_sess_find(anchor, req->session_token);
         if (!sess) {
             rc = UFSD_RC_BADSESS;

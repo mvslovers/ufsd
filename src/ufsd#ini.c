@@ -497,6 +497,11 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     ** code is not needed here. */
     (void)ufsd_sb_mount_check(disk);
 
+    /* Inodes that lost their last name while a file was open on them, and
+    ** the server stopped before the last close, are freed now (#213).  Says
+    ** so on the console (UFSD160I, UFSD161W); the disk mounts either way. */
+    (void)ufsd_nam_reclaim(disk);
+
     /* Record where this filesystem hangs in the tree (issue #52).
     ** Resolved once, here, while the parent is still the longest
     ** matching mount: do_dirread reads the table once per directory

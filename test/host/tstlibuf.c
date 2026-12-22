@@ -1676,6 +1676,224 @@ test_symlinks(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** RENAME, LINK, UTIME, STATFS: what goes on the wire, what comes back (#213)
+** ============================================================ */
+
+static void
+s_statfs(unsigned bsize, unsigned blocks, unsigned bfree, unsigned files,
+         unsigned ffree, unsigned namemax, unsigned flags)
+{
+    STEP *s = s_resp(UFSD_STATFS_RLEN);
+
+    put_u32(s->data, bsize);
+    put_u32(s->data + 4, blocks);
+    put_u32(s->data + 8, bfree);
+    put_u32(s->data + 12, files);
+    put_u32(s->data + 16, ffree);
+    put_u32(s->data + 20, namemax);
+    put_u32(s->data + 24, flags);
+}
+
+static void
+check_two_path(const char *name, int (*fn)(UFS *, const char *, const char *),
+               unsigned func, UFS *ufs)
+{
+    char     msg[80];
+    char     a[160];
+    char     b[160];
+    unsigned rc_codes[] = { UFSD_RC_NOFILE, UFSD_RC_EXIST, UFSD_RC_XDEV,
+                            UFSD_RC_PERM, UFSD_RC_NOTEMPTY };
+    unsigned i;
+
+    /* the two paths travel back to back, each with its NUL */
+    begin();
+    s_ok_u32(0U);
+    snprintf(msg, sizeof msg, "%s: ok", name);
+    CHECK_EQ(fn(ufs, "/old", "/new/x"), UFSD_RC_OK, msg);
+    CHECK_EQ(g_ncall, 1, "one request issued");
+    CHECK_EQ(g_overrun, 0, "no request without a scripted answer");
+    CHECK_EQ(g_seen[0].func, func, "function code");
+    CHECK_EQ(g_seen[0].token, TOKEN, "session token");
+    CHECK_EQ(g_seen[0].data_len, 5U + 7U, "data_len counts both NULs");
+    CHECK(memcmp(g_seen[0].data, "/old\0/new/x\0", 12U) == 0,
+          "old path, NUL, new path, NUL");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_OK, "last_rc 0");
+
+    /* every code the server answers comes back as it is, and in last_rc */
+    for (i = 0; i < sizeof rc_codes / sizeof rc_codes[0]; i++) {
+        begin();
+        s_rc((int)rc_codes[i]);
+        snprintf(msg, sizeof msg, "%s: server rc %u", name, rc_codes[i]);
+        CHECK_EQ(fn(ufs, "/a", "/b"), (int)rc_codes[i], msg);
+        CHECK_EQ(ufs_last_rc(ufs), (int)rc_codes[i], "last_rc is the server's rc");
+    }
+
+    /* transport failure */
+    begin();
+    s_transport(SSRTDIST);
+    snprintf(msg, sizeof msg, "%s: transport failure", name);
+    CHECK_EQ(fn(ufs, "/a", "/b"), -1, msg);
+    CHECK_EQ(ufs_last_rc(ufs), -1, "last_rc -1");
+
+    /* router refusal: SSOBRETN != 0, the UFSSSOB untouched */
+    begin();
+    s_refused(UFSD_RC_NOREQ);
+    snprintf(msg, sizeof msg, "%s: router refusal", name);
+    CHECK_EQ(fn(ufs, "/a", "/b"), UFSD_RC_NOREQ, msg);
+
+    /* refused before a request is built */
+    begin();
+    ufs->last_rc = 0;
+    CHECK_EQ(fn(ufs, "", "/b"), UFSD_RC_INVALID, "empty old path");
+    CHECK_EQ(fn(ufs, "/a", ""), UFSD_RC_INVALID, "empty new path");
+    CHECK_EQ(fn(ufs, NULL, "/b"), UFSD_RC_INVALID, "no old path");
+    CHECK_EQ(fn(ufs, "/a", NULL), UFSD_RC_INVALID, "no new path");
+    CHECK_EQ(g_ncall, 0, "no request issued");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "last_rc INVALID");
+    CHECK_EQ(fn(NULL, "/a", "/b"), -1, "no session");
+
+    /* the limit: both paths and their two NULs fit 256 bytes */
+    memset(a, 'a', sizeof a);
+    memset(b, 'b', sizeof b);
+    a[0] = '/';
+    b[0] = '/';
+    a[100] = '\0';
+    b[154] = '\0';                          /* 100 + 154 + 2 = 256 */
+    begin();
+    s_ok_u32(0U);
+    snprintf(msg, sizeof msg, "%s: 256 bytes", name);
+    CHECK_EQ(fn(ufs, a, b), UFSD_RC_OK, msg);
+    CHECK_EQ(g_seen[0].data_len, 256U, "both paths and their NULs fill the area");
+    CHECK(memcmp(g_seen[0].data, a, 101U) == 0
+          && memcmp(g_seen[0].data + 101, b, 155U) == 0, "256 bytes arrive whole");
+    b[154] = 'b';
+    b[155] = '\0';                          /* one more: 257 */
+    begin();
+    snprintf(msg, sizeof msg, "%s: 257 bytes", name);
+    CHECK_EQ(fn(ufs, a, b), UFSD_RC_INVALID, msg);
+    CHECK_EQ(g_ncall, 0, "257 bytes: nothing sent");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "257 bytes: last_rc INVALID");
+}
+
+static void
+test_names_wire(void)
+{
+    UFS       *ufs;
+    UFSSTATFS  sf;
+    mtime64_t  at, mt;
+    char       path[300];
+    unsigned   flags;
+
+    printf("\n--- RENAME, LINK, UTIME, STATFS on the wire (#213) ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    check_two_path("rename", ufs_rename, UFSREQ_RENAME, ufs);
+    check_two_path("link", ufs_link, UFSREQ_LINK, ufs);
+
+    /* UTIME: flags, atime, mtime, path */
+    memset(&at, 0, sizeof at);
+    memset(&mt, 0, sizeof mt);
+    memcpy(&at, "ACCESS01", 8);
+    memcpy(&mt, "MODIFY02", 8);
+
+    begin();
+    s_ok_u32(0U);
+    CHECK_EQ(ufs_utime(ufs, "/f", &at, &mt), UFSD_RC_OK, "utime: ok");
+    EXPECT_CALLS(1, "utime");
+    CHECK_EQ(g_seen[0].func, UFSREQ_UTIME, "utime: function code");
+    CHECK_EQ(g_seen[0].token, TOKEN, "utime: session token");
+    CHECK_EQ(g_seen[0].data_len, UFSD_UTIME_PATH + 3U, "utime: data_len");
+    flags = get_u32(g_seen[0].data);
+    CHECK_EQ(flags, UFSD_UTIME_ATIME | UFSD_UTIME_MTIME, "utime: both times given");
+    CHECK(memcmp(g_seen[0].data + 4, "ACCESS01", 8) == 0, "utime: atime");
+    CHECK(memcmp(g_seen[0].data + 12, "MODIFY02", 8) == 0, "utime: mtime");
+    CHECK(strcmp(g_seen[0].data + UFSD_UTIME_PATH, "/f") == 0, "utime: path");
+
+    begin();
+    s_ok_u32(0U);
+    CHECK_EQ(ufs_utime(ufs, "/f", NULL, &mt), UFSD_RC_OK, "utime: no atime");
+    CHECK_EQ(get_u32(g_seen[0].data), UFSD_UTIME_MTIME, "utime: only mtime given");
+    CHECK(memcmp(g_seen[0].data + 12, "MODIFY02", 8) == 0, "utime: mtime sent");
+    begin();
+    s_ok_u32(0U);
+    CHECK_EQ(ufs_utime(ufs, "/f", &at, NULL), UFSD_RC_OK, "utime: no mtime");
+    CHECK_EQ(get_u32(g_seen[0].data), UFSD_UTIME_ATIME, "utime: only atime given");
+    begin();
+    s_ok_u32(0U);
+    CHECK_EQ(ufs_utime(ufs, "/f", NULL, NULL), UFSD_RC_OK, "utime: neither");
+    CHECK_EQ(get_u32(g_seen[0].data), 0, "utime: no time given");
+
+    begin();
+    s_rc(UFSD_RC_ROFS);
+    CHECK_EQ(ufs_utime(ufs, "/f", &at, &mt), UFSD_RC_ROFS, "utime: server rc");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_ROFS, "utime: last_rc");
+    begin();
+    s_transport(SSRTDIST);
+    CHECK_EQ(ufs_utime(ufs, "/f", &at, &mt), -1, "utime: transport failure");
+    begin();
+    CHECK_EQ(ufs_utime(ufs, "", &at, &mt), UFSD_RC_INVALID, "utime: empty path");
+    CHECK_EQ(ufs_utime(ufs, NULL, &at, &mt), UFSD_RC_INVALID, "utime: no path");
+    CHECK_EQ(g_ncall, 0, "utime: nothing sent");
+
+    /* the path with its NUL after the 20 bytes must fit 256 */
+    memset(path, 'p', sizeof path);
+    path[0] = '/';
+    path[235] = '\0';                       /* 20 + 235 + 1 = 256 */
+    begin();
+    s_ok_u32(0U);
+    CHECK_EQ(ufs_utime(ufs, path, &at, &mt), UFSD_RC_OK, "utime: 235 characters");
+    CHECK_EQ(g_seen[0].data_len, 256U, "utime: fills the area");
+    path[236] = '\0';
+    path[235] = 'p';
+    begin();
+    CHECK_EQ(ufs_utime(ufs, path, &at, &mt), UFSD_RC_INVALID, "utime: 236 characters");
+    CHECK_EQ(g_ncall, 0, "utime: 236 characters: nothing sent");
+
+    /* STATFS */
+    begin();
+    s_statfs(4096U, 1000U, 400U, 200U, 150U, 59U, UFS_STFS_RDONLY);
+    CHECK_EQ(ufs_statfs(ufs, "/m", &sf), UFSD_RC_OK, "statfs: ok");
+    EXPECT_CALLS(1, "statfs");
+    CHECK_EQ(g_seen[0].func, UFSREQ_STATFS, "statfs: function code");
+    CHECK_EQ(g_seen[0].data_len, 3U, "statfs: data_len");
+    CHECK(strcmp(g_seen[0].data, "/m") == 0, "statfs: path");
+    CHECK_EQ(sf.bsize, 4096U, "statfs: bsize");
+    CHECK_EQ(sf.blocks, 1000U, "statfs: blocks");
+    CHECK_EQ(sf.bfree, 400U, "statfs: bfree");
+    CHECK_EQ(sf.files, 200U, "statfs: files");
+    CHECK_EQ(sf.ffree, 150U, "statfs: ffree");
+    CHECK_EQ(sf.namemax, 59U, "statfs: namemax");
+    CHECK_EQ(sf.flags, UFS_STFS_RDONLY, "statfs: flags");
+
+    begin();
+    s_rc(UFSD_RC_NOFILE);
+    memset(&sf, 0x5A, sizeof sf);
+    CHECK_EQ(ufs_statfs(ufs, "/nofile", &sf), UFSD_RC_NOFILE, "statfs: server rc");
+    CHECK_EQ(sf.bsize, 0x5A5A5A5AU, "statfs: the result area is left alone");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "statfs: last_rc");
+    begin();
+    s_transport(SSRTDIST);
+    CHECK_EQ(ufs_statfs(ufs, "/m", &sf), -1, "statfs: transport failure");
+    begin();
+    s_resp(UFSD_STATFS_RLEN - 4U);
+    CHECK_EQ(ufs_statfs(ufs, "/m", &sf), UFSD_RC_INVALID, "statfs: short answer");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "statfs: short answer, last_rc");
+    begin();
+    CHECK_EQ(ufs_statfs(ufs, "", &sf), UFSD_RC_INVALID, "statfs: empty path");
+    CHECK_EQ(ufs_statfs(ufs, NULL, &sf), UFSD_RC_INVALID, "statfs: no path");
+    CHECK_EQ(ufs_statfs(ufs, "/m", NULL), UFSD_RC_INVALID, "statfs: no result area");
+    memset(path, 's', 256U);
+    path[0] = '/';
+    path[256] = '\0';
+    CHECK_EQ(ufs_statfs(ufs, path, &sf), UFSD_RC_INVALID, "statfs: 256 characters");
+    CHECK_EQ(g_ncall, 0, "statfs: nothing sent");
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -1695,6 +1913,7 @@ main(void)
     test_path_limit_others();
     test_dirlist_order();
     test_symlinks();
+    test_names_wire();
 
     CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
 

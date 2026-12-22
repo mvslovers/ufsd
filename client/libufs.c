@@ -24,6 +24,12 @@
 **   DIRCLOSE req: [0..3]=dir_fd(int)
 **   STAT     req: [0..]=path(NUL-term)
 **            rsp: DIRREAD format (98 bytes): ino, filesize, mode, nlink, name, mtime, owner, group
+**   RENAME/LINK req: [0..]=old path(NUL-term), then new path(NUL-term)
+**   UTIME   req: [0..3]=flags(unsigned), [4..11]=atime, [12..19]=mtime
+**                (mtime64_t), [20..]=path(NUL-term)
+**   STATFS  req: [0..]=path(NUL-term)
+**           rsp: 7 unsigned: bsize, blocks, bfree, files, ffree, namemax,
+**                flags
 **   SESS_OPEN  rsp: [0..3]=token(unsigned)
 **   SESS_CLOSE req: (session token in ufsssob.token)
 */
@@ -441,6 +447,155 @@ ufs_remove(UFS *ufs, const char *path)
     rc = path_req(UFSREQ_REMOVE, ufs->token, path);
     ufs->last_rc = rc;
     return rc;
+}
+
+/* ============================================================
+** Names, times and filesystem totals
+** ============================================================ */
+
+/* One request that carries two paths, back to back.  Both must be non-empty
+** and, with their two NULs, fit the inline area: a cut-off path would act on
+** a different one. */
+static int
+two_path_req(UFS *ufs, unsigned func, const char *oldpath,
+             const char *newpath)
+{
+    UFSSSOB  ufsssob;
+    unsigned oldlen;
+    unsigned newlen;
+    int      rc;
+
+    if (!ufs) return -1;
+
+    if (!oldpath || oldpath[0] == '\0' || !newpath || newpath[0] == '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    oldlen = strlen(oldpath);
+    newlen = strlen(newpath);
+    if (oldlen + newlen + 2U > (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func     = func;
+    ufsssob.token    = ufs->token;
+    ufsssob.data_len = oldlen + newlen + 2U;
+    memcpy(ufsssob.data, oldpath, oldlen + 1U);
+    memcpy(ufsssob.data + oldlen + 1U, newpath, newlen + 1U);
+
+    rc = (libufs_issue(&ufsssob) != SSRTOK) ? -1 : ufsssob.rc;
+    ufs->last_rc = rc;
+    return rc;
+}
+
+int
+ufs_rename(UFS *ufs, const char *oldpath, const char *newpath)
+{
+    return two_path_req(ufs, UFSREQ_RENAME, oldpath, newpath);
+}
+
+int
+ufs_link(UFS *ufs, const char *oldpath, const char *newpath)
+{
+    return two_path_req(ufs, UFSREQ_LINK, oldpath, newpath);
+}
+
+int
+ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
+          const mtime64_t *mtime)
+{
+    UFSSSOB  ufsssob;
+    unsigned pathlen;
+    unsigned flags;
+    int      rc;
+
+    if (!ufs) return -1;
+
+    if (!path || path[0] == '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    pathlen = strlen(path);
+    if (UFSD_UTIME_PATH + pathlen + 1U > (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    flags = 0;
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func  = UFSREQ_UTIME;
+    ufsssob.token = ufs->token;
+    if (atime != NULL) {
+        flags |= UFSD_UTIME_ATIME;
+        memcpy(ufsssob.data + 4, atime, 8);
+    }
+    if (mtime != NULL) {
+        flags |= UFSD_UTIME_MTIME;
+        memcpy(ufsssob.data + 12, mtime, 8);
+    }
+    memcpy(ufsssob.data, &flags, sizeof(flags));
+    memcpy(ufsssob.data + UFSD_UTIME_PATH, path, pathlen + 1U);
+    ufsssob.data_len = UFSD_UTIME_PATH + pathlen + 1U;
+
+    rc = (libufs_issue(&ufsssob) != SSRTOK) ? -1 : ufsssob.rc;
+    ufs->last_rc = rc;
+    return rc;
+}
+
+int
+ufs_statfs(UFS *ufs, const char *path, UFSSTATFS *out)
+{
+    UFSSSOB  ufsssob;
+    unsigned pathlen;
+    unsigned v[7];
+
+    if (!ufs) return -1;
+
+    if (!path || path[0] == '\0' || !out) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    pathlen = strlen(path);
+    if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func     = UFSREQ_STATFS;
+    ufsssob.token    = ufs->token;
+    ufsssob.data_len = pathlen + 1U;
+    memcpy(ufsssob.data, path, pathlen + 1U);
+
+    if (libufs_issue(&ufsssob) != SSRTOK) {
+        ufs->last_rc = -1;
+        return -1;
+    }
+    if (ufsssob.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufsssob.rc;
+        return ufsssob.rc;
+    }
+    if (ufsssob.data_len < UFSD_STATFS_RLEN) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memcpy(v, ufsssob.data, sizeof(v));
+    out->bsize   = v[0];
+    out->blocks  = v[1];
+    out->bfree   = v[2];
+    out->files   = v[3];
+    out->ffree   = v[4];
+    out->namemax = v[5];
+    out->flags   = v[6];
+
+    ufs->last_rc = UFSD_RC_OK;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================

@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "../../src/ufsd#fil.c"
+#include "namstub.h"
 
 #define BLKSIZE   512U
 #define NSECT     160U

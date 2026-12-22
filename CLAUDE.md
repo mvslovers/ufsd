@@ -90,6 +90,7 @@ in `test/host/include/`.
 | UFSD#DIR | `src/ufsd#dir.c` | Directory ops |
 | UFSD#FIL | `src/ufsd#fil.c` | File dispatch |
 | UFSD#GFT | `src/ufsd#gft.c` | Global file table |
+| UFSD#NAM | `src/ufsd#nam.c` | RENAME, LINK, UTIME, STATFS; the open count that keeps an unlinked file until its last close; orphan reclaim at mount (host-tested, TSTUFSNM) |
 | UFSD#TRC | `src/ufsd#trc.c` | Trace ring buffer |
 | UFSD#RCL | `src/ufsd#rcl.c` | Orphan reclaim + liveness guard (startup + UFSDCLNP) |
 | UFSD#ASV | `src/ufsd#asv.c` | ASVT membership scan (portable, host-tested) |

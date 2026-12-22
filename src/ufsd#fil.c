@@ -365,6 +365,23 @@ ufsd_req_string_ok(const UFSREQ *req, unsigned off)
     return memchr(req->data + off, '\0', req->data_len - off) != NULL;
 }
 
+/* ============================================================
+** What ufsd#nam.c takes from this file (see include/ufsd.h): the same
+** helpers the file operations use, so the naming operations carry no second
+** copy of them.
+** ============================================================ */
+int
+ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)
+{
+    return dir_is_empty(disk, dir_ino);
+}
+
+int
+ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)
+{
+    return blk_free_all(disk, dino);
+}
+
 static int
 do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
@@ -457,8 +474,18 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
         return UFSD_RC_IO;
     }
 
+    /* The new directory's ".." is a link to its parent: the count goes up
+    ** before the name that needs it (#213). */
+    rc = ufsd_nam_dir_nlink(disk, parent_ino, 1);
+    if (rc != UFSD_RC_OK) {
+        ufsd_sb_free_block(disk, new_blk);
+        (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+        return rc;
+    }
+
     rc = ufsd_dir_add(disk, parent_ino, dir_name, new_ino);
     if (rc != UFSD_RC_OK) {
+        (void)ufsd_nam_dir_nlink(disk, parent_ino, -1);
         ufsd_sb_free_block(disk, new_blk);
         (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
         return rc;
@@ -519,6 +546,11 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     if (!dir_is_empty(disk, dir_ino)) return UFSD_RC_NOTEMPTY;
 
     rc = ufsd_dir_remove(disk, parent_ino, dir_name);
+    if (rc != UFSD_RC_OK) return rc;
+
+    /* The parent no longer has this directory's ".." (#213), counted after
+    ** the name is gone. */
+    rc = ufsd_nam_dir_nlink(disk, parent_ino, -1);
     if (rc != UFSD_RC_OK) return rc;
 
     rc = blk_free_all(disk, &dino);
@@ -586,7 +618,7 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
 ** Remove a regular file.
 ** ============================================================ */
 static int
-do_remove(UFSD_STC *stc, UFSD_SESSION *sess,
+do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
           UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
     UFSD_UFS    *ufs;
@@ -632,20 +664,10 @@ do_remove(UFSD_STC *stc, UFSD_SESSION *sess,
     rc = ufsd_dir_remove(disk, parent_ino, file_name);
     if (rc != UFSD_RC_OK) return rc;
 
-    if (dino.nlink > 0) dino.nlink--;
-    if (dino.nlink == 0) {
-        /* The directory entry is already gone at this point.  Report the
-        ** failure anyway rather than claiming a clean unlink: the blocks
-        ** we could not release stay attributed to the inode until a
-        ** MODIFY REBUILD runs. */
-        rc = blk_free_all(disk, &dino);
-        if (rc != UFSD_RC_OK) return rc;
-
-        rc = ufsd_inode_release(disk, file_ino);
-        if (rc != UFSD_RC_OK) return rc;
-    } else {
-        ufsd_ino_write(disk, file_ino, &dino);
-    }
+    /* One name less.  At none the inode and its blocks go, unless a file is
+    ** still open on it: then they stay until the last close (#213). */
+    rc = ufsd_nam_unlink(anchor, r.didx, disk, file_ino, &dino);
+    if (rc != UFSD_RC_OK) return rc;
 
     return ufsd_sb_write(disk);
 }
@@ -809,11 +831,12 @@ do_fclose(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
 
     gidx = sess->fd_table[fd].gfile_idx;
-    ufsd_gft_release(anchor, gidx);
     sess->fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
     sess->fd_table[fd].flags     = 0;
 
-    return UFSD_RC_OK;
+    /* The last close of a file that has lost its last name frees it (#213);
+    ** the handle is closed either way. */
+    return ufsd_nam_close(anchor, gidx);
 }
 
 /* ============================================================
@@ -1468,7 +1491,7 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         return do_chgdir(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_REMOVE:
-        return do_remove(stc, sess, req, resp_data, resp_data_len);
+        return do_remove(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_FOPEN:
         return do_fopen(stc, anchor, sess, req, resp_data, resp_data_len);
@@ -1506,6 +1529,13 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     case UFSREQ_READLINK:
         return ufsd_sym_readlink(stc, sess, req, resp_data, resp_data_len);
+
+    case UFSREQ_RENAME:
+    case UFSREQ_LINK:
+    case UFSREQ_UTIME:
+    case UFSREQ_STATFS:
+        return ufsd_nam_dispatch(anchor, stc, sess, req, resp_data,
+                                 resp_data_len);
 
     default:
         return UFSD_RC_NOTIMPL;

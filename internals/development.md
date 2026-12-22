@@ -174,6 +174,7 @@ No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses IEFSSREQ (
 | UFSD#DIR | `src/ufsd#dir.c` | 326 | Directory lookup/add/remove |
 | UFSD#FIL | `src/ufsd#fil.c` | 1464 | File operation dispatch |
 | UFSD#GFT | `src/ufsd#gft.c` | 119 | Global File Table |
+| UFSD#NAM | `src/ufsd#nam.c` | 800 | RENAME, LINK, UTIME, STATFS, open count, orphan reclaim |
 | UFSD#TRC | `src/ufsd#trc.c` | 109 | Trace ring buffer |
 | UFSD#RCL | `src/ufsd#rcl.c` | 274 | Orphan reclaim + liveness guard (shared by startup and UFSDCLNP) |
 | UFSD#ASV | `src/ufsd#asv.c` | 36 | ASVT membership scan (portable, host-tested) |
