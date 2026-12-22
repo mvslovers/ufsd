@@ -1,6 +1,6 @@
 /* UFSVOL.H - a formatted RAM volume under the real file layer (host tests)
 **
-** Shared by TSTUFSBA and TSTUFSDI.  libufs writes through the real file,
+** Shared by TSTUFSBA, TSTUFSDI and TSTUFSFT.  libufs writes through the real file,
 ** directory, inode and allocator layers (src/ufsd#fil.c, #dir.c, #bmp.c,
 ** #sbl.c, #ino.c); only the two ends are stand-ins: iefssreq() plays the SSI
 ** router and ufsd_dispatch's response copying, and ufsd_blk_read/write keep
@@ -311,6 +311,126 @@ srv_write(int fd, const unsigned char *data, unsigned count,
     free(buf);
     free(req);
     return rc;
+}
+
+/* ============================================================
+** Files by content, and the checks on them: shared by TSTUFSDI and TSTUFSFT
+** (static inline: a test program that does not use one is not warned)
+** ============================================================ */
+
+#define CHUNK 4096U
+
+/* Blocks the inode holds: data and indirect. */
+static inline unsigned
+held_blocks(const UFSD_DINODE *d)
+{
+    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
+    unsigned       b, n = 0;
+
+    count_refs(refs, d);
+    for (b = 0; b < g_nblk; b++)
+        if (refs[b]) n++;
+    free(refs);
+    return n;
+}
+
+/* The inode behind a path. */
+static inline int
+inode_of(UFS *ufs, const char *path, UFSD_DINODE *d)
+{
+    UFSDLIST st;
+
+    memset(d, 0, sizeof *d);
+    if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return -1;
+    return ufsd_ino_read(&g_disk, st.inode_number, d) == UFSD_RC_OK ? 0 : -1;
+}
+
+static inline void
+audit_clean(const char *label)
+{
+    char  msg[160];
+    AUDIT a;
+
+    audit(&a);
+    snprintf(msg, sizeof msg, "%s: no block referenced twice", label);
+    CHECK_EQ(a.shared, 0, msg);
+    snprintf(msg, sizeof msg, "%s: no free-cache block is in use", label);
+    CHECK_EQ(a.cache_used, 0, msg);
+    snprintf(msg, sizeof msg, "%s: no block in the free cache twice", label);
+    CHECK_EQ(a.cache_twice, 0, msg);
+}
+
+/* A formatted volume, a session on it, and the directory /w. */
+static inline UFS *
+start_work(unsigned blksize, unsigned nblk, int chain, double inode_pct)
+{
+    UFS *ufs;
+
+    format(blksize, nblk, chain, inode_pct);
+    ufs = ufsnew();
+    if (ufs == NULL) return NULL;
+    if (ufs_mkdir(ufs, "/w") != UFSD_RC_OK) {
+        ufsfree(&ufs);
+        return NULL;
+    }
+    return ufs;
+}
+
+/* Writes nbytes of the pattern of file `id`, in calls of 4096.  Returns the
+** bytes written. */
+static inline unsigned
+put_file(UFS *ufs, const char *path, unsigned nbytes, int id)
+{
+    unsigned char buf[CHUNK];
+    UFSFILE      *fp = ufs_fopen(ufs, path, "w");
+    unsigned      off = 0;
+    unsigned      n;
+    unsigned      w;
+
+    if (!fp) return 0;
+    while (off < nbytes) {
+        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
+        fill(buf, n, id, (int)(off / CHUNK));
+        w = ufs_fwrite(buf, 1, n, fp);
+        off += w;
+        if (w < n) break;
+    }
+    ufs_fclose(&fp);
+    return off;
+}
+
+/* Reads the file and counts the calls that differ from what is expected: the
+** pattern of file `id` for the first `keep` bytes, zeros up to `size`, and
+** nothing after `size`.  A short read counts and stops. */
+static inline unsigned
+check_file_keep(UFS *ufs, const char *path, unsigned size, unsigned keep,
+                int id)
+{
+    unsigned char buf[CHUNK];
+    unsigned char want[CHUNK];
+    UFSFILE      *fp = ufs_fopen(ufs, path, "r");
+    unsigned      off = 0;
+    unsigned      n;
+    unsigned      got;
+    unsigned      bad = 0;
+    unsigned      k;
+
+    if (!fp) return 1;
+    while (off < size) {
+        n = size - off < CHUNK ? size - off : CHUNK;
+        got = ufs_fread(buf, 1, n, fp);
+        fill(want, n, id, (int)(off / CHUNK));
+        for (k = 0; k < n; k++)
+            if (off + k >= keep) want[k] = 0;
+        if (got != n || memcmp(buf, want, n) != 0) {
+            bad++;
+            if (got != n) break;
+        }
+        off += n;
+    }
+    if (bad == 0 && ufs_fread(buf, 1, 1, fp) != 0) bad++;   /* nothing past */
+    ufs_fclose(&fp);
+    return bad;
 }
 
 #endif /* UFSVOL_H */

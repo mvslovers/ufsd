@@ -245,7 +245,7 @@ test_grow(UFS *ufs)
 /* A handle made from a descriptor the server knows, for requests libufs does
 ** not make itself (a directory, an fd that is not open). */
 static UFSFILE *
-handle_for(UFS *ufs, int fd)
+handle_for(const UFS *ufs, int fd)
 {
     UFSFILE *fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
 
@@ -255,6 +255,32 @@ handle_for(UFS *ufs, int fd)
         fp->fd    = fd;
     }
     return fp;
+}
+
+/* A file of the read-only filesystem, if it holds one, opened for reading:
+** the cut is refused. */
+static void
+test_readonly_fs(UFS *ufs)
+{
+    UFSDDESC *od = ufs_diropen(ufs, OTHER, NULL);
+    UFSDLIST *e;
+    UFSFILE  *rp = NULL;
+    char      path[80];
+
+    if (od == NULL) return;
+    e = ufs_dirread(od);
+    while (e != NULL && rp == NULL) {
+        if (e->name[0] != '.') {
+            snprintf(path, sizeof path, "%s/%s", OTHER, e->name);
+            rp = ufs_fopen(ufs, path, "r");
+        }
+        e = rp == NULL ? ufs_dirread(od) : NULL;
+    }
+    ufs_dirclose(&od);
+    if (rp == NULL) return;
+    CHECK_EQ(ufs_ftruncate(rp, 0), UFSD_RC_INVALID,
+             "errors: a file on the read-only filesystem");
+    ufs_fclose(&rp);
 }
 
 static void
@@ -311,30 +337,7 @@ test_errors(UFS *ufs, int have_other)
             ufs_fclose(&rp);
         }
     }
-    if (have_other) {
-        UFSDLIST st;
-        UFSFILE *rp;
-
-        if (ufs_stat(ufs, OTHER, &st) == UFSD_RC_OK) {
-            /* A file of the read-only filesystem, if it holds one. */
-            UFSDDESC *od = ufs_diropen(ufs, OTHER, NULL);
-            UFSDLIST *e;
-            char      path[80];
-
-            while (od && (e = ufs_dirread(od)) != NULL) {
-                if (e->name[0] == '.') continue;
-                snprintf(path, sizeof path, "%s/%s", OTHER, e->name);
-                rp = ufs_fopen(ufs, path, "r");
-                if (rp) {
-                    CHECK_EQ(ufs_ftruncate(rp, 0), UFSD_RC_INVALID,
-                             "errors: a file on the read-only filesystem");
-                    ufs_fclose(&rp);
-                    break;
-                }
-            }
-            if (od) ufs_dirclose(&od);
-        }
-    }
+    if (have_other) test_readonly_fs(ufs);
     CHECK_EQ(ft_size_of(ufs, wp("x")), 2000U, "errors: the size is as it was");
 
     /* A length the file cannot reach: only where the block map ends below

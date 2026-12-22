@@ -29,25 +29,9 @@
 
 #include "ufsvol.h"
 
-#define CHUNK 4096U
-
 /* ============================================================
 ** Helpers
 ** ============================================================ */
-
-/* Blocks the inode holds: data and indirect. */
-static unsigned
-held_blocks(const UFSD_DINODE *d)
-{
-    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
-    unsigned       b, n = 0;
-
-    count_refs(refs, d);
-    for (b = 0; b < g_nblk; b++)
-        if (refs[b]) n++;
-    free(refs);
-    return n;
-}
 
 /* What a file of `size` bytes holds when every block is there: its data
 ** blocks and the indirect blocks that lead to them. */
@@ -66,66 +50,6 @@ blocks_for(unsigned size)
     return held;
 }
 
-static int
-inode_of(UFS *ufs, const char *path, UFSD_DINODE *d)
-{
-    UFSDLIST st;
-
-    memset(d, 0, sizeof *d);
-    if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return -1;
-    return ufsd_ino_read(&g_disk, st.inode_number, d) == UFSD_RC_OK ? 0 : -1;
-}
-
-static void
-audit_clean(const char *label)
-{
-    char  msg[160];
-    AUDIT a;
-
-    audit(&a);
-    snprintf(msg, sizeof msg, "%s: no block referenced twice", label);
-    CHECK_EQ(a.shared, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no free-cache block is in use", label);
-    CHECK_EQ(a.cache_used, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no block in the free cache twice", label);
-    CHECK_EQ(a.cache_twice, 0, msg);
-}
-
-static UFS *
-start(unsigned blksize, unsigned nblk, int chain, double inode_pct)
-{
-    UFS *ufs;
-
-    format(blksize, nblk, chain, inode_pct);
-    ufs = ufsnew();
-    if (ufs == NULL) return NULL;
-    if (ufs_mkdir(ufs, "/w") != UFSD_RC_OK) {
-        ufsfree(&ufs);
-        return NULL;
-    }
-    return ufs;
-}
-
-/* Writes nbytes of the pattern of file `id`, in calls of 4096. */
-static unsigned
-put_file(UFS *ufs, const char *path, unsigned nbytes, int id)
-{
-    unsigned char buf[CHUNK];
-    UFSFILE      *fp = ufs_fopen(ufs, path, "w");
-    unsigned      off = 0, n, w;
-
-    if (!fp) return 0;
-    while (off < nbytes) {
-        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
-        fill(buf, n, id, (int)(off / CHUNK));
-        w = ufs_fwrite(buf, 1, n, fp);
-        off += w;
-        if (w < n) break;
-    }
-    ufs_fclose(&fp);
-    return off;
-}
-
 /* Writes nbytes of the pattern of file `id` through an open handle. */
 static unsigned
 put_handle(UFSFILE *fp, unsigned nbytes, int id)
@@ -140,34 +64,6 @@ put_handle(UFSFILE *fp, unsigned nbytes, int id)
         off += n;
     }
     return off;
-}
-
-/* Reads the file and counts the calls that differ from what is expected:
-** the pattern of file `id` for the first `keep` bytes, zeros up to `size`,
-** and nothing after `size`.  A short read counts and stops. */
-static unsigned
-check_file(UFS *ufs, const char *path, unsigned size, unsigned keep, int id)
-{
-    unsigned char buf[CHUNK], want[CHUNK];
-    UFSFILE      *fp = ufs_fopen(ufs, path, "r");
-    unsigned      off = 0, n, got, bad = 0, k;
-
-    if (!fp) return 1;
-    while (off < size) {
-        n = size - off < CHUNK ? size - off : CHUNK;
-        got = ufs_fread(buf, 1, n, fp);
-        fill(want, n, id, (int)(off / CHUNK));
-        for (k = 0; k < n; k++)
-            if (off + k >= keep) want[k] = 0;
-        if (got != n || memcmp(buf, want, n) != 0) {
-            bad++;
-            if (got != n) break;
-        }
-        off += n;
-    }
-    if (bad == 0 && ufs_fread(buf, 1, 1, fp) != 0) bad++;   /* nothing past */
-    ufs_fclose(&fp);
-    return bad;
 }
 
 /* ============================================================
@@ -243,7 +139,7 @@ snap_same(UFS *ufs, const char *path, const SNAP *s)
 static void
 cut(unsigned blksize, unsigned from, unsigned to)
 {
-    UFS         *ufs = start(blksize, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(blksize, 3000U, 1, 50.0);
     UFSFILE     *fp;
     UFSD_DINODE  d;
     unsigned     before, written, expect;
@@ -286,7 +182,7 @@ cut(unsigned blksize, unsigned from, unsigned to)
     snprintf(msg, sizeof msg, "%s: double indirect block iff past 16 + n", label);
     CHECK_EQ(d.addr[17] != 0, to > (16U + blksize / 4U) * blksize, msg);
     snprintf(msg, sizeof msg, "%s: what is left reads as written", label);
-    CHECK_EQ(check_file(ufs, "/w/t", to, to, 9), 0, msg);
+    CHECK_EQ(check_file_keep(ufs, "/w/t", to, to, 9), 0, msg);
     audit_clean(label);
 
     CHECK_EQ(ufs_remove(ufs, "/w/t"), UFSD_RC_OK, "cut: removed");
@@ -327,7 +223,7 @@ test_shrink(void)
 static void
 test_grow(void)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE     *fp;
     UFSD_DINODE  d;
     unsigned     free0;
@@ -350,7 +246,7 @@ test_grow(void)
     CHECK_EQ(d.filesize, 5000U, "grow: size");
     CHECK_EQ(held_blocks(&d), 2U, "grow: no block taken");
     CHECK_EQ(g_disk.sb.total_freeblock, free0, "grow: free count");
-    CHECK_EQ(check_file(ufs, "/w/g", 5000U, 1000U, 4), 0,
+    CHECK_EQ(check_file_keep(ufs, "/w/g", 5000U, 1000U, 4), 0,
              "grow: reads as written, then zeros up to 5000");
 
     /* An empty file to 100000 bytes: nothing allocated. */
@@ -364,7 +260,7 @@ test_grow(void)
         CHECK_EQ(inode_of(ufs, "/w/e", &d), 0, "grow: empty, inode readable");
         CHECK_EQ(d.filesize, 100000U, "grow: empty, size");
         CHECK_EQ(held_blocks(&d), 0, "grow: empty, holds nothing");
-        CHECK_EQ(check_file(ufs, "/w/e", 100000U, 0, 4), 0,
+        CHECK_EQ(check_file_keep(ufs, "/w/e", 100000U, 0, 4), 0,
                  "grow: empty, reads as zeros");
     }
 
@@ -374,7 +270,7 @@ test_grow(void)
     if (fp) {
         CHECK_EQ(ufs_ftruncate(fp, 300U * 512U), UFSD_RC_OK, "grow: to 300 blocks");
         ufs_fclose(&fp);
-        CHECK_EQ(check_file(ufs, "/w/h", 300U * 512U, 0, 4), 0,
+        CHECK_EQ(check_file_keep(ufs, "/w/h", 300U * 512U, 0, 4), 0,
                  "grow: 300 blocks of zeros");
     }
 
@@ -386,7 +282,7 @@ test_grow(void)
 static void
 test_cut_then_grow(void)
 {
-    UFS     *ufs = start(512U, 3000U, 1, 50.0);
+    UFS     *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE *fp;
     unsigned i;
     unsigned lens[] = { 700U, 1024U, 513U, 1U };
@@ -411,7 +307,7 @@ test_cut_then_grow(void)
         CHECK_EQ(ufs_ftruncate(fp, 1500U), UFSD_RC_OK, msg);
         ufs_fclose(&fp);
         snprintf(msg, sizeof msg, "regrow: %u bytes of data, then zeros", lens[i]);
-        CHECK_EQ(check_file(ufs, "/w/r", 1500U, lens[i], 6), 0, msg);
+        CHECK_EQ(check_file_keep(ufs, "/w/r", 1500U, lens[i], 6), 0, msg);
     }
     audit_clean("regrow");
     ufsfree(&ufs);
@@ -421,7 +317,7 @@ test_cut_then_grow(void)
 static void
 test_write_past_hole(void)
 {
-    UFS          *ufs = start(512U, 3000U, 1, 50.0);
+    UFS          *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE      *fp;
     UFSD_DINODE   d;
     unsigned char buf[5000], tail[10], got[5010];
@@ -471,7 +367,7 @@ test_write_past_hole(void)
 static void
 test_same_size(void)
 {
-    UFS     *ufs = start(512U, 3000U, 1, 50.0);
+    UFS     *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE *fp;
     SNAP     s;
 
@@ -488,7 +384,7 @@ test_same_size(void)
         CHECK(snap_same(ufs, "/w/s", &s), "same: nothing changed");
         ufs_fclose(&fp);
     }
-    CHECK_EQ(check_file(ufs, "/w/s", 300U * 512U + 5U, 300U * 512U + 5U, 3), 0,
+    CHECK_EQ(check_file_keep(ufs, "/w/s", 300U * 512U + 5U, 300U * 512U + 5U, 3), 0,
              "same: reads as written");
     ufsfree(&ufs);
 }
@@ -500,7 +396,7 @@ test_same_size(void)
 static void
 test_errors(void)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE     *fp;
     UFSDDESC    *dd;
     SNAP         s;
@@ -598,7 +494,7 @@ test_errors(void)
 static void
 test_unreadable(void)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSD_DINODE  d;
     SNAP         s;
     unsigned    *dbl;
@@ -637,7 +533,7 @@ test_unreadable(void)
 static void
 test_writebehind(void)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSFILE     *fp;
     UFSD_DINODE  d;
     unsigned     i;
@@ -689,7 +585,7 @@ test_writebehind(void)
 static void
 test_unlinked_open(void)
 {
-    UFS     *ufs = start(512U, 3000U, 1, 50.0);
+    UFS     *ufs = start_work(512U, 3000U, 1, 50.0);
     unsigned before, w, i;
     int      fd;
     unsigned char data[512];
@@ -725,7 +621,7 @@ static void
 test_100mb(void)
 {
     enum { MB100 = 100 * 1024 * 1024, MB40 = 40 * 1024 * 1024 };
-    UFS         *ufs = start(4096U, 26000U, 1, 1.0);
+    UFS         *ufs = start_work(4096U, 26000U, 1, 1.0);
     UFSFILE     *fp;
     UFSD_DINODE  d;
     unsigned     before, free0, taken;
@@ -741,7 +637,7 @@ test_100mb(void)
         return;
     }
     CHECK_EQ(put_handle(fp, MB100, 11), (unsigned)MB100, "100 MB: written");
-    CHECK_EQ(check_file(ufs, "/w/big", MB100, MB100, 11), 0,
+    CHECK_EQ(check_file_keep(ufs, "/w/big", MB100, MB100, 11), 0,
              "100 MB: read back as written");
     audit_clean("100 MB");
 
@@ -752,7 +648,7 @@ test_100mb(void)
     CHECK_EQ(held_blocks(&d), blocks_for(MB40), "100 MB: holds the blocks of 40 MB");
     CHECK_EQ(g_disk.sb.total_freeblock, before - blocks_for(MB40),
              "100 MB: the rest is free");
-    CHECK_EQ(check_file(ufs, "/w/big", MB40, MB40, 11), 0,
+    CHECK_EQ(check_file_keep(ufs, "/w/big", MB40, MB40, 11), 0,
              "100 MB: 40 MB read back as written");
     audit_clean("100 MB, cut to 40 MB");
 
@@ -760,7 +656,7 @@ test_100mb(void)
     CHECK_EQ(ufs_ftruncate(fp, MB100), UFSD_RC_OK, "100 MB: grown to 100 MB");
     CHECK_EQ(g_disk.sb.total_freeblock, before - blocks_for(MB40),
              "100 MB: the hole takes no block");
-    CHECK_EQ(check_file(ufs, "/w/big", MB100, MB40, 11), 0,
+    CHECK_EQ(check_file_keep(ufs, "/w/big", MB100, MB40, 11), 0,
              "100 MB: 40 MB as written, then zeros");
 
     CHECK_EQ(ufs_ftruncate(fp, 0), UFSD_RC_OK, "100 MB: cut to zero");

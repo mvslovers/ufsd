@@ -1449,6 +1449,7 @@ ufs_ftruncate(UFSFILE *fp, UINT32 length)
     if (!fp || fp->fd < 0 || memcmp(fp->eye, "LIBUFSFP", 8) != 0)
         return UFSD_RC_BADFD;
     if (fp->flags & LIBUFS_F_ERR) return fp->error;
+    if (fp->wbuf_len > LIBUFS_PUTC_BUFSZ) return UFSD_RC_INVALID;
 
     if (fp->wbuf_len > 0 && libufs_wbuf_flush(fp) != 0)
         return (fp->flags & LIBUFS_F_ERR) ? fp->error : UFSD_RC_IO;

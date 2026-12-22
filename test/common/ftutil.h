@@ -57,21 +57,23 @@ ft_put_handle(UFSFILE *fp, unsigned nbytes, int id)
     return off;
 }
 
-/* The file read back: the stream `id` for the first `keep` bytes, zeros up to
-** `size`, nothing after.  Returns the number of differing calls; a file that
-** is longer than size counts one more. */
+/* Reads `size` bytes from an open handle and compares them with the stream
+** `id` for the first `keep` bytes and with zeros after them.  Returns the
+** number of differing calls; a short read counts and stops. */
 static inline unsigned
-ft_check_file(UFS *ufs, const char *path, unsigned size, unsigned keep, int id)
+ft_compare(UFSFILE *fp, unsigned size, unsigned keep, int id)
 {
     unsigned char *buf  = (unsigned char *)malloc(CHUNK);
     unsigned char *want = (unsigned char *)malloc(CHUNK);
-    UFSFILE       *fp   = ufs_fopen(ufs, path, "r");
-    unsigned       off = 0, n, got, bad = 0, k;
+    unsigned       off  = 0;
+    unsigned       n;
+    unsigned       got;
+    unsigned       bad  = 0;
+    unsigned       k;
 
-    if (!buf || !want || !fp) {
+    if (!buf || !want) {
         free(buf);
         free(want);
-        if (fp) ufs_fclose(&fp);
         return 1;
     }
     while (off < size) {
@@ -86,42 +88,38 @@ ft_check_file(UFS *ufs, const char *path, unsigned size, unsigned keep, int id)
         }
         off += n;
     }
-    if (bad == 0 && ufs_fread(buf, 1, 1, fp) != 0) bad++;
-    ufs_fclose(&fp);
     free(buf);
     free(want);
     return bad;
 }
 
-/* The first nbytes of the file read back and compared with the stream `id`;
-** the file may be longer.  Returns the number of differing calls. */
+/* The file read back: the stream `id` for the first `keep` bytes, zeros up to
+** `size`, nothing after.  A file that is longer than size counts one more. */
+static inline unsigned
+ft_check_file(UFS *ufs, const char *path, unsigned size, unsigned keep, int id)
+{
+    UFSFILE *fp = ufs_fopen(ufs, path, "r");
+    char     c;
+    unsigned bad;
+
+    if (!fp) return 1;
+    bad = ft_compare(fp, size, keep, id);
+    if (bad == 0 && ufs_fread(&c, 1, 1, fp) != 0) bad++;
+    ufs_fclose(&fp);
+    return bad;
+}
+
+/* The first nbytes of the file compared with the stream `id`; the file may be
+** longer. */
 static inline unsigned
 ft_check_prefix(UFS *ufs, const char *path, unsigned nbytes, int id)
 {
-    unsigned char *buf  = (unsigned char *)malloc(CHUNK);
-    unsigned char *want = (unsigned char *)malloc(CHUNK);
-    UFSFILE       *fp   = ufs_fopen(ufs, path, "r");
-    unsigned       off = 0, n, got, bad = 0;
+    UFSFILE *fp = ufs_fopen(ufs, path, "r");
+    unsigned bad;
 
-    if (!buf || !want || !fp) {
-        free(buf);
-        free(want);
-        if (fp) ufs_fclose(&fp);
-        return 1;
-    }
-    while (off < nbytes) {
-        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
-        got = ufs_fread(buf, 1, n, fp);
-        ft_fill(want, n, id, off / CHUNK);
-        if (got != n || memcmp(buf, want, n) != 0) {
-            bad++;
-            if (got != n) break;
-        }
-        off += n;
-    }
+    if (!fp) return 1;
+    bad = ft_compare(fp, nbytes, nbytes, id);
     ufs_fclose(&fp);
-    free(buf);
-    free(want);
     return bad;
 }
 

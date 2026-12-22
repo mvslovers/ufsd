@@ -877,7 +877,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** disk and inode.  Everything that makes the request wrong is answered here,
 ** before the inode is touched. */
 static int
-ftr_find(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
+ftr_find(const UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
          UFSD_GFILE **out_gfile, UFSD_DISK **out_disk, UFSD_DINODE *dino)
 {
     UFSD_GFILE *gfile;
