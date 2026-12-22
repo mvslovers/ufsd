@@ -120,7 +120,7 @@ walk(UFS *ufs, const char *dirpath, unsigned depth)
             bad("path too long", name);
             continue;
         }
-        sprintf(path, "%s/%s", dirpath, name);
+        snprintf(path, sizeof path, "%s/%s", dirpath, name);
 
         if (ufs_lstat(ufs, name, &st) != OK) { bad("lstat", path); continue; }
         if (st.inode_number != e->inode_number || strcmp(st.name, name) != 0)
@@ -215,9 +215,9 @@ check_disk(UFS *ufs, const char *root, unsigned want_files)
           && fs.namemax == 255U && fs.bsize == 4096U && fs.blocks > 0 && fs.bfree > 0,
           "STATFS: read-only, names of 255, 4096-byte blocks");
 
-    sprintf(path, "%s/newdir", root);
+    snprintf(path, sizeof path, "%s/newdir", root);
     CHECK(ufs_mkdir(ufs, path) == UFSD_RC_ROFS, "mkdir is refused: read-only");
-    sprintf(path, "%s/hello.txt", root);
+    snprintf(path, sizeof path, "%s/hello.txt", root);
     CHECK(ufs_remove(ufs, path) == UFSD_RC_ROFS, "remove is refused");
     {
         UFSFILE *fp = ufs_fopen(ufs, path, "w");
@@ -226,7 +226,7 @@ check_disk(UFS *ufs, const char *root, unsigned want_files)
               "fopen for writing is refused");
         if (fp) ufs_fclose(&fp);
     }
-    sprintf(path, "%s/hello.txt", root);
+    snprintf(path, sizeof path, "%s/hello.txt", root);
     CHECK(ufs_stat(ufs, path, &st) == OK && st.filesize == 28U,
           "hello.txt is still 28 bytes");
 }

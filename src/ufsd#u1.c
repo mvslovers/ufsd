@@ -134,8 +134,9 @@ ufsd_f2_mount(UFSD_DISK *disk)
     rc = UFSD_RC_INVALID;
     if (be32(sb + SB_MAGIC) != F2_MAGIC) goto done;
     if (be32(sb + SB_INODEFMT) != F2_INODEFMT) goto done;
-    if (bsize != bsz || fsize == 0U || frag == 0U || fsize * frag != bsize)
-        goto done;
+    if (bsize != bsz) goto done;
+    if (frag != 1U && frag != 2U && frag != 4U && frag != 8U) goto done;
+    if (fsize < 512U || fsize != bsz / frag) goto done;
     if (be32(sb + SB_INOPB) != bsz / DI_INODE_SIZE) goto done;
     if (be32(sb + SB_NCG) == 0U || be32(sb + SB_IPG) == 0U
         || be32(sb + SB_FPG) == 0U || be32(sb + SB_IBLKNO) == 0U)
@@ -188,7 +189,10 @@ f2_read_frag(UFSD_DISK *disk, unsigned frag, void *buf, unsigned *off)
 {
     const UFSD_F2 *f = disk->f2;
 
-    if (off) *off = (frag % f->frag) * f->fsize;
+    unsigned o = (frag % f->frag) * f->fsize;
+
+    if (o >= (unsigned)disk->blksize) return UFSD_RC_IO;
+    if (off) *off = o;
     return ufsd_blk_read(disk, frag / f->frag, buf);
 }
 
@@ -415,8 +419,9 @@ ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 **
 ** An entry that does not fit its 512-byte chunk, or whose length is not a
 ** multiple of 4, or whose name does not fit it, spoils the rest of its chunk:
-** the walk goes on at the next chunk.  A block that cannot be read, and a hole
-** in a directory, are skipped as a whole.
+** the walk goes on at the next chunk.  A hole in a directory is skipped as a
+** whole; a block that cannot be read ends the walk with UFSD_RC_IO, so that a
+** short list is never taken for a complete one.
 ** ============================================================ */
 static int
 f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
@@ -437,10 +442,13 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     unsigned       ino;
     unsigned       phys;
     unsigned       nlen;
+    unsigned       nblk;
     int            found;
+    int            rc;
 
     bsz  = (unsigned)disk->blksize;
     size = dir->filesize;
+    nblk = size / bsz + ((size % bsz != 0U) ? 1U : 0U);
     nlen = (name != NULL) ? (unsigned)strlen(name) : 0U;
 
     buf = (unsigned char *)malloc(bsz);
@@ -449,13 +457,19 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     ufsd_bmap_init(&w, disk, dir);
     p     = *pos;
     found = 0;
+    rc    = UFSD_RC_OK;
 
     while (!found && p < size) {
         lbn  = p / bsz;
         boff = p % bsz;
-        if (ufsd_f2_bmap_get(&w, lbn, &phys) != UFSD_RC_OK || phys == 0U
-            || ufsd_f2_data_read(disk, phys, buf) != UFSD_RC_OK) {
-            p = (lbn + 1U) * bsz;
+        rc = ufsd_f2_bmap_get(&w, lbn, &phys);
+        if (rc != UFSD_RC_OK) break;
+        if (phys != 0U && ufsd_f2_data_read(disk, phys, buf) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+        if (phys == 0U) {                       /* a hole holds no entries */
+            p = (lbn + 1U >= nblk) ? size : (lbn + 1U) * bsz;
             continue;
         }
         end = size - lbn * bsz;
@@ -494,6 +508,7 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
 
     ufsd_bmap_end(&w);
     free(buf);
+    if (rc != UFSD_RC_OK) return UFSD_RC_IO;
     if (found) *pos = p;
     return found ? UFSD_RC_OK : UFSD_FS_END;
 }
@@ -508,6 +523,8 @@ ufsd_f2_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     return f2_scan(disk, dir, pos, NULL, out);
 }
 
+/* 0 is "no such entry" as in format 1: the lookup contract of the layer has
+** no room for an error, and an unreadable directory block ends the walk. */
 unsigned
 ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
 {

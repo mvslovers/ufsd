@@ -825,7 +825,13 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
                 return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
             entries = tmp;
         }
-        nlen = (unsigned)strlen(name) + 1U;
+        /* The name is NUL-terminated inside name[]; count it by hand so
+        ** that the copy below is visibly bounded by UFS_FNAME_MAX + 1. */
+        for (nlen = 0; nlen <= (unsigned)UFS_FNAME_MAX; nlen++)
+            if (name[nlen] == '\0') break;
+        if (nlen > (unsigned)UFS_FNAME_MAX)
+            return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
+        nlen++;
         if (used + nlen > ncap) {
             char *tmp;
             while (used + nlen > ncap) ncap *= 2;

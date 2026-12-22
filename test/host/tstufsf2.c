@@ -97,7 +97,7 @@ load_gz(const char *name, unsigned char **out, unsigned *nrec)
     unsigned char *buf = NULL;
     size_t         cap = 0, len = 0, n;
 
-    sprintf(cmd, "gzip -dc %s%s", DATA_DIR, name);
+    snprintf(cmd, sizeof cmd, "gzip -dc %s%s", DATA_DIR, name);
     fp = popen(cmd, "r");
     if (!fp) return 0;
     for (;;) {
@@ -494,6 +494,33 @@ test_refusals(void)
     CHECK(mount_image() == UFSD_RC_OK, "restored, it mounts");
     unmount_image();
 
+    /* A fragment size times the fragment count that wraps in 32 bits to the
+    ** block size, and more fragments per block than UFS1 has. */
+    {
+        unsigned char save[8];
+        int           rc;
+
+        memcpy(save, sb + 52, 8);
+        put32(sb + 52, 0x80000800U);
+        put32(sb + 56, 2U);
+        rc = mount_image();
+        CHECK(rc == UFSD_RC_INVALID && g_disk.f2 == NULL,
+              "a fragment size that makes the product wrap");
+        put32(sb + 52, 256U);
+        put32(sb + 56, 16U);
+        rc = mount_image();
+        CHECK(rc == UFSD_RC_INVALID && g_disk.f2 == NULL,
+              "16 fragments per block");
+        put32(sb + 52, 1365U);
+        put32(sb + 56, 3U);
+        rc = mount_image();
+        CHECK(rc == UFSD_RC_INVALID && g_disk.f2 == NULL,
+              "3 fragments per block");
+        memcpy(sb + 52, save, 8);
+    }
+    CHECK(mount_image() == UFSD_RC_OK, "restored again, it mounts");
+    unmount_image();
+
     g_nrec = 2;                        /* the superblock is not there */
     CHECK(mount_image() != UFSD_RC_OK && g_disk.f2 == NULL,
           "a data set too short for the superblock");
@@ -519,6 +546,8 @@ test_damage(void)
     UFSD_DIRITEM item;
     unsigned     pos, n, many, phys;
     unsigned char *blk;
+    unsigned     nrec;
+    int          rc;
 
     printf("--- layer: a damaged directory\n");
     CHECK(load_gz("ufs1-test.img.gz", &g_img, &g_nrec) && mount_image() == UFSD_RC_OK,
@@ -556,11 +585,24 @@ test_damage(void)
     while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) n++;
     CHECK(n > 200U && n < 302U, "and a name length past the record");
 
-    /* The first block is not readable: the second still is. */
+    /* The first block is not readable: that is an error, not a short list. */
+    nrec = g_nrec;
     g_nrec = phys / 4U;
     pos = 0; n = 0;
-    while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) n++;
-    CHECK(n < 302U, "a block that cannot be read is skipped");
+    while ((rc = ufsd_fs_dir_next(d, &dino, &pos, &item)) == UFSD_RC_OK) n++;
+    CHECK(rc == UFSD_RC_IO && n == 0U, "a block that cannot be read is an I/O error");
+    CHECK(ufsd_fs_dir_lookup(d, many, "no-such-name") == 0U,
+          "and a lookup in it finds nothing");
+    g_nrec = nrec;
+
+    /* A directory of the largest size, with no block at all: it is all hole,
+    ** and the walk must end. */
+    memset(&dino, 0, sizeof dino);
+    dino.mode     = UFSD_IFDIR | 0755U;
+    dino.filesize = 0xFFFFFFFFU;
+    pos = 0;
+    CHECK(ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_FS_END,
+          "a directory of 4 GiB that is all hole ends the walk");
     unmount_image();
     free(g_img);
     g_img = NULL;
@@ -712,7 +754,7 @@ lwalk(UFS *ufs, const char *dirpath, unsigned depth)
             lbad("path too long", name);
             continue;
         }
-        sprintf(path, "%s/%s", dirpath, name);
+        snprintf(path, sizeof path, "%s/%s", dirpath, name);
         o = find_obj(path + 1);
         if (!o) { lbad("not in the manifest", path); continue; }
         o->seen++;
@@ -818,11 +860,11 @@ test_libufs(const char *what, const char *gz)
         ufs_chgdir(ufs, "/");
         memset(longname, 'b', 200);
         longname[200] = '\0';
-        sprintf(longpath, "/long/%s/x", longname);
+        snprintf(longpath, sizeof longpath, "/long/%s/x", longname);
         CHECK(ufs_stat(ufs, longpath, &st) == UFSD_RC_OK && st.filesize == 33U
               && strcmp(st.name, "x") == 0,
               "a path through a directory with a name of 200 characters");
-        sprintf(longpath, "/long/%s", longname);
+        snprintf(longpath, sizeof longpath, "/long/%s", longname);
         CHECK(ufs_stat(ufs, longpath, &st) == UFSD_RC_OK && strcmp(st.name, longname) == 0
               && (st.attr[0] == 'd'), "the directory itself, with its name of 200 characters");
     }
