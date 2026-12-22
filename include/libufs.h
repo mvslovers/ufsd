@@ -45,6 +45,11 @@ typedef unsigned short  UINT16;
 /* UFS_PATH_MAX: maximum path length */
 #define UFS_PATH_MAX    256
 
+/* UFS_FNAME_MAX: the longest name of a directory entry, without its NUL.  A
+** format 1 filesystem stops at 59 (ufs_statfs: namemax), a format 2
+** filesystem (4.4BSD UFS1) goes to 255. */
+#define UFS_FNAME_MAX   255
+
 /* UFS_EOF: returned on end-of-file by character I/O functions */
 #define UFS_EOF     (-1)
 
@@ -137,7 +142,7 @@ typedef struct libufs_dirlist  UFSDLIST;
 struct libufs_dirlist {
     unsigned       inode_number;
     unsigned       filesize;
-    char           name[60];      /* filename + NUL                */
+    char           name[UFS_FNAME_MAX + 1]; /* filename + NUL, up to 255 characters */
     char           attr[11];      /* "drwxrwxrwx" + NUL; 'l' for a link */
     char           owner[9];      /* owner name + NUL              */
     char           group[9];      /* group name + NUL              */
@@ -174,12 +179,28 @@ struct libufs_statfs {
 ** The result field is reused by each ufs_dirread() call.
 ** ============================================================ */
 
+/* What an open directory keeps of one entry (opaque to a client): the name
+** is an offset into UFSDDESC.names while the directory is read, then a
+** pointer. */
+typedef struct libufs_dircent  LIBUFS_DIRCENT;
+struct libufs_dircent {
+    union { unsigned off; const char *ptr; } name;
+    unsigned       inode_number;
+    unsigned       filesize;
+    mtime64_t      mtime;
+    unsigned short nlink;
+    unsigned short mode;
+    char           owner[9];
+    char           group[9];
+};
+
 typedef struct libufs_dirdesc  UFSDDESC;
 struct libufs_dirdesc {
     char     eye[8];        /* "LIBUFSDD"                    */
     unsigned token;         /* session token                 */
     unsigned rec;           /* directory fd (from DIROPEN)   */
-    UFSDLIST *entries;      /* sorted entry array (heap)     */
+    void     *entries;      /* the entries, sorted (heap, opaque)   */
+    char     *names;        /* their names, one after the other (heap) */
     unsigned nentries;      /* number of entries in array    */
     unsigned cur;           /* next entry index for dirread  */
     UFSDLIST result;        /* reused by ufs_dirread         */

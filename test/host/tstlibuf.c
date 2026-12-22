@@ -1476,7 +1476,9 @@ test_path_limit_others(void)
         CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_EXIST, "diropen long: last_rc unchanged");
     }
 
-    /* fopen: 251 is sent (4 + 251 + NUL = 256), 252 and more is NULL */
+    /* fopen: 251 is sent as mode word, path and NUL (4 + 251 + 1 = 256); 252 to
+    ** 255 as one byte of mode with the top bit set and the path without its
+    ** NUL (a name of format 2 can be 255 long); 256 and more is NULL */
     make_path(path, 251U);
     begin();
     s_rc(UFSD_RC_NOFILE);
@@ -1486,7 +1488,19 @@ test_path_limit_others(void)
     CHECK_EQ(g_seen[0].data_len, 256U, "fopen 251: data_len is 4 + path + NUL");
     CHECK_EQ(g_seen[0].data[255], '\0', "fopen 251: last byte is NUL");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "fopen 251: UFSD's code stored");
-    for (n = 252U; n <= 262U; n += 5U) {
+    for (n = 252U; n <= 255U; n += 3U) {
+        make_path(path, n);
+        begin();
+        s_rc(UFSD_RC_NOFILE);
+        CHECK(ufs_fopen(ufs, path, "r") == NULL, "fopen short form: refused by UFSD");
+        CHECK_EQ(g_ncall, 1, "fopen short form: one request");
+        CHECK_EQ(g_seen[0].data_len, n + 1U, "fopen short form: data_len is 1 + path");
+        CHECK_EQ((unsigned char)g_seen[0].data[0], 0x80U | UFSD_OPEN_READ,
+                 "fopen short form: mode byte with the top bit");
+        CHECK(memcmp(g_seen[0].data + 1, path, n) == 0, "fopen short form: the path follows");
+        CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "fopen short form: UFSD's code stored");
+    }
+    for (n = 256U; n <= 262U; n += 6U) {
         make_path(path, n);
         begin();
         ufs->last_rc = UFSD_RC_EXIST;
@@ -1894,6 +1908,164 @@ test_names_wire(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** Names of up to 255 characters (a format 2 directory)
+**
+** DIRREAD cuts a name over 59 characters and answers 102 bytes, the last four
+** the position of the entry; DIRNAME with that position gives the whole name.
+** STAT answers 102 bytes with 0xFFFFFFFF there: the name is the last
+** component of the path asked for.
+** ============================================================ */
+
+/* A DIRREAD / STAT response of UFSD_DIRREAD_RLEN_LONG bytes: the name cut to
+** 59 characters and the token. */
+static void
+s_dirent_long(unsigned ino, const char *name, unsigned token)
+{
+    STEP *s = s_resp(UFSD_DIRREAD_RLEN_LONG);
+
+    memset(s->data, 0, UFSD_DIRREAD_RLEN_LONG);
+    put_u32(s->data, ino);
+    put_u32(s->data + 4, 77U);
+    s->data[8] = 0;
+    s->data[9] = 0;
+    {
+        unsigned short mode = 0x81A4U;
+        memcpy(s->data + 8, &mode, sizeof(mode));
+    }
+    memcpy(s->data + 12, name, 59);
+    strcpy(s->data + 80, "1000");
+    strcpy(s->data + 89, "100");
+    put_u32(s->data + UFSD_DIRREAD_RLEN, token);
+}
+
+static void
+test_long_names(void)
+{
+    UFS            *ufs;
+    UFSDDESC       *dd;
+    const UFSDLIST *e;
+    UFSDLIST        st;
+    char            full[UFS_FNAME_MAX + 1];
+    char            path[300];
+    STEP           *s;
+
+    printf("\n--- names of up to 255 characters ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    memset(full, 'n', UFS_FNAME_MAX);
+    full[UFS_FNAME_MAX] = '\0';
+
+    /* One short and one long entry: the long one costs one more request. */
+    begin();
+    s_ok_u32(5U);
+    s_dirent(11U, 10U, 0x81A4U, "short");
+    s_dirent_long(12U, full, 4096U);
+    s = s_resp(UFS_FNAME_MAX + 1U);
+    strcpy(s->data, full);
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    EXPECT_CALLS(5, "diropen with a long name");
+    CHECK(dd != NULL, "long: handle");
+    if (dd) {
+        CHECK_EQ(g_seen[3].func, UFSREQ_DIRNAME, "long: DIRNAME after the cut DIRREAD");
+        CHECK_EQ(g_seen[3].data_len, 8U, "long: DIRNAME is fd and position");
+        CHECK_EQ(get_u32(g_seen[3].data), 5, "long: DIRNAME names the fd");
+        CHECK_EQ(get_u32(g_seen[3].data + 4), 4096, "long: DIRNAME carries the position DIRREAD gave");
+        e = ufs_dirread(dd);
+        CHECK(e && strcmp(e->name, full) == 0 && strlen(e->name) == 255U,
+              "long: the entry has its whole name");
+        CHECK(e && e->inode_number == 12U && e->filesize == 77U
+              && strcmp(e->owner, "1000") == 0, "long: and the rest of its fields");
+        e = ufs_dirread(dd);
+        CHECK(e && strcmp(e->name, "short") == 0, "long: the short entry");
+        CHECK(ufs_dirread(dd) == NULL, "long: end of directory");
+        begin();
+        s_ok_u32(0U);
+        ufs_dirclose(&dd);
+    }
+
+    /* DIRNAME fails: the open fails, the handle is closed. */
+    begin();
+    s_ok_u32(5U);
+    s_dirent_long(12U, full, 4096U);
+    s_rc(UFSD_RC_NOFILE);
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    CHECK(dd == NULL, "long: a failed DIRNAME fails the open");
+    CHECK_EQ(g_seen[3].func, UFSREQ_DIRCLOSE, "long: and the server handle is closed");
+
+    /* A DIRNAME answer without its NUL, or longer than a name can be. */
+    begin();
+    s_ok_u32(5U);
+    s_dirent_long(12U, full, 4096U);
+    s = s_resp(10U);
+    memset(s->data, 'x', 10);
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    CHECK(dd == NULL, "long: a name without its NUL fails the open");
+    begin();
+    s_ok_u32(5U);
+    s_dirent_long(12U, full, 4096U);
+    s = s_resp(UFS_FNAME_MAX + 2U > UFSREQ_MAX_INLINE ? UFSREQ_MAX_INLINE : UFS_FNAME_MAX + 2U);
+    memset(s->data, 'x', s->data_len - 1U);
+    s->data[s->data_len - 1U] = '\0';
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    CHECK(dd == NULL || strlen(ufs_dirread(dd)->name) <= UFS_FNAME_MAX,
+          "long: a name never exceeds 255 characters");
+    if (dd) {
+        begin();
+        s_ok_u32(0U);
+        ufs_dirclose(&dd);
+    }
+
+    /* A short answer of 98 bytes is what it always was. */
+    begin();
+    s_ok_u32(5U);
+    s_dirent(11U, 10U, 0x81A4U, "plain");
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    EXPECT_CALLS(3, "diropen, short names only");
+    if (dd) {
+        begin();
+        s_ok_u32(0U);
+        ufs_dirclose(&dd);
+    }
+
+    /* STAT: the name comes from the path. */
+    memset(path, 'p', 100);
+    memcpy(path, "/dir/", 5);
+    path[100] = '\0';
+    begin();
+    s_dirent_long(9U, path + 5, UFSD_STAT_NOTOKEN);
+    CHECK_EQ(ufs_stat(ufs, path, &st), UFSD_RC_OK, "stat of a long name: ok");
+    CHECK(strcmp(st.name, path + 5) == 0 && strlen(st.name) == 95U,
+          "stat of a long name: the last component of the path");
+    memset(path, 'q', 255);
+    path[255] = '\0';
+    begin();
+    s_dirent_long(9U, path, UFSD_STAT_NOTOKEN);
+    CHECK_EQ(ufs_stat(ufs, path, &st), UFSD_RC_OK, "stat of a name of 255: ok");
+    CHECK(strcmp(st.name, path) == 0, "stat of a name of 255: its name");
+    begin();
+    path[0] = '/';
+    path[10] = '/';
+    s_dirent_long(9U, path + 11, UFSD_STAT_NOTOKEN);
+    CHECK_EQ(ufs_lstat(ufs, path, &st), UFSD_RC_OK, "lstat of a long name: ok");
+    CHECK(strcmp(st.name, path + 11) == 0, "lstat: the name after the last slash");
+    path[254] = '/';
+    path[255] = '\0';
+    begin();
+    s_dirent_long(9U, path + 11, UFSD_STAT_NOTOKEN);
+    CHECK_EQ(ufs_stat(ufs, path, &st), UFSD_RC_OK, "stat with a trailing slash: ok");
+    CHECK(strlen(st.name) == 243U, "a trailing slash is not part of the name");
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -1914,6 +2086,7 @@ main(void)
     test_dirlist_order();
     test_symlinks();
     test_names_wire();
+    test_long_names();
 
     CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
 

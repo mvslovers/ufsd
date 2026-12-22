@@ -50,8 +50,10 @@ ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk, const UFSD_DINODE *dino)
     w->dino = dino;
     w->sbuf = NULL;
     w->dbuf = NULL;
+    w->tbuf = NULL;
     w->sblk = 0;
     w->dblk = 0;
+    w->tblk = 0;
 }
 
 void
@@ -59,10 +61,13 @@ ufsd_bmap_end(UFSD_BMWALK *w)
 {
     free(w->sbuf);
     free(w->dbuf);
+    free(w->tbuf);
     w->sbuf = NULL;
     w->dbuf = NULL;
+    w->tbuf = NULL;
     w->sblk = 0;
     w->dblk = 0;
+    w->tblk = 0;
 }
 
 /* Forget what was read: the caller changed an indirect block. */
@@ -71,6 +76,7 @@ ufsd_bmap_reset(UFSD_BMWALK *w)
 {
     w->sblk = 0;
     w->dblk = 0;
+    w->tblk = 0;
 }
 
 /* Makes *cache hold block blk (read from disk unless it already does). */

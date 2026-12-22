@@ -58,6 +58,7 @@ typedef struct ufsd_trace   UFSD_TRACE;
 typedef struct ufsd_disk    UFSD_DISK;
 typedef struct ufsd_ufs     UFSD_UFS;
 typedef struct ufsd_sb      UFSD_SB;
+typedef struct ufsd_f2      UFSD_F2;
 typedef struct ufsd_dinode  UFSD_DINODE;
 typedef struct ufsd_dirent  UFSD_DIRENT;
 typedef struct ufsd_mount_cfg  UFSD_MOUNT_CFG;
@@ -74,7 +75,10 @@ typedef struct ufsd_bcache     UFSD_BCACHE;
 #define UFSD_ILIST_SECTOR       2U   /* ilist starts at disk sector 2          */
 #define UFSD_INODE_SIZE         128U /* on-disk inode size in bytes            */
 #define UFSD_DIRENT_SIZE        64U  /* on-disk directory entry size in bytes  */
-#define UFSD_NAME_MAX           59U  /* max filename chars (excl. NUL)         */
+#define UFSD_NAME_MAX           59U  /* max filename chars, format 1 (excl. NUL) */
+#define UFSD_NAME_MAX_ANY       255U /* the same in format 2 (UFS1): the longest
+                                     ** of any format; ufsd_fs_name_max says
+                                     ** which one a disk has                    */
 #define UFSD_NADDR              19U  /* total address slots in inode           */
 #define UFSD_NADDR_DIRECT       16U  /* direct data block slots (addr[0..15])  */
 #define UFSD_NADDR_SINDIRECT    16U  /* index of the single indirect pointer   */
@@ -185,6 +189,7 @@ struct ufsd_disk {
     char           mountpath[128];  /* mount point path              */
     char           mount_owner[9];  /* owner userid (or empty)       */
     unsigned char  format;          /* UFSD_FMT_1 / UFSD_FMT_2; 0 = 1   */
+    UFSD_F2       *f2;              /* format 2: the geometry (ufsdfs.h)  */
     unsigned       mount_mode;      /* UFSD_MOUNT_RO / UFSD_MOUNT_RW */
     UFSD_BCACHE   *bc;              /* block buffer (ufsdbc.h), NULL = none */
 };
@@ -405,6 +410,7 @@ struct ufsd_anchor {
 #define UFSREQ_DIROPEN      0x0040U  /* AP-1f: open directory            */
 #define UFSREQ_DIRREAD      0x0041U  /* AP-1f: read directory entry      */
 #define UFSREQ_DIRCLOSE     0x0042U  /* AP-1f: close directory handle    */
+#define UFSREQ_DIRNAME      0x0043U  /* the whole name of a long entry   */
 #define UFSREQ_GETCWD       0x0050U  /* AP-1f: get current work dir  */
 #define UFSREQ_STAT         0x0060U  /* stat file/dir metadata       */
 #define UFSREQ_READLINK     0x0061U  /* read the target of a symlink */
@@ -533,8 +539,23 @@ struct ufsd_session {
 **   [72..79]= mtime (mtime64_t, 8 bytes, ms since epoch)
 **   [80..88]= owner (9 bytes, NUL-terminated)
 **   [89..97]= group (9 bytes, NUL-terminated)
-** Total: 98 bytes */
-#define UFSD_DIRREAD_RLEN   98U
+** Total: 98 bytes
+**
+** A name over UFSD_NAME_MAX (59) characters, which only a format 2 directory
+** can hold, is cut to 59 in [12..71] and the response is UFSD_DIRREAD_RLEN_LONG
+** bytes: the same 98, then
+**   [98..101] = where the entry is (unsigned): the position to give DIRNAME
+** A STAT or LSTAT of such a name answers the same length with
+** UFSD_STAT_NOTOKEN in [98..101]: the name is the last component of the path
+** the client asked for.  A client that does not look at the length sees the
+** name cut, which is what it saw before there were such names.
+**
+** DIRNAME req: [0..3]=dir_fd(int), [4..7]=position (the one DIRREAD gave)
+**         rsp: the name of the entry that starts at or after the position,
+**              NUL-terminated, at most UFSD_NAME_MAX_ANY + 1 bytes */
+#define UFSD_DIRREAD_RLEN       98U
+#define UFSD_DIRREAD_RLEN_LONG  102U
+#define UFSD_STAT_NOTOKEN       0xFFFFFFFFU
 
 /* RENAME and LINK request in req->data[]:
 **   [0..]   old path (NUL-terminated), then the new path (NUL-terminated)
@@ -551,7 +572,7 @@ struct ufsd_session {
 **   [8..11] free data blocks
 **   [12..15] inodes the filesystem can hold (inode 1 is reserved)
 **   [16..19] free inodes
-**   [20..23] longest file name (UFSD_NAME_MAX)
+**   [20..23] longest file name of the filesystem (ufsd_fs_name_max)
 **   [24..27] mount flags: UFSD_STFS_* */
 #define UFSD_UTIME_ATIME    0x01U
 #define UFSD_UTIME_MTIME    0x02U
@@ -806,8 +827,10 @@ typedef struct ufsd_bmwalk {
     const UFSD_DINODE *dino;
     char              *sbuf;     /* the last single indirect block read    */
     char              *dbuf;     /* the double indirect block              */
+    char              *tbuf;     /* the triple indirect block (format 2)   */
     unsigned           sblk;     /* block number held in sbuf, 0 = none    */
     unsigned           dblk;     /* block number held in dbuf, 0 = none    */
+    unsigned           tblk;     /* block number held in tbuf, 0 = none    */
 } UFSD_BMWALK;
 
 void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk,
@@ -880,7 +903,8 @@ int  ufsd_inode_release(UFSD_DISK *disk, unsigned ino)               asm("UFSD@I
 **
 ** Returns UFSD_RC_OK, UFSD_RC_NOFILE (a directory component does not
 ** exist), UFSD_RC_NOTDIR (a directory component is not a directory),
-** UFSD_RC_LOOP, UFSD_RC_NAMETOOLONG (a component over UFSD_NAME_MAX, or
+** UFSD_RC_LOOP, UFSD_RC_NAMETOOLONG (a component over the name length of its
+** filesystem, ufsd_fs_name_max, or
 ** the path grown past UFSD_RESOLVE_MAX by a link target) or UFSD_RC_IO.
 ** ============================================================ */
 #define UFSD_RES_NOFOLLOW   0x00000001U  /* do not follow the last component */
@@ -893,7 +917,7 @@ struct ufsd_resolved {
     int         didx;                   /* its index in stc->disks[]       */
     unsigned    ino;                    /* last component, 0 = absent      */
     unsigned    parent_ino;             /* directory holding it, 0 = root  */
-    char        name[UFSD_NAME_MAX + 1];/* last component, "" = root       */
+    char        name[UFSD_NAME_MAX_ANY + 1]; /* last component, "" = root  */
 };
 
 int  ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,

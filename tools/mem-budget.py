@@ -99,6 +99,8 @@ LIMITS = {
     K_DISK:              768,
     K_DCB:               128,
     K_TABLE:             16,
+    "mount.total.f2":    912 + 12288,          # format 2, one cached group (as one allocation)
+    "dir.client.per_entry": 112,               # "no growth", names apart
     K_ANCHOR:            192,
     K_REQPOOL:           heap(32 * (304 + 72)),  # identity stamped in a request
     K_BUFPOOL:           65664,
@@ -204,6 +206,7 @@ SIZEOF = [
     ("UFSD_BCACHE",    H_UFSD, "UFSD_BCACHE"),
     ("UFSD_BCSLOT",    H_UFSD, "UFSD_BCSLOT"),
     ("UFSD_SB",        H_UFSD, "UFSD_SB"),
+    ("UFSD_F2",        H_UFSD, "UFSD_F2"),
     ("UFSD_MOUNTPT",   H_UFSD, "UFSD_MOUNTPT"),
     ("UFSD_MOUNT_CFG", H_UFSD, "UFSD_MOUNT_CFG"),
     ("UFSD_CONFIG",    H_UFSD, "UFSD_CONFIG"),
@@ -220,6 +223,7 @@ SIZEOF = [
     ("UFSFILE",        H_LIBUFS, "UFSFILE"),
     ("UFSDDESC",       H_LIBUFS, "UFSDDESC"),
     ("UFSDLIST",       H_LIBUFS, "UFSDLIST"),
+    ("LIBUFS_DIRCENT", H_LIBUFS, "LIBUFS_DIRCENT"),
     ("DCB",            H_OSIO, "DCB"),
 ]
 
@@ -587,6 +591,10 @@ def figures(mod, sz):
     f[K_DCB] = heap(sz["DCB"])
     f[K_TABLE] = 4 + sz["UFSD_MOUNTPT"]          # disks[] + mountpt[]
     f[K_MTOTAL] = f[K_DISK] + f[K_DCB] + f[K_TABLE]
+    # format 2 (read only, step B): the geometry of the superblock, one
+    # allocation, on top of the above.  No cylinder group data is held.
+    f["mount.f2"] = heap(sz["UFSD_F2"])
+    f["mount.total.f2"] = f[K_MTOTAL] + f["mount.f2"]
     # the start-up read of UFSDPRM: a stack local of ufsd_ufs_init
     f["start.config.now"] = sz["UFSD_CONFIG"]
     f["start.config.at64"] = (sz["UFSD_CONFIG"]
@@ -604,7 +612,9 @@ def figures(mod, sz):
     f["file.fd"] = sz["UFSD_FD"]                        # preallocated, 64/sess
     f["file.client"] = heap(sz["UFSFILE"])
     f["file.client.vm"] = vsize(sz["UFSFILE"])
-    f["dir.client.per_entry"] = sz["UFSDLIST"]
+    # what ufs_diropen keeps of an entry, without its name (the names are one
+    # buffer, strlen + 1 each); ufs_dirread builds one UFSDLIST in the handle
+    f["dir.client.per_entry"] = sz["LIBUFS_DIRCENT"]
     f["dir.client.handle"] = heap(sz["UFSDDESC"])
     return f
 

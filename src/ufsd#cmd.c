@@ -195,12 +195,13 @@ cmd_mount(UFSD_STC *ufsd, const char *args)
         for (i = 0; i < ufsd->ndisks; i++) {
             UFSD_DISK *d = ufsd->disks[i];
             if (!d) continue;
-            wtof("UFSD069I   %-12s  DSN=%-44s  %s%s%s",
+            wtof("UFSD069I   %-12s  DSN=%-44s  %s%s%s%s",
                  d->mountpath[0] ? d->mountpath : "(none)",
                  d->dsn,
                  d->mount_mode == UFSD_MOUNT_RW ? "RW" : "RO",
                  d->mount_owner[0] ? " OWNER=" : "",
-                 d->mount_owner[0] ? d->mount_owner : "");
+                 d->mount_owner[0] ? d->mount_owner : "",
+                 d->format == (unsigned char)UFSD_FMT_2 ? " FORMAT=2" : "");
         }
         return;
     }
