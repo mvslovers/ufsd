@@ -208,7 +208,7 @@ No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses IEFSSREQ (
 
 ### On-Disk Format
 
-The UFS370 on-disk format is documented in [internals/ufsdisk-spec.md](ufsdisk-spec.md). Key characteristics: block sizes 512–8192 (default 4096), 128-byte inodes with dual-format timestamps, 64-byte directory entries (59-char filenames), V7 free block chain with inode scan refill and bitmap fallback. Single and double indirect blocks support files up to 4 GB − 1 (from 1.7.0; 4.06 MB before, at 4096).
+The UFS370 on-disk format is documented in [internals/ufsdisk-spec.md](ufsdisk-spec.md). Key characteristics: block sizes 512–8192 (default 4096), 128-byte inodes with dual-format timestamps, 64-byte directory entries (59-char filenames), V7 free block chain with inode scan refill and bitmap fallback. Single and double indirect blocks support files up to 4 GB − 1 (from 2.0.0; 4.06 MB before, at 4096).
 
 ## libufs API Reference
 
