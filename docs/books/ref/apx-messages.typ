@@ -288,7 +288,7 @@ These messages report on the statements in SYSIN. The errors go to SYSTERM. Afte
   #table(columns: (2.9in, 0.9in, 1fr),
     [Message], [Written to], [Meaning and action],
     [#cmd("UFSFMT01E BLKSIZE VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of BLKSIZE has a character that is not a digit.],
-    [#cmd("UFSFMT01E BLKSIZE n MUST BE 512 TO 8192 AND A MULTIPLE OF 512")], [#cmd("SYSTERM")], [The block size is out of range or not a multiple of 512.],
+    [#cmd("UFSFMT01E BLKSIZE n MUST BE A POWER OF TWO FROM 512 TO 8192")], [#cmd("SYSTERM")], [The block size is not 512, 1024, 2048, 4096 or 8192.],
     [#cmd("UFSFMT02E INODES VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of INODES is not a number (digits with at most one decimal point).],
     [#cmd("UFSFMT02E INODES n.n MUST BE 1.0 TO 50.0")], [#cmd("SYSTERM")], [The percentage is out of range.],
     [#cmd("UFSFMT03E DDNAME \"text\" IS NOT A VALID DD NAME")], [#cmd("SYSTERM")], [The value of DDNAME is not a DD name.],

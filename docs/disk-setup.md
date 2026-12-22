@@ -49,7 +49,7 @@ Done.
 | Option | Default | Meaning |
 |---|---|---|
 | `--size` | `10M` | Size of the image. A number with the suffix `K`, `M` or `G` (also `KB`, `MB`, `GB`). |
-| `--blksize` | 4096 | Block size, 512 to 8192 in steps of 512. |
+| `--blksize` | 4096 | Block size, a power of two from 512 to 8192. |
 | `--inodes` | 10 | Inodes as a percentage of the blocks, 1 to 50. A value outside that range is replaced by 10 without a message. |
 | `--owner`, `--group` | none | Owner and group of the root directory. The file system is unowned if you give none. |
 
