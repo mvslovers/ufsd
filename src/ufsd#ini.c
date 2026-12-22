@@ -620,6 +620,8 @@ ufsd_ufs_init(UFSD_STC *stc)
         return 8;
     }
 
+    stc->bc_max = cfg.blkbufs;
+
     /* Mount root filesystem via DYNALLOC */
     rc = ufsd_disk_mount_dyn(stc, cfg.root_dsname, "/",
                              UFSD_MOUNT_RW, "");
@@ -718,6 +720,10 @@ ufsd_ufs_term(UFSD_STC *stc)
             else
                 wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", d->dsn);
         }
+        /* Whatever the block buffer still holds goes to disk first */
+        if (ufsd_bc_detach(stc, d) != UFSD_RC_OK)
+            wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
+                 d->dsn);
         /* Save ddname before close_disk frees the struct */
         memcpy(ddname, d->ddname, 9);
         close_disk(d);
@@ -776,6 +782,10 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
         else
             wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", disk->dsn);
     }
+
+    if (ufsd_bc_detach(stc, disk) != UFSD_RC_OK)
+        wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
+             disk->dsn);
 
     /* Save ddname, close, DYNFREE if applicable */
     memcpy(ddname, disk->ddname, 9);

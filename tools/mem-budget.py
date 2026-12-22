@@ -104,6 +104,8 @@ LIMITS = {
     K_BUFPOOL:           65664,
     K_TRACE:             4160,
     "request.peak.max":  8 * 4160,             # eight block buffers
+    "bc.default.vm":     9 * 4096,             # 8 buffers: nine pages, one allocation
+    "bc.max.vm":         65 * 4096,            # 64 buffers: 65 pages
     "frame.max":         4096,                 # no stack frame above 4 KB
     "data.max":          4096,                 # no static data area above 4 KB
 }
@@ -199,6 +201,8 @@ def parse_map(text):
 # is used.
 SIZEOF = [
     ("UFSD_DISK",      H_UFSD, "UFSD_DISK"),
+    ("UFSD_BCACHE",    H_UFSD, "UFSD_BCACHE"),
+    ("UFSD_BCSLOT",    H_UFSD, "UFSD_BCSLOT"),
     ("UFSD_SB",        H_UFSD, "UFSD_SB"),
     ("UFSD_MOUNTPT",   H_UFSD, "UFSD_MOUNTPT"),
     ("UFSD_MOUNT_CFG", H_UFSD, "UFSD_MOUNT_CFG"),
@@ -569,6 +573,15 @@ def figures(mod, sz):
     f["csa.total"] = (f[K_ANCHOR] + f[K_REQPOOL] + f[K_BUFPOOL]
                       + f[K_TRACE] + f["code.UFSDSSIR"])
 
+    # The block buffer (ufsdbc.h): one for all mounts, format 2 only.  One
+    # allocation: header + slots + 8 bytes of alignment + n records.
+    f["bc.header"] = sz["UFSD_BCACHE"] - sz["UFSD_BCSLOT"]
+    f["bc.slot"] = sz["UFSD_BCSLOT"]
+    for tag, n in (("default", 8), ("max", 64)):
+        req = f["bc.header"] + n * (sz["UFSD_BCSLOT"] + 4096) + 8
+        f["bc.%s.req" % tag] = heap(req)
+        f["bc.%s.vm" % tag] = vsize(req)
+
     # One mounted filesystem, format 1
     f[K_DISK] = heap(sz["UFSD_DISK"])
     f[K_DCB] = heap(sz["DCB"])
@@ -614,6 +627,7 @@ def profile(f, mounts=6, sessions=8):
         "%d mounts (format 1)" % mounts: mounts * f[K_MTOTAL],
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (6 block buffers)": 6 * vsize(4096),
+        "block buffer, shared (format 2 only)": 0,
     }
     lim = {
         "UFSD load module": LIMITS[K_UFSD],
@@ -623,6 +637,7 @@ def profile(f, mounts=6, sessions=8):
             mounts * (fmt2_mount(17, 1)[1] + f[K_MTOTAL]),
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (8 block buffers)": 8 * vsize(4096),
+        "block buffer, shared (format 2 only)": f["bc.default.vm"],
     }
     return now, lim
 
