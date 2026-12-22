@@ -281,6 +281,18 @@ sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c",
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
            "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c"]
 
+# TSTUFSFT — FTRUNCATE and ufs_ftruncate (#214). The fixture of TSTUFSDI: libufs
+# writes through the real file, directory, block map, inode and allocator layers
+# over a RAM volume. Cuts at every boundary of the block map, holes, refusals, a
+# 100 MB file, and a scan afterwards. Host-only (mvs = false): needs the
+# stand-in headers and its own stubs.
+[test.TSTUFSFT]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsft.c", "client/libufs.c", "src/ufsd#fil.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
+           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c"]
+
 # TSTUFSDB — double indirect blocks and directories past 16 blocks against a
 # running server (#211): files across the single/double boundary, a directory
 # of 300 entries, a volume filled twice. Needs a filesystem the test cannot make

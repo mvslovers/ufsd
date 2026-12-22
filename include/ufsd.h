@@ -407,6 +407,7 @@ struct ufsd_anchor {
 #define UFSREQ_FREAD        0x0022U  /* AP-1e: read file             */
 #define UFSREQ_FWRITE       0x0023U  /* AP-1e: write file            */
 #define UFSREQ_FSEEK        0x0024U  /* AP-1e: seek (deferred)       */
+#define UFSREQ_FTRUNCATE    0x0025U  /* set the size of an open file */
 #define UFSREQ_MKDIR        0x0030U  /* AP-1e: make directory        */
 #define UFSREQ_CHGDIR       0x0031U  /* AP-1e: change directory      */
 #define UFSREQ_RMDIR        0x0032U  /* AP-1e: remove directory      */
