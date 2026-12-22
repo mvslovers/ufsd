@@ -221,7 +221,7 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set of the file system. Without it: #cmd("UFSD102W"), and the statement is skipped.],
     [#cmd("PATH")], [127 characters], [Required. The mount point. It must begin with a slash. Without it: #cmd("UFSD103W"), and the statement is skipped.],
-    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO").],
+    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system of format 2 is mounted read only whatever the value is (release 2.0.0 and later): with #cmd("RW") UFSD says #cmd("UFSD164I").],
     [#cmd("OWNER")], [8 characters], [The user ID that may write to the file system. Without it, any user may write to a read/write mount.],
   )
 ]
@@ -245,7 +245,14 @@ on a file system that was mounted before it. For each one UFSD:
 + allocates the data set: #cmd("DISP=OLD") for #cmd("MODE(RW)") and
   #cmd("DISP=SHR") for #cmd("MODE(RO)"). UFSD names the DD
   #cmd("UFD00001"), #cmd("UFD00002") and so on;
-+ opens the data set and checks the boot block and the superblock;
++ opens the data set and finds its format (release 2.0.0 and later): the boot
+  block of format 1 is looked for first, then the magic number of a UFS1
+  superblock of format 2. It checks the superblock of that format. A data set
+  that is neither gets #cmd("UFSD044E"), and one whose superblock is refused
+  gets #cmd("UFSD124E");
++ for a file system of format 2 that was asked for with #cmd("MODE(RW)"), issues
+  #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read only.
+  The data set stays allocated with #cmd("DISP=OLD");
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded

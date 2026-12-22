@@ -1,0 +1,10 @@
+$ curl -s -u USER:PASSWORD -H "X-CSRF-ZOSMF-HEADER: 1" \
+>   -H "Content-Type: application/json" -X POST \
+>   -d '{"dsorg":"PS","alcunit":"TRK","primary":516,"secondary":0,"recfm":"U","lrecl":4096,"blksize":4096}' \
+>   -w "HTTP %{http_code}\n" http://mvs.example:8080/zosmf/restfiles/ds/IBMUSER.UFS1.IMAGE
+HTTP 201
+$ curl -s -u USER:PASSWORD -H "X-CSRF-ZOSMF-HEADER: 1" \
+>   -H "Content-Type: application/octet-stream" -H "X-IBM-Data-Type: binary" \
+>   --data-binary @ufs1-test.img -X PUT -w "HTTP %{http_code}\n" \
+>   http://mvs.example:8080/zosmf/restfiles/ds/IBMUSER.UFS1.IMAGE
+HTTP 204

@@ -82,7 +82,8 @@ for each mounted file system.
     [#cmd("UFSD015I")], [Requests that ended in a hard error: input/output error, no space, no inodes, a damaged request block, an unknown function code, an invalid session or argument. A missing file, an existing name and a refused write are normal answers and are not counted.],
     [#cmd("UFSD017I")], [Requests that were put on a queue that was not empty, so that the server did not have to be posted. A measure of how busy the server is.],
     [#cmd("UFSD016I")], [Requests inside the router at this moment.],
-    [#cmd("UFSD018I")], [One file system. The path is padded to 12 characters and the data set name to 20; a longer name is not cut, so the columns after it move. The mode is #cmd("RO"), #cmd("RW"), or #cmd("RW(owner)") when the mount has an owner.],
+    [#cmd("UFSD018I")], [One file system. The path is padded to 12 characters and the data set name to 20; a longer name is not cut, so the columns after it move. The mode is #cmd("RO"), #cmd("RW"), or #cmd("RW(owner)") when the mount has an owner.
+      A file system of format 2 has #cmd("0") for #cmd("a") (see below) and the free blocks and inodes of its superblock for #cmd("b").],
   )
 ]
 
@@ -94,6 +95,12 @@ for inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
 that you can measure. After a scan, one entry of the list of blocks is the end
 mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list from the disk when it runs empty
 (#cmd("UFSD070I"), #cmd("UFSD076I")). Read the free space from #cmd("b").
+
+For a file system of format 2 (release 2.0.0 and later), #cmd("a") is always 0,
+because UFSD keeps no list of free blocks or inodes for it. #cmd("b") is
+what the superblock of the disk counts: the free whole blocks (free fragments
+are not counted) and the free inodes. UFSD does not change them, and they stay
+as the disk had them.
 
 == SESSIONS <ref-cmd-sessions>
 
@@ -134,12 +141,13 @@ F UFSD,MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]
 
 #screen(```
 UFSD068I n FILESYSTEM(S) MOUNTED:
-UFSD069I   path          DSN=dsn                                           RW OWNER=owner
+UFSD069I   path          DSN=dsn                                           RW OWNER=owner FORMAT=2
 ```)
 
 The path is padded to 12 characters (it reads #cmd("(none)") if empty) and the
 data set name to 44. The mode is #cmd("RW") or #cmd("RO"), and #cmd("OWNER=")
-appears only if the mount has an owner.
+appears only if the mount has an owner. Release 2.0.0 and later: #cmd("FORMAT=2")
+ends the line of a file system of format 2 (the section "Disks of Format 2" of the _UFSD User's Guide_). A line of a file system of format 1 has no such word.
 
 #cmd("MOUNT DSN=...") mounts a data set while UFSD runs.
 
@@ -148,7 +156,7 @@ appears only if the mount has an owner.
     [Operand], [Meaning],
     [#cmd("DSN=dsn")], [Required. The data set name, up to 44 characters. It ends at the next comma.],
     [#cmd("PATH=/path")], [Required. The mount point, up to 127 characters. It ends at the next comma. It must begin with a slash.],
-    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only.],
+    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only. A file system of format 2 is mounted read only whatever the value is (release 2.0.0 and later, #cmd("UFSD164I")).],
     [#cmd("OWNER=user")], [Optional. The user ID that may write, up to 8 characters.],
   )
 ]
@@ -170,7 +178,10 @@ storage, and each copy will be written back. Check #cmd("MOUNT LIST") before
 you mount, and never mount a read/write data set twice.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
-#cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
+#cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
+system of format 2 asked for with #cmd("MODE=RW"), #cmd("UFSD164I dsn: FORMAT 2
+DISK MOUNTED READ-ONLY") comes first, and the mode in #cmd("UFSD060I") is
+#cmd("RO"). If the mount point does not exist
 in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
 DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),

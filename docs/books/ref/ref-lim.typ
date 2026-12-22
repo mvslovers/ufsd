@@ -44,7 +44,7 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Length of #cmd("DSN()")], [44], [Longer values are cut.],
     [Length of #cmd("PATH()")], [127], [Longer values are cut.],
     [Length of #cmd("OWNER()")], [8], [Longer values are cut.],
-    [Length of a file name], [59], [A longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file. From release 1.7.0 the code is 64 (NAMETOOLONG), for a name anywhere in a path.],
+    [Length of a file name], [59, on format 2 255], [On a file system of format 1, a longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file. From release 1.7.0 the code is 64 (NAMETOOLONG), for a name anywhere in a path. A file system of format 2 (release 2.0.0 and later) holds names of up to 255 characters. #cmd("ufs_statfs") says which: the field #cmd("namemax").],
     [Symbolic links in one path], [8], [From release 1.7.0. The links are counted over the whole path, those in the directory part, the one in the last name and those that a target crosses. The ninth gives the return code 76 (LOOP). A path that grows to 512 characters or more while its links are replaced gives 64 (NAMETOOLONG) (@ref-lib-links).],
     [Length of the target of a symbolic link], [253], [From release 1.7.0, for a link that #cmd("ufs_symlink") makes: target and path have 254 characters together at most. #cmd("ufs_readlink") answers a target of up to 255 characters.],
     [Length of a path in a request], [255], [The client library sends a path of up
@@ -53,8 +53,8 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path of 256
       characters or more\; the first four also set #cmd("last_rc"). #cmd("ufs_diropen")
       returns NULL. From release 1.7.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
-      and #cmd("ufs_readlink") like #cmd("ufs_remove"). #cmd("ufs_fopen") takes 251
-      characters and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
+      and #cmd("ufs_readlink") like #cmd("ufs_remove"). #cmd("ufs_fopen") takes 255
+      characters from release 2.0.0 (251 before) and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
       in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
       #cmd("ufs_remove") and sent it with its 256th character in place of the
       terminating null\; UFSD 1.5.1 and later refuse it. Release 1.7.0 and later:
@@ -79,13 +79,15 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       #cmd("UFSFMT"). A directory takes an inode, too.],
     [Blocks in a file system], [not fixed], [#cmd("UFSFMT") refuses an extent of 1048576 blocks or more
       (#cmd("UFSFMT24E")), a safeguard of the program.],
-    [Block size], [a power of two from 512 to 8192], [512, 1024, 2048, 4096 or 8192. The default is 4096. UFSD takes the block size
+    [Block size], [a power of two from 512 to 8192, on format 2 from 4096], [On format 1: 512, 1024, 2048, 4096 or 8192. The default is 4096. A file system of format 2 has the block size of its data set, a power of two of 4096 or more (@ref-lim-format2). UFSD takes the block size
       from the data set label at the mount; a data set whose label differs from
       the block size of the disk fails the mount with #cmd("UFSD062E") and
-      #cmd("UFSD124E").],
+      #cmd("UFSD124E") (on format 2 with #cmd("UFSD124E") alone).],
     [Size of a file], [(16 + _b_/4 + (_b_/4)²) × _b_, at most 4 GB − 1], [_b_ is
       the block size. At 4096 the limit of 4 294 967 295 bytes applies. See
-      @ref-lim-file.],
+      @ref-lim-file. On a file system of format 2 a file has 12 direct blocks and
+      the single, the double and the triple indirect block, which is more than 4 GB
+      at 4096\; UFSD cannot read a file of 4 GB or more (@ref-lim-format2).],
   )
 ]
 
@@ -201,8 +203,10 @@ with #cmd("FORCE") (UFSD stopped) gives these inodes back.]
 == The Layout of a Disk <ref-lim-format>
 
 #idx("disk format")
-The format of a disk is that of the earlier product ufs370, and the tool
-ufsd-utils writes the same format. The layout is:
+The format of a disk of format 1 is that of the earlier product ufs370, and the
+tool ufsd-utils writes the same format. A disk of format 2, which UFSD reads
+only, is described at the end of this section (@ref-lim-format2). The layout of
+format 1 is:
 
 #tab(caption: [The blocks of a UFSD disk])[
   #table(columns: (1.4in, 1fr),
@@ -323,6 +327,103 @@ A directory is a file of entries of 64 bytes each: a four-byte inode number
 (0 for a free entry) and a name of at most 59 characters, followed by a
 terminating zero.
 
+=== The Layout of a Disk of Format 2 <ref-lim-format2>
+
+#idx("format 2", "disk format")
+#idx("UFS1", "disk format")
+Release 2.0.0 and later. A disk of format 2 is a file system UFS of 4.4BSD
+(UFS1) with 32-bit user and group numbers, written by a host tool with its
+numbers in big-endian order. UFSD reads it and never writes it. The data set is
+a BDAM data set whose record is one block of the file system. The block is cut
+into fragments (the units of the addresses on the disk): #cmd("fs_frag")
+fragments of #cmd("fs_fsize") bytes. UFSD reads every number from the bytes of
+the block, one byte at a time, so that nothing depends on how a structure is
+laid out.
+
+*How UFSD finds the format.* It reads block 0 first. If the type and its
+complement of the boot block of format 1 are right, the disk is of format 1.
+Otherwise it looks at the four bytes at byte 9564 of the data set: if they are
+#cmd("00 01 19 54"), the disk is of format 2. A disk that is neither gets
+#cmd("UFSD044E").
+
+*The superblock* is at byte 8192 of the data set. UFSD reads these fields,
+with their offsets in the superblock in decimal:
+
+#tab(caption: [The superblock fields that UFSD reads])[
+  #table(columns: (0.7in, 1.2in, 1fr),
+    [Offset], [Field], [What UFSD does with it],
+    [16], [#cmd("fs_iblkno")], [The first block of inodes in a cylinder group, as a fragment address. 0 is refused.],
+    [24], [#cmd("fs_old_cgoffset")], [The stagger of the groups, used to find the start of a group.],
+    [28], [#cmd("fs_old_cgmask")], [Used with the offset above.],
+    [40], [#cmd("fs_old_dsize")], [The data fragments of the file system. If it is 0, UFSD takes the low word of the field at 1092.],
+    [44], [#cmd("fs_ncg")], [The number of cylinder groups. 0 is refused.],
+    [48], [#cmd("fs_bsize")], [The block size. It must be the record size of the data set, a power of two, and at least 4096.],
+    [52], [#cmd("fs_fsize")], [The fragment size. It must be the block size divided by #cmd("fs_frag"), and at least 512.],
+    [56], [#cmd("fs_frag")], [Fragments in a block: 1, 2, 4 or 8.],
+    [120], [#cmd("fs_inopb")], [Inodes in a block. It must be the block size divided by 128.],
+    [184], [#cmd("fs_ipg")], [Inodes in a group. 0 is refused.],
+    [188], [#cmd("fs_fpg")], [Fragments in a group. 0 is refused.],
+    [196, 200], [#cmd("fs_cstotal")], [The free whole blocks and the free inodes of the whole file system, for #cmd("STATFS") and #cmd("STATS").],
+    [1320], [#cmd("fs_maxsymlinklen")], [A symbolic link whose target is shorter than this is kept in the inode. UFSD takes at most 60.],
+    [1324], [#cmd("fs_old_inodefmt")], [Must be 2, the form of inodes with 32-bit user and group numbers. Any other value is refused.],
+    [1372], [#cmd("fs_magic")], [Must be hex 00011954.],
+  )
+]
+
+UFSD refuses the disk with #cmd("UFSD124E") when one of the checks in the table
+fails. It does not look at #cmd("fs_clean"), and it does not repair anything: a
+disk that was not unmounted cleanly is read as it is.
+
+*The inode* is 128 bytes. Its place is found from the number of the inode,
+#cmd("ino"): the group is #cmd("ino / fs_ipg"), the first fragment of the group is
+#cmd("fs_fpg") × group + #cmd("fs_old_cgoffset") × (group and not
+#cmd("fs_old_cgmask")), the inodes of the group start #cmd("fs_iblkno") fragments
+after it, and the slot in the block is #cmd("ino") modulo #cmd("fs_inopb").
+
+#tab(caption: [The inode fields that UFSD reads])[
+  #table(columns: (0.7in, 0.8in, 1fr),
+    [Offset], [Length], [Content],
+    [0], [2], [The mode: the type and the permission bits.],
+    [2], [2], [The number of links.],
+    [8], [4], [The high word of the size. It must be 0: an inode of a file of 4 GB or more cannot be read (return code 52, IO).],
+    [12], [4], [The low word of the size.],
+    [16, 24, 32], [8 each], [The access, modification and change time: seconds, then nanoseconds. UFSD gives a client the seconds and the nanoseconds divided by one million, as milliseconds.],
+    [40], [60], [Twelve direct addresses, then the addresses of the single, double and triple indirect block. A symbolic link shorter than #cmd("fs_maxsymlinklen") keeps its target here instead.],
+    [112], [4], [The user number. UFSD shows it as a decimal text of at most 8 digits in the field #cmd("owner"). A number of 100 000 000 or more shows as an empty text.],
+    [116], [4], [The group number, shown the same way in the field #cmd("group").],
+    [120], [4], [The code page. UFSD keeps it and uses it for nothing.],
+  )
+]
+
+The addresses of the blocks of a file are fragment addresses. A whole block starts
+at a multiple of #cmd("fs_frag"). The last part of a file or a directory can be
+a run of fragments inside a block: UFSD moves it to the start of its buffer and
+fills the rest with zeros, so that the code above sees what a block of format 1
+gives. An address of 0 is a hole.
+
+*The directory* is a file of variable entries in chunks of 512 bytes, and no
+entry crosses a chunk. An entry has the inode number (4 bytes), the length of the
+entry (2), the type (1), the length of the name (1) and the name, in 4-byte
+steps. An entry with the inode number 0 or a name of length 0 is free. An entry
+that does not fit in its chunk, or whose length is not a multiple of 4, ends the
+reading of that chunk, and UFSD goes on at the next one. UFSD compares a name with
+the bytes of the entry. The section "Disks of Format 2" of the _UFSD User's
+Guide_ says what that means for the names that a host tool writes.
+
+*The numbers for STATFS.* The block size is the one of the disk. The data blocks
+are the data fragments divided by #cmd("fs_frag"). The inodes are the product of
+#cmd("fs_ncg") and #cmd("fs_ipg") less 2. The free blocks and the free inodes are
+those of #cmd("fs_cstotal"): UFSD does not change them, and a free fragment is
+not a free block.
+
+*Symbolic links.* A target in the inode or in a block is read as on format 1. A
+target of 256 characters or more cannot be read, because one request carries 255:
+#cmd("ufs_readlink") and a path through the link get 52 (IO), as they do for a
+link with a zero byte in its target.
+
+*What is not read.* UFSD does not read the bitmaps of the groups, because a read
+needs none.
+
 == Return Codes of the Requests <ref-lim-rc>
 
 #idx("return codes", "requests")
@@ -354,8 +455,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       cannot be read gives it as well (@ref-lim-file).],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
-    [64], [0040], [NAMETOOLONG], [A name in a path is longer than 59 characters. From release 1.7.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Up to release 1.6.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
-    [68], [0044], [ROFS], [The file system is mounted read only.],
+    [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 59 characters on format 1. From release 1.7.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Up to release 1.6.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
+    [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write: it is always read only.],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
       of the mount (@ref-cfg-access).],
     [76], [004C], [LOOP], [From release 1.7.0: a path crosses more than 8 symbolic

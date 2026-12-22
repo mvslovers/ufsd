@@ -27,7 +27,9 @@ two were checked against the source and not run. The
 output shown is what the programs printed. Nothing else was tried: where the
 text says that something was not run, it was not run. The section on symbolic
 links (@ug-libufs-symlink) is the exception to the version above: its program
-was built and run with the library and the server of release 1.7.0.
+was built and run with the library and the server of release 1.7.0. The section on disks of format 2
+(@ug-libufs-f2) is another: its program was built and run with the library and the server
+of the code of release 2.0.0.
 
 == What You Need <ug-libufs-need>
 
@@ -305,7 +307,8 @@ reading, a link that leads nowhere gives 28.
 A path is read one name at a time, and a link in it is replaced by its target
 and the rest of the path. The eight links are counted over the whole path: a
 link to a link counts twice. The ninth link gives 76 (LOOP). A name of 60
-characters or more in a path gives 64 (NAMETOOLONG), and a name in the
+characters or more in a path on a file system of format 1 gives 64
+(NAMETOOLONG), and a name in the
 directory part of a path that is a file and not a directory gives 36
 (NOTDIR). A path that is longer than 511 characters after its links have been
 replaced gives 64, too. The _UFSD Reference_ has the rules in full (the chapter
@@ -376,7 +379,7 @@ The lines in order:
       numbers are those of the file system that holds the path, here the one
       mounted on #cmd("/tmp"): a block of 4096 bytes, the number of data blocks
       and of free data blocks, the inodes it can hold and the free ones, and the
-      longest name, 59. The two flags are 0: the file system is read/write and
+      longest name, 59 (255 on a file system of format 2, @ug-libufs-f2). The two flags are 0: the file system is read/write and
       has no owner.],
     [#cmd("link"), #cmd("stat")], [#cmd("ufs_link") gives #cmd("a.txt") a second
       name, #cmd("b.txt"). There is still one file, now with 2 links: the
@@ -454,6 +457,99 @@ of a subdirectory never lowers it below 2. A program that needs the
 number of subdirectories of a directory counts the entries of #cmd("ufs_dirread")
 whose #cmd("attr") begins with #cmd("d"), and does not take it from
 #cmd("nlink").
+
+== Reading a Disk of Format 2 <ug-libufs-f2>
+
+#idx("libufs", "format 2")
+#idx("format 2", "reading")
+#idx("UFS_FNAME_MAX")
+#idx("DIRNAME")
+This section is for release 2.0.0 and later. A disk of format 2 (@ug-disks-f2)
+is read with the calls that you already know: #cmd("ufs_diropen"),
+#cmd("ufs_dirread"), #cmd("ufs_stat"), #cmd("ufs_fopen") and
+#cmd("ufs_fread"), #cmd("ufs_readlink") and #cmd("ufs_statfs"). Four things are
+new for the program:
+
+- *A name has up to 255 characters.* The field #cmd("name") of #cmd("UFSDLIST")
+  has 256 bytes, #cmd("UFS_FNAME_MAX") + 1 with #cmd("UFS_FNAME_MAX") of 255, where
+  it had 60. A #cmd("UFSDLIST") on the stack of your program is 200 bytes larger
+  than in release 1.7.0, and a program that holds one in a table of its own
+  grows with it. #cmd("ufs_diropen") needs no change from you for the long
+  names: it asks the server for the whole name of each entry that is longer than
+  59 characters, with one more request for each (the request #cmd("DIRNAME"),
+  in the section "Function Codes" of the _UFSD Reference_), and keeps the names
+  in one buffer, so a directory costs less memory than before (the entry
+  #cmd("ufs_diropen") of the _UFSD Reference_ has the numbers).
+- *The disk is read only.* Every call that writes gets 68 (ROFS).
+- *The owner and the group are numbers* in decimal, as text (@ug-disks-f2-see).
+- *A path has at most 255 characters,* as before. A file with a name of 255
+  characters cannot be reached by an absolute path then. The program goes to the
+  directory with #cmd("ufs_chgdir") and uses the name alone.
+
+The program #cmd("UFSF2") lists the root directory of the disk mounted on
+#cmd("/f2") (@ug-disks-f2-mount), reads two files, opens the directory that holds
+a file with a name of 255 characters, and tries two calls that write:
+
+#code(read("../ex/ug-libufs/ufsf2.c"), numbers: true)
+
+It is built and deployed as the first program (@ug-libufs-build): add the module
+to the project file, and name the release 2.0 of UFSD as the dependency, for the
+program uses #cmd("UFS_FNAME_MAX").
+
+#screen(```
+[dependencies]
+"mvslovers/ufsd" = "^2.0"
+
+[module.UFSF2]
+sources = ["src/ufsf2.c"]
+rent = false
+reus = false
+```)
+
+Run it with the job of @ug-libufs-run, with #cmd("PGM=UFSF2"). The program of
+this section was built with the library of the code of release 2.0.0 and ran
+against a server built from the same code, on a test system with the disk of
+the example (the data set of @ug-disks-f2-load, mounted by the member of
+@ug-disks-f2-mount). The output is:
+
+#screen(raw(read("../ex/ug-libufs/f2-run.txt")))
+
+The lines in order:
+
+#tab(caption: [The output of UFSF2])[
+  #table(columns: (1.5in, 1fr),
+    [Lines], [What they show],
+    [#cmd("statfs")], [The file system of the disk: blocks of 4096 bytes, 2029 data
+      blocks of which 845 are free, the longest name 255, and #cmd("rdonly=1"). The
+      free blocks are the whole blocks that the superblock of the disk counts.],
+    [#cmd("entry")], [The root directory of the disk. The listing has no #cmd(".")
+      and #cmd("..") because the program skips them. The owner and the group are
+      #cmd("1000") and #cmd("100"). The size of a directory is the size that the
+      disk holds for it. The two links show #cmd("l") and the length of their
+      target.],
+    [#cmd("stat")], [#cmd("hello.txt") has 28 bytes. Its time is the second
+      1 700 000 000 of the epoch, that is 22:13:20 on 14 November 2023 in UTC,
+      shown in the local time of the system, which was five hours behind.],
+    [#cmd("read")], [The bytes of #cmd("hello.txt") are 28, and the first is
+      #cmd("48"), the letter H in ASCII, because the host wrote the text in ASCII
+      and UFSD does not convert it. #cmd("huge.bin") of 4 400 000 bytes is read
+      whole, through its double indirect block.],
+    [#cmd("long")], [The directory #cmd("/f2/long") holds a file whose name has 255
+      characters. #cmd("ufs_dirread") gave the whole name.],
+    [#cmd("stat"), relative], [After #cmd("ufs_chgdir") to the directory,
+      #cmd("ufs_stat") of the name finds the file, 23 bytes.],
+    [#cmd("stat"), absolute], [The whole path has 264 characters. The library
+      refuses it before it asks UFSD: 20 (INVALID).],
+    [#cmd("fopen w"), #cmd("mkdir")], [Both give 68 (ROFS), the first from
+      #cmd("ufs_last_rc") and the second as the return value.],
+  )
+]
+
+When the name of a file has more than 59 characters, the server does not send
+it with the answer of #cmd("ufs_stat"). The library then fills #cmd("name") with
+the last name of the path that you passed. That is the name of the file, unless a
+symbolic link was followed on the way: then it is the name of the link (the entry
+#cmd("ufs_stat") of the _UFSD Reference_).
 
 == Handling Errors <ug-libufs-errors>
 
@@ -681,17 +777,18 @@ ones that were measured in the output of @ug-libufs-errors (the program
       slash starts in that directory. #cmd("ufs_get_cwd") returns the text
       that you gave to #cmd("ufs_chgdir"), as you gave it, and not a clean
       path.],
-    [Long paths], [Keep a path to 255 characters, to 251 for
-      #cmd("ufs_fopen"). The library refuses a longer path before it sends
-      a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
+    [Long paths], [Keep a path to 255 characters. The library refuses a longer
+      path before it sends a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path
       of 256 characters or more\; the first four also set #cmd("ufs_last_rc"),
       #cmd("ufs_stat") does not. From release 1.7.0 the same holds for
       #cmd("ufs_lstat") (like #cmd("ufs_stat")), #cmd("ufs_readlink") (like the
       first four) and #cmd("ufs_symlink"), which refuses a target and a path of
       255 characters or more together (@ug-libufs-symlink). #cmd("ufs_diropen") returns NULL, and
-      #cmd("ufs_fopen") returns NULL for a path of 252 characters or more\;
-      neither sets #cmd("ufs_last_rc"). UFSD 1.5.0 cut a path of 256
+      #cmd("ufs_fopen") returns NULL for a path of 256 characters or more\;
+      neither sets #cmd("ufs_last_rc"). Release 2.0.0 and later: #cmd("ufs_fopen")
+      sends a path of 252 to 255 characters in a form that the server of release
+      2.0.0 reads\; before, the limit of #cmd("ufs_fopen") was 251. UFSD 1.5.0 cut a path of 256
       characters or more to 255 in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
       #cmd("ufs_rmdir") and #cmd("ufs_remove") and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
@@ -708,11 +805,12 @@ ones a program meets, with what was measured on the test system:
 #tab(caption: [The limits a program meets])[
   #table(columns: (1.8in, 1fr),
     [Limit], [What happens],
-    [Length of a name: 59], [A name of 59 characters works. One of 60 is not
-      found, and #cmd("ufs_fopen") returns NULL with the code 28 (NOFILE), also
+    [Length of a name: 59, on format 2 255], [On a file system of format 1, a name
+      of 59 characters works. One of 60 is not found, and #cmd("ufs_fopen") returns NULL with the code 28 (NOFILE), also
       when it should create the file. From release 1.7.0 the code is 64
       (NAMETOOLONG), for a name anywhere in a path and for every call that
-      takes a path.],
+      takes a path. A file system of format 2 (release 2.0.0 and later) holds names
+      of 255 characters (@ug-libufs-f2).],
     [Sessions: 64], [The 65th #cmd("ufsnew") returns NULL.],
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
@@ -948,7 +1046,8 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
     [The same gives 72], [The mount has an owner, and the session has not been
       set to it (@ug-libufs-auth).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
-      path does not exist, or the name is longer than 59 characters.],
+      path does not exist, or the name is longer than 59 characters on a file system
+      of format 1.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of
       the program is exhausted (@ug-libufs-limits).],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],

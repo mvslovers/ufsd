@@ -15,6 +15,10 @@ allocates the data set and formats it in two steps. This chapter explains
 that job. The statements and messages of #cmd("UFSFMT") are in the
 _UFSD Reference_.
 
+Release 2.0.0 adds a second format, which a host tool writes and UFSD only
+reads. Everything in this chapter up to @ug-disks-host is about the first
+format, the one that #cmd("UFSFMT") makes. @ug-disks-f2 is about the second.
+
 == Planning the Space <ug-disks-space>
 
 #idx("space planning")
@@ -224,7 +228,145 @@ If a disk should arrive with files on it, the tool #cmd("ufsd-utils") (a separat
 mvslovers/ufsd-utils) builds an image on a host, fills it with files and
 uploads it as a data set. The result is the same format as that of
 #cmd("UFSFMT"). The workflow is described in the documentation of
-#cmd("ufsd-utils") and not in this book.
+#cmd("ufsd-utils") and not in this book. A disk of format 2, which a host tool
+writes in the form of 4.4BSD, is the subject of the next section.
+
+== Disks of Format 2 <ug-disks-f2>
+
+#idx("format 2")
+#idx("UFS1")
+#idx("disk", "format 2")
+This section applies to release 2.0.0 and later. UFSD knows two formats of file
+system. *Format 1* is the format of this chapter so far, the one that
+#cmd("UFSFMT") writes. *Format 2* is the file system UFS of 4.4BSD (also called
+UFS1) as a host tool writes it, with the numbers in big-endian order, blocks of
+4096 bytes cut into fragments, and names of up to 255 characters. UFSD mounts a
+disk of format 2 and *reads* it: it looks names up, lists directories, reads
+files and symbolic links, and reports the totals. It does not write one.
+#cmd("UFSFMT") makes format 1 only, and UFSD has no tool that makes or converts
+a disk of format 2. The tool that makes it is one of the host.
+
+UFSD finds the format by itself when it mounts the data set. Format 1 is
+looked for first. A data set that is neither is refused with
+#cmd("UFSD044E") (@ug-install-trouble).
+
+=== What the Data Set Must Be <ug-disks-f2-ds>
+
+#idx("format 2", "data set")
+The data set is allocated like that of format 1 (@ug-disks-alloc): physical
+sequential, record format U, and a block size that is the block size of the file
+system, written byte for byte. UFSD takes the block size of the data set from its
+label. It accepts the disk only if the superblock agrees with it. UFSD refuses
+the disk (#cmd("UFSD124E")) if one of these holds:
+
+- the magic number or the form of the inodes of the superblock is not that of
+  UFS1 with 32-bit user and group numbers (the inode format 2);
+- the block size of the file system is not the block size of the data set, or it
+  is less than 4096 or not a power of two;
+- the fragment size is not the block size divided by 1, 2, 4 or 8, or it is less
+  than 512 bytes;
+- the number of inodes in a block is not the block size divided by 128;
+- the number of cylinder groups, of inodes in a group or of fragments in a group
+  is 0.
+
+UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
+inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
+and Disk Format").
+
+Which host tool writes the image is not UFSD's concern. The test images of UFSD
+were made with the program #cmd("makefs") of NetBSD, which writes
+big-endian UFS1 with 4096-byte blocks of 1024-byte fragments. How such an image
+is made is the subject of that tool and is not repeated here.
+
+=== Loading an Image <ug-disks-f2-load>
+
+#idx("format 2", "loading an image")
+UFSD reads the data set as it is, so the image must arrive without any
+conversion of its bytes. A tool that writes a binary file into a data set of
+record format U without changing the bytes does this. The session below uses #cmd("curl") against mvsMF
+(mvsmf). The image is 8 MB, which is 2048 blocks of 4096 bytes. A track of the
+3350 of the test system holds 4 of them, so the allocation asks for 516 tracks, a few
+more than 512. Replace the user, the password and the address with your own.
+
+#screen(raw(read("../ex/ug-disks/f2-load.txt")))
+
+The first call allocated the data set and the second wrote the image into it.
+The status 201 and 204 are those of mvsMF. Give a primary quantity and no
+secondary one, as for a disk of format 1 (@ug-disks-alloc).
+
+=== Mounting It <ug-disks-f2-mount>
+
+#idx("format 2", "mount")
+A disk of format 2 is mounted like any other: with a #cmd("MOUNT") statement of
+the member (@ug-config-member) or with the console command (@ug-ops-mount). The
+statement of the example names the data set and the mount point and asks for
+read/write:
+
+#screen(```
+MOUNT    DSN(IBMUSER.UFS1.IMAGE)  PATH(/f2)  MODE(RW)
+```)
+
+A disk of format 2 is mounted read only whatever the mode says. When the mode is
+read/write, UFSD says so before it reports the mount, with
+#cmd("UFSD164I"):
+
+#screen(raw(read("../ex/ug-disks/f2-start.txt")))
+
+#cmd("MOUNT LIST") marks the disk with #cmd("FORMAT=2") and shows the mode
+#cmd("RO"):
+
+#screen(raw(read("../ex/ug-disks/f2-mount-list.txt")))
+
+Ask for #cmd("MODE(RO)") when the disk is not to be written: the message is
+then not issued. A mount that asked for read/write holds the data set with
+#cmd("DISP=OLD") all the same, so that no other job can read it while UFSD has
+it. A mount of mode read only holds it with #cmd("DISP=SHR")
+(@ug-config-open).
+
+#idx("UFSD124E")
+When the disk is refused, UFSD gives only #cmd("UFSD124E"), without
+#cmd("UFSD062E") before it. The example is an image of 4096-byte blocks that was
+written into a data set with blocks of 8192 bytes:
+
+#screen(raw(read("../ex/ug-disks/f2-refused.txt")))
+
+The mount fails, and UFSD releases the data set. At the start of the server, a
+child that is refused gives #cmd("UFSD123W") and the start goes on without it.
+Check the block size of the data set and the image (@ug-config-failure).
+
+=== What a Program Sees <ug-disks-f2-see>
+
+#idx("format 2", "names")
+#idx("format 2", "owner and group")
+The files of a disk of format 2 are read with the same calls as those of format 1
+(@ug-libufs-f2 has a program). Six things differ:
+
+- *The disk is read only.* Every call that would write answers 68 (ROFS):
+  creating, removing and renaming a name, making a link or a symbolic link, and
+  setting a time. A file opened for writing is refused with the same code
+  (@ug-libufs-errors). #cmd("F UFSD,REBUILD") skips the disk.
+- *A name has up to 255 characters,* not 59. A path still has at most 255
+  characters, so a file with a long name is reached through the directory it
+  is in (@ug-libufs-f2).
+- *The owner and the group are numbers.* The directory entry gives the owner and
+  the group of the inode as a decimal number (#cmd("1000") and #cmd("100")). A
+  number with more than eight digits shows as an empty name. UFSD does not map a
+  number to a user ID, and it does not use it to allow or to refuse an access.
+- *The names must be in EBCDIC.* UFSD compares a name with the bytes that a
+  client sends, which are EBCDIC. A host tool writes names in ASCII, and
+  UFSD does not convert them. A file #cmd("hello.txt") that was made on the host
+  is listed with the bytes #cmd("68 65 6C 6C 6F 2E 74 78 74"), and a program
+  that asks for #cmd("\"hello.txt\"") does not find it. The same holds for the
+  entries #cmd(".") and #cmd(".."). The images in the examples of this book
+  were made with their names in EBCDIC. A tool that does this for an image is not part of UFSD 2.0.0.
+- *The contents are what the disk holds.* UFSD does not convert the bytes of a
+  file either, so a text file from a host is ASCII on MVS.
+- *The times* of a file are those of its inode, with their fractions. UFSD gives
+  them to a client in milliseconds, as for a file of format 1.
+
+#note[A disk of format 2 as the *root* of the server (the #cmd("ROOT")
+statement) was not tried. Use a disk of format 1 for the root, and mount a disk
+of format 2 on it.]
 
 == Next Step <ug-disks-next>
 

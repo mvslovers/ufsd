@@ -179,7 +179,9 @@ points where an error is listed, and the task is not usable then.
       #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
       the _UFSD User's Guide_). Release 1.7.0 and later: #cmd("UFSD160I") or
       #cmd("UFSD161W") follows them, still before the #cmd("UFSD060I") of that
-      file system (@ref-stc-unlinked).],
+      file system (@ref-stc-unlinked). Release 2.0.0 and later:
+      #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system of
+      format 2 that the member asked for read/write.],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of
