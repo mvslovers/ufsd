@@ -468,13 +468,15 @@ run_inplace(UFSD_DISK *d, unsigned ws, unsigned flush_every)
 {
     unsigned char frag[FRAG];
     unsigned i;
-    unsigned r0;
-    unsigned w0;
+    unsigned r0 = g_reads;
+    unsigned w0 = g_writes;
 
+    if (ws == 0U) return count_since(r0, w0);
     /* the file exists on disk first */
     for (i = 0; i < ws; i++)
         memset(g_img + (size_t)(2000U + i) * BLK, (int)(i + 1U), BLK);
-    r0 = g_reads; w0 = g_writes;
+    r0 = g_reads;
+    w0 = g_writes;
     for (i = 0; i < N_OPS; i++) {
         unsigned rec = rnd() % ws;
         unsigned fr  = rnd() % 4U;
