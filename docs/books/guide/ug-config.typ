@@ -209,6 +209,9 @@ has caught somebody.
   [The block buffers], [Release 2.0.0 and later. The statement #cmd("ROOT")
     accepts #cmd("BLKBUF(n)"), the number of block buffers for the file
     systems of format 2 (@ug-config-blkbuf).],
+  [The group buffers], [Release 2.0.0 and later. The statement #cmd("ROOT")
+    accepts #cmd("CGBUF(n)"), the number of group buffers for the file
+    systems of format 2 (section "Setting the Number of Group Buffers" below).],
 )
 
 == Setting the Number of Block Buffers <ug-config-blkbuf>
@@ -250,6 +253,49 @@ shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The unmount
 or the stop goes on, and the changes that were not written are lost. Check the
 file system before you use it again (@ug-recover).
 
+== Setting the Number of Group Buffers <ug-config-cgbuf>
+
+#idx("CGBUF")
+#idx("group cache")
+#idx("group buffer")
+This section applies to release 2.0.0 and later, and only to file systems of
+format 2. A file system of format 1 does not use group buffers. If you mount
+none of format 2, you can leave #cmd("CGBUF") out: UFSD takes no storage for
+the buffers.
+
+A file system of format 2 is divided into cylinder groups. Each group has a
+block of its own with the tables of the free inodes and of the free blocks of
+the group. When UFSD allocates a block or an inode, it reads the block of the
+group, changes it and writes it again. UFSD keeps the group blocks that it used
+last in storage, in group buffers, so that it need not read them again. One set
+of group buffers serves all mounted file systems. It does not grow with the
+number of file systems, of sessions or of open files, and no group buffer is
+reserved for a file system. One group buffer is enough for every file system
+to work. With more buffers UFSD reads group blocks from disk less often.
+
+The statement #cmd("ROOT") sets the number:
+
+#screen(```
+ROOT     DSN(UFSD.ROOT) BLKBUF(16) CGBUF(16)
+```)
+
+The default is 8. The number can be 1 to 64. The storage is one allocation of
+the started task, taken when the first file system of format 2 is mounted and
+given back when the last one is unmounted. It holds the group buffers and one
+more buffer for indirect blocks. With 8 group buffers it is 40,960 bytes, with
+1 buffer 12,288 bytes and with 64 buffers 270,336 bytes (section "The Group
+Cache" in the _UFSD Reference_). The storage for the block buffers comes in
+addition (@ug-config-blkbuf).
+
+If you write a number above 64, UFSD says #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
+start.
+
+When UFSD unmounts a file system or stops, it writes the group blocks that the
+buffers still hold for that file system, after the block buffers. If that
+fails, the console shows #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The
+unmount or the stop goes on, and the changes that were not written are lost.
+Check the file system before you use it again (@ug-recover).
+
 == When the Member Cannot Be Used <ug-config-failure>
 
 #idx("startup failure")
@@ -276,6 +322,8 @@ Some faults in the member make the start fail, and some are only reported.
       the statement and goes on.],
     [#cmd("BLKBUF") is above 64 (#cmd("UFSD162W")).], [Release 2.0.0 and later.
       UFSD uses 64 block buffers and goes on.],
+    [#cmd("CGBUF") is above 64 (#cmd("UFSD164W")).], [Release 2.0.0 and later.
+      UFSD uses 64 group buffers and goes on.],
   )
 ]
 

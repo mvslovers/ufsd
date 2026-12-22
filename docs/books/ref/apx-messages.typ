@@ -7,8 +7,9 @@ This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
 the format utility UFSFMT can issue, in the order of the numbers. Each text is
 the one in the code of release 1.5.2, except #cmd("UFSD158I") and
 #cmd("UFSD159W"), which are new in release 1.6.0, and #cmd("UFSD160I") and
-#cmd("UFSD161W"), which are new in release 1.7.0, and #cmd("UFSD162W") and
-#cmd("UFSD163W"), which are new in release 2.0.0.
+#cmd("UFSD161W"), which are new in release 1.7.0, and #cmd("UFSD162W"),
+#cmd("UFSD163W"), #cmd("UFSD164W") and #cmd("UFSD165W"), which are new in
+release 2.0.0.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -202,11 +203,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
 ]
 
 
-=== The Configuration Member (100 to 106 and 162) <apx-messages-cfg>
+=== The Configuration Member (100 to 106, 162 and 164) <apx-messages-cfg>
 
 These messages come from the reading of the member that the DD statement #cmd("UFSDPRM") names. A statement that is refused is skipped and the rest of the member is read. A read error and a missing ROOT end the start.
 
-#tab(caption: [Messages 100 to 106 and 162])[
+#tab(caption: [Messages 100 to 106, 162 and 164])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD100W CANNOT OPEN DD:UFSDPRM -- USING DEFAULTS")], [The DD statement #cmd("UFSDPRM") is missing or the member cannot be opened. Despite the text, UFSD does not use defaults: UFSD061E follows and the step ends with return code 8.],
@@ -217,13 +218,14 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD105W PARMLIB: ROOT STATEMENT MISSING")], [The member has no ROOT statement with a DSN(). UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE")], [An input/output error while reading the member. UFSD does not mount a truncated list: UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64")], [Release 2.0.0 and later. The ROOT statement has #cmd("BLKBUF(n)") with n above 64. UFSD uses 64 block buffers and goes on. Write a value from 1 to 64, or none for the default of 8 (@ref-cfg-blkbuf).],
+    [#cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64")], [Release 2.0.0 and later. The ROOT statement has #cmd("CGBUF(n)") with n above 64. UFSD uses 64 group buffers and goes on. Write a value from 1 to 64, or none for the default of 8 (@ref-cfg-cgbuf).],
   )
 ]
 
 
-=== Mount and Unmount Problems (120 to 133 and 163) <apx-messages-mnterr>
+=== Mount and Unmount Problems (120 to 133, 163 and 165) <apx-messages-mnterr>
 
-#tab(caption: [Messages 120 to 133 and 163])[
+#tab(caption: [Messages 120 to 133, 163 and 165])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
@@ -239,6 +241,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
     [#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a block that the block buffer still held for the file system could not be written. The buffer is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD131I") or #cmd("UFSD130W"). Treat the file system as damaged and check it before you use it again.],
+    [#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a group block that the group cache still held for the file system could not be written, or an earlier group block of the file system had been dropped unwritten (@ref-cfg-cgbuf). The cache is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD163W") if there is one. Treat the file system as damaged and check it before you use it again.],
   )
 ]
 
