@@ -560,6 +560,10 @@ the free blocks can give the blocks behind the double indirect block to other
 files (the chapter "Limits and Disk Format" of the _UFSD Reference_). Before you
 run an earlier release again, remove such files and directories.
 
+A file that has a hole (@ug-libufs-stdio, #cmd("ufs_ftruncate")) is a smaller
+matter. The disk mounts on an earlier release, but there the read of the file
+ends at the first hole, as at the end of the file.
+
 === From 1.5.1 <ug-install-from151>
 
 An upgrade from the release just before is the steps in @ug-install-upload

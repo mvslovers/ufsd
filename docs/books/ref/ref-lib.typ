@@ -20,7 +20,9 @@ symbolic links (#cmd("ufs_symlink"), #cmd("ufs_readlink") and
 #cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They were checked
 against the source of that release and run against a server built from it (see
 the _UFSD User's Guide_); where an entry says "from release 1.7.0", an earlier
-library or server does not have the behaviour. The changes of release 2.0.0
+library or server does not have the behaviour. #cmd("ufs_ftruncate") is new in
+release 1.7.0, too. Its entry was checked against the source of that release
+only. The changes of release 2.0.0
 for file systems of format 2 (names of up to 255 characters, #cmd("UFS_FNAME_MAX"),
 the request #cmd("DIRNAME"), the path of #cmd("ufs_fopen")) were checked against
 the source of that release and run against a server built from it. Where an
@@ -105,6 +107,7 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_fgetc")], [#cmd("UFS#FGTC")], [Files],
     [#cmd("ufs_fputs")], [#cmd("UFS#FPTS")], [Files],
     [#cmd("ufs_fputc")], [#cmd("UFS#FPTC")], [Files],
+    [#cmd("ufs_ftruncate")], [#cmd("UFS#FTRN")], [Files],
     [#cmd("ufs_feof")], [#cmd("UFS#FEOF")], [Files],
     [#cmd("ufs_ferror")], [#cmd("UFS#FERR")], [Files],
     [#cmd("ufs_clearerr")], [#cmd("UFS#CERR")], [Files],
@@ -891,6 +894,10 @@ opened for writing sets the error flag, and it stays set until
 *Do not mix with #cmd("ufs_fgets") or #cmd("ufs_fgetc") on one handle:* they
 read ahead 4096 bytes into the handle, which #cmd("ufs_fread") does not look at.
 
+From release 1.7.0 a hole in the file (@ref-lim-hole) reads as zeros up to the
+size of the file. UFSD 1.6 and earlier ended the read at the first block that
+the file does not hold.
+
 === ufs_fwrite <ref-lib-fwrite>
 
 #idx("ufs_fwrite")
@@ -931,6 +938,9 @@ bytes that it fills from UFSD.
 file, on an error, or for #cmd("num") of 0 or less. A last line without a
 line end is returned.
 
+From release 1.7.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
+that this function has read ahead and not yet returned.
+
 === ufs_fgetc <ref-lib-fgetc>
 
 #idx("ufs_fgetc")
@@ -940,6 +950,9 @@ INT32 ufs_fgetc(UFSFILE *file);
 
 Returns the next byte as a value from 0 to 255, or #cmd("UFS_EOF") at the end of
 the file or on an error.
+
+From release 1.7.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
+that this function has read ahead and not yet returned.
 
 === ufs_fputs and ufs_fputc <ref-lib-fputs>
 
@@ -963,6 +976,82 @@ buffer, for example because the disk is full, the library empties the buffer
 all the same and the rest is lost. The calls then return the length or the byte
 as if all had been written. #cmd("ufs_ferror") shows the failure if UFSD
 answered with a code; call it after #cmd("ufs_fsync").
+
+=== ufs_ftruncate <ref-lib-ftruncate>
+
+#idx("ufs_ftruncate")
+#idx("file size", "ufs_ftruncate")
+#idx("hole")
+#screen(```
+int ufs_ftruncate(UFSFILE *fp, UINT32 length);
+```)
+
+Release 1.7.0 and later. Sets the size of a file that is open for writing to
+#cmd("length") bytes. The handle must have been opened with a mode that
+opens for writing (@ref-lib-fopen). #cmd("ufs_fopen") still empties the file
+when it opens it for writing: there is no open for writing that keeps the data.
+
+*A shorter size* gives back every block past the new end, with the single and
+double indirect blocks that become empty. The blocks are free again, and
+#cmd("ufs_statfs") (@ref-lib-statfs) shows them in #cmd("bfree"). When
+#cmd("length") falls inside a block, UFSD sets the rest of that block to zeros,
+so that a file made longer again reads zeros and not the data that was cut away.
+
+*A longer size* sets the size and nothing else. The range between the old and
+the new end is a hole (@ref-lim-hole): it takes no block and reads as zeros, so
+#cmd("bfree") does not change. A later write into the hole takes a block for each
+block that it touches.
+
+*The same size* does nothing. When the size changes, UFSD sets the three times
+of the file to the current time.
+
+*The position of the handle does not move.* UFSD holds the position, and
+#cmd("libufs") has no function that sets it (@ref-lib-fseek). When the new end
+lies before the position, the next #cmd("ufs_fwrite") starts at the position, and
+the range between the new end and the position is a hole\; a read at the
+position gets no data and the end of the file.
+
+*What the library does first.* It sends the text that #cmd("ufs_fputs") and
+#cmd("ufs_fputc") have collected, so that the size is set on what the program
+has written. After the request has reached UFSD, whatever the answer is, the library drops
+the bytes read ahead by #cmd("ufs_fgets") and #cmd("ufs_fgetc") and not yet returned
+(the next read continues at the position that UFSD holds), and clears the
+end-of-file flag of the handle, because the file may be longer now.
+
+*Return value:* 0, or one of the codes below, or -1 if the request did not reach
+UFSD. The code is returned and is *not* stored for #cmd("ufs_last_rc"). A refusal
+by UFSD does not set the error flag of the handle, which stays usable.
+
+#tab(caption: [The return codes of ufs_ftruncate])[
+  #table(columns: (1.4in, 1fr),
+    [Code], [Cause],
+    [#cmd("UFSD_RC_BADFD") (56)], [A NULL pointer, a handle that is not a file
+      handle, or a descriptor that UFSD does not know as open.],
+    [#cmd("UFSD_RC_ISDIR") (40)], [The handle is a directory.],
+    [#cmd("UFSD_RC_INVALID") (20)], [The file was opened for reading.],
+    [#cmd("UFSD_RC_ROFS") (68), #cmd("UFSD_RC_EACCES") (72)], [The check of the
+      right to write, which UFSD makes at every call, as for #cmd("ufs_fwrite")
+      (@ref-lib-setuser).],
+    [#cmd("UFSD_RC_NOSPACE") (44)], [#cmd("length") needs more blocks than the
+      largest file of this file system has (@ref-lim-file). The size does not
+      change. At the block size 4096 and above no #cmd("length") is refused,
+      because the 32-bit size ends before the block map does. A longer size
+      never fails for lack of free blocks, because it takes none.],
+    [#cmd("UFSD_RC_IO") (52)], [An input/output error.],
+  )
+]
+
+If the error flag of the handle is set from an earlier call (#cmd("ufs_ferror"),
+@ref-lib-feof), the function returns that code and sends nothing\; call
+#cmd("ufs_clearerr") first. If sending the collected text fails, the function
+returns the code of that failure and does not send the request.
+
+UFSD reads what can fail before it changes anything: the request, the block that
+will end the file, and every indirect block that it will give back. A file
+whose block cannot be read stays as it was, with the code 52. A write error
+after UFSD has given back blocks is the exception: the call returns 52, the
+size stays as it was, the inode no longer names the blocks that are free, and
+what is gone reads as holes.
 
 === ufs_feof, ufs_ferror and ufs_clearerr <ref-lib-feof>
 
@@ -1050,6 +1139,7 @@ table gives the code of each request and the functions that send it.
     [0023], [FWRITE], [#cmd("ufs_fwrite"), and #cmd("ufs_fputs"),
       #cmd("ufs_fputc"), #cmd("ufs_fsync") and #cmd("ufs_fclose") when they send
       the collected text],
+    [0025], [FTRUNCATE], [#cmd("ufs_ftruncate") (from release 1.7.0)],
     [0030], [MKDIR], [#cmd("ufs_mkdir")],
     [0031], [CHGDIR], [#cmd("ufs_chgdir")],
     [0032], [RMDIR], [#cmd("ufs_rmdir")],

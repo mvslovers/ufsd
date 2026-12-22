@@ -30,6 +30,8 @@ links (@ug-libufs-symlink) is the exception to the version above: its program
 was built and run with the library and the server of release 1.7.0. The section on disks of format 2
 (@ug-libufs-f2) is another: its program was built and run with the library and the server
 of the code of release 2.0.0.
+The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of release
+1.7.0 and was not run in a program of this chapter.
 
 == What You Need <ug-libufs-need>
 
@@ -764,6 +766,17 @@ ones that were measured in the output of @ug-libufs-errors (the program
       still returns the length or the byte as for success. Look at
       #cmd("ufs_ferror") after #cmd("ufs_fsync").],
     [#cmd("ufs_sync")], [Does nothing.],
+    [#cmd("ufs_ftruncate")], [From release 1.7.0. It takes a handle that is open
+      for writing, not a path. There is no open for writing that keeps the data
+      (every mode but #cmd("r") empties the file), so cut or lengthen a file
+      through the handle that wrote it. A longer size makes a hole that reads as
+      zeros and takes no block, and a shorter size gives the blocks back. The
+      position of the handle does not move, and #cmd("ufs_fseek") does nothing:
+      after a cut below the position, the next #cmd("ufs_fwrite") leaves a hole
+      between the new end and the position. Bytes that #cmd("ufs_fgets") and
+      #cmd("ufs_fgetc") have read ahead and not returned are lost. The entry of
+      #cmd("ufs_ftruncate") and the section "Holes in a File" of the _UFSD
+      Reference_ have the rest.],
     [#cmd("ufs_diropen")], [The pattern (the third argument) is ignored. A
       directory with three #cmd(".txt") files and one #cmd(".dat") file listed
       six entries for the pattern #cmd("*.txt"). The entries #cmd(".") and
