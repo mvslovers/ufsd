@@ -164,6 +164,9 @@ ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)
     return UFSD_RC_OK;
 }
 
+/* ufsd#nam.c, linked for real, reaches these two */
+unsigned ufsd_dir_lookup(UFSD_DISK *d, unsigned i, const char *n)
+{ (void)d; (void)i; (void)n; return 0; }
 void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i) { (void)a; (void)i; }
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }

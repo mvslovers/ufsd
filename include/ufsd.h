@@ -872,13 +872,8 @@ int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
 /* ufsd#fil.c -- what ufsd#nam.c takes from the file layer.  The same code
 ** the file operations use; exported so that the naming operations do not
 ** carry a second copy. */
-UFSD_DISK *ufsd_fil_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
-                            int *out_disk_idx, unsigned *out_start_ino,
-                            const char **out_path)                    asm("UFSD@FRS");
-int  ufsd_fil_check_write(UFSD_DISK *disk, UFSD_SESSION *sess)       asm("UFSD@FCW");
 int  ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)          asm("UFSD@FDE");
 int  ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)        asm("UFSD@FFB");
-int  ufsd_fil_release_inode(UFSD_DISK *disk, unsigned ino)           asm("UFSD@FRI");
 
 /* ufsd#nam.c -- names and links: RENAME, LINK, UTIME, STATFS, and an open
 ** file that outlives its last name.
@@ -892,8 +887,11 @@ int  ufsd_fil_release_inode(UFSD_DISK *disk, unsigned ino)           asm("UFSD@F
 ** ufsd_nam_close      release a global file table entry; the last close of
 **                     an inode with no name frees its blocks and the inode
 ** ufsd_nam_reclaim    at mount: free the inodes that had no name and no open
-**                     file left (a server that stopped with files open) */
-int  ufsd_nam_dispatch(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
+**                     file left (a server that stopped with files open)
+** ufsd_nam_dir_nlink  one subdirectory more (delta > 0) or less in a
+**                     directory's link count */
+int  ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc,
+                       UFSD_SESSION *sess, UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@NMD");
 unsigned ufsd_nam_open_count(UFSD_ANCHOR *anchor, int disk_idx,
                              unsigned ino)                            asm("UFSD@NMO");
@@ -901,5 +899,6 @@ int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                      unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
 int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
 int  ufsd_nam_reclaim(UFSD_DISK *disk)                                asm("UFSD@NMR");
+int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
 
 #endif /* UFSD_H */

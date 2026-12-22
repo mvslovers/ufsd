@@ -263,10 +263,12 @@ ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
     sess = ufsd_sess_find(anchor, req->session_token);
     if (!sess) return UFSD_RC_BADSESS;
 
-    /* Release any still-open file descriptors */
+    /* Release any still-open file descriptors.  The last close of a file
+    ** that has lost its last name frees it (#213); a failure there leaves the
+    ** inode for the next mount to reclaim. */
     for (j = 0; j < UFSD_MAX_FD; j++) {
         if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
-            ufsd_gft_release(anchor, sess->fd_table[j].gfile_idx);
+            (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
             sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
             sess->fd_table[j].flags     = 0;
         }
@@ -414,10 +416,11 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
         continue;  /* address space still active */
 
     stale:
-        /* Release open file descriptors */
+        /* Release open file descriptors (the last close of an unnamed file
+        ** frees it, #213) */
         for (j = 0; j < UFSD_MAX_FD; j++) {
             if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
-                ufsd_gft_release(anchor, sess->fd_table[j].gfile_idx);
+                (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
                 sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
                 sess->fd_table[j].flags     = 0;
             }

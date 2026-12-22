@@ -799,6 +799,8 @@ crash_run(const CRASH_CASE *cc)
         arm_crash(n);
         (void)cc->op(ufs);
         g_fail_at = 0;                  /* the audit reads only */
+        (void)ufsd_sb_read(&g_disk[0]); /* the superblock the volume holds,
+                                        ** not the one in the lost server */
         audit(0, &a);
         bad = a.dangling + a.low + a.shared + a.cache_used + a.cache_twice;
         if (!cc->allow_leak) bad += a.unlinked;
@@ -1412,6 +1414,97 @@ test_dir_link_counts(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** Requests that are not what libufs sends
+** ============================================================ */
+
+static int
+raw_request(unsigned func, const void *data, unsigned len)
+{
+    UFSREQ  *req = (UFSREQ *)calloc(1, sizeof *req);
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen = 0;
+    int      rc;
+
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = func;
+    req->session_token = TOKEN;
+    req->data_len      = len;
+    memset(req->data, 'z', sizeof req->data);   /* no NUL by accident */
+    if (len != 0U && len <= sizeof req->data) memcpy(req->data, data, len);
+    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+    free(req);
+    return rc;
+}
+
+static void
+test_malformed(void)
+{
+    UFS     *ufs = start(0);
+    char     two[16];
+    char     ut[40];
+    unsigned flags = UFSD_UTIME_ATIME | UFSD_UTIME_MTIME;
+
+    printf("\n--- requests that are not what libufs sends ---\n");
+    CHECK(ufs != NULL, "malformed: session");
+    if (!ufs) return;
+    CHECK(put_file(ufs, "/f", 10U, 1), "malformed: /f");
+
+    /* RENAME and LINK: two strings, both ending inside the request */
+    memcpy(two, "/f\0/g\0", 6);
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, 0U), UFSD_RC_INVALID, "malformed: LINK, no data");
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, 2U), UFSD_RC_INVALID, "malformed: LINK, old path without NUL");
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, 3U), UFSD_RC_INVALID, "malformed: LINK, no new path");
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, 5U), UFSD_RC_INVALID, "malformed: LINK, new path without NUL");
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, UFSREQ_MAX_INLINE + 1U), UFSD_RC_INVALID,
+             "malformed: LINK, more data than a request holds");
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 0U), UFSD_RC_INVALID, "malformed: RENAME, no data");
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 2U), UFSD_RC_INVALID, "malformed: RENAME, old path without NUL");
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 3U), UFSD_RC_INVALID, "malformed: RENAME, no new path");
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 5U), UFSD_RC_INVALID, "malformed: RENAME, new path without NUL");
+    memcpy(two, "\0/g\0", 4);
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 4U), UFSD_RC_INVALID, "malformed: RENAME, empty old path");
+    memcpy(two, "/f\0\0", 4);
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 4U), UFSD_RC_INVALID, "malformed: RENAME, empty new path");
+    memcpy(two, "/f\0/g\0", 6);
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 6U), UFSD_RC_OK, "malformed: the well-formed one works");
+    CHECK(exists(ufs, "/g") && !exists(ufs, "/f"), "malformed: and moved the file");
+
+    /* UTIME: the flags and the times come first */
+    memset(ut, 0, sizeof ut);
+    memcpy(ut, &flags, sizeof flags);
+    strcpy(ut + UFSD_UTIME_PATH, "/g");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, 0U), UFSD_RC_INVALID, "malformed: UTIME, no data");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSD_UTIME_PATH), UFSD_RC_INVALID,
+             "malformed: UTIME, no path");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSD_UTIME_PATH + 2U), UFSD_RC_INVALID,
+             "malformed: UTIME, path without NUL");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSREQ_MAX_INLINE + 1U), UFSD_RC_INVALID,
+             "malformed: UTIME, more data than a request holds");
+    ut[UFSD_UTIME_PATH] = '\0';
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSD_UTIME_PATH + 1U), UFSD_RC_INVALID,
+             "malformed: UTIME, empty path");
+    strcpy(ut + UFSD_UTIME_PATH, "/g");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSD_UTIME_PATH + 3U), UFSD_RC_OK,
+             "malformed: the well-formed one works");
+
+    /* STATFS */
+    CHECK_EQ(raw_request(UFSREQ_STATFS, "/", 0U), UFSD_RC_INVALID, "malformed: STATFS, no data");
+    CHECK_EQ(raw_request(UFSREQ_STATFS, "/", 1U), UFSD_RC_INVALID, "malformed: STATFS, path without NUL");
+    CHECK_EQ(raw_request(UFSREQ_STATFS, "/", 2U), UFSD_RC_OK, "malformed: the well-formed one works");
+
+    /* no session */
+    g_sess.ufs = NULL;
+    memcpy(two, "/g\0/h\0", 6);
+    CHECK_EQ(raw_request(UFSREQ_RENAME, two, 6U), UFSD_RC_BADSESS, "malformed: RENAME without a session handle");
+    CHECK_EQ(raw_request(UFSREQ_LINK, two, 6U), UFSD_RC_BADSESS, "malformed: LINK without a session handle");
+    CHECK_EQ(raw_request(UFSREQ_UTIME, ut, UFSD_UTIME_PATH + 3U), UFSD_RC_BADSESS, "malformed: UTIME without a session handle");
+    CHECK_EQ(raw_request(UFSREQ_STATFS, "/", 2U), UFSD_RC_BADSESS, "malformed: STATFS without a session handle");
+    g_sess.ufs = &g_ufs;
+    check_clean(0, "malformed");
+    ufsfree(&ufs);
+}
+
 int
 main(void)
 {
@@ -1423,5 +1516,6 @@ main(void)
     test_orphans_reclaimed();
     test_rename();
     test_dir_link_counts();
+    test_malformed();
     return mbt_test_summary("TSTUFSNM");
 }
