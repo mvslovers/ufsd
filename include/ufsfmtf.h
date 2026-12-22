@@ -132,7 +132,7 @@ int ufsfmt_f2_geometry(UFSFMT_F2 *g, unsigned nrec, unsigned bsize,
 typedef struct ufsfmt_f2_io UFSFMT_F2_IO;
 struct ufsfmt_f2_io {
     int   (*read)(void *arg, unsigned rec, void *buf);
-    int   (*write)(void *arg, unsigned rec, const void *buf);
+    int   (*write)(void *arg, unsigned rec, void *buf);
     void  *arg;
 };
 
@@ -146,9 +146,9 @@ struct ufsfmt_f2_io {
 ** read as zeros before: the format runs after the fill phase.  Everything
 ** between the records the format writes (inode table, data) stays zero.
 **
-** now is the time stamp of the file system, seconds since 1970.  Memory: a
-** block, a group block, a superblock and the summary area, taken and freed
-** here; at most 3 blocks and cssize.
+** now is the time stamp of the file system, seconds since 1970.  Memory: one
+** allocation of two blocks, a superblock and the summary area, taken and freed
+** here.
 ** Returns 0, or UFSFMT_F2_ENOMEM, _EREAD, _EWRITE (g->bad_rec is the record).
 ** ============================================================ */
 int ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,

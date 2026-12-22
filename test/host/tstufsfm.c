@@ -76,7 +76,7 @@ io_read(void *arg, unsigned rec, void *buf)
 }
 
 static int
-io_write(void *arg, unsigned rec, const void *buf)
+io_write(void *arg, unsigned rec, void *buf)
 {
     (void)arg;
     g_writes++;
@@ -123,20 +123,11 @@ static unsigned g_problems;
 #define AUDIT(cond, what) \
     do { if (!(cond)) { g_problems++; printf("  AUDIT: %s\n", what); } } while (0)
 
-/* every fragment of a group that is not free is known: tables, boot area,
-** the summary area, the root directory */
+/* what the group block says of itself */
 static void
-audit_group(const UFSFMT_F2 *g, unsigned cgx, unsigned *tot)
+audit_cg_header(const UFSFMT_F2 *g, unsigned cgx, const unsigned char *cg)
 {
-    const unsigned char *cg = at(g, cgx * g->fpg + g->cblkno);
-    const unsigned char *map = cg + be32(cg + 96U);
-    const unsigned char *inos = cg + be32(cg + 92U);
     unsigned ndblk = g->size - cgx * g->fpg;
-    unsigned nbfree = 0, nffree = 0, nifree = 0, runs[8], blk, i, k, cyl;
-    unsigned expect_free_before;
-    unsigned cscnt = g->cssize / g->fsize;
-    unsigned char *seen;
-    const unsigned char *cs = at(g, g->csaddr) + cgx * 16U;
 
     if (ndblk > g->fpg) ndblk = g->fpg;
     AUDIT(be32(cg + 4U) == 0x090255U, "cg magic");
@@ -145,71 +136,129 @@ audit_group(const UFSFMT_F2 *g, unsigned cgx, unsigned *tot)
     AUDIT(be16(cg + 18U) == g->ipg, "cg_niblk");
     AUDIT(be16(cg + 16U) == (cgx == g->ncg - 1U ? g->ncyl % g->cpg : g->cpg),
           "cg_ncyl");
-    memset(runs, 0, sizeof runs);
+}
 
-    seen = (unsigned char *)calloc(1U, g->cgsize);
-    for (blk = 0; blk + g->frag <= ndblk; blk += g->frag) {
-        unsigned nf = 0;
-        for (k = 0; k < g->frag; k++) nf += (unsigned)bit(map, blk + k);
-        if (nf == g->frag) {
-            nbfree++;
-            cyl = blk * (g->fsize / 512U) / 2048U;
-            (void)cyl;
-        } else {
-            nffree += nf;
-            for (k = 0; k < g->frag; ) {
-                unsigned r = 0;
-                while (k + r < g->frag && bit(map, blk + k + r)) r++;
-                if (r) { runs[r]++; k += r; } else k++;
-            }
-        }
+/* the free whole blocks, free fragments and runs of the fragment map, counted */
+typedef struct freecount FREECOUNT;
+struct freecount {
+    unsigned nbfree;
+    unsigned nffree;
+    unsigned runs[9];
+};
+
+static void
+count_block(const UFSFMT_F2 *g, const unsigned char *map, unsigned blk,
+            FREECOUNT *fc)
+{
+    unsigned nf = 0;
+    unsigned k = 0;
+
+    for (unsigned j = 0; j < g->frag; j++) nf += (unsigned)bit(map, blk + j);
+    if (nf == g->frag) {
+        fc->nbfree++;
+        return;
     }
-    free(seen);
-    for (i = 0; i < g->ipg; i++) nifree += (unsigned)!bit(inos, i);
+    fc->nffree += nf;
+    while (k < g->frag) {
+        unsigned r = 0;
 
-    AUDIT(be32(cg + 28U) == nbfree, "free blocks of the group block");
-    AUDIT(be32(cg + 36U) == nffree, "free fragments of the group block");
+        while (k + r < g->frag && bit(map, blk + k + r)) r++;
+        if (r != 0U) fc->runs[r]++;
+        k += r + (r == 0U ? 1U : 0U);
+    }
+}
+
+static void
+audit_free_counts(const UFSFMT_F2 *g, unsigned cgx, const unsigned char *cg,
+                  unsigned *nifree_out)
+{
+    const unsigned char *map = cg + be32(cg + 96U);
+    const unsigned char *inos = cg + be32(cg + 92U);
+    const unsigned char *cs = at(g, g->csaddr) + cgx * 16U;
+    unsigned ndblk = g->size - cgx * g->fpg;
+    unsigned nifree = 0;
+    unsigned sumt = 0;
+    unsigned sumb = 0;
+    FREECOUNT fc;
+
+    if (ndblk > g->fpg) ndblk = g->fpg;
+    memset(&fc, 0, sizeof fc);
+    for (unsigned blk = 0; blk + g->frag <= ndblk; blk += g->frag)
+        count_block(g, map, blk, &fc);
+    for (unsigned i = 0; i < g->ipg; i++) nifree += (unsigned)!bit(inos, i);
+
+    AUDIT(be32(cg + 28U) == fc.nbfree, "free blocks of the group block");
+    AUDIT(be32(cg + 36U) == fc.nffree, "free fragments of the group block");
     AUDIT(be32(cg + 32U) == nifree, "free inodes of the group block");
-    for (k = 1; k < g->frag; k++)
-        AUDIT(be32(cg + 52U + 4U * k) == runs[k], "free run counts");
-    AUDIT(be32(cs) == be32(cg + 24U) && be32(cs + 4U) == nbfree
-          && be32(cs + 8U) == nifree && be32(cs + 12U) == nffree,
+    for (unsigned k = 1; k < g->frag; k++)
+        AUDIT(be32(cg + 52U + 4U * k) == fc.runs[k], "free run counts");
+    AUDIT(be32(cs) == be32(cg + 24U) && be32(cs + 4U) == fc.nbfree
+          && be32(cs + 8U) == nifree && be32(cs + 12U) == fc.nffree,
           "the summary area says what the group says");
 
     /* the cylinder counters add up to the free blocks */
-    {
-        unsigned sumt = 0, sumb = 0;
-        for (cyl = 0; cyl < g->cpg; cyl++) {
-            sumt += be32(cg + be32(cg + 84U) + 4U * cyl);
-            sumb += be16(cg + be32(cg + 88U) + 2U * cyl);
-        }
-        AUDIT(sumt == nbfree && sumb == nbfree, "free blocks per cylinder");
+    for (unsigned cyl = 0; cyl < g->cpg; cyl++) {
+        sumt += be32(cg + be32(cg + 84U) + 4U * cyl);
+        sumb += be16(cg + be32(cg + 88U) + 2U * cyl);
     }
+    AUDIT(sumt == fc.nbfree && sumb == fc.nbfree, "free blocks per cylinder");
+    *nifree_out = nifree;
+}
 
-    /* what must not be free: group 0 below the data area, the summary
-    ** area and the root fragment; every group from its superblock copy to
-    ** its data area */
-    expect_free_before = cgx == 0U ? g->dblkno : g->sblkno;
+/* what must not be free: group 0 below its data area, the summary area and
+** the root fragment; in every other group from its superblock copy to its
+** data area; and what must: the fragments in front of the copy */
+static void
+audit_reserved(const UFSFMT_F2 *g, unsigned cgx, const unsigned char *cg)
+{
+    const unsigned char *map = cg + be32(cg + 96U);
+    const unsigned char *inos = cg + be32(cg + 92U);
+
     if (cgx == 0U) {
-        for (i = 0; i < g->dblkno + cscnt + 1U; i++)
+        for (unsigned i = 0; i < g->dblkno + g->cssize / g->fsize + 1U; i++)
             AUDIT(!bit(map, i), "a table or the summary area is marked free");
-        AUDIT(inos[0] == 7U || (inos[0] & 7U) == 7U, "inodes 0 to 2 in use");
+        AUDIT((inos[0] & 7U) == 7U, "inodes 0 to 2 in use");
         AUDIT(be32(cg + 24U) == 1U, "one directory");
         AUDIT(be32(cg + 32U) == g->ipg - 3U, "three inodes used");
-    } else {
-        for (i = 0; i < expect_free_before; i += g->frag)
-            AUDIT(bit(map, i), "fragments before the superblock copy are data");
-        for (i = g->sblkno; i < g->dblkno; i++)
-            AUDIT(!bit(map, i), "a table is marked free");
-        AUDIT(be32(cg + 24U) == 0U, "no directory");
+        return;
     }
-    AUDIT(memcmp(at(g, cgx * g->fpg + g->sblkno) + 0, at(g, g->sblkno), 1) == 0
-          || cgx == 0U, "superblock copy exists");
+    for (unsigned i = 0; i < g->sblkno; i += g->frag)
+        AUDIT(bit(map, i), "fragments before the superblock copy are data");
+    for (unsigned i = g->sblkno; i < g->dblkno; i++)
+        AUDIT(!bit(map, i), "a table is marked free");
+    AUDIT(be32(cg + 24U) == 0U, "no directory");
+}
+
+/* the copy of the superblock is the superblock but for the totals */
+static void
+audit_copy(const UFSFMT_F2 *g, unsigned cgx)
+{
+    const unsigned char *copy = at(g, cgx * g->fpg + g->sblkno);
+    const unsigned char *prim = g_img + 8192U;
+
+    AUDIT(memcmp(copy, prim, 192U) == 0
+          && memcmp(copy + 208U, prim + 208U, g->sbsize - 208U) == 0,
+          "a copy of the superblock equals the superblock but for the totals");
+    AUDIT(be32(copy + 192U) == 0U && be32(copy + 196U) == 0U
+          && be32(copy + 200U) == 0U && be32(copy + 204U) == 0U,
+          "a copy carries no totals");
+}
+
+static void
+audit_group(const UFSFMT_F2 *g, unsigned cgx, unsigned *tot)
+{
+    const unsigned char *cg = at(g, cgx * g->fpg + g->cblkno);
+    unsigned nifree = 0;
+
+    audit_cg_header(g, cgx, cg);
+    audit_free_counts(g, cgx, cg, &nifree);
+    audit_reserved(g, cgx, cg);
+    audit_copy(g, cgx);
 
     tot[0] += be32(cg + 24U);
-    tot[1] += nbfree;
+    tot[1] += be32(cg + 28U);
     tot[2] += nifree;
-    tot[3] += nffree;
+    tot[3] += be32(cg + 36U);
 }
 
 static void
@@ -217,8 +266,8 @@ audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
 {
     const unsigned char *sb = g_img + 8192U;
     unsigned tot[4] = { 0, 0, 0, 0 };
-    unsigned cgx;
-    const unsigned char *ino, *dir;
+    const unsigned char *ino;
+    const unsigned char *dir;
 
     AUDIT(be32(sb + 1372U) == 0x00011954U, "magic at byte 9564");
     AUDIT(be32(sb + 48U) == g->bsize && be32(sb + 52U) == g->fsize
@@ -240,7 +289,7 @@ audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
           && be32(sb + 1344U) == 0U && be32(sb + 1348U) == g->fsize - 1U,
           "block and fragment masks");
 
-    for (cgx = 0; cgx < g->ncg; cgx++) audit_group(g, cgx, tot);
+    for (unsigned cgx = 0; cgx < g->ncg; cgx++) audit_group(g, cgx, tot);
     AUDIT(be32(sb + 192U) == tot[0] && be32(sb + 196U) == tot[1]
           && be32(sb + 200U) == tot[2] && be32(sb + 204U) == tot[3],
           "the totals of the superblock are the sum of the groups");
@@ -285,7 +334,9 @@ mount_check(const UFSFMT_F2 *g)
 {
     UFSD_DINODE root;
     UFSD_DIRITEM item;
-    unsigned pos = 0, n = 0, dots = 0;
+    unsigned pos = 0;
+    unsigned n = 0;
+    unsigned dots = 0;
     UFSD_FSSTAT st;
     int rc;
 
@@ -332,41 +383,53 @@ dump_image(const char *name)
     fclose(fp);
 }
 
+/* one volume to format: size in sixteenths of a megabyte, so a disk can be
+** "1.5 MB" */
+typedef struct vol VOL;
+struct vol {
+    const char *name;
+    unsigned    mb_x16;
+    unsigned    bsize;
+    unsigned    fsize;
+    unsigned    group_mb;
+    unsigned    nbpi;
+    unsigned    uid;
+    unsigned    gid;
+};
+
 static void
-volume(const char *name, unsigned mb_x16, unsigned bsize, unsigned fsize,
-       unsigned group_mb, unsigned nbpi, unsigned uid, unsigned gid)
+volume(const VOL *v)
 {
     UFSFMT_F2 g;
     int rc;
     char what[160];
 
-    /* mb_x16: sixteenths of a megabyte, so a disk can be "1.5 MB" */
-    g_bsz  = bsize;
-    g_nrec = (unsigned)((unsigned long)mb_x16 * (1048576UL / 16UL) / bsize);
-    g_img  = (unsigned char *)calloc(g_nrec, bsize);
+    g_bsz  = v->bsize;
+    g_nrec = (unsigned)((unsigned long)v->mb_x16 * (1048576UL / 16UL) / v->bsize);
+    g_img  = (unsigned char *)calloc(g_nrec, v->bsize);
     g_writes = 0;
     g_problems = 0;
 
     printf("--- %s: %u records of %u, fragments of %u, groups of %u MB\n",
-           name, g_nrec, bsize, fsize, group_mb);
-    rc = ufsfmt_f2_geometry(&g, g_nrec, bsize, fsize, group_mb, nbpi);
-    snprintf(what, sizeof what, "%s: the geometry is accepted", name);
+           v->name, g_nrec, v->bsize, v->fsize, v->group_mb);
+    rc = ufsfmt_f2_geometry(&g, g_nrec, v->bsize, v->fsize, v->group_mb, v->nbpi);
+    snprintf(what, sizeof what, "%s: the geometry is accepted", v->name);
     CHECK_EQ(rc, UFSFMT_F2_OK, what);
     if (rc != UFSFMT_F2_OK) { free(g_img); return; }
     printf("  %u groups of %u fragments, %u inodes each, group block %u, "
            "summary %u, data from fragment %u\n",
            g.ncg, g.fpg, g.ipg, g.cgsize, g.cssize, g.dblkno);
 
-    rc = ufsfmt_f2_write(&g, &g_io, 1766000000U, uid, gid);
-    snprintf(what, sizeof what, "%s: the format is written", name);
+    rc = ufsfmt_f2_write(&g, &g_io, 1766000000U, v->uid, v->gid);
+    snprintf(what, sizeof what, "%s: the format is written", v->name);
     CHECK_EQ(rc, 0, what);
     if (rc == 0) {
         printf("  %u record writes\n", g_writes);
-        audit_image(&g, uid, gid);
-        snprintf(what, sizeof what, "%s: the audit finds nothing", name);
+        audit_image(&g, v->uid, v->gid);
+        snprintf(what, sizeof what, "%s: the audit finds nothing", v->name);
         CHECK_EQ(g_problems, 0U, what);
         mount_check(&g);
-        dump_image(name);
+        dump_image(v->name);
     }
     free(g_img);
     g_img = NULL;
@@ -436,11 +499,29 @@ test_geometry(void)
 /* ============================================================
 ** A failing disk: nothing is called a success
 ** ============================================================ */
+/* the first failing write of 1..total that is not reported as a failed write, or
+** that leaves the superblock on the disk before the last one: 0 when none */
+static unsigned
+first_bad_failure(UFSFMT_F2 *g, unsigned total)
+{
+    for (unsigned n = 1U; n <= total; n++) {
+        int rc;
+
+        memset(g_img, 0, (size_t)g_nrec * g_bsz);
+        g_writes = 0;
+        g_failat = n;
+        rc = ufsfmt_f2_write(g, &g_io, 1U, 0, 0);
+        if (rc != UFSFMT_F2_EWRITE) return n;
+        if (n < total && be32(g_img + 8192U + 1372U) == 0x00011954U) return n;
+    }
+    return 0U;
+}
+
 static void
 test_failures(void)
 {
     UFSFMT_F2 g;
-    unsigned total, n;
+    unsigned total;
     int rc;
 
     printf("--- a disk that fails\n");
@@ -450,24 +531,21 @@ test_failures(void)
     CHECK_EQ(ufsfmt_f2_geometry(&g, g_nrec, 4096, 1024, 16, 8192),
              UFSFMT_F2_OK, "geometry");
 
-    g_writes = 0; g_failat = 0;
+    g_writes = 0;
+    g_failat = 0;
     rc = ufsfmt_f2_write(&g, &g_io, 1U, 0, 0);
     total = g_writes;
     CHECK(rc == 0 && total > 4U, "a format is a handful of writes");
 
     /* the superblock is the last write: a failure of any earlier write ends
     ** the format and the superblock is not written */
-    for (n = 1U; n <= total; n++) {
-        memset(g_img, 0, (size_t)g_nrec * g_bsz);
-        g_writes = 0; g_failat = n;
-        rc = ufsfmt_f2_write(&g, &g_io, 1U, 0, 0);
-        if (rc != UFSFMT_F2_EWRITE) break;
-        if (n < total && be32(g_img + 8192U + 1372U) == 0x00011954U) break;
-    }
-    CHECK(n > total, "every failing write is reported, and the superblock "
-                     "is only on disk when every other write went down");
+    CHECK_EQ(first_bad_failure(&g, total), 0U,
+             "every failing write is reported, and the superblock is only on "
+             "disk when every other write went down");
 
-    g_failat = 0; g_writes = 0; g_readfail = 1;
+    g_failat = 0;
+    g_writes = 0;
+    g_readfail = 1;
     rc = ufsfmt_f2_write(&g, &g_io, 1U, 0, 0);
     CHECK_EQ(rc, UFSFMT_F2_EREAD, "a record that cannot be read is reported");
     g_readfail = 0;
@@ -478,25 +556,30 @@ test_failures(void)
 int
 main(void)
 {
+    static const VOL vols[] = {
+        /* name, size in 1/16 MB, block, fragment, group MB, bytes per inode */
+        { "f2-1m",      16U * 1U,    4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-2m",      16U * 2U,    4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-16m",     16U * 16U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-17m",     16U * 17U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-32m",     16U * 32U,   4096U, 1024U, 16U, 8192U, 1000U, 100U },
+        { "f2-33m",     16U * 33U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-100m",    16U * 100U,  4096U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-frag512", 16U * 40U,   4096U, 512U,  8U,  8192U, 0U, 0U },
+        { "f2-frag2k",  16U * 40U,   4096U, 2048U, 16U, 8192U, 0U, 0U },
+        { "f2-frag4k",  16U * 40U,   4096U, 4096U, 16U, 8192U, 0U, 0U },
+        { "f2-g8",      16U * 40U,   4096U, 1024U, 8U,  8192U, 0U, 0U },
+        { "f2-g20",     16U * 50U,   4096U, 1024U, 20U, 8192U, 0U, 0U },
+        { "f2-ino4k",   16U * 40U,   4096U, 1024U, 16U, 4096U, 0U, 0U },
+        { "f2-ino1280", 16U * 40U,   4096U, 1024U, 16U, 1280U, 0U, 0U },
+        { "f2-b8k",     16U * 40U,   8192U, 1024U, 16U, 8192U, 0U, 0U },
+        { "f2-b8k-f4k", 16U * 40U,   8192U, 4096U, 32U, 8192U, 0U, 0U },
+    };
+
     printf("TSTUFSFM: UFSFMT writes format 2\n");
     test_geometry();
-    /* name, size in 1/16 MB, block, fragment, group MB, bytes per inode */
-    volume("f2-1m",      16U * 1U,    4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-2m",      16U * 2U,    4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-16m",     16U * 16U,   4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-17m",     16U * 17U,   4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-32m",     16U * 32U,   4096U, 1024U, 16U, 8192U, 1000U, 100U);
-    volume("f2-33m",     16U * 33U,   4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-100m",    16U * 100U,  4096U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-frag512", 16U * 40U,   4096U, 512U,  8U,  8192U, 0U, 0U);
-    volume("f2-frag2k",  16U * 40U,   4096U, 2048U, 16U, 8192U, 0U, 0U);
-    volume("f2-frag4k",  16U * 40U,   4096U, 4096U, 16U, 8192U, 0U, 0U);
-    volume("f2-g8",      16U * 40U,   4096U, 1024U, 8U,  8192U, 0U, 0U);
-    volume("f2-g20",     16U * 50U,   4096U, 1024U, 20U, 8192U, 0U, 0U);
-    volume("f2-ino4k",   16U * 40U,   4096U, 1024U, 16U, 4096U, 0U, 0U);
-    volume("f2-ino1280", 16U * 40U,   4096U, 1024U, 16U, 1280U, 0U, 0U);
-    volume("f2-b8k",     16U * 40U,   8192U, 1024U, 16U, 8192U, 0U, 0U);
-    volume("f2-b8k-f4k", 16U * 40U,   8192U, 4096U, 32U, 8192U, 0U, 0U);
+    for (unsigned i = 0; i < sizeof vols / sizeof vols[0]; i++)
+        volume(&vols[i]);
     test_failures();
     return mbt_test_summary("TSTUFSFM");
 }

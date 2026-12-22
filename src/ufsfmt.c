@@ -278,7 +278,7 @@ static int  write_boot(DCB *dcb, const UFSFMT_GEOM *g, mtime64_t now,
                        char *buf);
 static void report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g,
                    const char *dsn);
-static int  check_statements(UFSFMT_PARMS *p);
+static int  check_statements(const UFSFMT_PARMS *p);
 static double f2_inode_pct(const UFSFMT_PARMS *p);
 static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks);
 static int  format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
@@ -671,11 +671,10 @@ valid_u32(const char *tok, unsigned *out)
 {
     unsigned v;
     unsigned d;
-    int i;
 
     if (!valid_number(tok, 0)) return 0;
     v = 0;
-    for (i = 0; tok[i]; i++) {
+    for (int i = 0; tok[i]; i++) {
         d = (unsigned)(tok[i] - '0');
         if (v > (0xFFFFFFFFU - d) / 10U) return 0;
         v = v * 10U + d;
@@ -685,30 +684,15 @@ valid_u32(const char *tok, unsigned *out)
 }
 
 /* ============================================================
-** apply_value
+** apply_f2_value
 **
-** Apply the value token of a keyword that takes one.
-** Returns 0 on success, 8 on a rejected value.
+** The values of the statements that came with format 2 (FORMAT, UID, GID,
+** FRAGSIZE, GROUPSIZE).  Returns 0, or 8 on a rejected value.
 ** ============================================================ */
 static int
-apply_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
+apply_f2_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
 {
     switch (kw) {
-    case KW_BLKSIZE:
-        if (!valid_number(tok, 0)) {
-            err("UFSFMT01E BLKSIZE VALUE \"%s\" IS NOT NUMERIC\n", tok);
-            return 8;
-        }
-        p->blksize = (unsigned)strtoul(tok, NULL, 10);
-        if (p->blksize < UFSFMT_MIN_BLKSIZE
-            || p->blksize > UFSFMT_MAX_BLKSIZE
-            || (p->blksize & (p->blksize - 1U)) != 0U) {
-            err("UFSFMT01E BLKSIZE %u MUST BE A POWER OF TWO "
-                        "FROM 512 TO 8192\n", p->blksize);
-            return 8;
-        }
-        return 0;
-
     case KW_FORMAT:
         if (strcmp(tok, "1") != 0 && strcmp(tok, "2") != 0) {
             err("UFSFMT100E FORMAT VALUE \"%s\" MUST BE 1 OR 2\n", tok);
@@ -748,6 +732,43 @@ apply_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
             return 8;
         }
         return 0;
+
+    default:
+        return 8;
+    }
+}
+
+/* ============================================================
+** apply_value
+**
+** Apply the value token of a keyword that takes one.
+** Returns 0 on success, 8 on a rejected value.
+** ============================================================ */
+static int
+apply_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
+{
+    switch (kw) {
+    case KW_BLKSIZE:
+        if (!valid_number(tok, 0)) {
+            err("UFSFMT01E BLKSIZE VALUE \"%s\" IS NOT NUMERIC\n", tok);
+            return 8;
+        }
+        p->blksize = (unsigned)strtoul(tok, NULL, 10);
+        if (p->blksize < UFSFMT_MIN_BLKSIZE
+            || p->blksize > UFSFMT_MAX_BLKSIZE
+            || (p->blksize & (p->blksize - 1U)) != 0U) {
+            err("UFSFMT01E BLKSIZE %u MUST BE A POWER OF TWO "
+                        "FROM 512 TO 8192\n", p->blksize);
+            return 8;
+        }
+        return 0;
+
+    case KW_FORMAT:
+    case KW_UID:
+    case KW_GID:
+    case KW_FRAGSIZE:
+    case KW_GROUPSIZE:
+        return apply_f2_value(p, kw, tok);
 
     case KW_INODES:
         if (!valid_number(tok, 1)) {
@@ -1655,7 +1676,7 @@ f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
 ** default must say so before it formats anything.
 ** ============================================================ */
 static int
-check_statements(UFSFMT_PARMS *p)
+check_statements(const UFSFMT_PARMS *p)
 {
     static const struct { unsigned kw; const char *name; } f1only[] = {
         { KW_OWNER, "OWNER" }, { KW_GROUP, "GROUP" }
@@ -1710,7 +1731,7 @@ f2_read(void *arg, unsigned rec, void *buf)
 }
 
 static int
-f2_write(void *arg, unsigned rec, const void *buf)
+f2_write(void *arg, unsigned rec, void *buf)
 {
     const F2DISK *d = (const F2DISK *)arg;
 
@@ -1777,16 +1798,6 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
     return 0;
 }
 
-/* UFSD mounts a format 2 disk read-only (UFSD164I when it is asked for
-** read/write), so the parmlib line UFSFMT suggests asks for what it gets. */
-static void
-f2_mode_ro(char *stmt)
-{
-    char *m = strstr(stmt, "MODE(RW)");
-
-    if (m) m[6] = 'O';
-}
-
 /* ============================================================
 ** report_f2
 **
@@ -1797,7 +1808,6 @@ f2_mode_ro(char *stmt)
 static void
 report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g, const char *dsn)
 {
-    char     stmt[128];
     unsigned unused;
 
     if (s_quiet) return;
@@ -1825,7 +1835,6 @@ report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g, const char *dsn)
 
     printf(" \n");
     printf("UFSFMT90I Add to your UFSD parmlib member:\n");
-    ufsfmt_mount_stmt(stmt, sizeof(stmt), dsn, "");
-    f2_mode_ro(stmt);
-    printf("UFSFMT91I   %s\n", stmt);
+    printf("UFSFMT91I   MOUNT    DSN(%s) PATH(/your/mount/point) MODE(RO)\n",
+           dsn[0] ? dsn : p->ddname);
 }

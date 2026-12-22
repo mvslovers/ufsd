@@ -36,7 +36,8 @@ main(int argc, char **argv)
     UFSDLIST        st;
     UFSDDESC       *dd;
     const UFSDLIST *e;
-    unsigned        dots = 0, others = 0;
+    unsigned        dots = 0;
+    unsigned        others = 0;
 
     (void)argc;
     printf("TSTUFSFN: a disk UFSFMT formatted, read through libufs\n");

@@ -40,7 +40,7 @@
 set -uo pipefail
 
 swap=1
-[ "${1:-}" = "--no-swap" ] && swap=0
+[[ "${1:-}" = "--no-swap" ]] && swap=0
 
 here=$(cd "$(dirname "$0")" && pwd)
 fail=0
@@ -63,20 +63,20 @@ trap cleanup EXIT
 
 # fsck_ffs: FSCK, a local one, or the docker image of ufsd-utils
 fsck_cmd=""
-if [ -n "${FSCK:-}" ]; then fsck_cmd=$FSCK
+if [[ -n "${FSCK:-}" ]]; then fsck_cmd=$FSCK
 elif command -v fsck_ffs >/dev/null 2>&1; then fsck_cmd=fsck_ffs
 elif command -v docker >/dev/null 2>&1 && docker image inspect ufsd-utils-tools >/dev/null 2>&1; then
     fsck_cmd="docker"
 fi
 run_fsck() {   # run_fsck IMAGE   prints the output, returns fsck_ffs's exit code
-    if [ "$fsck_cmd" = docker ]; then
+    if [[ "$fsck_cmd" = docker ]]; then
         docker run --rm -v "$(dirname "$1")":/work ufsd-utils-tools fsck_ffs -n -f "/work/$(basename "$1")"
     else
         $fsck_cmd -n -f "$1"
     fi
 }
 
-if [ "$swap" = 1 ]; then
+if [[ "$swap" = 1 ]]; then
     swap_in
 else
     wait_for "UFSD001I UFSD " 1 5 || die "UFSD is not running"
@@ -108,7 +108,7 @@ fmt() {
         echo "//DISKFILE DD  DISP=OLD,DSN=$dsn"
         echo "//SYSPRINT DD  SYSOUT=*"
         echo "//SYSTERM  DD  SYSOUT=*"
-        if [ -n "$sysin" ]; then
+        if [[ -n "$sysin" ]]; then
             echo "//SYSIN    DD  *"
             echo "$sysin" | tr '|' '\n' | sed 's/^/   /'
             echo "/*"
@@ -134,7 +134,7 @@ be32() { od -An -tu1 -j "$2" -N4 "$1" | awk '{print $1*16777216+$2*65536+$3*256+
 
 # fsck_check LABEL IMAGE   the image, dots as ASCII, under fsck_ffs
 fsck_check() {
-    if [ -z "$fsck_cmd" ]; then echo "   (no fsck_ffs: $1 not checked)"; return; fi
+    if [[ -z "$fsck_cmd" ]]; then echo "   (no fsck_ffs: $1 not checked)"; return; fi
     python3 -I "$here/f2ascii.py" "$2" "$2.ascii" || { check "$1: f2ascii" 0 1; return; }
     run_fsck "$2.ascii" > "$tmp/fsck.txt" 2>&1
     local rc=$?
@@ -144,11 +144,11 @@ fsck_check() {
 }
 
 mount_check() {   # mount_check LABEL DSN
-    local m0 u0
-    m0=$(count "UFSD060I MOUNTED $2 ON /F2N")
-    console "/F UFSD,MOUNT DSN=$2,PATH=/F2N" 1 >/dev/null
-    wait_for "UFSD060I MOUNTED $2 ON /F2N" $((m0 + 1)) 60 || echo "   (no UFSD060I)"
-    check "$1: mounted read-only" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $2 ON /F2N (RO)")"
+    local label=$1 dsn=$2 m0
+    m0=$(count "UFSD060I MOUNTED $dsn ON /F2N")
+    console "/F UFSD,MOUNT DSN=$dsn,PATH=/F2N" 1 >/dev/null
+    wait_for "UFSD060I MOUNTED $dsn ON /F2N" $((m0 + 1)) 60 || echo "   (no UFSD060I)"
+    check "$label: mounted read-only" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsn ON /F2N (RO)")"
 }
 
 echo "== case 1: no statements"
@@ -269,5 +269,5 @@ fsck_check "overwritten" "$tmp/back.img"
 e1=$(console "" | grep -a -c -E "UFSD[0-9]{3}E|ABEND")
 check "no UFSD error message and no abend on the console" 0 "$((e1 - e0))"
 
-if [ "$fail" = 0 ]; then echo "RESULT f2fmt: PASSED"; else echo "RESULT f2fmt: FAILED"; fi
+if [[ "$fail" = 0 ]]; then echo "RESULT f2fmt: PASSED"; else echo "RESULT f2fmt: FAILED"; fi
 exit "$fail"

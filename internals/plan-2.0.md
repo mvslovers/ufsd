@@ -918,7 +918,7 @@ figure are unchanged (`tools/mem-budget.py --peaks --check`, every limit holds,
 | What | Before | After |
 |---|---|---|
 | UFSFMT load module | 112,432 (own objects 17,684) | 134,360 (own objects 39,276: `ufsfmtf.o` and the new statements) |
-| UFSFMT heap while it writes format 2 | the format 1 buffer, 4,096 | taken and freed inside `ufsfmt_f2_write`: two blocks (a record to merge into and a group block), a superblock (2,048) and the summary area (16 bytes a group, rounded to a fragment): 4,096 + 4,096 + 2,048 + at most 4,096 asked for, 8,192 + 8,192 + 4,096 + 4,096 pages at 4096-byte blocks |
+| UFSFMT heap while it writes format 2 | the format 1 buffer, 4,096 | one allocation inside `ufsfmt_f2_write`, freed at its end: two blocks (a record to merge into, a group block), a superblock (2,048) and the summary area (16 bytes a group, rounded to a fragment): 11,264 asked for on a disk of one group at 4096-byte blocks, 12,288 in pages |
 | Static data | none | none; no stack frame above 768 bytes (`write_root`) |
 
 The format 2 write is one call: a group block and a superblock copy for every

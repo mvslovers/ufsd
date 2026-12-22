@@ -19,9 +19,9 @@
 ** The boot area (bytes 0 to 8191) stays zero.  The inode table stays zero: an
 ** inode that is not in use is a zero inode, and the root is the only one set.
 **
-** Memory: a block of the data set to read and rewrite part of a record, a
-** group block, a superblock, the summary area (16 bytes a group); all on the
-** heap, all gone when the call returns.
+** Memory: one allocation on the heap, gone when the call returns: a block of
+** the data set to read and rewrite part of a record, a group block, a
+** superblock, the summary area (16 bytes a group).
 */
 
 #include "ufsfmtf.h"
@@ -271,7 +271,9 @@ static int
 f2_size(UFSFMT_F2 *g)
 {
     unsigned cyl_frags = UFSFMT_F2_CYL_BYTES / g->fsize;
-    unsigned have, nrcg, lastn;
+    unsigned have;
+    unsigned nrcg;
+    unsigned lastn;
 
     have = g->nrec * g->frag;
     g->ncyl = have / cyl_frags;
@@ -337,8 +339,11 @@ sb_geometry(const UFSFMT_F2 *g, unsigned char *sb)
     unsigned fsbtodb = ilog2(nspf);
     unsigned nindir = g->bsize / 4U;
     unsigned bshift = ilog2(g->bsize);
-    unsigned i, nsh;
-    unsigned hi = 0U, lo, t_lo, t_hi;
+    unsigned nsh;
+    unsigned hi = 0U;
+    unsigned lo;
+    unsigned t_lo;
+    unsigned t_hi;
 
     put32(sb + SB_SBLKNO, g->sblkno);
     put32(sb + SB_CBLKNO, g->cblkno);
@@ -391,7 +396,7 @@ sb_geometry(const UFSFMT_F2 *g, unsigned char *sb)
     ** two words: n and bsize are powers of two, so each term is a shift. */
     nsh = bshift - 2U;
     lo = g->bsize * F2_NDADDR;
-    for (i = 1U; i <= 3U; i++) {
+    for (unsigned i = 1U; i <= 3U; i++) {
         unsigned s = bshift + nsh * i;
 
         if (s >= 32U) {
@@ -434,9 +439,9 @@ sb_build(const UFSFMT_F2 *g, unsigned char *sb, unsigned now, int totals)
 static unsigned
 frag_bits(const UFSFMT_F2 *g, const unsigned char *map, unsigned blk)
 {
-    unsigned i, bits = 0U;
+    unsigned bits = 0U;
 
-    for (i = 0U; i < g->frag; i++)
+    for (unsigned i = 0U; i < g->frag; i++)
         if (map[(blk + i) >> 3] & (1U << ((blk + i) & 7U)))
             bits |= 1U << i;
     return bits;
@@ -446,9 +451,9 @@ frag_bits(const UFSFMT_F2 *g, const unsigned char *map, unsigned blk)
 static void
 frsum_runs(const UFSFMT_F2 *g, unsigned char *cg, unsigned bits, int delta)
 {
-    unsigned i, run = 0U;
+    unsigned run = 0U;
 
-    for (i = 0U; i <= g->frag; i++) {
+    for (unsigned i = 0U; i <= g->frag; i++) {
         if (i < g->frag && (bits & (1U << i))) {
             run++;
             continue;
@@ -471,9 +476,9 @@ static void
 cg_free_block(const UFSFMT_F2 *g, unsigned char *cg, unsigned blk)
 {
     unsigned char *map = cg + get32(cg + CG_FREEOFF);
-    unsigned i, cyl = cyl_of(g, blk);
+    unsigned cyl = cyl_of(g, blk);
 
-    for (i = 0U; i < g->frag; i++)
+    for (unsigned i = 0U; i < g->frag; i++)
         map[(blk + i) >> 3] |= (unsigned char)(1U << ((blk + i) & 7U));
     add32(cg + CG_NBFREE, 1);
     add16(cg + get32(cg + CG_BOFF) + 2U * cyl, 1);
@@ -537,7 +542,7 @@ cg_first(const UFSFMT_F2 *g, unsigned char *cg)
     unsigned cscnt = g->cssize / g->fsize;
     unsigned start = g->dblkno + cscnt;
     unsigned ndblk = g->size;
-    unsigned blk, i;
+    unsigned blk;
 
     used[0] |= 0x07U;                   /* inodes 0, 1 and 2                */
     add32(cg + CG_NIFREE, -3);
@@ -547,7 +552,7 @@ cg_first(const UFSFMT_F2 *g, unsigned char *cg)
     ** fragments; every whole block after it is free */
     blk = start - start % g->frag;
     if (start % g->frag != 0U) {
-        for (i = start % g->frag; i < g->frag; i++)
+        for (unsigned i = start % g->frag; i < g->frag; i++)
             map[(blk + i) >> 3] |= (unsigned char)(1U << ((blk + i) & 7U));
         add32(cg + CG_NFFREE, (int)(g->frag - start % g->frag));
         frsum_runs(g, cg, frag_bits(g, map, blk), 1);
@@ -717,22 +722,25 @@ ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
                 unsigned uid, unsigned gid)
 {
     F2W w;
+    unsigned char *mem;
     unsigned cgx;
     int rc = 0;
 
-    memset(&w, 0, sizeof(w));
-    w.g  = g;
-    w.io = io;
-    w.rec = (unsigned char *)malloc(g->bsize);
-    w.cg  = (unsigned char *)calloc(1U, g->bsize);
-    w.sb  = (unsigned char *)calloc(1U, g->sbsize);
-    w.cs  = (unsigned char *)calloc(1U, g->cssize);
-    if (!w.rec || !w.cg || !w.sb || !w.cs) {
-        rc = UFSFMT_F2_ENOMEM;
-        goto done;
-    }
+    /* one allocation: a record, a group block, the superblock, the summary
+    ** area, in that order; the summary area has to start as zeros */
+    mem = (unsigned char *)calloc(1U, 2U * g->bsize + g->sbsize + g->cssize);
+    if (!mem) return UFSFMT_F2_ENOMEM;
+    w.g   = g;
+    w.io  = io;
+    w.rec = mem;
+    w.cg  = mem + g->bsize;
+    w.sb  = w.cg + g->bsize;
+    w.cs  = w.sb + g->sbsize;
 
-    g->ndir = g->nbfree = g->nifree = g->nffree = 0U;
+    g->ndir   = 0U;
+    g->nbfree = 0U;
+    g->nifree = 0U;
+    g->nffree = 0U;
     sb_build(g, w.sb, now, 0);          /* the copies carry no totals       */
     for (cgx = 0U; cgx < g->ncg && rc == 0; cgx++)
         rc = write_group(&w, cgx, now);
@@ -740,13 +748,11 @@ ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
     if (rc == 0) rc = write_root(&w, now, uid, gid);
 
     /* the commit point: the superblock the disk is recognised by */
-    sb_build(g, w.sb, now, 1);
-    if (rc == 0) rc = f2_put(&w, F2_SB_AT / g->fsize, w.sb, g->sbsize);
+    if (rc == 0) {
+        sb_build(g, w.sb, now, 1);
+        rc = f2_put(&w, F2_SB_AT / g->fsize, w.sb, g->sbsize);
+    }
 
-done:
-    free(w.rec);
-    free(w.cg);
-    free(w.sb);
-    free(w.cs);
+    free(mem);
     return rc;
 }
