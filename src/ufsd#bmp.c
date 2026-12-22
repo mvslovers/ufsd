@@ -19,6 +19,7 @@
 ** ufsd_bmap_free_from           free every block from lbn on, with the
 **                               indirect blocks that become empty
 ** ufsd_bmap_free_all            free_from (0)
+** ufsd_bmap_max_blocks          how many logical blocks a file can have
 **
 ** The functions change *dino and the indirect blocks on disk; they never
 ** write the inode or the superblock.  The caller does, after it is done.
@@ -38,6 +39,14 @@ static unsigned
 bmp_n(const UFSD_DISK *disk)
 {
     return (unsigned)disk->blksize / 4U;
+}
+
+unsigned
+ufsd_bmap_max_blocks(const UFSD_DISK *disk)
+{
+    unsigned n = bmp_n(disk);
+
+    return UFSD_NADDR_DIRECT + n + n * n;
 }
 
 /* ============================================================

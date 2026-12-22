@@ -186,6 +186,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_FCLOSE:
     case UFSREQ_FREAD:
     case UFSREQ_FWRITE:
+    case UFSREQ_FTRUNCATE:
     case UFSREQ_MKDIR:
     case UFSREQ_RMDIR:
     case UFSREQ_CHGDIR:
