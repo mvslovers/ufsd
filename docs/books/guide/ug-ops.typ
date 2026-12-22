@@ -191,6 +191,29 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.
 
+#idx("end mark")
+#idx("UFSD158I")
+*The mount checks the free list.* When UFSD mounts a file system read/write, it looks at the list
+of free blocks in the superblock. A list that has entries and does not end with the end
+mark (@ug-ops-rebuild) is rebuilt once, by the same scan as #cmd("REBUILD"), and the list
+is written back with the mark. This is the case for a file system on which an
+earlier release scanned for free blocks, and for a disk that #cmd("UFSFMT") has formatted,
+because the utility does not write the mark. The mount says so with the messages of the scan
+and then #cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"),
+before #cmd("UFSD060I"). The next mount finds the mark and says nothing. A read-only mount never
+scans and never writes, so a file system that you mount with #cmd("MODE=RO") keeps its
+list until it is mounted read/write. The root is mounted read/write at the start, so it is
+checked like the others. An empty list is left alone: the first write that needs a block
+scans anyway.
+
+While the scan runs, UFSD handles no other request, so the first read/write mount of a file system
+takes as long as a #cmd("REBUILD") of it (@ug-ops-rebuild) and is the longer the larger the file system is.
+If the scan fails, the message is #cmd("UFSD159W") and the file system is mounted all the
+same. If the scan itself fails, the list stays empty and nothing is written. If only the
+write of the superblock fails, the list in memory is complete, but the disk may not carry the
+mark. In both cases the next mount scans again. Remove the cause and enter
+#cmd("F UFSD,REBUILD"). The Reference lists both messages.
+
 #note[UFSD does not check whether the data set is mounted already. It compares
 only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
 mounts a data set a second time on the upper case form of its path:]
@@ -253,7 +276,9 @@ names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain
 block, and scans the inodes again when the list is used up down to the mark.
 The list therefore keeps naming only free blocks while it is used up. A list
-that a scan of an earlier release built has no end mark.
+that a scan of an earlier release built has no end mark. UFSD rebuilds it at
+the next read/write mount (@ug-ops-mount), so you do not need to run
+#cmd("REBUILD") for that.
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets
