@@ -1,6 +1,6 @@
 # UFS370 Disk Image Format Specification
 
-**Version 1.1 — December 2026** (checked against ufsd 1.5.2)
+**Version 1.2 — December 2026** (checked against ufsd 1.5.2; section 5.4.1 against the source of ufsd 1.7.0)
 
 Complete specification of the UFS370 on-disk format. The format comes
 from [ufs370](https://github.com/mvslovers/ufs370) and
@@ -18,6 +18,9 @@ writes the format in its own way, a **UFSD implementation note** says so.
 This document is sufficient to implement a standalone toolchain (mkufs,
 fsck, mount) on macOS, Linux, or any POSIX platform — no MVS dependency
 required.
+
+**Changes in 1.2:** symbolic links (type `0xA000`) are described as UFSD 1.7.0
+reads and writes them (section 5.4.1). The disk format does not change.
 
 **Changes in 1.1:** the free block chain (section 7) is described as
 UFSD and `UFSFMT` actually lay it down and read it, including the inode
@@ -329,6 +332,40 @@ Default permission mask: `0755` (octal) = `0x01ED`.
 > bits — it only masks `mode & 0xF000` to obtain the file type. The
 > permission bits are stored (directories are created `0x41ED`, regular
 > files `0x81A4` = `0644`) but not enforced.
+
+### 5.4.1 Symbolic Links
+
+An inode whose type is `0xA000` is a symbolic link. Its data is the **target**,
+a path. UFSD (from 1.7.0) makes such an inode as follows:
+
+| Field | Value |
+|-------|-------|
+| `mode` | `0xA1FF` (`0xA000` + permissions `0777`) |
+| `nlink` | 1 |
+| `filesize` | the length of the target in bytes, without a terminating NUL |
+| `addr[0]` | one data block that holds the target in its first `filesize` bytes; the rest of the block is zero |
+| `addr[1..18]` | 0 |
+| `owner`, `group` | those of the session that made the link |
+| times | the time of creation, in all three |
+
+The target is stored as the client gave it. UFSD neither converts nor checks
+it: it need not exist, and it may name the link itself. A relative target is
+resolved against the directory that holds the link, an absolute one against
+the root of the tree through the mount table, so it may lead out of the
+file system that holds the link. A directory entry that names such an inode
+is an ordinary entry; nothing in the entry marks a link.
+
+> **UFSD implementation note:** UFSD reads the target only from the block
+> `addr[0]`, and only if `filesize` is from 1 to 255 and not larger than a
+> block. A link inode with a size of 0 is answered as "not found" (rc 28). A link inode with a larger size,
+> with `addr[0]` equal to 0, whose block cannot be read, or whose target holds a
+> zero byte, is answered with rc 52 (I/O error): UFSD does not guess at another
+> path. UFSD writes a target of at most 253 characters (target and path of one
+> request have 254 together). A UFSD of release 1.6.0 or earlier does not know
+> the type: it reads such an inode as a regular file of `filesize` bytes and
+> does not follow it, so a disk that holds links can still be mounted by it.
+> Removing a link frees its inode and its block. Source: `src/ufsd#sym.c`
+> (`link_target`, `ufsd_sym_symlink`), `include/ufsd.h` (`UFSD_IFLNK`).
 
 ### 5.5 Block Address List (addr[0..18])
 
@@ -787,7 +824,7 @@ A host-side tool on x86/ARM must byte-swap all multi-byte fields.
 | Code page | n/a | UINT16 per inode |
 | Boot extension | n/a | 256-byte version/timestamp block |
 | Free block chain | In superblock | In superblock + chain blocks (same as V7) |
-| Symbolic links | n/a | Supported (BSD extension, mode 0xA000) |
+| Symbolic links | n/a | Supported (BSD extension, mode 0xA000; UFSD from 1.7.0, section 5.4.1) |
 
 ---
 
