@@ -206,7 +206,7 @@ mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsmk.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 
 # TSTUFSSY -- symbolic links against a running UFSD (#212): the MVS counterpart
-# of TSTUFSSL, on the real mounts of the server (/tmp, /u/ibmuser, a read-only
+# of TSTUFSSL, on the real mounts of the server (the shared scratch mount, /u/ibmuser, a read-only
 # root). Needs a running UFSD with a build of this source, and those two
 # writable mounts.
 [test.TSTUFSSY]

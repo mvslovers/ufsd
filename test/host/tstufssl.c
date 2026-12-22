@@ -43,18 +43,14 @@
 #define BLKSIZE   1024U
 #define NBLK      600U
 
+#include "ufsrig.h"
+
 typedef struct vol {
     unsigned char *img;
     UFSD_DISK      disk;
 } VOL;
 
 static VOL g_vol[2];
-
-static UFSD_STC     g_stc;
-static UFSD_ANCHOR  g_anchor;
-static UFSD_SESSION g_sess;
-static UFSD_UFS     g_ufs;
-static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
 
 /* ============================================================
 ** Stand-ins below the file layer
@@ -87,33 +83,6 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 }
 
 void wtof(const char *text, ...) { (void)text; }
-
-void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
-void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
-void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
-void __64_add_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
-
-int
-ufsd_gft_alloc(UFSD_ANCHOR *anchor, unsigned *out_idx)
-{
-    unsigned i;
-
-    for (i = 0; i < anchor->max_gfiles; i++) {
-        if (!(anchor->gfiles[i].flags & UFSD_GF_USED)) {
-            memset(&anchor->gfiles[i], 0, sizeof(UFSD_GFILE));
-            anchor->gfiles[i].flags = UFSD_GF_USED;
-            *out_idx = i;
-            return UFSD_RC_OK;
-        }
-    }
-    return UFSD_RC_NOREQ;
-}
-
-void
-ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)
-{
-    memset(&anchor->gfiles[idx], 0, sizeof(UFSD_GFILE));
-}
 
 /* ============================================================
 ** Fixture: two volumes formatted like UFSFMT does it
@@ -191,7 +160,6 @@ start(void)
 {
     UFS     *ufs;
     UFSDLIST st;
-    unsigned i;
 
     format(&g_vol[0], "/", UFSD_MOUNT_RW);
     format(&g_vol[1], "/mnt", UFSD_MOUNT_RW);
@@ -203,26 +171,9 @@ start(void)
     g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
     g_stc.mountpt[1].pdisk = UFSD_MNT_NOPARENT;
 
-    memset(g_gfiles, 0, sizeof g_gfiles);
-    memset(&g_anchor, 0, sizeof g_anchor);
-    g_anchor.gfiles     = g_gfiles;
-    g_anchor.max_gfiles = UFSD_MAX_GFILES;
-    g_anchor.server_stc = &g_stc;
-
-    memset(&g_ufs, 0, sizeof g_ufs);
-    strcpy(g_ufs.cwd, "/");
-    g_ufs.cwd_ino  = UFSD_ROOT_INO;
-    g_ufs.disk_idx = 0;
-
-    memset(&g_sess, 0, sizeof g_sess);
-    memcpy(g_sess.eye, "UFSDSESS", 8);
-    g_sess.token = TOKEN;
-    g_sess.flags = UFSD_SESS_ACTIVE;
-    g_sess.ufs   = &g_ufs;
+    rig_session();
     strcpy(g_sess.owner, "TESTER");
     strcpy(g_sess.group, "TESTGRP");
-    for (i = 0; i < UFSD_MAX_FD; i++)
-        g_sess.fd_table[i].gfile_idx = UFSD_FD_UNUSED;
 
     ufs = ufsnew();
     if (ufs == NULL) return NULL;
@@ -242,89 +193,36 @@ start(void)
 }
 
 /* ============================================================
-** The SSI router stand-in
-** ============================================================ */
-
-static int
-serve(UFSSSOB *u)
-{
-    UFSREQ  *req;
-    char     resp[UFSREQ_MAX_INLINE];
-    unsigned rlen = 0;
-    int      rc;
-
-    if (u->func == UFSREQ_SESS_OPEN) {
-        *(unsigned *)u->data = TOKEN;
-        u->data_len = (unsigned)sizeof(unsigned);
-        u->rc       = UFSD_RC_OK;
-        return SSRTOK;
-    }
-    if (u->func == UFSREQ_SESS_CLOSE) {
-        u->data_len = 0;
-        u->rc       = UFSD_RC_OK;
-        return SSRTOK;
-    }
-
-    req = (UFSREQ *)calloc(1, sizeof *req);
-    memcpy(req->eye, "UFSREQ__", 8);
-    req->func          = u->func;
-    req->session_token = u->token;
-    req->data_len      = u->data_len;
-    memcpy(req->data, u->data, sizeof req->data);
-
-    if (u->func == UFSREQ_FWRITE && u->buf_ptr != NULL) {
-        req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
-        memcpy(req->buf->data, u->buf_ptr, u->buf_len);
-    }
-    if (u->func == UFSREQ_FREAD && u->data_len >= 8U
-        && *(unsigned *)(u->data + 4) > UFSREQ_MAX_INLINE - 4U)
-        req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
-
-    memset(resp, 0, sizeof resp);
-    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
-
-    u->rc       = rc;
-    u->data_len = 0;
-    if (u->func == UFSREQ_FREAD && rc == UFSD_RC_OK && rlen == 4U) {
-        unsigned bread = *(unsigned *)resp;
-        char    *stg   = *(char **)(resp + 4);
-
-        memcpy(u->data, resp, 4U);
-        u->data_len = 4U;
-        if (stg != NULL && bread > 0 && u->buf_ptr != NULL)
-            memcpy(u->buf_ptr, stg, bread);
-        free(stg);
-    } else if (rlen > 0) {
-        u->data_len = rlen;
-        memcpy(u->data, resp, rlen);
-    }
-
-    free(req->buf);
-    free(req);
-    return SSRTOK;
-}
-
-int
-iefssreq(SSOB *ssob)
-{
-    return serve((UFSSSOB *)ssob->SSOBINDV);
-}
-
-/* ============================================================
 ** Helpers
 ** ============================================================ */
 
 #define OK  UFSD_RC_OK
 
+/* prefix + a one-digit number: "/c3".  Sized by the caller, no printf. */
+static void
+numbered(char *out, size_t size, const char *prefix, int n)
+{
+    size_t len = strlen(prefix);
+
+    if (len + 2U > size) len = size - 2U;
+    memcpy(out, prefix, len);
+    out[len]      = (char)('0' + n);
+    out[len + 1U] = '\0';
+}
+
 static int
 put(UFS *ufs, const char *path, const char *text)
 {
-    UFSFILE *fp = ufs_fopen(ufs, path, "w");
+    char     copy[64];                  /* ufs_fwrite takes a non-const pointer */
+    UINT32   n  = (UINT32)strlen(text);
+    UFSFILE *fp;
     int      ok;
 
+    if (n >= sizeof copy) return 0;
+    memcpy(copy, text, n + 1U);
+    fp = ufs_fopen(ufs, path, "w");
     if (!fp) return 0;
-    ok = ufs_fwrite((void *)text, 1, (UINT32)strlen(text), fp)
-         == (UINT32)strlen(text);
+    ok = ufs_fwrite(copy, 1, n, fp) == n;
     ufs_fclose(&fp);
     return ok;
 }
@@ -348,6 +246,19 @@ static int
 same(const char *a, const char *b)
 {
     return strcmp(a, b) == 0;
+}
+
+/* The name field holds exactly this name and zeros after it. */
+static int
+name_is(const UFSDLIST *e, const char *name)
+{
+    size_t n = strlen(name);
+    size_t i;
+
+    if (memcmp(e->name, name, n + 1U) != 0) return 0;
+    for (i = n + 1U; i < sizeof e->name; i++)
+        if (e->name[i] != '\0') return 0;
+    return 1;
 }
 
 static unsigned
@@ -599,6 +510,13 @@ test_lstat(void)
     CHECK_EQ(ls.attr[0], 'd', "lstat: directory type");
     CHECK_EQ(ufs_lstat(ufs, "/", &ls), OK, "lstat: root");
     CHECK_EQ(ls.inode_number, UFSD_ROOT_INO, "lstat: root inode");
+    CHECK(name_is(&ls, "/"), "lstat: the root is named \"/\", the rest of the name field is zero");
+    CHECK_EQ(ufs_stat(ufs, "/", &st), OK, "stat: root");
+    CHECK(name_is(&st, "/"), "stat: the root is named \"/\", the rest of the name field is zero");
+    CHECK_EQ(ufs_stat(ufs, "/mnt", &st), OK, "stat: mount point");
+    CHECK(name_is(&st, "/"), "stat: a mount point is the root of its volume, named \"/\"");
+    CHECK_EQ(ufs_lstat(ufs, "/mnt", &ls), OK, "lstat: mount point");
+    CHECK(name_is(&ls, "/"), "lstat: a mount point is named \"/\"");
 
     /* A link to a directory: STAT says directory, LSTAT says link. */
     CHECK_EQ(ufs_stat(ufs, "/ld", &st), OK, "stat: link to a directory");
@@ -813,8 +731,8 @@ test_loops(void)
     /* A chain of 8 links resolves; a chain of 9 does not. */
     CHECK_EQ(ufs_symlink(ufs, "/d/f", "/c8"), OK, "chain: last link of 8");
     for (i = 7; i >= 1; i--) {
-        sprintf(target, "/c%d", i + 1);
-        sprintf(name, "/c%d", i);
+        numbered(target, sizeof target, "/c", i + 1);
+        numbered(name, sizeof name, "/c", i);
         CHECK_EQ(ufs_symlink(ufs, target, name), OK, "chain: link");
     }
     CHECK_EQ(ufs_stat(ufs, "/c1", &st), OK, "chain of 8: stat");
@@ -833,8 +751,8 @@ test_loops(void)
     /* Links in the middle count too: 8 directory links in a row. */
     CHECK_EQ(ufs_symlink(ufs, "/d", "/p8"), OK, "dirchain: last");
     for (i = 7; i >= 1; i--) {
-        sprintf(target, "/p%d", i + 1);
-        sprintf(name, "/p%d", i);
+        numbered(target, sizeof target, "/p", i + 1);
+        numbered(name, sizeof name, "/p", i);
         CHECK_EQ(ufs_symlink(ufs, target, name), OK, "dirchain: link");
     }
     CHECK(same(get(ufs, "/p1/f"), "DATA-F"), "dirchain of 8: in the middle");
@@ -844,14 +762,14 @@ test_loops(void)
     /* Two links on one path add up: 5 + 5. */
     CHECK_EQ(ufs_symlink(ufs, "/d", "/q5"), OK, "sum: q5");
     for (i = 4; i >= 1; i--) {
-        sprintf(target, "/q%d", i + 1);
-        sprintf(name, "/q%d", i);
+        numbered(target, sizeof target, "/q", i + 1);
+        numbered(name, sizeof name, "/q", i);
         CHECK_EQ(ufs_symlink(ufs, target, name), OK, "sum: q link");
     }
     CHECK_EQ(ufs_symlink(ufs, "/d/f", "/q1/r5"), OK, "sum: r5");
     for (i = 4; i >= 1; i--) {
-        sprintf(target, "r%d", i + 1);        /* relative: next to the link */
-        sprintf(name, "/q1/r%d", i);          /* in the directory q1 leads to */
+        numbered(target, sizeof target, "r", i + 1);        /* relative: next to the link */
+        numbered(name, sizeof name, "/q1/r", i);          /* in the directory q1 leads to */
         CHECK_EQ(ufs_symlink(ufs, target, name), OK, "sum: r link");
     }
     CHECK_EQ(ufs_stat(ufs, "/q1/r5", &st), OK, "sum: 5 directory links and 1 file link are fine");

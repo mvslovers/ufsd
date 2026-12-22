@@ -1391,7 +1391,7 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_DINODE  dino;
     UFSD_RESOLVED r;
     const char  *path;
-    const char  *leaf_name;
+    char         leaf_name[UFSD_NAME_MAX + 1];
     unsigned     ino;
     int          rc;
     mtime64_t    mt;
@@ -1413,7 +1413,8 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
         return UFSD_RC_IO;
 
     /* The root of a filesystem has no name of its own */
-    leaf_name = (r.name[0] == '\0') ? "/" : r.name;
+    memset(leaf_name, 0, sizeof(leaf_name));
+    strncpy(leaf_name, (r.name[0] == '\0') ? "/" : r.name, UFSD_NAME_MAX);
 
     memset(resp_data, 0, UFSD_DIRREAD_RLEN);
 
@@ -1422,8 +1423,7 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     *(unsigned short *)(resp_data + 8)    = dino.mode;
     *(unsigned short *)(resp_data + 10)   = dino.nlink;
 
-    memcpy(resp_data + 12, leaf_name, UFSD_NAME_MAX);
-    resp_data[12 + UFSD_NAME_MAX] = '\0';
+    memcpy(resp_data + 12, leaf_name, UFSD_NAME_MAX + 1);
 
     /* v1/v2 timestamp detection (matches ufs370 / do_dirread) */
     if (dino.mtime.v1.useconds < 1000000U) {

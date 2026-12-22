@@ -117,26 +117,126 @@ link_target(UFSD_DISK *disk, const UFSD_DINODE *dino,
     return rc;
 }
 
+/* The state of one walk: `work` holds the path still to be walked, `p`
+** points at its next component, `cur` is the directory that component is
+** looked up in, on disk `didx`. */
+typedef struct walk WALK;
+struct walk {
+    char        work[UFSD_RESOLVE_MAX];
+    const char *p;
+    UFSD_DISK  *disk;
+    int         didx;
+    unsigned    cur;
+};
+
+/* ============================================================
+** walk_root
+**
+** Start the walk at the root of the tree: `work` is an absolute path, and
+** the mount table says which filesystem its first part is on.
+** ============================================================ */
+static int
+walk_root(UFSD_STC *stc, WALK *w)
+{
+    w->didx = resolve_mount(stc, w->work, &w->p);
+    w->cur  = UFSD_ROOT_INO;
+    if (w->didx < 0 || w->didx >= (int)stc->ndisks || !stc->disks[w->didx])
+        return UFSD_RC_IO;
+    w->disk = stc->disks[w->didx];
+    return UFSD_RC_OK;
+}
+
+/* ============================================================
+** walk_lookup
+**
+** Look `comp` up in the directory w->cur.  Returns its inode, 0 when it is
+** not there.  A mount point is the root of what is mounted on it, and ".."
+** in the root of a mounted filesystem is the directory that holds the mount
+** point; both move w->didx / w->disk to the other filesystem and set
+** *crossed.
+** ============================================================ */
+static unsigned
+walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
+{
+    const UFSD_MOUNTPT *mp = &stc->mountpt[w->didx];
+    unsigned            found;
+    int                 child;
+
+    *crossed = 0;
+    if (w->cur == UFSD_ROOT_INO && w->didx > 0 && strcmp(comp, "..") == 0
+        && mp->pdisk >= 0 && mp->pdisk < (int)stc->ndisks
+        && mp->pino != 0U && stc->disks[mp->pdisk]) {
+        w->didx  = mp->pdisk;
+        w->disk  = stc->disks[w->didx];
+        *crossed = 1;
+        return mp->pino;
+    }
+
+    found = ufsd_dir_lookup(w->disk, w->cur, comp);
+    if (found == 0U || strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
+        return found;
+
+    child = ufsd_mount_child(stc->mountpt, stc->ndisks, w->didx, found);
+    if (child < 0 || !stc->disks[child]) return found;
+
+    w->didx  = child;
+    w->disk  = stc->disks[child];
+    *crossed = 1;
+    return UFSD_ROOT_INO;
+}
+
+/* ============================================================
+** walk_link
+**
+** The component just looked up is the symbolic link `dino`; `rest` is what
+** follows it in `work`.  The target replaces the component (target + "/" +
+** the rest) and the walk restarts: in the link's own directory for a
+** relative target, at the root of the tree for an absolute one, which may
+** leave this filesystem.  *nlinks counts the links of the whole resolution.
+** ============================================================ */
+static int
+walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
+          const char *rest, unsigned *nlinks)
+{
+    char     tbuf[SYM_TARGET_MAX];
+    unsigned tlen;
+    unsigned rlen;
+    int      rc;
+
+    if (++*nlinks > UFSD_MAX_LINKS) return UFSD_RC_LOOP;
+
+    rc = link_target(w->disk, dino, tbuf, sizeof tbuf, &tlen);
+    if (rc != UFSD_RC_OK) return rc;
+
+    rlen = strlen(rest);
+    if (rlen != 0U) {
+        if (tlen + 1U + rlen >= sizeof w->work) return UFSD_RC_NAMETOOLONG;
+        memmove(w->work + tlen + 1U, rest, rlen + 1U);
+        w->work[tlen] = '/';
+    } else {
+        w->work[tlen] = '\0';
+    }
+    memcpy(w->work, tbuf, tlen);
+
+    w->p = w->work;
+    if (w->work[0] == '/') return walk_root(stc, w);
+    return UFSD_RC_OK;
+}
+
 /* ============================================================
 ** ufsd_resolve
 **
-** See include/ufsd.h for what it returns.  How it works:
-**
-** `work` holds the path still to be walked, `p` points at its next
-** component, `cur` is the directory that component is looked up in, on
-** disk `didx`.  Each pass takes one component:
+** See include/ufsd.h for what it returns.  How it works: each pass takes
+** the next component of the walk (WALK above):
 **
 **   - not there: the last component is reported absent (parent set); a
 **     directory component is NOFILE
-**   - a mount point (the entry the mount table names): the walk goes on
-**     in the root of the mounted filesystem, as ufsd_dirread already lists
-**     it; ".." in the root of a mounted filesystem goes to the directory
-**     that holds the mount point
-**   - a symbolic link that is to be followed: the target replaces the
-**     component in `work` (target + "/" + the rest) and the walk restarts
-**     in the link's own directory for a relative target, at the root of
-**     the filesystem the mount table names for an absolute one
-**   - a directory component must be a directory (NOTDIR), and becomes `cur`
+**   - a mount point, or ".." out of a mounted root: walk_lookup crosses to
+**     the other filesystem, as ufsd_dirread already lists it
+**   - a symbolic link that is to be followed: walk_link splices its target
+**     into the path and the walk restarts
+**   - a directory component must be a directory (NOTDIR), and becomes the
+**     directory of the next pass
 **   - the last component is the answer
 **
 ** The links followed are counted over the whole resolution.
@@ -145,23 +245,14 @@ int
 ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
              unsigned flags, UFSD_RESOLVED *out)
 {
-    char         work[UFSD_RESOLVE_MAX];
-    char         tbuf[SYM_TARGET_MAX];
+    WALK         w;
     char         comp[UFSD_NAME_MAX + 1];
-    UFSD_DISK   *disk;
     UFSD_DINODE  dino;
-    UFSD_MOUNTPT *mp;
-    const char  *p;
     const char  *end;
     const char  *rest;
-    unsigned     cur;
     unsigned     found;
     unsigned     nlinks;
     unsigned     n;
-    unsigned     tlen;
-    unsigned     rlen;
-    int          didx;
-    int          child;
     int          crossed;
     int          last;
     int          rc;
@@ -170,80 +261,55 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
     if (!stc || !ufs || !path) return UFSD_RC_INVALID;
 
     n = strlen(path);
-    if (n >= sizeof work) return UFSD_RC_NAMETOOLONG;
-    memcpy(work, path, n + 1U);
+    if (n >= sizeof w.work) return UFSD_RC_NAMETOOLONG;
+    memcpy(w.work, path, n + 1U);
 
     nlinks = 0;
-    p      = work;
+    w.p    = w.work;
 
-    if (work[0] == '/') {
-        didx = resolve_mount(stc, work, &p);
-        cur  = UFSD_ROOT_INO;
+    if (w.work[0] == '/') {
+        rc = walk_root(stc, &w);
+        if (rc != UFSD_RC_OK) return rc;
     } else {
-        didx = ufs->disk_idx;
-        cur  = ufs->cwd_ino;
+        w.didx = ufs->disk_idx;
+        w.cur  = ufs->cwd_ino;
+        if (w.didx < 0 || w.didx >= (int)stc->ndisks || !stc->disks[w.didx])
+            return UFSD_RC_IO;
+        w.disk = stc->disks[w.didx];
     }
-    if (didx < 0 || didx >= (int)stc->ndisks || !stc->disks[didx])
-        return UFSD_RC_IO;
-    disk = stc->disks[didx];
 
     for (;;) {
-        while (*p == '/') p++;
+        while (*w.p == '/') w.p++;
 
-        if (*p == '\0') {
+        if (*w.p == '\0') {
             /* Nothing left to walk: the path names `cur` itself -- a root,
             ** or a directory a trailing slash or a link target ended on. */
-            out->disk       = disk;
-            out->didx       = didx;
-            out->ino        = cur;
+            out->disk       = w.disk;
+            out->didx       = w.didx;
+            out->ino        = w.cur;
             out->parent_ino = 0;
             return UFSD_RC_OK;
         }
 
-        end = p;
+        end = w.p;
         while (*end != '\0' && *end != '/') end++;
-        n = (unsigned)(end - p);
+        n = (unsigned)(end - w.p);
         if (n > UFSD_NAME_MAX) return UFSD_RC_NAMETOOLONG;
-        memcpy(comp, p, n);
+        memcpy(comp, w.p, n);
         comp[n] = '\0';
 
         rest = end;
         while (*rest == '/') rest++;
         last = (*rest == '\0');
 
-        crossed = 0;
-        mp      = &stc->mountpt[didx];
-        if (cur == UFSD_ROOT_INO && didx > 0 && strcmp(comp, "..") == 0
-            && mp->pdisk >= 0 && mp->pdisk < (int)stc->ndisks
-            && mp->pino != 0U && stc->disks[mp->pdisk]) {
-            /* ".." in the root of a mounted filesystem is the directory
-            ** that holds the mount point, on the filesystem it is on. */
-            found   = mp->pino;
-            didx    = mp->pdisk;
-            disk    = stc->disks[didx];
-            crossed = 1;
-        } else {
-            found = ufsd_dir_lookup(disk, cur, comp);
-            if (found != 0U && strcmp(comp, ".") != 0
-                && strcmp(comp, "..") != 0) {
-                child = ufsd_mount_child(stc->mountpt, stc->ndisks,
-                                         didx, found);
-                if (child >= 0 && stc->disks[child]) {
-                    /* A mount point is the root of what is mounted on it. */
-                    didx    = child;
-                    disk    = stc->disks[didx];
-                    found   = UFSD_ROOT_INO;
-                    crossed = 1;
-                }
-            }
-        }
+        found = walk_lookup(stc, &w, comp, &crossed);
 
         if (found == 0U) {
             if (!last) return UFSD_RC_NOFILE;
-            out->disk       = disk;
-            out->didx       = didx;
+            out->disk       = w.disk;
+            out->didx       = w.didx;
             out->ino        = 0;
-            out->parent_ino = cur;
+            out->parent_ino = w.cur;
             memcpy(out->name, comp, n + 1U);
             return UFSD_RC_OK;
         }
@@ -251,39 +317,12 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         /* The inode is read unless the answer is the last component and
         ** it is to be left as it is. */
         if (!last || !(flags & UFSD_RES_NOFOLLOW)) {
-            if (ufsd_ino_read(disk, found, &dino) != UFSD_RC_OK)
+            if (ufsd_ino_read(w.disk, found, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
 
             if ((dino.mode & UFSD_IFMT) == UFSD_IFLNK) {
-                if (++nlinks > UFSD_MAX_LINKS) return UFSD_RC_LOOP;
-
-                rc = link_target(disk, &dino, tbuf, sizeof tbuf, &tlen);
+                rc = walk_link(stc, &w, &dino, rest, &nlinks);
                 if (rc != UFSD_RC_OK) return rc;
-
-                /* target + "/" + the rest, in place of this component */
-                rlen = strlen(rest);
-                if (rlen != 0U) {
-                    if (tlen + 1U + rlen >= sizeof work)
-                        return UFSD_RC_NAMETOOLONG;
-                    memmove(work + tlen + 1U, rest, rlen + 1U);
-                    work[tlen] = '/';
-                } else {
-                    work[tlen] = '\0';
-                }
-                memcpy(work, tbuf, tlen);
-
-                p = work;
-                if (work[0] == '/') {
-                    /* An absolute target starts at the root of the tree,
-                    ** and may leave this filesystem. */
-                    didx = resolve_mount(stc, work, &p);
-                    if (didx < 0 || didx >= (int)stc->ndisks
-                        || !stc->disks[didx])
-                        return UFSD_RC_IO;
-                    disk = stc->disks[didx];
-                    cur  = UFSD_ROOT_INO;
-                }
-                /* A relative one starts in the directory of the link. */
                 continue;
             }
 
@@ -292,19 +331,19 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         }
 
         if (!last) {
-            cur = found;
-            p   = rest;
+            w.cur = found;
+            w.p   = rest;
             continue;
         }
 
-        out->disk = disk;
-        out->didx = didx;
+        out->disk = w.disk;
+        out->didx = w.didx;
         out->ino  = found;
         if (crossed) {
             /* A root, or ".." out of one: nothing to create or remove. */
             out->parent_ino = 0;
         } else {
-            out->parent_ino = cur;
+            out->parent_ino = w.cur;
             memcpy(out->name, comp, n + 1U);
         }
         return UFSD_RC_OK;
