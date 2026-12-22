@@ -6,6 +6,34 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
+## 1.6.0 (not yet released)
+
+### Read this first
+
+- **Run `F UFSD,REBUILD` once after the upgrade, on every read/write file
+  system, before anything writes to it.** A free list that an earlier release
+  built by a scan (`F UFSD,REBUILD`, or a write that found the list empty) can
+  end on a block that still looks like a chain block from format time, and the
+  first write that empties that list then takes blocks that files are using
+  (see the table below). The REBUILD of this release ends the list so that this
+  cannot happen; the REBUILD of 1.5.2 did not, so a disk on which it was run
+  must be scanned again with this release.
+- After a REBUILD of this release the free list names only blocks that no file
+  uses, and it stays that way while the list is used up. Files that already
+  share a block stay damaged (see 1.5.2).
+
+### Fixed
+
+| Before | Now |
+|---|---|
+| After the free list had been rebuilt by a scan (`F UFSD,REBUILD`, or a write that found the list empty), its last entry was the lowest free block of the disk. On a disk formatted by UFSFMT that block can be a chain block from format time, still intact because no file has written to it, and it names the free blocks that followed it at format time. When a write emptied the list, UFSD read that block as a chain and put the blocks it names back on the free list, although files had taken them since, some of them right after the scan. The next writes overwrote those files. A block freed into an empty list could do the same when its first words happened to look like a chain: a count of 1 to 51 followed by numbers below the size of the disk. In a test with 4096-byte blocks, a REBUILD on a freshly formatted disk followed by 200 files of 32 KB gave 2 blocks to two files each; a REBUILD after 20 files gave 9. | A list built by a scan, and a block freed into an empty list, end the way the original Unix free list does: with a 0 as the last entry. UFSD reads the 0 as "no chain block follows" and scans the inodes again instead of reading the block before it as a chain. Only a chain block written at format time is read as a chain. After a scan the list holds up to 50 blocks instead of 51. |
+
+The fix was tested with the test of 1.5.2 extended by a REBUILD on a fresh disk,
+a free list that had run empty, a REBUILD after 20 files followed by removals
+and 40 more files, and a full disk on which a removed file's first block names
+the blocks of another file. Before the fix 2, 2, 9 and 5 blocks were given out
+twice; after it none, and every block reads back as written.
+
 ## 1.5.2 (2026-10-27)
 
 A release of one fix. Nothing is added to the interface.
