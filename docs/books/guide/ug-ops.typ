@@ -231,8 +231,8 @@ list until it is mounted read/write. The root is mounted read/write at the start
 checked like the others. An empty list is left alone: the first write that needs a block
 scans anyway.
 
-The example is the first start of release 1.6.0 on three file systems whose lists an
-earlier release had built. The root is scanned, too, although #cmd("MOUNT LIST") shows
+The example is the first start with the scan (release 1.5.3 and later) on three file systems whose lists an
+earlier release had built. The server was a build of the source tree that was 1.6.0-dev then. The root is scanned, too, although #cmd("MOUNT LIST") shows
 it as #cmd("RO") afterwards:
 
 #screen(raw(read("../ex/ug-ops/mount-scan.txt")))
@@ -254,7 +254,7 @@ mark. In both cases the next mount scans again. Remove the cause and enter
 #idx("UFSD160I")
 #idx("UFSD161W")
 #idx("reclaim", "unlinked inodes")
-*The mount frees files that lost their name.* From release 1.7.0, a client can
+*The mount frees files that lost their name.* From release 2.0.0, a client can
 remove the last name of a file that it has open, and the file stays until the
 last close (@ug-libufs-open). If UFSD stops in the meantime, the inode stays on
 the disk with no name and no link, and nobody has it open at the next start. The
@@ -278,8 +278,8 @@ If the pass cannot finish, the message is
 #cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n"). The file
 system is mounted all the same, the inodes that were not freed stay as they were,
 and the next mount tries again. The Reference lists both messages. A release
-before 1.7.0 does not look for these inodes: it counts such an inode as in use
-in its scans of free blocks and leaves it alone, so a disk that UFSD 1.7.0 has
+before 2.0.0 does not look for these inodes: it counts such an inode as in use
+in its scans of free blocks and leaves it alone, so a disk that UFSD 2.0.0 has
 written mounts there without harm.
 
 #note[UFSD does not check whether the data set is mounted already. It compares
@@ -339,7 +339,7 @@ quiet moment.
 #cmd("REBUILD") does not repair files that were stored wrongly before: files
 that already share a block (releases before 1.5.2 could cause that) stay
 damaged. What it does guarantee, since release
-1.6.0, is the free list. After a scan the list of free blocks of a file system
+1.5.3, is the free list. After a scan the list of free blocks of a file system
 names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain
 block, and scans the inodes again when the list is used up down to the mark.

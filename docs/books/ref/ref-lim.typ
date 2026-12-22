@@ -3,13 +3,13 @@
 = Limits and Disk Format <ref-lim>
 
 #idx("limits")
-This chapter collects the fixed limits of UFSD (ufsd) 1.5.2, describes the
+This chapter collects the fixed limits of UFSD (ufsd) 2.0.0, describes the
 layout of a disk as far as an operator needs it, and lists the return codes
 that UFSD gives to its clients. Where a limit is checked, the message is named.
 
 == Limits <ref-lim-limits>
 
-#tab(caption: [The limits of UFSD 1.5.2])[
+#tab(caption: [The limits of UFSD 2.0.0])[
   #table(columns: (2.3in, 0.9in, 1fr),
     [Item], [Limit], [Notes],
     [File systems mounted], [16], [Including the root. At most 15 further
@@ -44,26 +44,26 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Length of #cmd("DSN()")], [44], [Longer values are cut.],
     [Length of #cmd("PATH()")], [127], [Longer values are cut.],
     [Length of #cmd("OWNER()")], [8], [Longer values are cut.],
-    [Length of a file name], [59, on format 2 255], [On a file system of format 1, a longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file. From release 1.7.0 the code is 64 (NAMETOOLONG), for a name anywhere in a path. A file system of format 2 (release 2.0.0 and later) holds names of up to 255 characters. #cmd("ufs_statfs") says which: the field #cmd("namemax").],
-    [Symbolic links in one path], [8], [From release 1.7.0. The links are counted over the whole path, those in the directory part, the one in the last name and those that a target crosses. The ninth gives the return code 76 (LOOP). A path that grows to 512 characters or more while its links are replaced gives 64 (NAMETOOLONG) (@ref-lib-links).],
-    [Length of the target of a symbolic link], [253], [From release 1.7.0, for a link that #cmd("ufs_symlink") makes: target and path have 254 characters together at most. #cmd("ufs_readlink") answers a target of up to 255 characters.],
+    [Length of a file name], [59, on format 2 255], [On a file system of format 1, a longer name is not found, and a client gets the return code 28 (NOFILE), also when it wants to create the file. From release 2.0.0 the code is 64 (NAMETOOLONG), for a name anywhere in a path. A file system of format 2 (release 2.0.0 and later) holds names of up to 255 characters. #cmd("ufs_statfs") says which: the field #cmd("namemax").],
+    [Symbolic links in one path], [8], [From release 2.0.0. The links are counted over the whole path, those in the directory part, the one in the last name and those that a target crosses. The ninth gives the return code 76 (LOOP). A path that grows to 512 characters or more while its links are replaced gives 64 (NAMETOOLONG) (@ref-lib-links).],
+    [Length of the target of a symbolic link], [253], [From release 2.0.0, for a link that #cmd("ufs_symlink") makes: target and path have 254 characters together at most. #cmd("ufs_readlink") answers a target of up to 255 characters.],
     [Length of a path in a request], [255], [The client library sends a path of up
       to 255 characters whole and refuses a longer one before it sends any
       request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path of 256
       characters or more\; the first four also set #cmd("last_rc"). #cmd("ufs_diropen")
-      returns NULL. From release 1.7.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
+      returns NULL. From release 2.0.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
       and #cmd("ufs_readlink") like #cmd("ufs_remove"). #cmd("ufs_fopen") takes 255
       characters from release 2.0.0 (251 before) and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
       in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
       #cmd("ufs_remove") and sent it with its 256th character in place of the
-      terminating null\; UFSD 1.5.1 and later refuse it. Release 1.7.0 and later:
+      terminating null\; UFSD 1.5.1 and later refuse it. Release 2.0.0 and later:
       the two paths of #cmd("ufs_rename") and #cmd("ufs_link") together may have
       254 characters, the path of #cmd("ufs_utime") 235, and #cmd("ufs_statfs")
       takes 255\; a longer one gets 20 (INVALID) from the library. Keep paths well
       below 250 characters.],
     [Links of a file], [65535], [The link count is 16 bits. #cmd("ufs_link") of
-      a file with 65535 links gets the return code 84 (MLINK). Release 1.7.0 and
+      a file with 65535 links gets the return code 84 (MLINK). Release 2.0.0 and
       later.],
     [Entries in a directory], [limited as a file is], [A directory is held in
       blocks as a file is (@ref-lim-file) and grows by one block when no entry
@@ -72,8 +72,8 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       together, hold 66 560 entries, and the double indirect block adds more. A
       name is searched from the first block on, so the time to find a name grows
       with the size of the directory. When the disk has no free block for the
-      next one, the creation gets the return code 44 (no space). UFSD 1.6 and
-      earlier held the 16 direct blocks only: 1024 entries at 4096, and the
+      next one, the creation gets the return code 44 (no space). UFSD releases before
+      2.0.0 held the 16 direct blocks only: 1024 entries at 4096, and the
       1025th got the return code 44, also when the disk was empty.],
     [Inodes in a file system], [fixed at format], [Set by #cmd("INODES") of
       #cmd("UFSFMT"). A directory takes an inode, too.],
@@ -110,7 +110,7 @@ needed and the table is full.
 
 #idx("file size")
 A file is held in 16 direct blocks, one single indirect block and one double
-indirect block (release 1.7.0 and later). An indirect block is a block of block
+indirect block (release 2.0.0 and later). An indirect block is a block of block
 numbers, four bytes each, so it points to _b_/4 blocks. The single indirect
 block points to _b_/4 data blocks. The double indirect block points to _b_/4
 single indirect blocks, and each of these points to _b_/4 data blocks. The
@@ -120,7 +120,7 @@ is a 32-bit number in the inode, so a file also ends at 4 294 967 295 bytes
 
 #tab(caption: [The largest file for each block size])[
   #table(columns: (1in, 1.6fr, 1fr),
-    [Block size], [Largest file], [UFSD 1.6 and earlier],
+    [Block size], [Largest file], [UFSD before 2.0.0],
     [512], [8 462 336 bytes (8.07 MB)], [73 728 bytes (72 KB)],
     [1024], [67 387 392 bytes (64.3 MB)], [278 528 bytes (272 KB)],
     [2048], [537 952 256 bytes (513 MB)], [1 081 344 bytes (1.03 MB)],
@@ -139,7 +139,7 @@ short of the limit. A disk of 4096-byte blocks is smaller than 4 GB, because
 
 A block that cannot be read is an error, not the end of the file: when UFSD
 cannot read an indirect block of a file, #cmd("ufs_fread") and #cmd("ufs_fwrite") end
-with the return code 52 (IO). UFSD 1.6 and earlier ended such a read short,
+with the return code 52 (IO). UFSD releases before 2.0.0 ended such a read short,
 without an error.
 
 UFSD gives the blocks of the double indirect block back when a file is removed
@@ -149,7 +149,7 @@ and when an existing file is opened for writing, which empties it, and
 single indirect block that it lists, and every block listed in those as used.
 
 #note[*An earlier release and a file past the single indirect block.* The disk
-format does not change (@ref-lim-format), but UFSD 1.6 and earlier do not follow
+format does not change (@ref-lim-format), but UFSD releases before 2.0.0 do not follow
 the double indirect block. They read a file only up to the end of the range of
 the single indirect block (4.06 MB at the block size 4096), as if it had a hole
 there (@ref-lim-hole), and a directory only through its 16 direct blocks. Their
@@ -163,27 +163,27 @@ first.]
 
 #idx("hole")
 #idx("sparse file")
-From release 1.7.0 a file can have holes. A hole is a range inside the size of the
+From release 2.0.0 a file can have holes. A hole is a range inside the size of the
 file for which the file holds no block: the entry for it, in the inode or in an
 indirect block, is 0 (@ref-lim-format). A hole reads as zeros and takes no
 block, so a file can be larger than the blocks it holds. #cmd("ufs_ftruncate")
 (@ref-lib-ftruncate) makes a hole when it sets a longer size, and so does a write
 at a position past the end of a file whose size was cut. A write into a hole takes
 a block for the part it touches, and #cmd("ufs_fread") reads zeros through a hole
-up to the size of the file. UFSD 1.6 and earlier ended the read at the first entry
+up to the size of the file. UFSD releases before 2.0.0 ended the read at the first entry
 of 0.
 
 The blocks that a shorter size gives back are free at once. The field
 #cmd("bfree") of #cmd("ufs_statfs") (@ref-lib-statfs), which is the second number
-after #cmd("FREEBLK=") in #cmd("UFSD018I"), shows them. In a test of UFSD 1.7.0, a
+after #cmd("FREEBLK=") in #cmd("UFSD018I"), shows them. In a test with a build of the source tree that was 1.7.0-dev then, a
 file of 100 MB was written on a file system of 4096-byte blocks. The file system
 had 26189 blocks free before and 563 after the write, so the file held 25626
 blocks, the data blocks and the indirect blocks. After the file was cut to 0 bytes
 and removed, the file system had 26189 blocks free again. A longer size takes no
 block.
 
-The disk format does not change (@ref-lim-format). A disk that UFSD 1.7.0 has
-written, with holes in files, can be mounted by UFSD 1.6 and earlier. There a hole
+The disk format does not change (@ref-lim-format). A disk that UFSD 2.0.0 has
+written, with holes in files, can be mounted by an earlier release. There a hole
 inside a file ends the read: it stops at the first entry of 0, as at the end of
 the file, and the rest of the file is not seen.
 
@@ -207,7 +207,7 @@ the free space from the second number.
 The first entry of the cache of free blocks can be a 0, the end mark of the
 list. It says that no chain block follows: when the entries above it are used
 up, UFSD scans the inodes for free blocks instead of reading a block as a chain.
-A scan of release 1.6.0 (#cmd("F UFSD,REBUILD"), or a write that finds the list
+A scan of release 1.5.3 and later (#cmd("F UFSD,REBUILD"), or a write that finds the list
 empty) writes the mark and then up to 50 blocks, and a block freed into an
 empty cache is put above a mark as well. So the number of entries counts the
 mark, and 51 entries are 50 blocks. #cmd("UFSFMT") does not write the mark. The
@@ -279,12 +279,12 @@ see @ref-fmt-geometry.
     [000], [4], [The first data block.],
     [004], [4], [The number of blocks of the disk.],
     [008], [1], [The lock byte of the free blocks. #cmd("UFSFMT") writes 0;
-      UFSD 1.5.2 neither sets nor reads it.],
+      UFSD 2.0.0 neither sets nor reads it.],
     [009], [1], [The lock byte of the free inodes. The same.],
     [00A], [1], [The flag: modified.],
     [00B], [1], [The flag: read only.],
     [00C], [4], [The time of the last update. #cmd("UFSFMT") writes 0;
-      UFSD 1.5.2 neither sets nor reads it.],
+      UFSD 2.0.0 neither sets nor reads it.],
     [010], [4], [The total number of free blocks.],
     [014], [4], [The total number of free inodes.],
     [018], [4], [The time of the creation. The same as 00C.],
@@ -299,7 +299,7 @@ see @ref-fmt-geometry.
     [1F8], [4], [The block where the inode list begins.],
     [1FC], [4], [The block where the last scan for free blocks stopped. UFSD
       sets it during the scan and writes it with the rest of the superblock,
-      so the value reaches the disk; UFSD 1.5.2 never reads it, and
+      so the value reaches the disk; UFSD 2.0.0 never reads it, and
       #cmd("UFSFMT") writes 0.],
   )
 ]
@@ -313,9 +313,9 @@ in the boot block.
   #table(columns: (0.8in, 0.8in, 1fr),
     [Offset], [Length], [Content],
     [000], [2], [The mode: the type (directory, regular file or, from release
-      1.7.0, symbolic link) and the permission bits.],
+      2.0.0, symbolic link) and the permission bits.],
     [002], [2], [The number of links: of a file, the number of its names\; of a
-      directory, 2 plus its subdirectories (release 1.7.0 and later). A file
+      directory, 2 plus its subdirectories (release 2.0.0 and later). A file
       that has lost its last name while it was open has the count 0 and keeps its
       mode, until the last close or the next mount (@ref-stc-unlinked).],
     [004], [4], [The size of the file in bytes.],
@@ -339,7 +339,7 @@ the mount (read only or read/write) and by the #cmd("OWNER()") of the mount
 
 #idx("symbolic link", "disk format")
 The type is the upper four bits of the mode: hex 4000 for a directory, hex 8000
-for a regular file and, from release 1.7.0, hex A000 for a symbolic link. The
+for a regular file and, from release 2.0.0, hex A000 for a symbolic link. The
 inode of a symbolic link has the mode hex A1FF (type A000 and the permissions
 0777), one link, and in the size the length of the target in bytes. The first
 block number holds the target: one block, whose first bytes are the target
@@ -482,30 +482,30 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [24], [0018], [NOTIMPL], [The function is not implemented.],
     [28], [001C], [NOFILE], [The file or the path does not exist.],
     [32], [0020], [EXIST], [The file or the directory exists already.],
-    [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 1.7.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
+    [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 2.0.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
     [44], [002C], [NOSPACE], [No free block, or the file reached its largest size
       (@ref-lim-file). A write that would pass 4 GB − 1 is refused as a
-      whole. From release 1.7.0, #cmd("ufs_ftruncate") gets it for a size that
+      whole. From release 2.0.0, #cmd("ufs_ftruncate") gets it for a size that
       needs more blocks than the largest file has.],
     [48], [0030], [NOINODES], [No free inode.],
     [52], [0034], [IO], [An input/output error. An indirect block of a file that
       cannot be read gives it as well (@ref-lim-file).],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
-    [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 59 characters on format 1. From release 1.7.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Up to release 1.6.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
+    [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 59 characters on format 1. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
     [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write: it is always read only.],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
       of the mount (@ref-cfg-access).],
-    [76], [004C], [LOOP], [From release 1.7.0: a path crosses more than 8 symbolic
+    [76], [004C], [LOOP], [From release 2.0.0: a path crosses more than 8 symbolic
       links (@ref-lib-links).],
-    [80], [0050], [XDEV], [Release 1.7.0 and later. The two names of a
+    [80], [0050], [XDEV], [Release 2.0.0 and later. The two names of a
       #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems.],
-    [84], [0054], [PERM], [Release 1.7.0 and later. The operation is not
+    [84], [0054], [PERM], [Release 2.0.0 and later. The operation is not
       permitted: #cmd("ufs_link") of a directory.],
-    [88], [0058], [MLINK], [Release 1.7.0 and later. The file has 65535 links,
+    [88], [0058], [MLINK], [Release 2.0.0 and later. The file has 65535 links,
       the most that its link count holds, and #cmd("ufs_link") can add no more.],
-    [92], [005C], [BUSY], [Release 1.7.0 and later. A directory with a file
+    [92], [005C], [BUSY], [Release 2.0.0 and later. A directory with a file
       system mounted on it cannot be renamed or replaced by #cmd("ufs_rename").],
   )
 ]
@@ -513,8 +513,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
 The counter #cmd("ERRORS") of #cmd("STATS") counts only the codes that point
 to a fault of the system: CORRUPT, BADFUNC, BADSESS, INVALID, NOSPACE, NOINODES
 and IO. The others are normal answers, the new codes XDEV, PERM, MLINK and BUSY
-of release 1.7.0 among them.
+of release 2.0.0 among them.
 
-A server of a release before 1.7.0 answers the four requests of release 1.7.0
+A server of a release before 2.0.0 answers the four requests of release 2.0.0
 (#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"))
 with NOTIMPL, and it has none of the four new codes.

@@ -20,18 +20,19 @@ The programs in this chapter are real. They were built on a host with CC/370
 release 1.5.0, and they ran as batch jobs on TK5 in a test system. The server
 there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0
 READY"). So the book covers the functions that were measured, not the server of
-release 1.5.2, and the library of release 1.5.2 (which is the library of
+release 1.5.2 (or of 2.0.0, except in the sections named below), and the library of release 1.5.2 (which is the library of
 release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
 two were checked against the source and not run. The
 output shown is what the programs printed. Nothing else was tried: where the
 text says that something was not run, it was not run. The section on symbolic
 links (@ug-libufs-symlink) is the exception to the version above: its program
-was built and run with the library and the server of release 1.7.0. The section on disks of format 2
+was built and run with the library and the server of the source tree that was
+1.7.0-dev then (release 2.0.0 takes it over). The section on disks of format 2
 (@ug-libufs-f2) is another: its program was built and run with the library and the server
 of the code of release 2.0.0.
-The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of release
-1.7.0 and was not run in a program of this chapter.
+The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
+1.7.0-dev then and was not run in a program of this chapter.
 
 == What You Need <ug-libufs-need>
 
@@ -49,19 +50,19 @@ The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of rele
 == Getting the Library <ug-libufs-get>
 
 #idx("libufs", "package")
-#idx("ufsd-1.5.2-lib.tar.gz")
+#idx("ufsd-2.0.0-lib.tar.gz")
 The library is not part of the installation package. It is the file
-#cmd("ufsd-1.5.2-lib.tar.gz") of the release (@ug-intro-package). Its
+#cmd("ufsd-2.0.0-lib.tar.gz") of the release (@ug-intro-package). Its
 checksum is in the #cmd("SHA256SUMS") of the release. It holds three files:
 
-#tab(caption: [The contents of ufsd-1.5.2-lib.tar.gz])[
+#tab(caption: [The contents of ufsd-2.0.0-lib.tar.gz])[
   #table(columns: (2.2in, 1fr),
     [File], [What it is],
-    [#cmd("ufsd-1.5.2/include/libufs.h")], [The declarations of all functions and
+    [#cmd("ufsd-2.0.0/include/libufs.h")], [The declarations of all functions and
       the structures that your program receives.],
-    [#cmd("ufsd-1.5.2/include/ufsdrc.h")], [The return codes, as
+    [#cmd("ufsd-2.0.0/include/ufsdrc.h")], [The return codes, as
       #cmd("UFSD_RC_*"). #cmd("libufs.h") includes it.],
-    [#cmd("ufsd-1.5.2/lib/libufs.a")], [The library, an archive for the
+    [#cmd("ufsd-2.0.0/lib/libufs.a")], [The library, an archive for the
       linkage editor of CC/370.],
   )
 ]
@@ -199,17 +200,17 @@ path out of the program.
 A symbolic link is a name that holds the text of another path, its _target_.
 A path that crosses the link goes on at the target. Use a link to give a file
 or a directory a second name, or a stable name to something that you move.
-UFSD stores symbolic links from release 1.7.0. The calls are
+UFSD stores symbolic links from release 2.0.0. The calls are
 #cmd("ufs_symlink") (make a link), #cmd("ufs_readlink") (read its target) and
 #cmd("ufs_lstat") (describe the link itself). A server of an earlier release
 does not know these requests and answers 24 (NOTIMPL) (checked in the source of
 the releases 1.5.0 and later). A program that uses them needs the library of
-release 1.7.0 or later and a server of release 1.7.0 or later.
+release 2.0.0 or later and a server of release 2.0.0 or later.
 
 The program below makes four links in a directory, lists the directory, reads
 a target, follows the links, and removes them again. It is built and deployed
 as the first program was (@ug-libufs-build). The library and the server were
-built from the source that release 1.7.0 takes over, with CC/370 (cc370) 1.6.3
+built from the source tree that was 1.7.0-dev then and that release 2.0.0 takes over, with CC/370 (cc370) 1.6.3
 and LIBC/370 (libc370) 2.29.2. The banner of that server still read
 #cmd("UFSD001I UFSD 1.6.0-DEV READY"). The program ran as a batch job in a
 test system, with the same JCL as the first program.
@@ -336,7 +337,7 @@ target of up to 253. #cmd("ufs_symlink") refuses a longer pair with 20
 #idx("ufs_link")
 #idx("ufs_utime")
 #idx("ufs_statfs")
-Release 1.7.0 adds four calls that work on names and times of files that
+Release 2.0.0 adds four calls that work on names and times of files that
 exist: #cmd("ufs_rename") gives a file or a directory another name,
 #cmd("ufs_link") gives a file a second name, #cmd("ufs_utime") sets the times
 of a file or directory, and #cmd("ufs_statfs") reports the size and the free
@@ -344,14 +345,14 @@ space of the file system that holds a path. The program below uses all four,
 shows what a directory reports as its number of links, and removes a file while
 it is open.
 
-The calls need libufs 1.7.0 or later, and a UFSD of the same release. A program
+The calls need libufs 2.0.0 or later, and a UFSD of the same release. A program
 that is linked with this library and runs against an older UFSD gets the return
 code 24 (NOTIMPL) from each of the four calls. To build the program, name the
 release in the project file of @ug-libufs-get, and add the module:
 
 #screen(```
 [dependencies]
-"mvslovers/ufsd" = "^1.7"
+"mvslovers/ufsd" = "^2.0"
 
 [module.UFSNAMES]
 sources = ["src/ufsnames.c"]
@@ -366,8 +367,8 @@ with the name of the new module:
 
 #screen(raw(read("../ex/ug-libufs/names-job.txt")))
 
-The library and the server were built from the same source, the one that
-release 1.7.0 takes over, and the banner of that server still read
+The library and the server were built from the same source, the tree that was
+1.7.0-dev then and that release 2.0.0 takes over, and the banner of that server still read
 #cmd("UFSD 1.6.0-DEV"). The output of the step, in #cmd("SYSPRINT"), is:
 
 #screen(raw(read("../ex/ug-libufs/names.txt")))
@@ -417,7 +418,7 @@ The lines in order:
 
 #idx("open file", "removed")
 #idx("ufs_remove", "open file")
-From release 1.7.0, a file that is open keeps its data after its last name has
+From release 2.0.0, a file that is open keeps its data after its last name has
 gone. This holds for #cmd("ufs_remove") and for a #cmd("ufs_rename") that
 replaces the file with another. The name is free at once, but UFSD keeps the
 inode, with no link, and its blocks for as long as any session has a file open
@@ -475,7 +476,7 @@ new for the program:
 - *A name has up to 255 characters.* The field #cmd("name") of #cmd("UFSDLIST")
   has 256 bytes, #cmd("UFS_FNAME_MAX") + 1 with #cmd("UFS_FNAME_MAX") of 255, where
   it had 60. A #cmd("UFSDLIST") on the stack of your program is 200 bytes larger
-  than in release 1.7.0, and a program that holds one in a table of its own
+  than before release 2.0.0, and a program that holds one in a table of its own
   grows with it. #cmd("ufs_diropen") needs no change from you for the long
   names: it asks the server for the whole name of each entry that is longer than
   59 characters, with one more request for each (the request #cmd("DIRNAME"),
@@ -566,11 +567,11 @@ each in its own way:
     [#cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
       #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_lstat"),
       #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser"), and from
-      release 1.7.0 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
+      release 2.0.0 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
       #cmd("ufs_statfs")],
       [A return value other than 0. It is the return code of UFSD (28, 32, 68, \...),
       or -1 if the request did not reach UFSD at all. The calls for symbolic
-      links (from release 1.7.0) can give 76 (LOOP) as well.],
+      links (from release 2.0.0) can give 76 (LOOP) as well.],
     [#cmd("ufs_fopen")], [NULL. The return code is in #cmd("ufs_last_rc").],
     [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_fputs"),
       #cmd("ufs_fgets")], [Fewer items than asked for, or NULL, or the end-of-file
@@ -766,7 +767,7 @@ ones that were measured in the output of @ug-libufs-errors (the program
       still returns the length or the byte as for success. Look at
       #cmd("ufs_ferror") after #cmd("ufs_fsync").],
     [#cmd("ufs_sync")], [Does nothing.],
-    [#cmd("ufs_ftruncate")], [From release 1.7.0. It takes a handle that is open
+    [#cmd("ufs_ftruncate")], [From release 2.0.0. It takes a handle that is open
       for writing, not a path. There is no open for writing that keeps the data
       (every mode but #cmd("r") empties the file), so cut or lengthen a file
       through the handle that wrote it. A longer size makes a hole that reads as
@@ -794,7 +795,7 @@ ones that were measured in the output of @ug-libufs-errors (the program
       path before it sends a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path
       of 256 characters or more\; the first four also set #cmd("ufs_last_rc"),
-      #cmd("ufs_stat") does not. From release 1.7.0 the same holds for
+      #cmd("ufs_stat") does not. From release 2.0.0 the same holds for
       #cmd("ufs_lstat") (like #cmd("ufs_stat")), #cmd("ufs_readlink") (like the
       first four) and #cmd("ufs_symlink"), which refuses a target and a path of
       255 characters or more together (@ug-libufs-symlink). #cmd("ufs_diropen") returns NULL, and
@@ -820,7 +821,7 @@ ones a program meets, with what was measured on the test system:
     [Limit], [What happens],
     [Length of a name: 59, on format 2 255], [On a file system of format 1, a name
       of 59 characters works. One of 60 is not found, and #cmd("ufs_fopen") returns NULL with the code 28 (NOFILE), also
-      when it should create the file. From release 1.7.0 the code is 64
+      when it should create the file. From release 2.0.0 the code is 64
       (NAMETOOLONG), for a name anywhere in a path and for every call that
       takes a path. A file system of format 2 (release 2.0.0 and later) holds names
       of 255 characters (@ug-libufs-f2).],
@@ -841,7 +842,7 @@ ones a program meets, with what was measured on the test system:
       #cmd(".") and #cmd("..") are included. #cmd("ufs_fopen") that creates a
       file and #cmd("ufs_mkdir") get 44 (NOSPACE) when the disk has no free block
       for the directory (the chapter "Limits and Disk Format" of the _UFSD
-      Reference_). UFSD 1.6 and earlier held 16 blocks at most, 1024 entries
+      Reference_). UFSD releases before 2.0.0 held 16 blocks at most, 1024 entries
       at the block size of 4096, and gave 44 for the 1025th, also when the disk
       was empty.],
     [Memory of the program], [A handle of an open file takes about 8 KB of the
@@ -854,7 +855,7 @@ ones a program meets, with what was measured on the test system:
     [Size of a file: 4 GB − 1 bytes], [A disk with 4096-byte blocks is smaller
       than that\; with 512-byte blocks the limit is 8 462 336 bytes.
       #cmd("ufs_fwrite") stops at the limit, and #cmd("ufs_ferror") gives 44
-      (NOSPACE), also when the disk is not full. UFSD 1.6 and earlier stopped at
+      (NOSPACE), also when the disk is not full. UFSD releases before 2.0.0 stopped at
       4 259 840 bytes on a disk with 4096-byte blocks.],
     [Inodes], [A file system holds the number of files and directories that it was
       formatted for. The next #cmd("ufs_fopen") or #cmd("ufs_mkdir") gets 48

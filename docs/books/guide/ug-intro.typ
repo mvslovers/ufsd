@@ -86,7 +86,7 @@ FTP server with a few users. It does not suit a heavy parallel load.
   a file is a 32-bit number, which ends a file at 4 294 967 295 bytes, and a
   disk of 4096-byte blocks is smaller than that. At the block size 512 the
   largest file is 8.07 MB (the chapter "Limits and Disk Format" of the _UFSD
-  Reference_ has the table). UFSD 1.6 and earlier did not follow the double
+  Reference_ has the table). UFSD releases before 2.0.0 did not follow the double
   indirect block, so a file ended at 4.06 MB at the block size 4096.
   A file system of format 2 has the same limit: UFSD cannot read a file of
   4 GB or more (@ug-disks-f2-ds).
@@ -94,7 +94,7 @@ FTP server with a few users. It does not suit a heavy parallel load.
   formatted (@ug-disks-space). A directory takes an inode, too.
 - *The sizes of the tables are fixed* when UFSD is built:
 
-#tab(caption: [Fixed sizes of UFSD 1.5.2])[
+#tab(caption: [Fixed sizes of UFSD 2.0.0])[
   #table(columns: (1fr, auto),
     [What], [Number],
     [Mounted file systems, the root included], [16],
@@ -120,15 +120,15 @@ mount fails with #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)").
 UFSD comes as a release on GitHub, in the repository mvslovers/ufsd. A
 release has four files. Only the first is needed for an installation.
 
-#tab(caption: [The files of the release 1.5.2])[
+#tab(caption: [The files of the release 2.0.0])[
   #table(columns: (2.4in, 1fr),
     [File], [Contents],
-    [#cmd("ufsd-1.5.2-dist.zip") or #cmd("ufsd-1.5.2-dist.tar.gz")], [The
+    [#cmd("ufsd-2.0.0-dist.zip") or #cmd("ufsd-2.0.0-dist.tar.gz")], [The
       installation package: the two XMIT files, the two JCL jobs and a
       README with the same text as @ug-install.],
-    [#cmd("ufsd-1.5.2-load.xmit")], [The load modules alone, as an XMIT
+    [#cmd("ufsd-2.0.0-load.xmit")], [The load modules alone, as an XMIT
       file. It is also in the installation package.],
-    [#cmd("ufsd-1.5.2-lib.tar.gz")], [The headers and #cmd("libufs.a") for
+    [#cmd("ufsd-2.0.0-lib.tar.gz")], [The headers and #cmd("libufs.a") for
       programs that use UFSD. It is not needed to install or run UFSD.],
   )
 ]
@@ -159,6 +159,8 @@ UFSD running on TK5 in a test system, and only the time stamp and the job
 name that the console puts before each message are left out. The screens of
 the installation, the start, the recovery, the formatting and the removal come
 from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
-libufs says which versions it used. The examples use
+libufs says which versions it used. Where a screen comes from a build of the
+source tree that became release 2.0.0 (its banner reads 1.6.0-DEV, its FMID
+#cmd("TUFS160")), the text says so. The examples use
 the user ID HERC01 and the data sets of that test system. Replace them with your
 own names.

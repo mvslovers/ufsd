@@ -36,7 +36,7 @@ its own.
     which a host tool writes and UFSD reads and does not write, from release
     2.0.0 (@ug-disks-f2).],
   [FMID], [The function modification identifier. The identifier of the
-    release in the SMP inventory, #cmd("TUFS152") for UFSD 1.5.2
+    release in the SMP inventory, #cmd("TUFS200") for UFSD 2.0.0
     (@ug-remove).],
   [inode], [The record of a file or directory in a _file system_. The number
     is fixed when the disk is formatted (@ug-disks-space).],
@@ -69,7 +69,7 @@ its own.
     unmount (@ug-ops-stop).],
   [symbolic link], [A name that holds the text of another path, its target. A
     path that crosses it goes on at the target. UFSD stores symbolic links from
-    release 1.7.0 (@ug-libufs-symlink).],
+    release 2.0.0 (@ug-libufs-symlink).],
   [UCLIN], [The SMP statements that edit the inventory directly. They remove
     the _FMID_ of UFSD (@ug-remove-uclin).],
   [UFSD], [The started task and subsystem that serves the file systems.],

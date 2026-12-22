@@ -210,7 +210,7 @@ has caught somebody.
     characters, and UFSD goes on.],
   [The block size], [The statement #cmd("ROOT") accepts #cmd("BLKSIZE(n)"),
     with a suffix #cmd("K") or #cmd("M"). UFSD ignores the value in release
-    1.5.2. The block size of a file system is the one with which it was
+    2.0.0. The block size of a file system is the one with which it was
     formatted.],
   [The block buffers], [Release 2.0.0 and later. The statement #cmd("ROOT")
     accepts #cmd("BLKBUF(n)"), the number of block buffers for the file
