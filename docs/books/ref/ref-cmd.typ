@@ -259,9 +259,8 @@ no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 down to the mark, so the list keeps naming only free blocks while it is used
 up. The scan puts the mark first and then up to 50 blocks, so the list holds
 at most 51 entries and #cmd("FREEBLK=") in #cmd("UFSD074I") counts the mark. A
-list that a scan of an earlier release built has no end mark: after the upgrade
-to 1.6.0, run REBUILD once on every read/write file system, before anything
-writes to it. For each file system it answers:
+list that a scan of an earlier release built has no end mark. For each file
+system it answers:
 
 #screen(```
 UFSD073I REBUILD: SCANNING ddname ...
