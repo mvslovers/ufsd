@@ -897,7 +897,7 @@ space of the private region; the script prints this as "Profile"):
 | One write in flight | 49,152 | 65,536 |
 | Block buffer, shared (format 2 only) | 0 | 36,864 |
 | Group cache, shared (format 2 only) | 0 | 40,960 |
-| **Sum** | **279,280** | **486,704** |
+| **Sum** | **305,384** | **486,704** |
 
 CSA, client storage and system storage come on top. The mounts were the large
 step (79,200 at the limits with one cached group each, 103,776 with two);
