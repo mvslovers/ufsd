@@ -85,28 +85,31 @@ put_boot1(void)
 }
 
 static int
-detect(unsigned *type)
+detect(UFSD_FMT_FOUND *f)
 {
     UFSD_DISK d;
 
     memset(&d, 0, sizeof d);
     d.blksize = (unsigned short)g_blksize;
-    return ufsd_fs_detect(&d, type);
+    return ufsd_fs_detect(&d, f);
 }
 
 static void
 check_format_1(void)
 {
-    unsigned type = 99;
+    UFSD_FMT_FOUND f;
 
     setup(4096U);
     put_boot1();
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_1, "a format 1 boot block is format 1");
-    CHECK_EQ(type, 2U, "its type is reported");
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_1, "a format 1 boot block is format 1");
+    CHECK_EQ(f.boot_type, 2U, "its type is reported");
+    CHECK_EQ(f.boot_check, 0xFFFDU, "and its check word");
+    CHECK_EQ(f.boot_read, 1U, "the boot block was read");
+    CHECK_EQ(f.magic_read, 0U, "the word at 9564 was not looked at");
     CHECK_EQ(g_reads, 1U, "one read");
 
     put_magic(9564U);
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_1,
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_1,
              "format 1 wins over a magic behind it");
     CHECK_EQ(g_reads, 2U, "and needs no second read");
 }
@@ -117,14 +120,16 @@ check_ufs1_at_every_block_size(void)
     static const unsigned sizes[] = { 512U, 1024U, 2048U, 4096U, 8192U,
                                       16384U, 32768U };
     unsigned i;
-    unsigned type;
+    UFSD_FMT_FOUND f;
 
     for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-        type = 99;
+        memset(&f, 0x55, sizeof f);
         setup(sizes[i]);
         put_magic(9564U);
-        CHECK_EQ(detect(&type), (int)UFSD_FMT_2, "magic at 9564 is UFS1");
-        CHECK_EQ(type, 0U, "the boot area is zero");
+        CHECK_EQ(detect(&f), (int)UFSD_FMT_2, "magic at 9564 is UFS1");
+        CHECK_EQ(f.boot_type, 0U, "the boot area is zero");
+        CHECK_EQ(f.magic_read, 1U, "the word at 9564 was read");
+        CHECK_EQ(f.magic_word, 0x00011954U, "and is the magic");
         CHECK_EQ(g_warn, 0U, "without a warning");
     }
 }
@@ -132,42 +137,54 @@ check_ufs1_at_every_block_size(void)
 static void
 check_not_ufs1(void)
 {
-    unsigned type = 99;
+    UFSD_FMT_FOUND f;
 
     setup(4096U);
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE, "a zero image is neither");
-    CHECK_EQ(type, 0U, "type 0");
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE, "a zero image is neither");
+    CHECK_EQ(f.boot_type, 0U, "type 0");
+    CHECK_EQ(f.boot_check, 0U, "check 0");
+    CHECK_EQ(f.magic_read, 1U, "the word at 9564 was read");
+    CHECK_EQ(f.magic_word, 0U, "and is zero");
 
     setup(4096U);
     put_magic(17756U);
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE,
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE,
              "the magic of the backup superblock alone is not UFS1");
 
     setup(4096U);
     put_magic(9568U);
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE, "nor is a magic 4 bytes late");
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE, "nor is a magic 4 bytes late");
+    CHECK_EQ(f.magic_word, 0U, "the word at 9564 is what is there");
+
+    setup(4096U);
+    g_img[9564] = 0xC1; g_img[9565] = 0xC2; g_img[9566] = 0xC3; g_img[9567] = 0xC4;
+    g_img[0] = 0x12; g_img[1] = 0x34; g_img[2] = 0x56; g_img[3] = 0x78;
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE, "text there is neither");
+    CHECK_EQ(f.boot_type, 0x1234U, "the type is reported");
+    CHECK_EQ(f.boot_check, 0x5678U, "and the check word");
+    CHECK_EQ(f.magic_word, 0xC1C2C3C4U, "and the word at 9564");
 
     setup(4096U);
     put_magic(9563U);
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE, "nor one byte early");
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE, "nor one byte early");
 
     setup(4096U);
     g_img[0] = 0x00; g_img[1] = 0x07; g_img[2] = 0x12; g_img[3] = 0x34;
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE, "another first word is neither");
-    CHECK_EQ(type, 7U, "and is reported");
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE, "another first word is neither");
+    CHECK_EQ(f.boot_type, 7U, "and is reported");
 
     setup(4096U);
     g_img[0] = 0x00; g_img[1] = 0x02; g_img[2] = 0xFF; g_img[3] = 0xFE;
-    CHECK_EQ(detect(&type), (int)UFSD_FMT_NONE,
+    CHECK_EQ(detect(&f), (int)UFSD_FMT_NONE,
              "type 2 without its complement is neither");
-    CHECK_EQ(type, 2U, "and is reported");
+    CHECK_EQ(f.boot_type, 2U, "and is reported");
 }
 
 static void
 check_short_data_set(void)
 {
     UFSD_DISK d;
-    unsigned  type = 99;
+    UFSD_FMT_FOUND f;
 
     /* A data set of two 4096-byte records has no record 2: the read fails,
     ** and the probe says nothing about it (the refusal says it). */
@@ -176,8 +193,10 @@ check_short_data_set(void)
     g_limit = 2U * 4096U;
     memset(&d, 0, sizeof d);
     d.blksize = 4096U;
-    CHECK_EQ(ufsd_fs_detect(&d, &type), (int)UFSD_FMT_NONE,
+    CHECK_EQ(ufsd_fs_detect(&d, &f), (int)UFSD_FMT_NONE,
              "a data set too short for the magic is neither");
+    CHECK_EQ(f.boot_read, 1U, "the boot block was read");
+    CHECK_EQ(f.magic_read, 0U, "the word at 9564 was not");
     CHECK_EQ(g_warn, 0U, "without a warning");
     CHECK_EQ(d.io_error, 0U, "io_error is as it was");
 
@@ -186,9 +205,11 @@ check_short_data_set(void)
     g_limit = 0;
     memset(&d, 0, sizeof d);
     d.blksize = 4096U;
-    CHECK_EQ(ufsd_fs_detect(&d, &type), (int)UFSD_FMT_NONE,
+    CHECK_EQ(ufsd_fs_detect(&d, &f), (int)UFSD_FMT_NONE,
              "an unreadable boot block is neither");
-    CHECK_EQ(type, 0U, "type 0, as before");
+    CHECK_EQ(f.boot_type, 0U, "type 0, as before");
+    CHECK_EQ(f.boot_read, 0U, "nothing was read");
+    CHECK_EQ(f.magic_read, 0U, "the word at 9564 neither");
     CHECK_EQ(g_warn, 0U, "without a warning");
     CHECK_EQ(d.io_error, 0U, "io_error is as it was");
 
@@ -197,7 +218,7 @@ check_short_data_set(void)
     memset(&d, 0, sizeof d);
     d.blksize  = 4096U;
     d.io_error = 1;
-    CHECK_EQ(ufsd_fs_detect(&d, &type), (int)UFSD_FMT_NONE, "a zero image");
+    CHECK_EQ(ufsd_fs_detect(&d, &f), (int)UFSD_FMT_NONE, "a zero image");
     CHECK_EQ(d.io_error, 1U, "io_error stays set");
 }
 

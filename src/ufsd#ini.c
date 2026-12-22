@@ -137,7 +137,7 @@ open_disk(const char *ddname)
     UFSD_DISK    *disk;
     DCB          *dcb;
     JFCB          jfcb;
-    unsigned      boot_type;
+    UFSD_FMT_FOUND found;
     int           fmt;
     int           i;
 
@@ -203,7 +203,7 @@ open_disk(const char *ddname)
     ** the mount: returning the handle anyway would mount an unverified
     ** dataset and then write UFS metadata into it.  A data set that is
     ** neither is refused. */
-    fmt = ufsd_fs_detect(disk, &boot_type);
+    fmt = ufsd_fs_detect(disk, &found);
     if (fmt < 0) {
         wtof("UFSD049E %s: NO STORAGE FOR BOOT BLOCK (%u BYTES)",
              disk->ddname, (unsigned)disk->blksize);
@@ -211,8 +211,20 @@ open_disk(const char *ddname)
         return NULL;
     }
     if (fmt != (int)UFSD_FMT_1 && fmt != (int)UFSD_FMT_2) {
-        wtof("UFSD044E %s: NOT A VALID UFS DISK (TYPE=%04X)",
-             disk->ddname, boot_type);
+        /* Name what was there: neither the boot block of format 1 nor the
+        ** magic of a UFS1 superblock. */
+        if (!found.boot_read)
+            wtof("UFSD044E %s: NOT A VALID UFS DISK (BOOT BLOCK UNREADABLE)",
+                 disk->ddname);
+        else if (found.magic_read)
+            wtof("UFSD044E %s: NOT A VALID UFS DISK (TYPE=%04X CHECK=%04X, "
+                 "NO UFS1 MAGIC: BYTES 9564-9567=%08X)",
+                 disk->ddname, found.boot_type, found.boot_check,
+                 found.magic_word);
+        else
+            wtof("UFSD044E %s: NOT A VALID UFS DISK (TYPE=%04X CHECK=%04X, "
+                 "BYTES 9564-9567 UNREADABLE)",
+                 disk->ddname, found.boot_type, found.boot_check);
         close_disk(disk);
         return NULL;
     }
