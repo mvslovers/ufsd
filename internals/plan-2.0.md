@@ -10,7 +10,7 @@ without bringing a filesystem of its own:
 - POSIX-style requests: rename, links, symbolic links, chmod, chown, utime,
   truncate, statfs;
 - files and directories of practical size;
-- names of up to 255 characters;
+- names of up to 255 characters, in a proven disk format (4.4BSD UFS1);
 - Unix permissions that are actually enforced, against an identity the caller
   cannot forge;
 - callers that need no APF authorization.
@@ -21,8 +21,8 @@ Steps B and C make UFSD 2.0.0. Step D waits for a Unix layer that wants it.
 | Step | Content | Disk format | Release |
 |---|---|---|---|
 | A | New requests, double indirect blocks, larger directories | unchanged | 1.7.0 |
-| B | Disk format 2: long names, numeric uid/gid, 64-bit sizes; UFSFMT writes format 2 by default | new | 2.0.0 |
-| C | SVC transport replaces the SSI; identity from the caller's ACEE; permission enforcement | unchanged by C | 2.0.0 |
+| B | Disk format 2 is 4.4BSD UFS1, after a spike; UFSFMT writes format 2 by default | new | 2.0.0 |
+| C | SVC transport replaces the SSI; identity from the caller's ACEE; permissions; file locks; 64 mounts | unchanged by C | 2.0.0 |
 | D | mount, unmount and the mount list as requests | unchanged | after 2.0.0, on demand |
 
 The disk format today is described in [`ufsdisk-spec.md`](ufsdisk-spec.md)
@@ -108,106 +108,117 @@ linear; directories that large are rare enough not to need an index.
 
 ---
 
-## Step B — disk format 2 (2.0.0)
+## Step B — disk format 2: 4.4BSD UFS1 (2.0.0)
 
-Format 2 changes three structures: the boot block, the inode and the
-directory entry. The superblock, the free block chain and the free inode
-cache stay as they are.
+Format 2 is the **4.4BSD Fast File System in its UFS1 form**, the format
+FreeBSD and NetBSD still read and write, stored big-endian. We do not design
+a format of our own. UFS1 is published (McKusick, Joy, Leffler and Fabry,
+*A Fast File System for UNIX*, 1984, and the 4.4BSD sources), it has been in
+service for four decades, and it brings what format 1 lacks:
 
-### B.1 Telling the formats apart
+- inodes of 128 bytes with numeric uid and gid and a 64-bit size;
+- 12 direct block pointers plus single, double and triple indirect blocks;
+- directory entries of variable length with names of up to 255 characters;
+- free space kept in **bitmaps per cylinder group** instead of a chain, so
+  no block can be handed out twice by a damaged list;
+- **copies of the superblock** in every cylinder group;
+- **fragments**, so a small file does not take a whole block;
+- **short symbolic links stored in the inode** ("fast symlinks").
 
-| Field | Format 1 | Format 2 |
-|---|---|---|
-| boot `type` (0x00) | `2` | `3` |
-| boot `check` (0x02) | `0xFFFD` | `0xFFFC` |
-| boot `version` (0x18) | `0` or `1` | `2` |
+It also gives us tools we did not write. NetBSD's `makefs` writes big-endian
+UFS1 images, `fsck_ffs` checks them, and Linux mounts them read-only. An image
+that UFSD wrote and `fsck_ffs` calls clean is a stronger test than any checker
+of our own could be.
 
-UFSD before 2.0.0 accepts only `type == 2` (section 11), so it refuses a
-format 2 disk with `UFSD044E` instead of misreading it. UFSD 2.0.0 accepts
-both and keeps the format per mounted disk.
+The 4.4BSD code is under the BSD licence. Where UFSD takes code from it, for
+example the block allocator, the file names its origin and the repository
+lists it among its third-party content.
 
-### B.2 Inode (128 bytes)
+### B.1 The spike comes first
 
-```
-Offset  Size  Type       Field      Format 2 meaning
-------  ----  ---------  ---------  ----------------------------------------
-0x00    2     UINT16     mode       File type + permission bits (as format 1)
-0x02    2     UINT16     nlink      Link count
-0x04    4     UINT32     uid        Owner, numeric
-0x08    4     UINT32     gid        Group, numeric
-0x0C    2     UINT16     codepage   Code page (0 = default EBCDIC)
-0x0E    2     UINT16     flags      Reserved, zero
-0x10    8     UINT64     size       File size in bytes
-0x18    8     time64_t   atime      Last access (ms since epoch)
-0x20    8     time64_t   mtime      Last data change
-0x28    8     time64_t   ctime      Last status change (Unix meaning)
-0x30    76    UINT32[19] addr       16 direct, single, double, triple indirect
-0x7C    4     BYTE[4]    spare      Zero
-```
+Three questions decide whether UFS1 is practical under MVS. A spike answers
+them with measurements before any production code is written:
 
-Timestamps are always milliseconds since the epoch (format 1's `UFSTIMEV2`);
-the dual-format detection of section 5.2 does not apply. `ctime` follows Unix:
-it changes with the inode, not only at creation.
+1. **BDAM and fragments.** UFS1 addresses fragments (for example 1 KB
+   fragments of a 4 KB block). Either a physical BDAM record is one fragment,
+   and a block read is a chain of records in one `EXCP`, or a record is one
+   block and writing a fragment means reading, changing and writing the block.
+   Measure both on Hercules: blocks per second for sequential and random
+   reads and writes, against format 1 with the same block size.
+2. **Tools and byte order.** Create a big-endian UFS1 image with `makefs`,
+   check it with `fsck_ffs`, mount it read-only on Linux. Then load the same
+   bytes into a BDAM data set unchanged and read the superblock, the root
+   directory and one file from MVS with a test program.
+3. **Size.** Build the allocation part (cylinder group selection, block and
+   fragment allocation and free, the bitmap updates) with cc370 for MVS and
+   record its code size and the storage it needs per mounted filesystem in
+   the 24-bit region.
 
-`addr[18]`, the triple indirect block, stays unused in 2.0.0. With 4 KB and
-8 KB blocks the double indirect range already exceeds the largest filesystem
-UFSFMT writes; with 1 KB blocks a file is limited to about 64 MB.
+The spike ends with a written result and a recommendation. If UFS1 is not
+practical, format 2 falls back to format 1's layout with UFS1's directory
+entries and inode, block bitmaps instead of the free chain, a copy of the
+superblock and fast symlinks; that fallback is then specified here instead.
 
-### B.3 Directory entry, variable length
+### B.2 One storage layer per format
 
-Format 2 uses the 4.2BSD layout: records of variable length that never cross
-a block boundary.
+UFSD gets an internal interface between the requests and the disk: lookup,
+read and write inode, map a file block, allocate and free blocks and inodes,
+read and write directory entries. Format 1 (the V7 layout of
+`ufsdisk-spec.md`) and format 2 (UFS1) each implement it, and the requests,
+sessions and permission checks above it do not know which one a disk uses.
 
-```
-Offset  Size     Type    Field    Description
-------  -------  ------  -------  ---------------------------------------
-0x00    4        UINT32  ino      Inode number; 0 = unused record
-0x04    2        UINT16  reclen   Length of this record, a multiple of 4
-0x06    1        UINT8   type     File type (same values as mode >> 12)
-0x07    1        UINT8   namelen  Length of name, 1..255
-0x08    namelen  char    name     EBCDIC, followed by at least one NUL
-```
+This is the same seam a Unix kernel calls its VFS. It keeps format 1 working
+without spreading `if (format == 2)` through the server, and it leaves room
+for further filesystems later.
 
-- The minimum record is 12 bytes; a 255-character name takes 264.
-- The last record of a block extends to the end of the block.
-- Removing an entry adds its `reclen` to the record before it, or sets
-  `ino = 0` when it is the first in the block.
-- A new entry goes into the first record whose slack, `reclen` minus the
-  space its own name needs, is large enough; it splits that record.
-- `type` lets a directory listing show file types without reading each
-  inode.
+### B.3 Telling the formats apart
 
-A 4 KB block holds 60 entries of 59-character names (format 1: 64) and about
-200 entries of names of 11 characters or fewer.
+Format 1 carries its boot block in sector 0 with `type == 2`; UFSD before
+2.0.0 refuses everything else with `UFSD044E` (section 11). A UFS1 disk keeps
+its boot area unused and its superblock at byte offset 8192, recognised by the
+magic number `0x011954`. UFSD 2.0.0 checks for the format 1 boot block first,
+then for the UFS1 magic. The spike confirms that UFSD 1.x refuses a UFS1 data
+set cleanly instead of misreading it; if it does not, UFSFMT writes a boot
+block in the unused boot area that format 1 rejects.
 
-### B.4 UFSFMT
+### B.4 Names and code pages
+
+Names are stored as UFSD receives them, in EBCDIC. Host tools see the
+structure of a UFSD-written image correctly and the names as EBCDIC bytes;
+`ufsd-utils` converts them. The format 1 inode's code page field has no place
+in UFS1; whether it is kept, for example in the inode's spare words, is part
+of the spike's result.
+
+### B.5 UFSFMT
 
 - UFSFMT writes **format 2 by default**.
 - Format 1 needs an explicit `FORMAT 1` statement in `SYSIN`. UFSFMT then says
   so in its listing, so a format 1 disk is never written by accident.
-- The root directory and its `.` and `..` are written in the layout of the
-  format chosen.
 - New statements `UID n` and `GID n` set the numeric owner of the root
   directory on format 2. `OWNER` and `GROUP` keep working: on format 1 they
   are stored as today, on format 2 they name that uid and gid in the
   `/etc/passwd` and `/etc/group` UFSFMT writes (C.4).
+- Fragment size and the size of a cylinder group get statements of their own,
+  with defaults the spike sets.
 
-### B.5 ufsd-utils
+### B.6 ufsd-utils
 
 `ufsd-utils` reads and writes both formats. `create` writes format 2 by
 default and takes `--format 1`. A new `convert` command copies a format 1
 image into a new format 2 image: names unchanged, owners mapped through a
-`passwd` file, timestamps converted. Converting happens on the host because
-it needs a second image anyway.
+`passwd` file, timestamps converted. Converting happens on the host because it
+needs a second image anyway.
 
-### B.6 Done when
+### B.7 Done when
 
-- UFSD 2.0.0 mounts format 1 and format 2 disks, side by side.
-- UFSD 1.7.0 refuses a format 2 disk with `UFSD044E` (measured).
-- Host tests cover directory records: insert, remove, coalesce, a block that
-  fills up exactly, names of 1 and 255 characters.
-- A format 1 image converted by `ufsd-utils convert` mounts and lists the same
-  tree.
+- UFSD 2.0.0 mounts format 1 and format 2 disks side by side.
+- UFSD 1.7.0 refuses a format 2 data set (measured).
+- An image written by UFSD on MVS, downloaded unchanged, passes `fsck_ffs`
+  after a test run that creates, grows, truncates, renames and removes files
+  and directories.
+- An image made by `makefs` mounts on UFSD and lists the same tree.
+- A format 1 image converted by `ufsd-utils convert` mounts and lists the
+  same tree.
 
 ---
 
@@ -320,13 +331,36 @@ are mapped to numbers through the same tables, and `CHOWN` stores a name.
 The mount option `OWNER(user)` of `UFSDPRM` stays, as a coarse limit on top of
 the permission bits. On format 2 disks it is no longer needed.
 
-### C.6 Memory
+### C.6 File locks
+
+Advisory locks on whole files, in the manner of `flock()`:
+
+| Code | Request | libufs | Semantics |
+|---|---|---|---|
+| `0x0026` | `FLOCK` | `ufs_flock(fp, op)` | `op` is shared, exclusive or unlock, with or without waiting. A conflicting lock without waiting fails with `EWOULDBLOCK`. |
+
+- A lock belongs to an open file of a session. It is released when that file
+  is closed, when the session ends, and when the client's address space ends,
+  so a client that abends cannot leave a file locked.
+- Locks are advisory: a client that does not ask for one is not stopped.
+- A waiting request does not block the server: it is parked and resumed when
+  the lock is released.
+- Byte-range locks (`fcntl`) are not part of 2.0.0. They come when a client
+  needs them.
+
+### C.7 Mounts
+
+The limit of 16 mounted filesystems, the root included, rises to 64, the
+number of sessions. The storage of one disk table entry is measured first and
+written here.
+
+### C.8 Memory
 
 Per session: 72 bytes of identity (uid, gid, 16 groups), 4.6 KB for 64
 sessions. The user and group tables: at most about 40 KB. The SVC routine
 and its copy of the anchor address: under 4 KB of CSA.
 
-### C.7 What clients must do
+### C.9 What clients must do
 
 - Relink with libufs 2.0.0. The library issues the SVC instead of
   `IEFSSREQ`. Its function calls are unchanged; new ones are added.
@@ -338,7 +372,7 @@ and its copy of the anchor address: under 4 KB of CSA.
   cleanly at session open rather than doing anything wrong. UFSD 2.0.0 and
   the products that link libufs are released together.
 
-### C.8 Done when
+### C.10 Done when
 
 - An unauthorized program, not linked `AC(1)`, opens a session, reads a file
   it may read and is refused one it may not.
@@ -366,8 +400,7 @@ be described by a file on itself. A Unix layer that reads its own
 | `MOUNTLIST` | The mount table, for `/etc/mtab` and `df`. |
 
 Two options join `MODE` and `OWNER`: `NOSUID` (setuid and setgid are ignored
-on that filesystem) and `NOEXEC`. The limit of 16 mounts is reviewed in the
-same step.
+on that filesystem) and `NOEXEC`.
 
 Step D starts when a Unix layer that will use it is ready to.
 
@@ -383,13 +416,15 @@ Step D starts when a Unix layer that will use it is ready to.
 | Who may set identity | Authorized callers only, with `SETUSER` |
 | Permission model | POSIX mode bits; uid 0 is root; no RACF check per operation |
 | Mount configuration | `UFSDPRM` stays; no `/etc/fstab` in UFSD |
+| Disk format 2 | 4.4BSD UFS1, big-endian, if the spike (B.1) confirms it is practical |
 | Default disk format of UFSFMT from 2.0.0 | Format 2; format 1 with `FORMAT 1` |
+| Storage layer | One per format behind an internal interface (B.2) |
+| `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
+| File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
+| Mount limit | 64 in 2.0.0 |
 | Version | Step A: 1.7.0. Steps B and C: 2.0.0 |
 
 ## Open questions
 
-- Whether the 16-mount limit is raised in 2.0.0 already, and to what (memory
-  per disk table entry).
-- Whether `/etc/passwd` should also be readable from a PDS member, for a site
-  that starts UFSD before its root filesystem is set up.
-- Whether file locking (`fcntl`-style advisory locks) belongs in 2.0.0.
+- The results of the spike (B.1): record size against fragment size, the
+  defaults for fragment and cylinder group size, where the code page goes.
