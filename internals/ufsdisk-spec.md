@@ -41,7 +41,13 @@ Valid values:
 | 4096 | 32 | 64 | **Recommended for 3390** |
 | 8192 | 64 | 128 | Maximum |
 
-Block size must be a multiple of 512 and at most 8192.
+`UFSFMT` accepts only the five sizes in the table. The superblock
+records the block size only as `blksize_shift` (log2), and UFSD refuses
+a mount when `1 << blksize_shift` differs from the block size of the
+data set (`UFSD062E`). A block size that is not a power of two (1536,
+3072, ...) could be formatted by releases before 1.5.3 but never
+mounted; `UFSFMT` now refuses it with `UFSFMT01E` before it writes the
+disk (`src/ufsfmtg.c`, `src/ufsfmt.c`).
 The recommended size for modern use is **4096 bytes**.
 
 ### 2.2 Disk Layout
@@ -391,6 +397,22 @@ consumed, read the block at `freeblock[0]` to refill the cache.
      goto step 1
 ```
 
+A `freeblock[0]` of 0 is the **end-of-list mark**: the batch is the last
+one and no chain block follows. V7's `mkfs` writes it into the last chain
+block; UFSFMT does not (the `freeblock[0]` of its last chain block is a
+block that was never written and reads as a chain with count 0).
+
+> **UFSD implementation note (end-of-list mark):** a popped 0 is not
+> handed out; UFSD refills the cache by a scan of the inode list for
+> unreferenced blocks (`sb_scan_refill` in `src/ufsd#sbl.c`) and pops
+> again. The scan and a free into an empty cache (7.4) both leave a 0 at
+> `freeblock[0]`, so only a chain block the formatter wrote is ever read
+> as a chain. The scan puts the end mark first and then up to 50 blocks;
+> when it finds none the cache stays empty. Without the mark, the lowest
+> free block of the disk ends a scanned cache, and on a formatted disk
+> that block can still be an intact chain block whose entries are in use
+> by now (ufsd#171).
+
 ### 7.4 Deallocation
 
 Push the freed block number onto the superblock cache:
@@ -410,6 +432,22 @@ Push the freed block number onto the superblock cache:
 > V7 chain blocks — refilling the superblock cache when it empties (see
 > 7.3) — and never *produces* them. Chain blocks exist on disk only if
 > they were created at format time by `mkufs`.
+>
+> A free into an empty cache (`nfreeblock == 0`) first stores the
+> end-of-list mark (`freeblock[0] = 0`, `nfreeblock = 1`) and then
+> pushes the block: a freed block holds file data and must not be read
+> as a chain block when it is popped (7.3).
+
+> **UFSD implementation note (mount, ufsd#201):** a read/write mount whose
+> superblock list has entries and no end mark (`nfreeblock > 0`,
+> `freeblock[0] != 0`) runs the scan once and writes the superblock
+> (`ufsd_sb_mount_check` in `src/ufsd#sbl.c`, called from
+> `ufsd_disk_mount_dyn`): the work of `F UFSD,REBUILD`, then UFSD158I. The
+> next mount finds the mark and does nothing. A read-only mount never
+> scans or writes; an empty list is left to the first allocation. A scan
+> that fails writes nothing (UFSD159W) and the disk still mounts. UFSFMT
+> does not write the mark, so the first read/write mount of a new disk
+> scans once, too.
 
 ---
 

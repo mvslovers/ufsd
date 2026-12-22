@@ -12,6 +12,7 @@
 ** ufsd_sb_alloc_inode  pop one inode number from the free inode cache
 ** ufsd_sb_free_inode   push one inode number onto the free inode cache
 ** ufsd_sb_rebuild_free scan disk and rebuild free block cache
+** ufsd_sb_mount_check  at mount: rebuild a free list that lacks the end mark
 **
 ** AP-2a: Free block cache refill via V7 chain blocks.
 **   When nfreeblock drops to 0, the last popped block is a chain
@@ -23,6 +24,14 @@
 **   that did not implement chain refill), alloc_block falls back
 **   to ufsd_sb_rebuild_free which scans the inode table to find
 **   unreferenced data blocks.
+**
+**   Only a chain block written at format time may be read as a chain
+**   (#171).  The scan puts the lowest free blocks into the cache, and the
+**   lowest one -- the entry popped last -- may still be an intact chain
+**   block listing blocks that are in use by now; a block freed into an
+**   empty cache holds file data.  Both paths therefore end the list the
+**   way V7 does: freeblock[0] = 0.  alloc_block reads a popped 0 as "no
+**   chain follows" and scans instead of handing block 0 out.
 */
 
 #include "ufsd.h"
@@ -200,12 +209,26 @@ ufsd_sb_alloc_block_for(UFSD_DISK *disk, const UFSD_DINODE *inflight,
     disk->sb.nfreeblock--;
     *out_sector = disk->sb.freeblock[disk->sb.nfreeblock];
     disk->sb.freeblock[disk->sb.nfreeblock] = 0;
+
+    /* A 0 entry is the end of the list (V7): no chain block follows.  The
+    ** scan and free_block leave it at freeblock[0], so the cache is empty
+    ** now.  Scan, and pop from what the scan found: it leaves a 0 at [0]
+    ** and at least one block above it, so this pop yields a block. */
+    if (*out_sector == 0) {
+        if (sb_scan_refill(disk, inflight, 0U) != UFSD_RC_OK)
+            return UFSD_RC_NOSPACE;
+        disk->sb.nfreeblock--;
+        *out_sector = disk->sb.freeblock[disk->sb.nfreeblock];
+        disk->sb.freeblock[disk->sb.nfreeblock] = 0;
+    }
+
     if (disk->sb.total_freeblock > 0)
         disk->sb.total_freeblock--;
 
     /* V7 chain refill: when the cache empties after a pop, the
     ** block we just popped may be a chain block.  Try chain first,
-    ** fall back to scan if the chain is broken. */
+    ** fall back to scan if the chain is broken.  After a scan the
+    ** cache never empties this way: its last entry is the 0 above. */
     if (disk->sb.nfreeblock == 0 && *out_sector != 0) {
         if (!chain_refill(disk, *out_sector)) {
             sb_scan_refill(disk, inflight, *out_sector);  /* best effort */
@@ -229,6 +252,9 @@ ufsd_sb_alloc_block(UFSD_DISK *disk, unsigned *out_sector)
 ** Push a block sector number back into the free block cache.
 ** If the cache is full, the block is effectively leaked until
 ** the next remount (acceptable for Phase 1 PoC).
+** Into an empty cache the end-of-list mark goes first (V7): the entry
+** popped last is read as a chain block, and a freed block holds file
+** data, not a chain (#171).
 ** The caller must call ufsd_sb_write() to persist.
 ** ============================================================ */
 void
@@ -236,6 +262,10 @@ ufsd_sb_free_block(UFSD_DISK *disk, unsigned sector)
 {
     if (!disk || sector == 0) return;
     disk->sb.total_freeblock++;
+    if (disk->sb.nfreeblock == 0) {
+        disk->sb.freeblock[0] = 0;
+        disk->sb.nfreeblock   = 1;
+    }
     if (disk->sb.nfreeblock < UFSD_SB_MAX_FREEBLOCK) {
         disk->sb.freeblock[disk->sb.nfreeblock++] = sector;
     }
@@ -423,6 +453,13 @@ mark_inode_blocks(UFSD_DISK *disk, const UFSD_DINODE *dino,
 ** (one block) and the blocks of 'inflight' (an in-memory inode); see
 ** ufsd_sb_alloc_block_for.  Both may be 0/NULL.
 **
+** The cache it builds ends with a 0 at freeblock[0] (V7's end of list):
+** the lowest free block, which the scan would otherwise leave there, may
+** still be an intact chain block from format time whose entries are in
+** use by now, and alloc_block would read it as a chain (#171).  So the
+** cache holds up to UFSD_SB_MAX_FREEBLOCK - 1 blocks after a scan, and
+** alloc_block scans again when it pops the 0.
+**
 ** Returns UFSD_RC_OK if at least one free block was found,
 ** UFSD_RC_NOSPACE if the disk is genuinely full.
 ** ============================================================ */
@@ -500,8 +537,9 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
         }
     }
 
-    /* Collect free blocks into the cache */
-    disk->sb.nfreeblock = 0;
+    /* Collect free blocks into the cache, above the end-of-list mark */
+    disk->sb.freeblock[0] = 0;
+    disk->sb.nfreeblock   = 1;
     found = 0;
     for (i = disk->sb.datablock_start;
          i < vol && disk->sb.nfreeblock < UFSD_SB_MAX_FREEBLOCK;
@@ -511,6 +549,8 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
             found++;
         }
     }
+    if (found == 0)
+        disk->sb.nfreeblock = 0;
 
     /* Remember where we stopped scanning, so subsequent refills
     ** continue from there instead of rescanning the same range.
@@ -563,5 +603,55 @@ ufsd_sb_rebuild_free(UFSD_DISK *disk)
 
     if (rc == UFSD_RC_OK)
         rc = ufsd_sb_write(disk);
+    return rc;
+}
+
+/* ============================================================
+** ufsd_sb_mount_check
+**
+** Called by ufsd_disk_mount_dyn right after the superblock is read and the
+** mount mode is stored.  A list of free blocks that does not end with the
+** mark (freeblock[0] = 0) is rebuilt once, by the same work as MODIFY
+** REBUILD, so that the mark is on the volume and the next mount finds it.
+** A scan of UFSD 1.5.2 and earlier leaves the lowest free block there, which
+** may still be an intact chain block listing blocks that files use by now
+** (#171); only a list with the mark is safe to use up.
+**
+** Nothing happens
+**   - on a read-only mount: it scans and writes never;
+**   - on an empty list (nfreeblock == 0): there is no entry to end, and the
+**     first allocation scans anyway;
+**   - on a list that carries the mark.
+** UFSFMT does not write the mark either (its list is the chain), so the
+** first read/write mount of a new disk scans once, too.
+**
+** One message tells the operator what happened: UFSD158I when the list was
+** rebuilt, UFSD159W when the scan failed.  The scan's own UFSD070I and
+** UFSD076I come with it, as with REBUILD.  A failed scan leaves the volume
+** as it was: rebuild_free writes only after a good scan.  The mount goes on
+** with an empty cache, and the next allocation scans again.
+**
+** Returns UFSD_RC_OK, also when nothing was to be done, or the code of the
+** failed rebuild.  The caller does not fail the mount on it.
+** ============================================================ */
+int
+ufsd_sb_mount_check(UFSD_DISK *disk)
+{
+    int rc;
+
+    if (!disk) return UFSD_RC_IO;
+
+    if (disk->flags & UFSD_DISK_RDONLY)
+        return UFSD_RC_OK;
+    if (disk->sb.nfreeblock == 0 || disk->sb.freeblock[0] == 0)
+        return UFSD_RC_OK;
+
+    rc = ufsd_sb_rebuild_free(disk);
+    if (rc == UFSD_RC_OK)
+        wtof("UFSD158I FREE BLOCK LIST OF DSN=%s HAD NO END MARK, "
+             "REBUILT (FREEBLK=%u)", disk->dsn, disk->sb.nfreeblock);
+    else
+        wtof("UFSD159W FREE BLOCK LIST OF DSN=%s HAS NO END MARK, "
+             "REBUILD FAILED RC=%d", disk->dsn, rc);
     return rc;
 }

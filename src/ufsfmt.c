@@ -175,7 +175,7 @@ static const char *help_text[] = {
 "start in column 1 of an instream SYSIN.  Columns 73-80 are ignored.",
 " ",
 "Keyword   Value                    Default   Meaning",
-"BLKSIZE   512-8192, multiple 512   4096      Block size in bytes",
+"BLKSIZE   power of 2, 512-8192     4096      Block size in bytes",
 "DDNAME    DD name                  DISKFILE  DD of dataset to format",
 "INODES    1.0-50.0                 10.0      Percent of blocks for inodes",
 "OWNER     1-8 characters           (none)    Root directory owner",
@@ -586,9 +586,9 @@ apply_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
         p->blksize = (unsigned)strtoul(tok, NULL, 10);
         if (p->blksize < UFSFMT_MIN_BLKSIZE
             || p->blksize > UFSFMT_MAX_BLKSIZE
-            || (p->blksize % UFSFMT_MIN_BLKSIZE) != 0U) {
-            err("UFSFMT01E BLKSIZE %u MUST BE 512 TO 8192 "
-                        "AND A MULTIPLE OF 512\n", p->blksize);
+            || (p->blksize & (p->blksize - 1U)) != 0U) {
+            err("UFSFMT01E BLKSIZE %u MUST BE A POWER OF TWO "
+                        "FROM 512 TO 8192\n", p->blksize);
             return 8;
         }
         return 0;
