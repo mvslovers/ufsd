@@ -98,7 +98,7 @@ sources = ["src/ufsdclnp.c", "src/ufsd#rcl.c", "src/ufsd#asv.c"]
 rent = false          # s_quiet is written (SYSIN QUIET), set before first use on every run
 reus = true
 ac = 0
-sources = ["src/ufsfmt.c", "src/ufsfmtg.c"]
+sources = ["src/ufsfmt.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
 
 # ── Tests ────────────────────────────────────────────────
 # Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
@@ -210,6 +210,19 @@ sources = ["test/host/tstufsf2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c"]
 
+# TSTUFSFM -- UFSFMT writes format 2 (plan-2.0 step B.5, #237). src/ufsfmtf.c formats RAM
+# volumes of several sizes, block sizes, fragment sizes and group sizes; an audit of the image
+# that shares no code with the writer checks the superblock, every group block, the summary
+# area, the root and that nothing else was written, and UFSD's own reader (src/ufsd#u1.c)
+# mounts each one and lists the empty root. UFSFM_DUMP=dir keeps the images for fsck_ffs
+# (tools/check-format2.sh). Host-only (mvs = false): needs the stand-in headers and its own
+# stubs.
+[test.TSTUFSFM]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#sbl.c", "src/ufsd#ino.c", "src/ufsd#bmp.c",
+           "src/ufsd#fs.c", "src/ufsd#u1.c"]
+
 # TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
 # codes, and an open file that outlives its last name. The fixture of TSTUFSBA with
 # two volumes (a second filesystem mounted at /m): libufs writes through the real
@@ -268,6 +281,15 @@ sources = ["test/mvs/tstufssy.c", "client/libufs.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: drives the server through the SSI
 sources = ["test/mvs/tstufsls.c", "client/libufs.c"]
+
+# TSTUFSFN -- a disk UFSFMT formatted, against a running UFSD (plan-2.0 step B.5, #237):
+# test/stc/f2fmt.sh formats a data set as format 2, mounts it on /F2N and runs this, which
+# lists the root and prints STATFS and the owner for the script to compare with the
+# UFSFMT report. Without the mount it says so and ends with 0.
+[test.TSTUFSFN]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufsfn.c", "client/libufs.c"]
 
 # TSTUFSDI — double indirect blocks, the block-range truncation helper and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
@@ -367,7 +389,7 @@ sources = ["test/host/tstufsrq.c", "src/ufsd#rq.c"]
 [test.TSTUFSIO]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                                          # MVS-only: SVC 99, BSAM
-sources = ["test/mvs/tstufsio.c", "src/ufsd#cfg.c", "src/ufsfmtg.c"]
+sources = ["test/mvs/tstufsio.c", "src/ufsd#cfg.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
 
 # The host compiler has no libc370 or IBM macro headers; test/host/include has
 # type-only stand-ins for the ones libufs.c reads. -Dasm(x)= drops the

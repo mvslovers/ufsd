@@ -29,7 +29,7 @@
 //* because UFSD cannot mount a disk formatted with one.
 //*
 //* ------------------------------------------------------------------
-//* SPACE planning (BLKSIZE=4096, INODES=10.0)
+//* SPACE planning, format 1 (BLKSIZE=4096, INODES=10.0)
 //*
 //*    SPACE     Raw   Inode    Max    Usable
 //*   blocks    size  blocks  files      size
@@ -69,9 +69,16 @@
 //* reading.  An existing UFS370 filesystem is not overwritten
 //* unless FORCE is given.
 //*
-//* SYSIN is optional -- omit it or use DUMMY to take every default
-//* (BLKSIZE 4096, INODES 10.0, no OWNER, no GROUP).  The report
-//* always shows the values actually used.
+//* UFSFMT writes disk format 2 (4.4BSD UFS1) unless SYSIN says
+//* FORMAT 1, and the report says which one it wrote.  The disk below
+//* is a home disk that UFSD must be able to write, so it asks for
+//* format 1 until UFSD writes format 2; OWNER and GROUP are
+//* statements of format 1.  Format 2 takes UID and GID (numbers, 0
+//* when omitted) and FRAGSIZE and GROUPSIZE instead; SYSIN with none
+//* of them, or DUMMY, writes format 2 with 4096-byte blocks, 1024-byte
+//* fragments and 16 MB groups.  A statement of the other format is
+//* refused with a message, and nothing is written.  The report always
+//* shows the values actually used.
 //*
 //* Without OWNER and GROUP the root directory is left unowned.  Those
 //* fields are metadata: who may write to the filesystem is decided by
@@ -91,6 +98,7 @@
 //SYSUDUMP DD  SYSOUT=*
 //SYSIN    DD  *
    /* UFS370 filesystem for IBMUSER, mounted at /u/ibmuser */
+   FORMAT   1
    BLKSIZE  4096
    INODES   10.0
    OWNER    IBMUSER
