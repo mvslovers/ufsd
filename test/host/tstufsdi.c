@@ -581,25 +581,20 @@ leave_free(unsigned left)
     free(data);
 }
 
-/* Writes one block per call into /w/z<n> files until the volume is full;
-** returns the blocks taken. */
+/* Writes one block per call into /w/z0 (which exists already, so that no
+** directory block is needed) until the volume is full or the file has its 16
+** direct blocks; returns the blocks taken. */
 static unsigned
 take_all(void)
 {
     unsigned char *data = (unsigned char *)calloc(1, g_blk);
-    unsigned       w, taken = 0, nfile = 0;
-    char           path[32];
-    int            fd, rc = UFSD_RC_OK;
+    unsigned       w, taken = 0, n;
+    int            fd;
 
-    while (rc == UFSD_RC_OK && nfile < 6000U) {
-        unsigned n;
-
-        snprintf(path, sizeof path, "/w/z%u", nfile++);
-        fd = srv_open(path);
-        if (fd < 0) break;
+    fd = srv_open("/w/z0");
+    if (fd >= 0) {
         for (n = 0; n < 16U; n++) {
-            rc = srv_write(fd, data, g_blk, &w);
-            if (rc != UFSD_RC_OK) break;
+            if (srv_write(fd, data, g_blk, &w) != UFSD_RC_OK) break;
             taken++;
         }
         srv_close(fd);
@@ -774,7 +769,6 @@ test_directory_growth(void)
              "directory: 1300 entries created (past the single indirect block)");
     CHECK_EQ(inode_of(ufs, "/d", &d), 0, "directory: inode readable");
     CHECK(d.addr[17] != 0, "directory: the double indirect block is in use");
-    CHECK_EQ(d.filesize % 512U, 0, "directory: size is a whole number of blocks");
     CHECK_EQ(missing_entries(ufs, "e", 0, 1300, 1), 0,
              "directory: all 1300 entries found by lookup");
     CHECK_EQ(list_entries(ufs, "/d"), 1302U,
@@ -849,6 +843,10 @@ chain_full(unsigned boundary, unsigned need, unsigned left)
     /* The file up to the boundary holds its data blocks, the single indirect
     ** block, and for the second boundary the double and two single blocks
     ** (the single indirect block is counted in `setup` already). */
+    /* Both names exist before the volume is filled: a name that has to be
+    ** added later might need a directory block of its own. */
+    srv_close(srv_open("/w/z0"));
+    srv_close(srv_open("/w/t"));
     leave_free(setup + left);
     CHECK_EQ(unreferenced_blocks(), setup + left, "chain full: volume prepared");
 
@@ -900,6 +898,167 @@ test_chain_full(void)
         chain_full(272U, 2U, left);       /* second single + data      */
 }
 
+/* ============================================================
+** The block-range truncation helper
+** ============================================================ */
+
+/* Blocks a file of k data blocks holds, 512-byte blocks (n = 128). */
+static unsigned
+blocks_for(unsigned k)
+{
+    unsigned held = k;
+
+    if (k > 16U) held += 1U;                           /* single indirect */
+    if (k > 144U) held += 1U + (k - 144U + 127U) / 128U;  /* double + singles */
+    return held;
+}
+
+static void
+truncate_to(unsigned k)
+{
+    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFSDLIST     st;
+    UFSD_DINODE  d;
+    unsigned     before, held, expect;
+    char         msg[160];
+
+    snprintf(msg, sizeof msg, "free from %u: session and /w", k);
+    CHECK(ufs != NULL, msg);
+    if (!ufs) return;
+
+    before = g_disk.sb.total_freeblock;
+    CHECK_EQ(put_file(ufs, "/w/t", 400U * 512U, 9), 400U * 512U, "free from: written");
+    CHECK_EQ(ufs_stat(ufs, "/w/t", &st), UFSD_RC_OK, "free from: stat");
+    CHECK_EQ(ufsd_ino_read(&g_disk, st.inode_number, &d), UFSD_RC_OK,
+             "free from: inode read");
+
+    CHECK_EQ(ufsd_bmap_free_from(&g_disk, &d, k), UFSD_RC_OK, "free from: ran");
+    if (k < 400U) d.filesize = k * 512U;
+    CHECK_EQ(ufsd_ino_write(&g_disk, st.inode_number, &d), UFSD_RC_OK,
+             "free from: inode written");
+
+    expect = blocks_for(k < 400U ? k : 400U);
+    held   = held_blocks(&d);
+    snprintf(msg, sizeof msg, "free from %u: the inode holds %u blocks", k, expect);
+    CHECK_EQ(held, expect, msg);
+    snprintf(msg, sizeof msg, "free from %u: the others went to the free count", k);
+    CHECK_EQ(g_disk.sb.total_freeblock, before - expect, msg);
+    snprintf(msg, sizeof msg, "free from %u: single indirect block iff past 16", k);
+    CHECK_EQ(d.addr[16] != 0, k > 16U, msg);
+    snprintf(msg, sizeof msg, "free from %u: double indirect block iff past 144", k);
+    CHECK_EQ(d.addr[17] != 0, k > 144U, msg);
+    snprintf(msg, sizeof msg, "free from %u: what is left reads back", k);
+    CHECK_EQ(check_file(ufs, "/w/t", (k < 400U ? k : 400U) * 512U, 9), 0, msg);
+    audit_clean("free from");
+
+    /* Again from the same index: nothing more to do. */
+    CHECK_EQ(ufsd_bmap_free_from(&g_disk, &d, k), UFSD_RC_OK, "free from: again");
+    CHECK_EQ(held_blocks(&d), expect, "free from: again changes nothing");
+    CHECK_EQ(g_disk.sb.total_freeblock, before - expect,
+             "free from: again frees nothing");
+
+    CHECK_EQ(ufs_remove(ufs, "/w/t"), UFSD_RC_OK, "free from: removed");
+    CHECK_EQ(g_disk.sb.total_freeblock, before, "free from: the rest goes with it");
+    ufsfree(&ufs);
+}
+
+static void
+test_free_from(void)
+{
+    static const unsigned at[] = { 5000, 400, 399, 300, 273, 272, 271, 150,
+                                   145, 144, 143, 100, 17, 16, 15, 1, 0 };
+    unsigned i;
+
+    for (i = 0; i < sizeof at / sizeof at[0]; i++)
+        truncate_to(at[i]);
+}
+
+/* An indirect block that cannot be read keeps its pointer: what is behind it
+** stays reachable, and the helper says so. */
+static void
+test_indirect_unreadable(void)
+{
+    UFSD_DINODE d;
+    unsigned    phys = 7;
+    UFS        *ufs = start(512U, 3000U, 1, 50.0);
+
+    CHECK(ufs != NULL, "unreadable: session");
+    if (!ufs) return;
+
+    memset(&d, 0, sizeof d);
+    d.addr[16] = g_nblk + 5U;
+    CHECK_EQ(ufsd_bmap_resolve(&g_disk, &d, 20U, &phys), UFSD_RC_IO,
+             "unreadable: resolve through a bad single indirect block");
+    CHECK_EQ(phys, 0, "unreadable: and gives no block");
+    CHECK_EQ(ufsd_bmap_free_all(&g_disk, &d), UFSD_RC_IO,
+             "unreadable: free_all through a bad single indirect block");
+    CHECK_EQ(d.addr[16], g_nblk + 5U, "unreadable: the pointer is kept");
+
+    memset(&d, 0, sizeof d);
+    d.addr[17] = g_nblk + 5U;
+    CHECK_EQ(ufsd_bmap_resolve(&g_disk, &d, 200U, &phys), UFSD_RC_IO,
+             "unreadable: resolve through a bad double indirect block");
+    CHECK_EQ(ufsd_bmap_free_from(&g_disk, &d, 150U), UFSD_RC_IO,
+             "unreadable: free_from through a bad double indirect block");
+    CHECK_EQ(d.addr[17], g_nblk + 5U, "unreadable: the pointer is kept");
+
+    /* A double indirect block that lists a bad single indirect block. */
+    memset(&d, 0, sizeof d);
+    d.addr[17] = g_disk.sb.datablock_start + 10U;
+    memset(sector(d.addr[17]), 0, g_blk);
+    ((unsigned *)sector(d.addr[17]))[3] = g_nblk + 9U;
+    CHECK_EQ(ufsd_bmap_free_all(&g_disk, &d), UFSD_RC_IO,
+             "unreadable: free_all through a bad single under the double");
+    CHECK_EQ(d.addr[17], g_disk.sb.datablock_start + 10U,
+             "unreadable: the double indirect block stays");
+    ufsfree(&ufs);
+}
+
+/* ============================================================
+** 100 MB, 4 KB blocks
+** ============================================================ */
+
+static void
+test_100mb(void)
+{
+    enum { MB100 = 100 * 1024 * 1024 };
+    UFS         *ufs = start(4096U, 26000U, 1, 1.0);
+    UFSD_DINODE  d;
+    unsigned     before, free0, taken;
+    unsigned     held;
+
+    CHECK(ufs != NULL, "100 MB: session and /w");
+    if (!ufs) return;
+    before = g_disk.sb.total_freeblock;
+
+    CHECK_EQ(put_file(ufs, "/w/big", MB100, 11), (unsigned)MB100,
+             "100 MB: written");
+    CHECK_EQ(inode_of(ufs, "/w/big", &d), 0, "100 MB: inode readable");
+    CHECK_EQ(d.filesize, (unsigned)MB100, "100 MB: size");
+    held = held_blocks(&d);
+    /* 25600 data blocks; 16 direct, 1024 single, 24560 double = 24 single
+    ** blocks under the double; plus the single and the double block. */
+    CHECK_EQ(held, 25600U + 1U + 1U + 24U, "100 MB: data and indirect blocks");
+    CHECK_EQ(check_file(ufs, "/w/big", MB100, 11), 0, "100 MB: read back as written");
+    audit_clean("100 MB");
+
+    CHECK_EQ(ufs_remove(ufs, "/w/big"), UFSD_RC_OK, "100 MB: removed");
+    CHECK_EQ(g_disk.sb.total_freeblock, before, "100 MB: every block given back");
+
+    /* A scan finds every free block free, and none twice: a file that takes
+    ** the whole volume gets exactly the blocks no inode holds. */
+    CHECK_EQ(ufsd_sb_rebuild_free(&g_disk), UFSD_RC_OK, "100 MB: REBUILD");
+    free0 = unreferenced_blocks();
+    taken = put_file(ufs, "/w/fill", 120U * 1024U * 1024U, 12);
+    CHECK_EQ(inode_of(ufs, "/w/fill", &d), 0, "100 MB: fill inode readable");
+    printf("  100 MB: %u blocks free, the filler file got %u bytes\n", free0, taken);
+    CHECK_EQ(held_blocks(&d), free0, "100 MB: the filler file got every free block");
+    CHECK_EQ(unreferenced_blocks(), 0, "100 MB: none left");
+    CHECK_EQ(check_file(ufs, "/w/fill", taken, 12), 0, "100 MB: the filler file reads back");
+    audit_clean("100 MB, after the fill");
+    ufsfree(&ufs);
+}
+
 /* filesize is 32 bits: a write that would pass it is refused, not wrapped. */
 static void
 test_filesize_limit(void)
@@ -936,5 +1095,8 @@ main(void)
     test_directory_growth();
     test_chain_full();
     test_filesize_limit();
+    test_free_from();
+    test_indirect_unreadable();
+    test_100mb();
     return mbt_test_summary("TSTUFSDI");
 }

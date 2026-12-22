@@ -1,8 +1,9 @@
 /* UFSD#DIR.C - UFS Directory and Path Operations
 **
 ** AP-1e: Directory entry lookup, add, remove, and path resolution.
-** Operates on direct blocks only (addr[0..15]); indirect blocks
-** are a deferred AP-1e simplification.
+** The blocks of a directory are found through the block map
+** (ufsd#bmp.c): direct, single and double indirect, as for a file.
+** Lookup stays linear.
 **
 ** ufsd_dir_lookup (UFSD@DLU)  scan directory for a name, return inode#
 ** ufsd_dir_add    (UFSD@DAD)  add a name->inode entry to a directory
@@ -27,12 +28,14 @@ unsigned
 ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
 {
     UFSD_DINODE  dino;
+    UFSD_BMWALK  w;
     UFSD_DIRENT *de;
     char        *buf;
     unsigned     i;
     unsigned     j;
     unsigned     nde;
     unsigned     n_blocks;
+    unsigned     phys;
     unsigned     result;
 
     if (!disk || dir_ino == 0 || !name) return 0;
@@ -46,11 +49,13 @@ ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     buf = (char *)malloc(disk->blksize);
     if (!buf) return 0;
 
+    ufsd_bmap_init(&w, disk, &dino);
     result = 0;
 
-    for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks; i++) {
-        if (dino.addr[i] == 0) continue;
-        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) continue;
+    for (i = 0; i < n_blocks; i++) {
+        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK) break;
+        if (phys == 0) continue;
+        if (ufsd_blk_read(disk, phys, buf) != UFSD_RC_OK) continue;
 
         de = (UFSD_DIRENT *)buf;
         for (j = 0; j < nde; j++, de++) {
@@ -62,6 +67,7 @@ ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     }
 
 done:
+    ufsd_bmap_end(&w);
     free(buf);
     return result;
 }
@@ -81,6 +87,7 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
              const char *name, unsigned ino)
 {
     UFSD_DINODE  dino;
+    UFSD_BMWALK  w;
     UFSD_DIRENT *de;
     char        *buf;
     unsigned     i;
@@ -88,6 +95,8 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
     unsigned     nde;
     unsigned     n_blocks;
     unsigned     new_blk;
+    unsigned     phys;
+    int          sb_dirty;
     int          rc;
 
     if (!disk || dir_ino == 0 || !name || ino == 0) return UFSD_RC_INVALID;
@@ -101,12 +110,14 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
     buf = (char *)malloc(disk->blksize);
     if (!buf) return UFSD_RC_IO;
 
+    ufsd_bmap_init(&w, disk, &dino);
     rc = UFSD_RC_IO;
 
     /* Search existing blocks for a free slot */
-    for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks; i++) {
-        if (dino.addr[i] == 0) continue;
-        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) continue;
+    for (i = 0; i < n_blocks; i++) {
+        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK) goto done;
+        if (phys == 0) continue;
+        if (ufsd_blk_read(disk, phys, buf) != UFSD_RC_OK) continue;
 
         de = (UFSD_DIRENT *)buf;
         for (j = 0; j < nde; j++, de++) {
@@ -114,23 +125,19 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
                 de->ino = ino;
                 memset(de->name, 0, sizeof(de->name));
                 strncpy(de->name, name, (unsigned)UFSD_NAME_MAX);
-                if (ufsd_blk_write(disk, dino.addr[i], buf) == UFSD_RC_OK)
+                if (ufsd_blk_write(disk, phys, buf) == UFSD_RC_OK)
                     rc = UFSD_RC_OK;
                 goto done;
             }
         }
     }
 
-    /* No free slot: allocate a new block */
-    if (n_blocks >= UFSD_NADDR_DIRECT) {
-        rc = UFSD_RC_NOSPACE;
-        goto done;
-    }
-
-    if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK) {
-        rc = UFSD_RC_NOSPACE;
-        goto done;
-    }
+    /* No free slot: the directory grows by one block, at the end.  The
+    ** block map takes the indirect blocks it needs; when the volume is
+    ** full it gives back what it took. */
+    sb_dirty = 0;
+    rc = ufsd_bmap_alloc_at(disk, &dino, n_blocks, &new_blk, &sb_dirty);
+    if (rc != UFSD_RC_OK) goto done;
 
     /* Initialize new block: first entry holds the new name */
     memset(buf, 0, disk->blksize);
@@ -140,19 +147,22 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
     strncpy(de->name, name, (unsigned)UFSD_NAME_MAX);
 
     if (ufsd_blk_write(disk, new_blk, buf) != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
+        ufsd_bmap_free_from(disk, &dino, n_blocks);
+        rc = UFSD_RC_IO;
         goto done;
     }
 
     /* Update directory inode: new block address and filesize */
-    dino.addr[n_blocks] = new_blk;
-    dino.filesize      += (unsigned)disk->blksize;
-    if (ufsd_ino_write(disk, dir_ino, &dino) == UFSD_RC_OK)
+    dino.filesize += (unsigned)disk->blksize;
+    if (ufsd_ino_write(disk, dir_ino, &dino) == UFSD_RC_OK) {
         rc = UFSD_RC_OK;
-    else
-        ufsd_sb_free_block(disk, new_blk);
+    } else {
+        ufsd_bmap_free_from(disk, &dino, n_blocks);
+        rc = UFSD_RC_IO;
+    }
 
 done:
+    ufsd_bmap_end(&w);
     free(buf);
     return rc;
 }
@@ -171,12 +181,14 @@ int
 ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
 {
     UFSD_DINODE  dino;
+    UFSD_BMWALK  w;
     UFSD_DIRENT *de;
     char        *buf;
     unsigned     i;
     unsigned     j;
     unsigned     nde;
     unsigned     n_blocks;
+    unsigned     phys;
     int          rc;
 
     if (!disk || dir_ino == 0 || !name) return UFSD_RC_INVALID;
@@ -190,18 +202,23 @@ ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     buf = (char *)malloc(disk->blksize);
     if (!buf) return UFSD_RC_IO;
 
+    ufsd_bmap_init(&w, disk, &dino);
     rc = UFSD_RC_NOFILE;
 
-    for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks; i++) {
-        if (dino.addr[i] == 0) continue;
-        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) continue;
+    for (i = 0; i < n_blocks; i++) {
+        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            goto done;
+        }
+        if (phys == 0) continue;
+        if (ufsd_blk_read(disk, phys, buf) != UFSD_RC_OK) continue;
 
         de = (UFSD_DIRENT *)buf;
         for (j = 0; j < nde; j++, de++) {
             if (de->ino != 0 && strcmp(de->name, name) == 0) {
                 de->ino = 0;
                 memset(de->name, 0, sizeof(de->name));
-                if (ufsd_blk_write(disk, dino.addr[i], buf) == UFSD_RC_OK)
+                if (ufsd_blk_write(disk, phys, buf) == UFSD_RC_OK)
                     rc = UFSD_RC_OK;
                 else
                     rc = UFSD_RC_IO;
@@ -211,6 +228,7 @@ ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     }
 
 done:
+    ufsd_bmap_end(&w);
     free(buf);
     return rc;
 }

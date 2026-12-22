@@ -77,6 +77,7 @@ typedef struct ufsd_config     UFSD_CONFIG;
 #define UFSD_NADDR              19U  /* total address slots in inode           */
 #define UFSD_NADDR_DIRECT       16U  /* direct data block slots (addr[0..15])  */
 #define UFSD_NADDR_SINDIRECT    16U  /* index of the single indirect pointer   */
+#define UFSD_NADDR_DINDIRECT    17U  /* index of the double indirect pointer   */
 
 #define UFSD_SB_MAX_FREEBLOCK   51U  /* free block cache size in superblock    */
 #define UFSD_SB_MAX_FREEINODE   64U  /* free inode cache size in superblock    */
@@ -789,6 +790,30 @@ int  ufsd_sb_mount_check(UFSD_DISK *disk)                            asm("UFSD@S
 /* ufsd#ino.c (AP-1e) -- inode I/O */
 int  ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)           asm("UFSD@INR");
 int  ufsd_ino_write(UFSD_DISK *disk, unsigned ino, const UFSD_DINODE *in)     asm("UFSD@INW");
+
+/* ufsd#bmp.c (#211) -- block map of an inode: direct, single and double
+** indirect blocks.  A walk keeps the indirect blocks it has read. */
+typedef struct ufsd_bmwalk {
+    UFSD_DISK         *disk;
+    const UFSD_DINODE *dino;
+    char              *sbuf;     /* the last single indirect block read    */
+    char              *dbuf;     /* the double indirect block              */
+    unsigned           sblk;     /* block number held in sbuf, 0 = none    */
+    unsigned           dblk;     /* block number held in dbuf, 0 = none    */
+} UFSD_BMWALK;
+
+void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk,
+                    const UFSD_DINODE *dino)                         asm("UFSD@BMI");
+int  ufsd_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)     asm("UFSD@BMG");
+void ufsd_bmap_reset(UFSD_BMWALK *w)                                 asm("UFSD@BMX");
+void ufsd_bmap_end(UFSD_BMWALK *w)                                   asm("UFSD@BME");
+int  ufsd_bmap_resolve(UFSD_DISK *disk, const UFSD_DINODE *dino,
+                       unsigned lbn, unsigned *phys)                 asm("UFSD@BMR");
+int  ufsd_bmap_alloc_at(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned lbn,
+                        unsigned *out_sector, int *sb_dirty)         asm("UFSD@BMA");
+int  ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino,
+                         unsigned first_lbn)                         asm("UFSD@BMF");
+int  ufsd_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)          asm("UFSD@BMZ");
 
 /* ufsd#dir.c (AP-1e) -- directory and path operations */
 unsigned ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,

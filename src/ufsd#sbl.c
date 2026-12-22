@@ -187,9 +187,10 @@ chain_refill(UFSD_DISK *disk, unsigned chain_blk)
 **   - the blocks the caller assigned earlier in the same operation, which
 **     sit in its in-memory copy of the inode: 'inflight'.  A write of
 **     several blocks, or a write that starts with an empty cache, has
-**     such blocks.  The data blocks behind inflight->addr[16] are read
-**     from the indirect block on disk, so the caller writes a new indirect
-**     block before it allocates the first block it points to.
+**     such blocks.  The blocks behind inflight->addr[16] and addr[17] are
+**     read from the indirect blocks on disk, so the caller writes a new
+**     indirect block, and the pointer to it, before it allocates the first
+**     block it points to.
 ** inflight may be NULL when the caller has nothing pending.
 **
 ** Returns UFSD_RC_OK and stores the sector number in *out_sector,
@@ -393,8 +394,11 @@ ufsd_sb_free_inode(UFSD_DISK *disk, unsigned ino)
 ** mark_inode_blocks  (static)
 **
 ** Mark the blocks of one inode in the scan's bitmap: the direct blocks,
-** the single-indirect block and the blocks listed in it.  The indirect
-** block is read from disk into ibuf.
+** the single indirect block and the blocks listed in it, and the double
+** indirect block, each single indirect block it lists and the blocks
+** listed in those (#211).  Indirect blocks are read from disk into ibuf
+** (the one being walked) and sbuf (a single indirect block under the
+** double indirect block); both are one block long.
 **
 ** No WTO on a read failure: alloc_block runs the scan on every write once
 ** the cache is empty, and the cache stays empty after a failure -- a
@@ -405,33 +409,57 @@ ufsd_sb_free_inode(UFSD_DISK *disk, unsigned ino)
 **
 ** Returns UFSD_RC_OK or UFSD_RC_IO.
 ** ============================================================ */
+static void
+mark_block(unsigned char *used, unsigned vol, unsigned blk)
+{
+    if (blk != 0 && blk < vol)
+        used[blk / 8U] |= (unsigned char)(1U << (blk % 8U));
+}
+
 static int
 mark_inode_blocks(UFSD_DISK *disk, const UFSD_DINODE *dino,
-                  unsigned char *used, char *ibuf)
+                  unsigned char *used, char *ibuf, char *sbuf)
 {
     unsigned  vol = disk->sb.volume_size;
     unsigned *ind;
+    unsigned *sind;
     unsigned  blk;
+    unsigned  n = (unsigned)disk->blksize / 4U;
     unsigned  i;
+    unsigned  j;
 
-    for (i = 0; i < UFSD_NADDR_DIRECT; i++) {
-        blk = dino->addr[i];
-        if (blk != 0 && blk < vol)
-            used[blk / 8U] |= (unsigned char)(1U << (blk % 8U));
-    }
+    for (i = 0; i < UFSD_NADDR_DIRECT; i++)
+        mark_block(used, vol, dino->addr[i]);
 
     blk = dino->addr[UFSD_NADDR_SINDIRECT];
     if (blk != 0 && blk < vol) {
-        used[blk / 8U] |= (unsigned char)(1U << (blk % 8U));
+        mark_block(used, vol, blk);
 
         if (ufsd_blk_read(disk, blk, ibuf) != UFSD_RC_OK)
             return UFSD_RC_IO;
 
         ind = (unsigned *)ibuf;
-        for (i = 0; i < (unsigned)disk->blksize / 4U; i++) {
-            if (ind[i] != 0 && ind[i] < vol)
-                used[ind[i] / 8U] |=
-                    (unsigned char)(1U << (ind[i] % 8U));
+        for (i = 0; i < n; i++)
+            mark_block(used, vol, ind[i]);
+    }
+
+    blk = dino->addr[UFSD_NADDR_DINDIRECT];
+    if (blk != 0 && blk < vol) {
+        mark_block(used, vol, blk);
+
+        if (ufsd_blk_read(disk, blk, ibuf) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+
+        ind  = (unsigned *)ibuf;
+        sind = (unsigned *)sbuf;
+        for (i = 0; i < n; i++) {
+            if (ind[i] == 0 || ind[i] >= vol) continue;
+            mark_block(used, vol, ind[i]);
+
+            if (ufsd_blk_read(disk, ind[i], sbuf) != UFSD_RC_OK)
+                return UFSD_RC_IO;
+            for (j = 0; j < n; j++)
+                mark_block(used, vol, sind[j]);
         }
     }
     return UFSD_RC_OK;
@@ -448,7 +476,7 @@ mark_inode_blocks(UFSD_DISK *disk, const UFSD_DINODE *dino,
 ** running a UFSD version that did not implement chain refill).
 **
 ** The scan covers all inodes (ilist_sector to datablock_start)
-** and marks direct + single-indirect blocks as used.  Blocks that are
+** and marks direct, single and double indirect blocks as used.  Blocks that are
 ** handed out but not in an inode on disk yet are marked as well: 'keep'
 ** (one block) and the blocks of 'inflight' (an in-memory inode); see
 ** ufsd_sb_alloc_block_for.  Both may be 0/NULL.
@@ -468,6 +496,7 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
 {
     unsigned char *used;
     char          *ibuf;
+    char          *sbuf;
     unsigned       bitmap_bytes;
     unsigned       vol;
     unsigned       ipb;
@@ -492,7 +521,10 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
     ** cannot read an indirect block leaves the blocks it points to
     ** unmarked, and those blocks then get handed out as free. */
     ibuf = (char *)malloc(disk->blksize);
-    if (!ibuf) {
+    sbuf = (char *)malloc(disk->blksize);
+    if (!ibuf || !sbuf) {
+        free(ibuf);
+        free(sbuf);
         free(used);
         return UFSD_RC_IO;
     }
@@ -517,8 +549,9 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
     if (keep != 0 && keep < vol)
         used[keep / 8U] |= (unsigned char)(1U << (keep % 8U));
     if (inflight != NULL
-        && mark_inode_blocks(disk, inflight, used, ibuf) != UFSD_RC_OK) {
+        && mark_inode_blocks(disk, inflight, used, ibuf, sbuf) != UFSD_RC_OK) {
         free(ibuf);
+        free(sbuf);
         free(used);
         return UFSD_RC_IO;
     }
@@ -530,8 +563,9 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
         if (dino.nlink == 0 && dino.mode == 0)
             continue;  /* free inode */
 
-        if (mark_inode_blocks(disk, &dino, used, ibuf) != UFSD_RC_OK) {
+        if (mark_inode_blocks(disk, &dino, used, ibuf, sbuf) != UFSD_RC_OK) {
             free(ibuf);
+            free(sbuf);
             free(used);
             return UFSD_RC_IO;
         }
@@ -559,6 +593,7 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
     disk->sb.unused3 = i;
 
     free(ibuf);
+    free(sbuf);
     free(used);
 
     if (found > 0) {

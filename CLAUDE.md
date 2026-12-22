@@ -87,6 +87,7 @@ in `test/host/include/`.
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |
 | UFSD#SBL | `src/ufsd#sbl.c` | Superblock + alloc |
 | UFSD#INO | `src/ufsd#ino.c` | Inode I/O |
+| UFSD#BMP | `src/ufsd#bmp.c` | Block map of an inode: direct, single and double indirect blocks; allocation, block-range truncation (host-tested) |
 | UFSD#DIR | `src/ufsd#dir.c` | Directory ops |
 | UFSD#FIL | `src/ufsd#fil.c` | File dispatch |
 | UFSD#GFT | `src/ufsd#gft.c` | Global file table |
