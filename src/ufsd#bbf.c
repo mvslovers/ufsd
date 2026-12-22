@@ -295,17 +295,17 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
 ** ufsd_bc_write
 ** ============================================================ */
 int
-ufsd_bc_write(UFSD_DISK *disk, unsigned sector, const void *buf)
+ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     UFSD_BCACHE *bc;
     int          f;
 
     if (!disk || !buf) return UFSD_RC_IO;
     bc = disk->bc;
-    if (!bc) return ufsd_blk_write(disk, sector, (void *)buf);
+    if (!bc) return ufsd_blk_write(disk, sector, buf);
 
     f = slot_find(bc, disk, sector);
-    if (ufsd_blk_write(disk, sector, (void *)buf) != UFSD_RC_OK) {
+    if (ufsd_blk_write(disk, sector, buf) != UFSD_RC_OK) {
         /* what is on disk is unknown now; do not keep a copy of it */
         if (f >= 0) { bc->slot[f].disk = NULL; bc->slot[f].dirty = 0; }
         return UFSD_RC_IO;
@@ -333,8 +333,9 @@ ufsd_bc_flush(UFSD_DISK *disk)
     bc = disk->bc;
 
     for (i = 0; i < bc->nbuf; i++)
-        if (bc->slot[i].disk == disk && bc->slot[i].dirty)
-            if (slot_write(bc, i) != UFSD_RC_OK) rc = UFSD_RC_IO;
+        if (bc->slot[i].disk == disk && bc->slot[i].dirty &&
+            slot_write(bc, i) != UFSD_RC_OK)
+            rc = UFSD_RC_IO;
     return rc;
 }
 

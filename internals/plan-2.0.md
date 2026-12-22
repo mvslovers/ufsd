@@ -589,7 +589,7 @@ Eight single 4,096-byte buffers would take 65,536, so the buffer is one
 allocation. The bound is the start parameter `BLKBUF(n)` on the `ROOT`
 statement, 1 to 64, default 8; the number that is needed is the number of
 files being written at the same time (measured below). The UFSD module grows by
-4,624 bytes for the buffer, the parameter and the unmount and stop hooks.
+4,736 bytes for the buffer, the parameter and the unmount and stop hooks.
 
 *Result (`TSTUFSBC`, records moved by 10,000 requests, one 1,024-byte
 fragment each, 4,096-byte records; the same code with and without the buffer;

@@ -64,7 +64,8 @@ static void
 fresh_volume(void)
 {
     memset(g_img, 0, (size_t)NSECT * BLK);
-    g_reads = g_writes = 0;
+    g_reads = 0;
+    g_writes = 0;
     g_fail_write = 0;
 }
 
@@ -320,7 +321,9 @@ static void
 test_attach_detach(void)
 {
     UFSD_STC  stc;
-    UFSD_DISK a, b, c;
+    UFSD_DISK a;
+    UFSD_DISK b;
+    UFSD_DISK c;
     unsigned char x = 3;
 
     fresh_volume();
@@ -332,7 +335,8 @@ test_attach_detach(void)
 
     CHECK(ufsd_bc_attach(&stc, &a) == UFSD_RC_OK && a.bc != NULL && stc.bcache == a.bc,
           "attach: the first disk creates the buffer");
-    CHECK(a.bc->nbuf == UFSD_BC_DEFBUF, "attach: default bound when bc_max is 0");
+    CHECK(a.bc != NULL && a.bc->nbuf == UFSD_BC_DEFBUF,
+          "attach: default bound when bc_max is 0");
     CHECK(ufsd_bc_attach(&stc, &b) == UFSD_RC_OK && b.bc == a.bc,
           "attach: the second disk shares it");
     CHECK(ufsd_bc_attach(&stc, &c) == UFSD_RC_NOSPACE && c.bc == NULL,
@@ -340,7 +344,8 @@ test_attach_detach(void)
 
     ufsd_bc_update(&a, 70, 0, &x, 1, 0);
     ufsd_bc_update(&b, 70, 0, &x, 1, 0);        /* same sector, other disk */
-    CHECK(a.bc->nbuf >= 2U, "attach: two records of the same number can coexist");
+    CHECK(a.bc != NULL && a.bc->nbuf >= 2U,
+          "attach: two records of the same number can coexist");
     g_writes = 0;
     CHECK(ufsd_bc_detach(&stc, &a) == UFSD_RC_OK && g_writes == 1 && a.bc == NULL,
           "detach: writes what the disk had waiting, and only that");
@@ -352,7 +357,7 @@ test_attach_detach(void)
 
     stc.bc_max = 3;
     ufsd_bc_attach(&stc, &a);
-    CHECK(a.bc->nbuf == 3U, "attach: bc_max is the bound");
+    CHECK(a.bc != NULL && a.bc->nbuf == 3U, "attach: bc_max is the bound");
     ufsd_bc_detach(&stc, &a);
 }
 
@@ -369,7 +374,11 @@ test_random_against_model(void)
     UFSD_DISK d;
     unsigned char rec[BLK];
     unsigned char val[FRAG];
-    unsigned i, r, off, len, bad = 0;
+    unsigned i;
+    unsigned r;
+    unsigned off;
+    unsigned len;
+    unsigned bad = 0;
 
     fresh_volume();
     memset(g_model, 0, sizeof(g_model));
@@ -412,7 +421,10 @@ test_random_against_model(void)
 
 #define N_OPS     10000U
 
-typedef struct { unsigned reads, writes; } COUNT;
+typedef struct {
+    unsigned reads;
+    unsigned writes;
+} COUNT;
 
 static void
 upd(UFSD_DISK *d, unsigned sector, unsigned off, const void *p, unsigned len,
@@ -437,7 +449,8 @@ run_append(UFSD_DISK *d, unsigned flush_every)
 {
     unsigned char frag[FRAG];
     unsigned i;
-    unsigned r0 = g_reads, w0 = g_writes;
+    unsigned r0 = g_reads;
+    unsigned w0 = g_writes;
 
     for (i = 0; i < N_OPS; i++) {
         memset(frag, (int)(i & 0xFFU), FRAG);
@@ -455,7 +468,8 @@ run_inplace(UFSD_DISK *d, unsigned ws, unsigned flush_every)
 {
     unsigned char frag[FRAG];
     unsigned i;
-    unsigned r0, w0;
+    unsigned r0;
+    unsigned w0;
 
     /* the file exists on disk first */
     for (i = 0; i < ws; i++)
@@ -482,8 +496,10 @@ run_interleaved(UFSD_DISK *d, unsigned nfiles, unsigned flush_every)
     unsigned char frag[FRAG];
     unsigned pos[64];
     unsigned i;
-    unsigned r0 = g_reads, w0 = g_writes;
+    unsigned r0 = g_reads;
+    unsigned w0 = g_writes;
 
+    if (nfiles == 0U || nfiles > 64U) return count_since(r0, w0);
     memset(pos, 0, sizeof(pos));
     for (i = 0; i < N_OPS; i++) {
         unsigned f = i % nfiles;
@@ -508,8 +524,10 @@ row(const char *what, COUNT off, COUNT on)
 static void
 test_measurement(void)
 {
-    UFSD_DISK d0, d1;
-    COUNT off, on;
+    UFSD_DISK d0;
+    UFSD_DISK d1;
+    COUNT off;
+    COUNT on;
     g_ioerr = 0;
 
     printf("\nrecords moved per %u requests, 4096-byte records, 1024-byte fragments\n",
@@ -572,7 +590,8 @@ test_measurement(void)
     {
         static const unsigned nf[] = { 1, 2, 4, 8, 16, 32 };
         static const unsigned nb[] = { 1, 2, 4, 8, 16 };
-        unsigned a, b;
+        unsigned a;
+        unsigned b;
 
         for (a = 0; a < 6; a++) {
             printf("  %-8u", nf[a]);

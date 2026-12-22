@@ -100,6 +100,22 @@ strip_trailing(char *s)
 }
 
 /* ============================================================
+** blkbuf_bound
+**
+** The number of block buffers asked for, cut to UFSD_BC_MAXBUF.
+** ============================================================ */
+static unsigned
+blkbuf_bound(unsigned n)
+{
+    if (n > UFSD_BC_MAXBUF) {
+        wtof("UFSD162W PARMLIB: BLKBUF(%u) ABOVE %u, USING %u",
+             n, UFSD_BC_MAXBUF, UFSD_BC_MAXBUF);
+        return UFSD_BC_MAXBUF;
+    }
+    return n;
+}
+
+/* ============================================================
 ** ufsd_cfg_read
 **
 ** Read DD:UFSDPRM and parse into UFSD_CONFIG.
@@ -167,15 +183,8 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
                 cfg->root_blksize = 4096;
             /* BLKBUF: the bound of the block buffer (ufsdbc.h); absent or
             ** 0 = UFSD_BC_DEFBUF, above UFSD_BC_MAXBUF is cut to it. */
-            if (parse_param(p, "BLKBUF", val, sizeof(val))) {
-                cfg->blkbufs = parse_size(val);
-                if (cfg->blkbufs > UFSD_BC_MAXBUF) {
-                    wtof("UFSD162W PARMLIB: BLKBUF(%u) ABOVE %u, USING %u",
-                         cfg->blkbufs, (unsigned)UFSD_BC_MAXBUF,
-                         (unsigned)UFSD_BC_MAXBUF);
-                    cfg->blkbufs = UFSD_BC_MAXBUF;
-                }
-            }
+            if (parse_param(p, "BLKBUF", val, sizeof(val)))
+                cfg->blkbufs = blkbuf_bound(parse_size(val));
             continue;
         }
 

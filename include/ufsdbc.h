@@ -115,7 +115,7 @@ int  ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
                     const void *data, unsigned len, int fresh)       asm("UFSD@BCU");
 
 /* Write a whole record now; a copy in storage is refreshed, not kept dirty. */
-int  ufsd_bc_write(UFSD_DISK *disk, unsigned sector, const void *buf) asm("UFSD@BCW");
+int  ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)       asm("UFSD@BCW");
 
 /* Write every record of disk that has changed.  UFSD_RC_OK, or UFSD_RC_IO
 ** if any write failed (the others are still written; the failed one stays
