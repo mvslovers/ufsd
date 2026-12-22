@@ -12,6 +12,7 @@
 ** ufsd_sb_alloc_inode  pop one inode number from the free inode cache
 ** ufsd_sb_free_inode   push one inode number onto the free inode cache
 ** ufsd_sb_rebuild_free scan disk and rebuild free block cache
+** ufsd_sb_mount_check  at mount: rebuild a free list that lacks the end mark
 **
 ** AP-2a: Free block cache refill via V7 chain blocks.
 **   When nfreeblock drops to 0, the last popped block is a chain
@@ -602,5 +603,55 @@ ufsd_sb_rebuild_free(UFSD_DISK *disk)
 
     if (rc == UFSD_RC_OK)
         rc = ufsd_sb_write(disk);
+    return rc;
+}
+
+/* ============================================================
+** ufsd_sb_mount_check
+**
+** Called by ufsd_disk_mount_dyn right after the superblock is read and the
+** mount mode is stored.  A list of free blocks that does not end with the
+** mark (freeblock[0] = 0) is rebuilt once, by the same work as MODIFY
+** REBUILD, so that the mark is on the volume and the next mount finds it.
+** A scan of UFSD 1.5.2 and earlier leaves the lowest free block there, which
+** may still be an intact chain block listing blocks that files use by now
+** (#171); only a list with the mark is safe to use up.
+**
+** Nothing happens
+**   - on a read-only mount: it scans and writes never;
+**   - on an empty list (nfreeblock == 0): there is no entry to end, and the
+**     first allocation scans anyway;
+**   - on a list that carries the mark.
+** UFSFMT does not write the mark either (its list is the chain), so the
+** first read/write mount of a new disk scans once, too.
+**
+** One message tells the operator what happened: UFSD158I when the list was
+** rebuilt, UFSD159W when the scan failed.  The scan's own UFSD070I and
+** UFSD076I come with it, as with REBUILD.  A failed scan leaves the volume
+** as it was: rebuild_free writes only after a good scan.  The mount goes on
+** with an empty cache, and the next allocation scans again.
+**
+** Returns UFSD_RC_OK, also when nothing was to be done, or the code of the
+** failed rebuild.  The caller does not fail the mount on it.
+** ============================================================ */
+int
+ufsd_sb_mount_check(UFSD_DISK *disk)
+{
+    int rc;
+
+    if (!disk) return UFSD_RC_IO;
+
+    if (disk->flags & UFSD_DISK_RDONLY)
+        return UFSD_RC_OK;
+    if (disk->sb.nfreeblock == 0 || disk->sb.freeblock[0] == 0)
+        return UFSD_RC_OK;
+
+    rc = ufsd_sb_rebuild_free(disk);
+    if (rc == UFSD_RC_OK)
+        wtof("UFSD158I FREE BLOCK LIST OF DSN=%s HAD NO END MARK, "
+             "REBUILT (FREEBLK=%u)", disk->dsn, disk->sb.nfreeblock);
+    else
+        wtof("UFSD159W FREE BLOCK LIST OF DSN=%s HAS NO END MARK, "
+             "REBUILD FAILED RC=%d", disk->dsn, rc);
     return rc;
 }

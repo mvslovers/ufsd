@@ -464,6 +464,17 @@ block that was never written and reads as a chain with count 0).
 > scanned cache, and on a formatted disk that block can still be an
 > intact chain block whose entries are in use by now (ufsd#171).
 
+> **UFSD implementation note (mount, ufsd#201):** a read/write mount whose
+> superblock list has entries and no end mark (`nfreeblock > 0`,
+> `freeblock[0] != 0`) runs the scan of section 7.5 once and writes the
+> superblock (`ufsd_sb_mount_check` in `src/ufsd#sbl.c`, called from
+> `ufsd_disk_mount_dyn`): the work of `F UFSD,REBUILD`, then UFSD158I. The
+> next mount finds the mark and does nothing. A read-only mount never
+> scans or writes; an empty list is left to the first allocation. A scan
+> that fails writes nothing (UFSD159W) and the disk still mounts. UFSFMT
+> does not write the mark, so the first read/write mount of a new disk
+> scans once, too.
+
 ### 7.4 Deallocation
 
 Push the freed block number onto the superblock cache:
