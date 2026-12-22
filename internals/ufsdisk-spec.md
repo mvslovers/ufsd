@@ -20,7 +20,10 @@ fsck, mount) on macOS, Linux, or any POSIX platform — no MVS dependency
 required.
 
 **Changes in 1.2:** symbolic links (type `0xA000`) are described as UFSD 1.7.0
-reads and writes them (section 5.4.1). The disk format does not change.
+reads and writes them (section 5.4.1); so are the double indirect block and
+holes (5.5), directories on the indirect blocks, the `..` entry after a rename
+(6), the link count of a directory and a file that outlives its last name (5.1).
+The disk format does not change.
 
 **Changes in 1.1:** the free block chain (section 7) is described as
 UFSD and `UFSFMT` actually lay it down and read it, including the inode
