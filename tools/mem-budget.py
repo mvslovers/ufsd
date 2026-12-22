@@ -245,8 +245,7 @@ def struct_sizes(incl, tmp):
 # Frames, data areas, allocation sites
 # ------------------------------------------------------------------
 
-FUNC_RES = (re.compile(r"\* Function (\S+?),"),
-            re.compile(r"\* X-func (\S+) prologue"))
+FUNC_RE = re.compile(r"\* (?:Function (\S+?),|X-func (\S+) prologue)")
 FRAME_RE = re.compile(r"PDPPRLG .*FRAME=(\d+)")
 XVAR_RE = re.compile(r"\* X-var (\S+)")
 LABEL_RE = re.compile(r"(\S+)\s+EQU\s+\*")
@@ -258,10 +257,9 @@ def scan_asm(src, text, frames, data):
     with the label before it."""
     func, label = "?", None
     for line in text.splitlines():
-        for rx in FUNC_RES:
-            m = rx.match(line)
-            if m:
-                func = m.group(1)
+        m = FUNC_RE.match(line)
+        if m:
+            func = m.group(1) or m.group(2)
         m = FRAME_RE.search(line)
         if m:
             frames.append((int(m.group(1)), src, func))
