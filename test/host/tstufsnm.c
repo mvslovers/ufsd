@@ -424,92 +424,129 @@ count_refs(int v, unsigned char *refs, const UFSD_DINODE *d)
         if (ind[i] != 0 && ind[i] < nblk) refs[ind[i]]++;
 }
 
+/* What the directories of a volume say about each inode. */
+typedef struct census {
+    unsigned names[MAXINO];     /* entries that name the inode             */
+    unsigned subdirs[MAXINO];   /* subdirectories a directory holds        */
+    unsigned holder[MAXINO];    /* a directory that names the inode        */
+    unsigned dotdot[MAXINO];    /* what a directory's ".." says            */
+} CENSUS;
+
+static CENSUS g_census;
+
+/* One entry of directory `dir`. */
 static void
-audit(int v, AUDIT *a)
+census_entry(int v, unsigned dir, const UFSD_DIRENT *e, AUDIT *a)
 {
-    UFSD_DISK     *disk = &g_disk[v];
-    unsigned       ipb  = disk->sb.inodes_per_block;
-    unsigned       nino = (disk->sb.datablock_start - disk->sb.ilist_sector) * ipb;
-    unsigned char *refs = (unsigned char *)calloc(g_vol[v].nblk, 1);
-    unsigned char *seen = (unsigned char *)calloc(g_vol[v].nblk, 1);
-    static unsigned names[MAXINO];
-    static unsigned subdirs[MAXINO];
-    static unsigned holder[MAXINO];
-    static unsigned dotdot[MAXINO];
-    UFSD_DINODE    d, t;
-    UFSD_DIRENT   *de;
-    unsigned       ino, i, j, b, nde;
+    UFSD_DINODE t;
 
-    memset(a, 0, sizeof *a);
-    memset(names, 0, sizeof names);
-    memset(subdirs, 0, sizeof subdirs);
-    memset(holder, 0, sizeof holder);
-    memset(dotdot, 0, sizeof dotdot);
-    if (nino > MAXINO - 1U) nino = MAXINO - 1U;
-    nde = g_vol[v].blk / UFSD_DIRENT_SIZE;
-
-    for (ino = 2; ino <= nino; ino++) {
-        if (dino_of(v, ino, &d) != UFSD_RC_OK || d.mode == 0) continue;
-        count_refs(v, refs, &d);
-        if ((d.mode & UFSD_IFMT) != UFSD_IFDIR) continue;
-        for (i = 0; i < UFSD_NADDR_DIRECT; i++) {
-            if (d.addr[i] == 0) continue;
-            de = (UFSD_DIRENT *)sector(v, d.addr[i]);
-            for (j = 0; j < nde; j++) {
-                if (de[j].ino == 0) continue;
-                if (strcmp(de[j].name, ".") == 0) continue;
-                if (strcmp(de[j].name, "..") == 0) {
-                    dotdot[ino] = de[j].ino;
-                    continue;
-                }
-                if (de[j].ino >= MAXINO) continue;
-                if (dino_of(v, de[j].ino, &t) != UFSD_RC_OK || t.mode == 0) {
-                    a->dangling++;
-                    continue;
-                }
-                names[de[j].ino]++;
-                holder[de[j].ino] = ino;
-                if ((t.mode & UFSD_IFMT) == UFSD_IFDIR) subdirs[ino]++;
-            }
-        }
+    if (e->ino == 0 || strcmp(e->name, ".") == 0) return;
+    if (strcmp(e->name, "..") == 0) {
+        g_census.dotdot[dir] = e->ino;
+        return;
     }
+    if (e->ino >= MAXINO) return;
 
-    for (ino = 2; ino <= nino; ino++) {
-        unsigned want;
-
-        if (dino_of(v, ino, &d) != UFSD_RC_OK || d.mode == 0) continue;
-        if ((d.mode & UFSD_IFMT) == UFSD_IFDIR) {
-            want = 2U + subdirs[ino];
-            if (ino != UFSD_ROOT_INO && names[ino] == 0) {
-                if (d.nlink == 0) a->open_unnamed++; else a->unlinked++;
-                continue;
-            }
-            if (d.nlink < want) a->low++;
-            if (d.nlink != want) a->miscount++;
-            if (ino != UFSD_ROOT_INO && dotdot[ino] != holder[ino])
-                a->badparent++;
-            continue;
-        }
-        if (names[ino] == 0) {
-            if (d.nlink == 0) a->open_unnamed++; else a->unlinked++;
-            continue;
-        }
-        if (d.nlink < names[ino]) a->low++;
-        if (d.nlink != names[ino]) a->miscount++;
+    if (dino_of(v, e->ino, &t) != UFSD_RC_OK || t.mode == 0) {
+        a->dangling++;
+        return;
     }
+    g_census.names[e->ino]++;
+    g_census.holder[e->ino] = dir;
+    if ((t.mode & UFSD_IFMT) == UFSD_IFDIR) g_census.subdirs[dir]++;
+}
 
-    for (b = disk->sb.datablock_start; b < g_vol[v].nblk; b++)
+/* The direct blocks of directory `dir` (the test directories stay small). */
+static void
+census_dir(int v, unsigned dir, const UFSD_DINODE *d, AUDIT *a)
+{
+    const UFSD_DIRENT *de;
+    unsigned           nde = g_vol[v].blk / UFSD_DIRENT_SIZE;
+    unsigned           i;
+    unsigned           j;
+
+    for (i = 0; i < UFSD_NADDR_DIRECT; i++) {
+        if (d->addr[i] == 0) continue;
+        de = (const UFSD_DIRENT *)sector(v, d->addr[i]);
+        for (j = 0; j < nde; j++) census_entry(v, dir, &de[j], a);
+    }
+}
+
+/* An inode in use that no directory names: still open (no link left) or lost. */
+static void
+count_unnamed(const UFSD_DINODE *d, AUDIT *a)
+{
+    if (d->nlink == 0) a->open_unnamed++;
+    else               a->unlinked++;
+}
+
+/* Is the inode's link count what the census says it should be. */
+static void
+judge_inode(unsigned ino, const UFSD_DINODE *d, AUDIT *a)
+{
+    int      dir  = (d->mode & UFSD_IFMT) == UFSD_IFDIR;
+    unsigned want = dir ? 2U + g_census.subdirs[ino] : g_census.names[ino];
+
+    if (ino != UFSD_ROOT_INO && g_census.names[ino] == 0) {
+        count_unnamed(d, a);
+        return;
+    }
+    if (d->nlink < want) a->low++;
+    if (d->nlink != want) a->miscount++;
+    if (dir && ino != UFSD_ROOT_INO && g_census.dotdot[ino] != g_census.holder[ino])
+        a->badparent++;
+}
+
+/* The blocks: referenced twice, and the free list against the references. */
+static void
+judge_blocks(int v, const unsigned char *refs, AUDIT *a)
+{
+    const UFSD_DISK *disk = &g_disk[v];
+    unsigned char   *seen = (unsigned char *)calloc(g_vol[v].nblk, 1);
+    unsigned         b;
+    unsigned         i;
+
+    for (b = disk->sb.datablock_start; b < g_vol[v].nblk; b++) {
         if (refs[b] == 0) a->unreferenced++;
-    for (b = 0; b < g_vol[v].nblk; b++)
+    }
+    for (b = 0; b < g_vol[v].nblk; b++) {
         if (refs[b] > 1) a->shared++;
+    }
     for (i = 0; i < disk->sb.nfreeblock; i++) {
         b = disk->sb.freeblock[i];
         if (b == 0 || b >= g_vol[v].nblk) continue;
         if (refs[b]) a->cache_used++;
         if (seen[b]++) a->cache_twice++;
     }
-    free(refs);
     free(seen);
+}
+
+static void
+audit(int v, AUDIT *a)
+{
+    const UFSD_DISK *disk = &g_disk[v];
+    unsigned         ipb  = disk->sb.inodes_per_block;
+    unsigned         nino = (disk->sb.datablock_start - disk->sb.ilist_sector)
+                            * ipb;
+    unsigned char   *refs = (unsigned char *)calloc(g_vol[v].nblk, 1);
+    UFSD_DINODE      d;
+    unsigned         ino;
+
+    memset(a, 0, sizeof *a);
+    memset(&g_census, 0, sizeof g_census);
+    if (nino > MAXINO - 1U) nino = MAXINO - 1U;
+
+    for (ino = 2; ino <= nino; ino++) {
+        if (dino_of(v, ino, &d) != UFSD_RC_OK || d.mode == 0) continue;
+        count_refs(v, refs, &d);
+        if ((d.mode & UFSD_IFMT) == UFSD_IFDIR) census_dir(v, ino, &d, a);
+    }
+    for (ino = 2; ino <= nino; ino++) {
+        if (dino_of(v, ino, &d) == UFSD_RC_OK && d.mode != 0)
+            judge_inode(ino, &d, a);
+    }
+    judge_blocks(v, refs, a);
+    free(refs);
 }
 
 /* Everything a clean volume has to be. */
