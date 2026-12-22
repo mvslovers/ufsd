@@ -58,7 +58,7 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       #cmd("UFSFMT"). A directory takes an inode, too.],
     [Blocks in a file system], [not fixed], [#cmd("UFSFMT") refuses an extent of 1048576 blocks or more
       (#cmd("UFSFMT24E")), a safeguard of the program.],
-    [Block size], [512 to 8192], [A multiple of 512. The default is 4096. UFSD takes the block size
+    [Block size], [a power of two from 512 to 8192], [512, 1024, 2048, 4096 or 8192. The default is 4096. UFSD takes the block size
       from the data set label at the mount; a data set whose label differs from
       the block size of the disk fails the mount with #cmd("UFSD062E") and
       #cmd("UFSD124E").],

@@ -79,7 +79,7 @@ keywords may share a line. Four rules govern the text:
 #tab(caption: [The keywords of UFSFMT])[
   #table(columns: (0.9in, 1.7in, 0.8in, 1fr),
     [Keyword], [Value], [Default], [Meaning],
-    [#cmd("BLKSIZE")], [Digits only. 512 to 8192, a multiple of 512], [4096],
+    [#cmd("BLKSIZE")], [Digits only. A power of two, 512 to 8192], [4096],
       [The block size in bytes. It should equal the #cmd("BLKSIZE") of the
       allocation.],
     [#cmd("DDNAME")], [1 to 8 characters (A to Z, 0 to 9, @, #sym.hash, \$), not
