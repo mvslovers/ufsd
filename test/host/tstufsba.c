@@ -738,7 +738,8 @@ scenario_after_scan(const char *label, int rebuild)
     UFS     *ufs = start(r.blksize, r.nblk, r.chain);
     AUDIT    a;
     char     msg[160];
-    unsigned errors = 0, bad;
+    unsigned errors = 0;
+    unsigned bad;
 
     r.label = label;
     snprintf(msg, sizeof msg, "%s: session and /w", label);
@@ -781,9 +782,10 @@ test_rebuild_on_used_volume(void)
     static const char *label = "4K blocks, chain, REBUILD after 20 files";
     RUN            r = { "", 4096, 1400, 1, 60, KB32, 4096, 0 };
     UFS           *ufs = start(r.blksize, r.nblk, r.chain);
-    unsigned char *buf  = (unsigned char *)malloc(r.fbytes);
-    unsigned char *want = (unsigned char *)malloc(r.fbytes);
-    unsigned       errors = 0, bad = 0;
+    unsigned char *buf;
+    unsigned char *want;
+    unsigned       errors = 0;
+    unsigned       bad = 0;
     int            i;
     char           path[32];
     AUDIT          a;
@@ -791,6 +793,15 @@ test_rebuild_on_used_volume(void)
     r.label = label;
     CHECK(ufs != NULL, "REBUILD after 20 files: session and /w");
     if (ufs == NULL) return;
+    buf  = (unsigned char *)malloc(r.fbytes);
+    want = (unsigned char *)malloc(r.fbytes);
+    CHECK(buf != NULL && want != NULL, "REBUILD after 20 files: buffers");
+    if (buf == NULL || want == NULL) {
+        free(buf);
+        free(want);
+        ufsfree(&ufs);
+        return;
+    }
 
     for (i = 0; i < 20; i++) write_file(ufs, &r, i, want, &errors);
     CHECK_EQ(ufsd_sb_rebuild_free(&g_disk), UFSD_RC_OK,
@@ -838,9 +849,15 @@ test_freed_block_as_chain(void)
     UFS           *ufs = start(512U, 400U, 0);
     unsigned char *data;
     unsigned char *got;
-    unsigned       w1 = 99, w2 = 99, w = 0, nfile = 0, i;
+    unsigned       w1 = 99;
+    unsigned       w2 = 99;
+    unsigned       w = 0;
+    unsigned       nfile = 0;
     unsigned      *chain;
-    int            fd, rc = UFSD_RC_OK, rc1, rc2;
+    int            fd;
+    int            rc = UFSD_RC_OK;
+    int            rc1;
+    int            rc2;
     UFSDLIST       st;
     UFSD_DINODE    d0, d1;
     UFSFILE       *fp;
@@ -873,7 +890,7 @@ test_freed_block_as_chain(void)
              "freed block as chain: inode of f1");
     chain = (unsigned *)sector(d0.addr[0]);
     chain[0] = 5;
-    for (i = 0; i < 5; i++) chain[i + 1] = d1.addr[i];
+    for (unsigned i = 0; i < 5; i++) chain[i + 1] = d1.addr[i];
 
     CHECK_EQ(ufs_remove(ufs, "/w/f0"), UFSD_RC_OK, "freed block as chain: f0 removed");
 
