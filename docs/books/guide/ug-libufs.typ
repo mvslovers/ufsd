@@ -279,8 +279,15 @@ For the last component it depends on what the call does:
       #cmd("ufs_diropen")], [Is followed. The call acts on what the link leads
       to. #cmd("ufs_chgdir") and #cmd("ufs_diropen") on a link to a file get 36
       (NOTDIR), #cmd("ufs_fopen") on a link to a directory gets 40 (ISDIR).],
+    [#cmd("ufs_utime"), #cmd("ufs_statfs")], [Is followed. The call acts on
+      what the link leads to.],
     [#cmd("ufs_lstat"), #cmd("ufs_readlink"), #cmd("ufs_remove")], [Is not
       followed. The call acts on the link.],
+    [#cmd("ufs_rename"), #cmd("ufs_link")], [Is not followed, in either name.
+      #cmd("ufs_rename") moves the link, and #cmd("ufs_link") gives the link a
+      second name. A link under the new name is a name that exists:
+      #cmd("ufs_rename") replaces it, or gets 36 (NOTDIR) if the old name is a
+      directory, and #cmd("ufs_link") gets 32 (EXIST).],
     [#cmd("ufs_symlink"), #cmd("ufs_mkdir")], [Is not followed. A link is a name
       that exists, whatever it leads to: the call gets 32 (EXIST).
       #cmd("ufs_mkdir") on a link that leads nowhere does not create the
@@ -317,6 +324,137 @@ target is. #cmd("ufs_symlink") sends the target and the path in one request of
 target of up to 253. #cmd("ufs_symlink") refuses a longer pair with 20
 (INVALID) before it sends anything.
 
+== Names, Times and Totals <ug-libufs-names>
+
+#idx("libufs", "names and links")
+#idx("ufs_rename")
+#idx("ufs_link")
+#idx("ufs_utime")
+#idx("ufs_statfs")
+Release 1.7.0 adds four calls that work on names and times of files that
+exist: #cmd("ufs_rename") gives a file or a directory another name,
+#cmd("ufs_link") gives a file a second name, #cmd("ufs_utime") sets the times
+of a file or directory, and #cmd("ufs_statfs") reports the size and the free
+space of the file system that holds a path. The program below uses all four,
+shows what a directory reports as its number of links, and removes a file while
+it is open.
+
+The calls need libufs 1.7.0 or later, and a UFSD of the same release. A program
+that is linked with this library and runs against an older UFSD gets the return
+code 24 (NOTIMPL) from each of the four calls. To build the program, name the
+release in the project file of @ug-libufs-get, and add the module:
+
+#screen(```
+[dependencies]
+"mvslovers/ufsd" = "^1.7"
+
+[module.UFSNAMES]
+sources = ["src/ufsnames.c"]
+rent = false
+reus = false
+```)
+
+#code(read("../ex/ug-libufs/ufsnames.c"), numbers: true)
+
+Build and deploy as in @ug-libufs-build. The job is that of the first program
+with the name of the new module:
+
+#screen(raw(read("../ex/ug-libufs/names-job.txt")))
+
+The library and the server were built from the same source, the one that
+release 1.7.0 takes over, and the banner of that server still read
+#cmd("UFSD 1.6.0-DEV"). The output of the step, in #cmd("SYSPRINT"), is:
+
+#screen(raw(read("../ex/ug-libufs/names.txt")))
+
+The lines in order:
+
+#tab(caption: [The output of the program])[
+  #table(columns: (1.7in, 1fr),
+    [Lines], [What they show],
+    [#cmd("statfs")], [#cmd("ufs_statfs") of the directory in #cmd("/tmp"). The
+      numbers are those of the file system that holds the path, here the one
+      mounted on #cmd("/tmp"): a block of 4096 bytes, the number of data blocks
+      and of free data blocks, the inodes it can hold and the free ones, and the
+      longest name, 59. The two flags are 0: the file system is read/write and
+      has no owner.],
+    [#cmd("link"), #cmd("stat")], [#cmd("ufs_link") gives #cmd("a.txt") a second
+      name, #cmd("b.txt"). There is still one file, now with 2 links: the
+      call of #cmd("ufs_stat") shows #cmd("nlink=2").],
+    [#cmd("rename"), #cmd("stat")], [#cmd("ufs_rename") gives the name
+      #cmd("b.txt") the name #cmd("c.txt"). The old name is gone (28, NOFILE),
+      and the number of links is still 2: #cmd("a.txt") and #cmd("c.txt").],
+    [#cmd("utime"), #cmd("mtime")], [#cmd("ufs_utime") sets the time of the last
+      change to the given time, in milliseconds since 1970, and the access time
+      to the current time, because the program passes NULL for it. #cmd("ufs_stat")
+      reports the time of the last change, and #cmd("mctime64") prints it. The
+      text of the date depends on the time zone of the system.],
+    [#cmd("rename ... 80"), #cmd("link ... 84")], [A name stays on one file
+      system: #cmd("/tmp") and #cmd("/u/herc01") are two, so #cmd("ufs_rename")
+      gives 80 (XDEV). A directory gets no second name: #cmd("ufs_link") gives
+      84 (PERM).],
+    [#cmd("rename over itself")], [#cmd("c.txt") and #cmd("a.txt") are two names
+      of one file. A rename of one onto the other does nothing and succeeds with
+      0. Both names are still there.],
+    [#cmd("stat /tmp/ufsnames")], [The number of links of a directory is 2 plus
+      its subdirectories: 2 for the empty directory, 3 while it holds #cmd("sub"),
+      2 again after #cmd("ufs_rmdir").],
+    [#cmd("remove"), #cmd("blocks")], [The program opens #cmd("a.txt") and
+      removes both names. #cmd("ufs_stat") of the name gives 28, but the file is
+      not gone: the free blocks of the file system are the same as before the
+      removal (1275), and the program reads both lines through its open handle.
+      After #cmd("ufs_fclose") the free blocks are one more (1276): the block of
+      the file.],
+  )
+]
+
+=== A File Outlives Its Last Name <ug-libufs-open>
+
+#idx("open file", "removed")
+#idx("ufs_remove", "open file")
+From release 1.7.0, a file that is open keeps its data after its last name has
+gone. This holds for #cmd("ufs_remove") and for a #cmd("ufs_rename") that
+replaces the file with another. The name is free at once, but UFSD keeps the
+inode, with no link, and its blocks for as long as any session has a file open
+on it. The blocks are freed
+
+- at the last #cmd("ufs_fclose") of the file,
+- when the session ends, with #cmd("ufsfree") or because the program or its
+  address space is gone, and
+- if UFSD stops while the file is open, at the next mount of the file system
+  (@ug-ops-mount).
+
+A handle that is open on the file goes on reading it, and a handle that is open
+for writing goes on writing to it. No name leads to the file any more, and the
+free blocks of the file system do not count its blocks as free until the last
+close. A program can use this for a temporary file that disappears when it
+ends: open the file, remove its name, use the handle. Earlier releases freed
+the blocks at the removal, also when a file was open, and a read through the
+open handle then read blocks that might belong to another file.
+
+#note[Only open files count, those of all sessions together. An open directory
+(#cmd("ufs_diropen")) does not keep a removed directory.]
+
+=== The Number of Links <ug-libufs-nlink>
+
+#idx("nlink")
+#idx("links", "number of")
+#cmd("ufs_stat") and #cmd("ufs_dirread") report the number of links in the field
+#cmd("nlink") of #cmd("UFSDLIST"). For a file it is the number of names that the
+file has: 1 after #cmd("ufs_fopen") creates it, one more for each
+#cmd("ufs_link"). For a directory it is 2 plus the number of its
+subdirectories, as on Unix: the entry in its parent and its own #cmd(".") make
+2, and the #cmd("..") of each subdirectory adds 1. #cmd("ufs_mkdir"),
+#cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory to another parent keep
+the count of the parents.
+
+A directory that an earlier release made, or that held subdirectories under an
+earlier release, does not count them: the count stays what it was, and a removal
+of a subdirectory never lowers it below 2. A program that needs the
+number of subdirectories of a directory counts the entries of #cmd("ufs_dirread")
+whose #cmd("attr") begins with #cmd("d"), and does not take it from
+#cmd("nlink").
+
 == Handling Errors <ug-libufs-errors>
 
 #idx("libufs", "errors")
@@ -329,7 +467,9 @@ each in its own way:
     [Calls], [A failure shows as],
     [#cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
       #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_lstat"),
-      #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser")],
+      #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser"), and from
+      release 1.7.0 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
+      #cmd("ufs_statfs")],
       [A return value other than 0. It is the return code of UFSD (28, 32, 68, \...),
       or -1 if the request did not reach UFSD at all. The calls for symbolic
       links (from release 1.7.0) can give 76 (LOOP) as well.],
@@ -355,7 +495,11 @@ and #cmd("ufs_lstat") when the library refuses the call before it sends a
 request (a NULL argument, an empty path, a path of 256 characters or more).
 #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
 #cmd("ufs_symlink") and #cmd("ufs_readlink") store 20 (INVALID) for an empty path
-or a path of 256 characters or more. The calls on
+or a path of 256 characters or more. #cmd("ufs_rename"), #cmd("ufs_link"),
+#cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case, also 20
+(INVALID) for a NULL or empty path and for paths that do not fit one request
+(@ug-libufs-limits), and -1 if the request did not reach UFSD\; only a NULL
+#cmd("ufs") stores nothing. The calls on
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
@@ -574,6 +718,13 @@ ones a program meets, with what was measured on the test system:
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
       as files. The 256 files that all sessions together may have open give
       the same code.],
+    [Paths of #cmd("ufs_rename") and #cmd("ufs_link"): 254 together], [The two
+      paths travel in one request of 256 bytes, each with its end mark. A pair
+      of paths that is longer than 254 characters in all gets 20 (INVALID) from
+      the library, before a request is sent. The path of #cmd("ufs_utime") may
+      have 235 characters, that of #cmd("ufs_statfs") 255.],
+    [Links of a file: 65535], [#cmd("ufs_link") of a file that has 65535 names
+      gets 88 (MLINK).],
     [Entries in a directory: 1024], [At the block size of 4096, the entries
       #cmd(".") and #cmd("..") included. The next #cmd("ufs_fopen") that
       creates a file or #cmd("ufs_mkdir") gets 44 (NOSPACE), also when the disk

@@ -16,9 +16,10 @@ between them) except where the text names a difference
 (a path of 256 characters or more, and a read answered inline in #cmd("ufs_fread"));
 the server of release 1.5.2 was not run with this library. The functions for
 symbolic links (#cmd("ufs_symlink"), #cmd("ufs_readlink") and
-#cmd("ufs_lstat")) are new in release 1.7.0. They were checked against the
-source of that release and run against a server built from it (see the
-_UFSD User's Guide_); where an entry says "from release 1.7.0", an earlier
+#cmd("ufs_lstat")) are new in release 1.7.0, and so are #cmd("ufs_rename"),
+#cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They were checked
+against the source of that release and run against a server built from it (see
+the _UFSD User's Guide_); where an entry says "from release 1.7.0", an earlier
 library or server does not have the behaviour.
 
 == Conventions <ref-lib-conv>
@@ -86,6 +87,10 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_lstat")], [#cmd("UFS#LSTA")], [Directories],
     [#cmd("ufs_symlink")], [#cmd("UFS#SYML")], [Directories],
     [#cmd("ufs_readlink")], [#cmd("UFS#RDLK")], [Directories],
+    [#cmd("ufs_rename")], [#cmd("UFS#REN")], [Names and totals],
+    [#cmd("ufs_link")], [#cmd("UFS#LNK")], [Names and totals],
+    [#cmd("ufs_utime")], [#cmd("UFS#UTM")], [Names and totals],
+    [#cmd("ufs_statfs")], [#cmd("UFS#STFS")], [Names and totals],
     [#cmd("ufs_fopen")], [#cmd("UFS#FOPN")], [Files],
     [#cmd("ufs_fclose")], [#cmd("UFS#FCLS")], [Files],
     [#cmd("ufs_fsync")], [#cmd("UFS#FSYN")], [Files],
@@ -123,6 +128,10 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("UFSCWD")], [The working directory of a session; the field
       #cmd("path") has 256 characters.],
     [#cmd("UFSDLIST")], [One directory entry (below).],
+    [#cmd("UFSSTATFS")], [The totals of a file system, filled by
+      #cmd("ufs_statfs") (@ref-lib-statfs). Release 1.7.0 and later.],
+    [#cmd("UFS_STFS_RDONLY"), #cmd("UFS_STFS_OWNER")], [The bits 0x01 and 0x02 of
+      the field #cmd("flags") of #cmd("UFSSTATFS"). Release 1.7.0 and later.],
     [#cmd("UFS_PATH_MAX")], [256, the size of a path buffer, the end mark
       included.],
     [#cmd("UFS_EOF")], [-1, the end-of-file value of the functions that read a
@@ -148,7 +157,9 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("owner")], [char[9]], [The owner, which is empty for a file that was
       created without one.],
     [#cmd("group")], [char[9]], [The group.],
-    [#cmd("nlink")], [unsigned short], [The number of links.],
+    [#cmd("nlink")], [unsigned short], [The number of links: for a file, the
+      number of its names\; for a directory, 2 plus its subdirectories (release
+      1.7.0 and later, see @ref-lib-mkdir).],
     [#cmd("mtime")], [mtime64_t], [The time of the last change, in milliseconds
       (type from #cmd("<ext/time64.h>") of LIBC/370).],
   )
@@ -226,8 +237,12 @@ Returns the code that a function stored in the session handle last, or -1 if
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_stat"),
 #cmd("ufs_fopen"), #cmd("ufs_setuser") and, for one failure,
 #cmd("ufs_diropen"), and from release 1.7.0 #cmd("ufs_lstat"),
-#cmd("ufs_symlink") and #cmd("ufs_readlink"). They store 0 on success. No
-other function stores it. A
+#cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_rename"),
+#cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They store 0 on
+success. No other function stores it. #cmd("ufs_rename"), #cmd("ufs_link"),
+#cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case,
+#cmd("UFSD_RC_INVALID") for a refused argument and -1 if the request did not
+reach UFSD, except that a NULL #cmd("ufs") stores nothing. A
 function that fails before it sends the request stores nothing in these cases:
 a NULL #cmd("ufs") (the other arguments, too, for #cmd("ufs_stat"),
 #cmd("ufs_lstat"), #cmd("ufs_fopen") and #cmd("ufs_setuser")), an empty path or
@@ -269,6 +284,15 @@ empty (@ref-lim-limits).
       #cmd("ufs_last_rc"). Target and path travel in one request of 256 bytes,
       each with its null character.],
     [#cmd("ufs_fopen")], [251], [Returns NULL; #cmd("ufs_last_rc") is not set.],
+    [#cmd("ufs_rename"), #cmd("ufs_link")], [254 together], [The two paths go in
+      one request of 256 bytes, each with its end mark. A pair whose lengths add
+      up to more than 254 characters gets #cmd("UFSD_RC_INVALID") before a
+      request is sent\; the code is stored for #cmd("ufs_last_rc").],
+    [#cmd("ufs_utime")], [235], [The request starts with 20 bytes of times and
+      flags. A longer path gets #cmd("UFSD_RC_INVALID") before a request is
+      sent\; the code is stored.],
+    [#cmd("ufs_statfs")], [255], [A path of 256 characters or more gets
+      #cmd("UFSD_RC_INVALID") before a request is sent\; the code is stored.],
   )
 ]
 
@@ -317,12 +341,22 @@ The last name is followed or not as the call needs:
     [#cmd("ufs_chgdir"), #cmd("ufs_diropen")], [yes], [Act on the directory that
       the link leads to; 36 (NOTDIR) if that is a file, 28 (NOFILE) if it does
       not exist.],
+    [#cmd("ufs_utime")], [yes], [Sets the times of what the link leads to; 28
+      (NOFILE) if that does not exist.],
+    [#cmd("ufs_statfs")], [yes], [Gives the totals of the file system of what the
+      link leads to; 28 (NOFILE) if that does not exist.],
     [#cmd("ufs_lstat")], [no], [Describes the link.],
     [#cmd("ufs_readlink")], [no], [Reads the link.],
     [#cmd("ufs_remove")], [no], [Removes the link and gives its inode and its
       block back. What the link leads to is not touched.],
     [#cmd("ufs_symlink")], [no], [A name that exists is 32 (EXIST), whatever it
       is.],
+    [#cmd("ufs_rename")], [no], [The old name may be a link: the link moves, and
+      what it leads to is not touched. A link under the new name is a name that
+      exists: it is replaced like a file, also one that leads to a directory.],
+    [#cmd("ufs_link")], [no], [The old name may be a link: the link gets a
+      second name, and the link count of the link goes up. A link under the new
+      name is a name that exists: 32 (EXIST).],
     [#cmd("ufs_mkdir")], [no], [A link is a name that exists: 32 (EXIST). The
       call does not create the directory that a link without a target names.],
     [#cmd("ufs_rmdir")], [no], [36 (NOTDIR). The directory that the link leads
@@ -365,7 +399,12 @@ int ufs_mkdir(UFS *ufs, const char *path);
 ```)
 
 Creates a directory. The parent has to exist. The directory is created with the
-mode #cmd("rwxr-xr-x").
+mode #cmd("rwxr-xr-x"). Release 1.7.0 and later: the number of links of the
+parent goes up by 1, for the #cmd("..") of the new directory. A directory has
+2 links and one more for each subdirectory\; #cmd("ufs_mkdir"),
+#cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory keep the count. A
+directory that an earlier release made does not count its subdirectories: its
+count stays what it was, and a removal never lowers a count below 2.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_EXIST"),
 #cmd("UFSD_RC_NOFILE") (also if an intermediate directory is missing),
@@ -382,6 +421,8 @@ int ufs_rmdir(UFS *ufs, const char *path);
 
 Removes an empty directory. A symbolic link is not removed by this call, not
 even one that leads to a directory: use #cmd("ufs_remove").
+Release 1.7.0 and later: the number of links of the parent goes down by 1, but
+not below 2.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
@@ -397,7 +438,20 @@ int ufs_remove(UFS *ufs, const char *path);
 
 Removes a file. A directory is removed by #cmd("ufs_rmdir"). A symbolic link is
 removed by this call, also one that leads to a directory or nowhere, and only
-the link: what it leads to stays (from release 1.7.0).
+the link: what it leads to stays (from release 1.7.0). The call takes one
+name away, and the file goes when its last name goes\; a file with more than one
+name (@ref-lib-link) stays under the others.
+
+Release 1.7.0 and later: if any session has a file open on the inode when its
+last name is removed, the inode stays, with a link count of 0, and so do its
+blocks, until the last close of the file. The name is free at once. The
+open handles go on reading and writing. The blocks are freed at the last
+#cmd("ufs_fclose") of the file, when the session of the last handle ends (also
+when its address space is gone), or at the next mount of the file system if UFSD
+stops first (@ref-stc-unlinked). Only open files count, those of all sessions
+together\; an open directory does not. The same holds for a
+#cmd("ufs_rename") that replaces a file. Earlier releases freed the blocks at the
+removal, also for a file that was open.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
@@ -460,6 +514,9 @@ int ufs_stat(UFS *ufs, const char *path, UFSDLIST *out);
 ```)
 
 Fills #cmd("out") with the entry of a path, as #cmd("ufs_dirread") gives it.
+The field #cmd("nlink") is the number of names of a file, and for a directory
+2 plus its subdirectories (see @ref-lib-mkdir for what that means on a directory
+that an earlier release made).
 
 From release 1.7.0 a symbolic link in the last name of the path is followed:
 #cmd("out") describes what the link leads to, with its name. #cmd("ufs_lstat")
@@ -548,6 +605,162 @@ gives 20, and UFSD counts 20 as an error in the counter #cmd("ERRORS") of
 #cmd("STATS") (@ref-cmd-stats). A server of an earlier release answers
 #cmd("UFSD_RC_NOTIMPL").
 
+== Name and Time Functions <ref-lib-nam>
+
+Release 1.7.0 and later. The four functions of this section work on names and
+times of objects that exist, and on the totals of a file system. A server of an
+earlier release answers each of them with #cmd("UFSD_RC_NOTIMPL") (24). Each
+stores its code for #cmd("ufs_last_rc") (@ref-lib-lastrc). Paths are those of
+@ref-lib-dir: absolute, or from the working directory of the session, with names
+of at most 59 characters, and the length limits of the table there. UFSD
+resolves them as @ref-lib-links says, so the codes 28, 36, 64 and 76 can come
+from any of them, in addition to the codes of the entry.
+
+=== ufs_rename <ref-lib-rename>
+
+#idx("ufs_rename")
+#idx("rename")
+#screen(```
+int ufs_rename(UFS *ufs, const char *oldpath, const char *newpath);
+```)
+
+Gives the file or the directory at #cmd("oldpath") the name #cmd("newpath"). Both
+names are on one file system. The directory of the new name has to exist.
+
+#tab(caption: [What #cmd("ufs_rename") does with the new name])[
+  #table(columns: (2.1in, 1fr),
+    [The new name], [Effect],
+    [Free], [The object gets the name and loses the old one.],
+    [Another name of the same file], [Nothing happens, and the call returns 0.
+      Both names stay.],
+    [A file, and the old name is a file], [The file replaces it. The replaced file
+      loses a name\; its blocks are freed with its last name, or at the last close
+      if a file is open on it (@ref-lib-remove).],
+    [An empty directory, and the old name is a directory], [The directory
+      replaces it.],
+    [A directory that is not empty, and the old name is a directory],
+      [#cmd("UFSD_RC_NOTEMPTY").],
+    [A directory, and the old name is a file], [#cmd("UFSD_RC_ISDIR").],
+    [A file, and the old name is a directory], [#cmd("UFSD_RC_NOTDIR").],
+  )
+]
+
+A directory that moves to another parent gets its entry #cmd("..") rewritten,
+and the number of links of the new parent goes up by 1 and that of the old parent
+down by 1. The order of the writes is that a link count is raised before the name
+that needs it and lowered after the name it no longer needs is gone. A stop of
+UFSD between two of the writes leaves a count that is too high, and never a name
+that points at a free inode or a count below the number of names. A directory
+moved to another parent may stay under two names after such a stop, as on classic
+Unix file systems.
+
+*Return value:* 0, or a return code, or -1. Codes:
+#cmd("UFSD_RC_INVALID") for a NULL or empty path, for two paths longer than 254
+characters together, for the root of the tree (the path #cmd("/")) as the old
+name or as the new name of an existing object, for #cmd(".") or #cmd("..") as
+the last component of either path, and for a directory that is to go below
+itself\; #cmd("UFSD_RC_NOFILE") (the old name, or a directory of the new name,
+does not exist), #cmd("UFSD_RC_NAMETOOLONG") (the last component of the new name
+has more than 59 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the new
+name is a file, or see the table), #cmd("UFSD_RC_XDEV") (the two names are on
+different file systems), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+#cmd("UFSD_RC_BUSY") (a directory with a file system mounted on it is the object
+or is to be replaced, also when the path is the mount point and so names the root
+of the mounted file system), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_ISDIR"),
+#cmd("UFSD_RC_NOSPACE") (the directory of the new name is full) and
+#cmd("UFSD_RC_IO").
+
+=== ufs_link <ref-lib-link>
+
+#idx("ufs_link")
+#idx("hard link")
+#screen(```
+int ufs_link(UFS *ufs, const char *oldpath, const char *newpath);
+```)
+
+Gives the file at #cmd("oldpath") a second name, #cmd("newpath"). Both names
+lead to one file: the same inode, the same blocks, and the number of links is
+one more. The file is removed when its last name is removed
+(@ref-lib-remove). The two names are on one file system, and the new name must
+not exist. The order of the writes is that the count is raised before the name is
+added.
+
+*Return value:* 0, or a return code, or -1. Codes, in the order of the checks:
+#cmd("UFSD_RC_INVALID") (a NULL or empty path, or two paths longer than 254
+characters together), #cmd("UFSD_RC_NOFILE") (the old name, or a directory of the
+new name, does not exist), #cmd("UFSD_RC_NAMETOOLONG") (the last component of the
+new name has more than 59 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the
+new name is a file), #cmd("UFSD_RC_EXIST") (the new name exists, also when it is
+the old one), #cmd("UFSD_RC_XDEV"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+#cmd("UFSD_RC_PERM") (the old name is a directory: a directory gets no second
+name), #cmd("UFSD_RC_MLINK") (the file has 65535 links already),
+#cmd("UFSD_RC_NOSPACE") (the directory of the new name is full) and
+#cmd("UFSD_RC_IO").
+
+=== ufs_utime <ref-lib-utime>
+
+#idx("ufs_utime")
+#idx("times", "setting")
+#screen(```
+int ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
+              const mtime64_t *mtime);
+```)
+
+Sets the time of the last access and the time of the last change of a file or a
+directory. The times are in milliseconds since 1 January 1970, as in the field
+#cmd("mtime") of #cmd("UFSDLIST") (@ref-lib-types). A NULL pointer for a time
+means the current time of UFSD for it, so
+#cmd("ufs_utime(ufs, path, NULL, NULL)") touches the object. The time of the
+last change is the one that #cmd("ufs_stat") and #cmd("ufs_dirread") report. The
+call changes no other field of the inode.
+
+*Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_INVALID") (a
+NULL or empty path, or a path longer than 235 characters),
+#cmd("UFSD_RC_NOFILE"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES") and
+#cmd("UFSD_RC_IO"). The mount is checked for the right to write after the path,
+so a path that does not exist gets #cmd("UFSD_RC_NOFILE") also on a read only file
+system.
+
+=== ufs_statfs <ref-lib-statfs>
+
+#idx("ufs_statfs")
+#idx("UFSSTATFS")
+#idx("file system", "totals")
+#screen(```
+int ufs_statfs(UFS *ufs, const char *path, UFSSTATFS *out);
+```)
+
+Fills #cmd("out") with the totals of the file system that holds what the path
+names: the root file system, or the one that is mounted there (@ref-lib-links).
+A symbolic link in the last name is followed. The path must exist. The call needs no right to write and also works on a file system that
+is mounted read only.
+
+#tab(caption: [The fields of UFSSTATFS])[
+  #table(columns: (1.2in, 1.1in, 1fr),
+    [Field], [Type], [Contents],
+    [#cmd("bsize")], [unsigned], [The block size in bytes.],
+    [#cmd("blocks")], [unsigned], [The data blocks of the file system, that is
+      the blocks of the data set without the boot block, the superblock and the
+      inode list.],
+    [#cmd("bfree")], [unsigned], [The free data blocks, as the second number
+      after #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-lim-free). The blocks of a
+      file that has lost its last name and is still open are not free.],
+    [#cmd("files")], [unsigned], [The inodes that the file system can hold. The
+      inode 1 is reserved and not counted, the inode of the root directory is.],
+    [#cmd("ffree")], [unsigned], [The free inodes.],
+    [#cmd("namemax")], [unsigned], [The longest name, 59.],
+    [#cmd("flags")], [unsigned], [#cmd("UFS_STFS_RDONLY") (0x01), the file system
+      is mounted read only, and #cmd("UFS_STFS_OWNER") (0x02), the mount has an
+      #cmd("OWNER()") (@ref-cfg-access). Other bits are 0.],
+  )
+]
+
+*Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_INVALID") (an
+argument is NULL, the path is empty or has 256 characters or more),
+#cmd("UFSD_RC_NOFILE") and #cmd("UFSD_RC_IO"). If the answer of UFSD is shorter
+than the structure needs, the call returns #cmd("UFSD_RC_INVALID"), and
+#cmd("out") is not changed.
+
 == File Functions <ref-lib-file>
 
 === ufs_fopen <ref-lib-fopen>
@@ -588,7 +801,11 @@ closes the file, frees the handle and sets the pointer to NULL. A failure of
 the send or of the close is *not reported*. To learn about it, call
 #cmd("ufs_fsync") and #cmd("ufs_ferror") before. A NULL pointer, a pointer to
 NULL, or a handle without the eye catcher of a file handle is ignored without a
-message, and the pointer keeps its value.
+message, and the pointer keeps its value. If the file has lost its last name
+(@ref-lib-remove), the close of its last handle frees its blocks. When that
+fails (an input/output error, for instance), UFSD still closes the file, the
+call still frees the handle, and nothing is reported\; the inode stays with no
+link until the next mount of the file system frees it (@ref-stc-unlinked).
 
 === ufs_fsync <ref-lib-fsync>
 
@@ -826,8 +1043,10 @@ from the way the program uses it:
     [Memory for each directory entry], [About 112 bytes of the heap while the
       directory is open.],
     [Name in a directory entry], [59 characters.],
-    [Path], [255 characters; 251 for #cmd("ufs_fopen"). The table in
-      @ref-lib-dir says what a longer path does.],
+    [Path], [255 characters; 251 for #cmd("ufs_fopen"); 254 for the two paths of
+      #cmd("ufs_rename") and #cmd("ufs_link") together; 235 for
+      #cmd("ufs_utime"). The table in @ref-lib-dir says what a longer path
+      does.],
     [Files of a session], [64, the open directories of #cmd("ufs_diropen")
       included. All sessions together have 256 (@ref-lim-limits).],
     [Entries in a directory], [1024 at the block size of 4096 (@ref-lim-limits).],

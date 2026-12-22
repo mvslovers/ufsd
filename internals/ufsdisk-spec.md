@@ -243,6 +243,27 @@ Offset  Size  Type       Field      Description
 
 Total: 0x80 (128 bytes). Exactly `blksize / 128` inodes per sector.
 
+**Link count (`nlink`).** For a file it is the number of directory entries
+that name the inode (hard links). For a directory it is 2 plus the number of
+its subdirectories: its own entry in the parent and its `.` make 2, and the
+`..` of each subdirectory adds 1. UFSD keeps the count of a directory this way
+from release 1.7.0 (`mkdir`, `rmdir` and `rename` of a directory adjust the
+parents). The count of a directory is **not enforced on disks written before
+1.7.0**: a directory made by an earlier release has the count 2 whatever it
+holds. UFSD 1.7.0 raises the count by 1 for each subdirectory made later and
+never lowers it below 2, so the count can be lower than 2 plus the
+subdirectories. A reader must not rely on it.
+
+**An inode with `mode != 0` and `nlink == 0`** is a file that was removed while
+it was still open (UFSD 1.7.0: the inode and its blocks stay until the last
+close). It is never a live file: every writer of this format (UFSD, UFSFMT and
+`ufsd-utils`) writes a count of 1 or more for an inode that has a name. A scan
+that decides which blocks are in use counts such an inode as in use, like any
+inode with `mode != 0`, until the last close or until the next read/write mount
+of the file system, which frees it (`UFSD160I`, `ufsd_nam_reclaim` in
+`src/ufsd#nam.c`). A disk of this release mounts on UFSD 1.6.x: an inode left
+there is only counted as in use.
+
 ### 5.2 UFSTIMEV — Dual-Format Timestamp (8 bytes)
 
 The 8-byte timestamp field is a **union** supporting two formats:
@@ -420,6 +441,12 @@ Every directory contains at least two entries:
 - `.` (self, points to own inode)
 - `..` (parent, points to parent inode; root's `..` points to itself)
 
+`.` and `..` are the first and the second entry of the first block of the
+directory (`addr[0]`), and nothing removes them. When a directory changes its
+parent (`rename`, UFSD 1.7.0), its `..` entry is rewritten in place to the
+inode number of the new parent, and the link counts of both parents change
+(5.1).
+
 > **UFSD implementation note:** UFSD reads and writes the blocks of a
 > directory through `addr[0..15]` only (`src/ufsd#dir.c`), so a
 > directory holds at most `16 × blksize / 64` entries, `.` and `..`
@@ -545,7 +572,8 @@ disk (`sb_scan_refill` in `src/ufsd#sbl.c`):
 1. Mark blocks 0 and 1 and every inode-list block as used.
 2. Read every inode from 1 to the last slot of the inode list. An inode
    with `mode == 0` and `nlink == 0` is free and skipped. For every
-   other inode, mark its `addr[0..15]`, its single indirect block
+   other inode (an inode with `mode != 0` and `nlink == 0`, a file that was
+   removed while open, included; see 5.1), mark its `addr[0..15]`, its single indirect block
    `addr[16]`, and every entry of that indirect block as used. Entries
    of 0 or not below `volume_size` are ignored.
 3. Store the end-of-list mark (`freeblock[0] = 0`) and fill the cache

@@ -51,8 +51,14 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       characters and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
       in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
       #cmd("ufs_remove") and sent it with its 256th character in place of the
-      terminating null\; UFSD 1.5.1 and later refuse it. Keep paths well below 250
-      characters.],
+      terminating null\; UFSD 1.5.1 and later refuse it. Release 1.7.0 and later:
+      the two paths of #cmd("ufs_rename") and #cmd("ufs_link") together may have
+      254 characters, the path of #cmd("ufs_utime") 235, and #cmd("ufs_statfs")
+      takes 255\; a longer one gets 20 (INVALID) from the library. Keep paths well
+      below 250 characters.],
+    [Links of a file], [65535], [The link count is 16 bits. #cmd("ufs_link") of
+      a file with 65535 links gets the return code 84 (MLINK). Release 1.7.0 and
+      later.],
     [Entries in a directory], [_b_/64 × 16], [A directory has direct blocks
       only: 16 blocks of _b_/64 entries, the entries "." and ".." included.
       At 4096 this is 1024 entries. More gets the return code 44 (no space),
@@ -230,7 +236,10 @@ in the boot block.
     [Offset], [Length], [Content],
     [000], [2], [The mode: the type (directory, regular file or, from release
       1.7.0, symbolic link) and the permission bits.],
-    [002], [2], [The number of links.],
+    [002], [2], [The number of links: of a file, the number of its names\; of a
+      directory, 2 plus its subdirectories (release 1.7.0 and later). A file
+      that has lost its last name while it was open has the count 0 and keeps its
+      mode, until the last close or the next mount (@ref-stc-unlinked).],
     [004], [4], [The size of the file in bytes.],
     [008], [8], [The time of the creation.],
     [010], [8], [The time of the last modification.],
@@ -303,9 +312,22 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       of the mount (@ref-cfg-access).],
     [76], [004C], [LOOP], [From release 1.7.0: a path crosses more than 8 symbolic
       links (@ref-lib-links).],
+    [80], [0050], [XDEV], [Release 1.7.0 and later. The two names of a
+      #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems.],
+    [84], [0054], [PERM], [Release 1.7.0 and later. The operation is not
+      permitted: #cmd("ufs_link") of a directory.],
+    [88], [0058], [MLINK], [Release 1.7.0 and later. The file has 65535 links,
+      the most that its link count holds, and #cmd("ufs_link") can add no more.],
+    [92], [005C], [BUSY], [Release 1.7.0 and later. A directory with a file
+      system mounted on it cannot be renamed or replaced by #cmd("ufs_rename").],
   )
 ]
 
 The counter #cmd("ERRORS") of #cmd("STATS") counts only the codes that point
 to a fault of the system: CORRUPT, BADFUNC, BADSESS, INVALID, NOSPACE, NOINODES
-and IO. The others are normal answers.
+and IO. The others are normal answers, the new codes XDEV, PERM, MLINK and BUSY
+of release 1.7.0 among them.
+
+A server of a release before 1.7.0 answers the four requests of release 1.7.0
+(#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"))
+with NOTIMPL, and it has none of the four new codes.

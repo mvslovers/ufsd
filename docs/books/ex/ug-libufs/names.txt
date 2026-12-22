@@ -1,0 +1,22 @@
+statfs  rc=0 bsize=4096 blocks=1278 bfree=1275 files=127 ffree=124
+statfs  namemax=59 rdonly=0 owner=0
+link    rc=0
+stat    /tmp/ufsnames/a.txt nlink=2
+rename  rc=0
+stat    /tmp/ufsnames/b.txt rc=28
+stat    /tmp/ufsnames/c.txt nlink=2
+utime   rc=0
+mtime   Tue Nov 14 23:13:20 2023
+rename  to another filesystem rc=80
+link    to a directory rc=84
+rename  over itself rc=0
+stat    /tmp/ufsnames      nlink=2
+stat    /tmp/ufsnames      nlink=3
+stat    /tmp/ufsnames      nlink=2
+remove  rc=0
+remove  rc=0
+stat    /tmp/ufsnames/a.txt rc=28
+blocks  free while open 1275, before the remove 1275
+read    first line
+read    second line
+blocks  free after the close 1276
