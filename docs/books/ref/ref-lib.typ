@@ -260,10 +260,12 @@ A path is absolute if it begins with a slash. Otherwise UFSD takes it from the
 working directory of the session. A name in a path has at most 59 characters.
 How UFSD resolves a path, and what a symbolic link in it does, is in
 @ref-lib-links.
-A directory holds 1024 entries at the block size of 4096, the entries
-#cmd(".") and #cmd("..") included; the next #cmd("ufs_fopen") that creates a
-file or #cmd("ufs_mkdir") gets #cmd("UFSD_RC_NOSPACE"), also when the disk is
-empty (@ref-lim-limits).
+A directory grows by one block when no entry is free, as a file does, and
+has no fixed number of entries (@ref-lim-limits). The next #cmd("ufs_fopen")
+that creates a file or #cmd("ufs_mkdir") gets #cmd("UFSD_RC_NOSPACE") when the
+disk has no free block for it. UFSD 1.6 and earlier held 1024 entries at the
+block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
+#cmd("UFSD_RC_NOSPACE") for the next one, also when the disk was empty.
 
 #tab(caption: [The length of a path])[
   #table(columns: (2.3in, 0.9in, 1fr),
@@ -782,8 +784,8 @@ the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if a directory of the path
 is missing\; a name longer than 59 characters gave this code up to release 1.6.0,
 and gives 64 from release 1.7.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
-#cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block, or the
-directory holds 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
+#cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD 1.6 and
+earlier also when the directory held 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
 256), #cmd("UFSD_RC_INVALID"), and #cmd("UFSD_RC_IO") if the file system cannot
 be read or the program has no memory for the handle. A path of 252 characters or more,
@@ -862,7 +864,8 @@ file.
 
 *Return value:* the number of whole items written. A short count means an
 error, stored for #cmd("ufs_ferror"): #cmd("UFSD_RC_NOSPACE") (the disk is full,
-or the file is at its largest size, @ref-lim-file), #cmd("UFSD_RC_BADFD"),
+or the file is at its largest size, @ref-lim-file; a piece of up to 4096 bytes
+that would pass 4 GB − 1 is refused whole), #cmd("UFSD_RC_BADFD"),
 #cmd("UFSD_RC_INVALID") (also if the file was opened for reading),
 #cmd("UFSD_RC_IO"), #cmd("UFSD_RC_ROFS") and #cmd("UFSD_RC_EACCES"). The last two
 come from the check of the right to write, which UFSD makes at every call, so
@@ -1049,7 +1052,8 @@ from the way the program uses it:
       does.],
     [Files of a session], [64, the open directories of #cmd("ufs_diropen")
       included. All sessions together have 256 (@ref-lim-limits).],
-    [Entries in a directory], [1024 at the block size of 4096 (@ref-lim-limits).],
+    [Entries in a directory], [No fixed number; 1024 at the block size of 4096
+      in UFSD 1.6 and earlier (@ref-lim-limits).],
     [Bytes for each request], [4096 (the 4K path). Writing sends a piece of
       248 bytes inline if the common storage has no free buffer.],
   )

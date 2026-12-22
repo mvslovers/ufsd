@@ -287,7 +287,7 @@ Key characteristics:
 |-------|---------|---------------------|
 | addr[0..15] | Direct blocks | 64 KB |
 | addr[16] | Single indirect | 4.06 MB |
-| addr[17] | Double indirect | Not implemented |
+| addr[17] | Double indirect | 4 GB − 1 (capped by the 32-bit `filesize`), from 1.7.0 (#211) |
 | addr[18] | Triple indirect | Not implemented |
 
 ### 7.2 Free Block Management
@@ -519,10 +519,10 @@ Test program: `client/libufstst.c` (345) — sole regression tool (`ufsdping` an
 | # | Limitation | Notes |
 |---|-----------|-------|
 | 3 | Single-threaded dispatch | Slow BDAM I/O blocks all clients. Acceptable for single-user/low-load. Phase 4. |
-| 4 | No double/triple indirect blocks | Max file 4.06 MB. Sufficient for web content. |
+| 4 | No triple indirect blocks | Double indirect since 1.7.0 (#211): max file 4 GB − 1 at 4096-byte blocks (4.06 MB before). The 32-bit `filesize` caps it. |
 | 5 | No RACF per-operation checking | Access control via mount-mode + owner check. Full RACHECK deferred. |
 | 6 | No NLST in FTPD | Not in reference implementation either. |
-| 7 | DIRREAD: direct blocks only | Directory with >1024 entries (4K blocks) would need indirect support. Unrealistic for MVS. |
+| 7 | Directory lookup is linear | Since 1.7.0 (#211) a directory uses the block map of a file (direct, single and double indirect), so it is no longer limited to 1024 entries at 4096; DIRREAD starts at the block of the position. Lookup, add and remove still walk the blocks from the first one. |
 
 ## 13. Companion Projects
 

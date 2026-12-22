@@ -208,7 +208,7 @@ No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses IEFSSREQ (
 
 ### On-Disk Format
 
-The UFS370 on-disk format is documented in [internals/ufsdisk-spec.md](ufsdisk-spec.md). Key characteristics: block sizes 512–8192 (default 4096), 128-byte inodes with dual-format timestamps, 64-byte directory entries (59-char filenames), V7 free block chain with inode scan refill and bitmap fallback. Single indirect blocks support files up to 4.06 MB.
+The UFS370 on-disk format is documented in [internals/ufsdisk-spec.md](ufsdisk-spec.md). Key characteristics: block sizes 512–8192 (default 4096), 128-byte inodes with dual-format timestamps, 64-byte directory entries (59-char filenames), V7 free block chain with inode scan refill and bitmap fallback. Single and double indirect blocks support files up to 4 GB − 1 (from 1.7.0; 4.06 MB before, at 4096).
 
 ## libufs API Reference
 
@@ -413,14 +413,17 @@ ufs_clearerr(fp);
 | 72 | `UFSD_RC_EACCES` | Permission denied (owner check) |
 | 76 | `UFSD_RC_LOOP` | More than 8 symbolic links in one path (ELOOP) |
 
-**Rc 44 is not only "disk full".** `blk_alloc_at()` returns `UFSD_RC_NOSPACE`
-just as readily when a write crosses the single-indirect ceiling:
-`UFSD_NADDR_DIRECT + blksize/4` blocks, which is 1040 blocks or **4.06 MB** at
-the usual `BLKSIZE=4096`. Double and triple indirect are reserved by the on-disk
-format and never followed, so a file larger than that fails mid-write on a
-filesystem with any amount of free space. A client mapping rc 44 to a protocol
-reply should not word it as "filesystem full". See
-[ufsdisk-spec.md](ufsdisk-spec.md) §5.5 for the capacity table.
+**Rc 44 is not only "disk full".** `ufsd_bmap_alloc_at()` (`src/ufsd#bmp.c`)
+returns `UFSD_RC_NOSPACE` just as readily when a write crosses the end of the
+block map: `UFSD_NADDR_DIRECT + n + n²` blocks, `n = blksize/4`, which is 8.07 MB
+at `BLKSIZE=512`. `do_fwrite` also refuses, as a whole and before it takes a
+block, a write that would pass 4 GB − 1 (the 32-bit `filesize`). A file larger
+than that fails mid-write on a filesystem with any amount of free space. The
+triple indirect block is reserved by the on-disk format and never followed.
+UFSD 1.6 and older stopped at the single-indirect ceiling, 1040 blocks or 4.06 MB
+at the usual `BLKSIZE=4096`. A client mapping rc 44 to a protocol reply should
+not word it as "filesystem full". See [ufsdisk-spec.md](ufsdisk-spec.md) §5.5
+for the capacity table.
 
 **Rc 48 never comes from a write.** `UFSD_RC_NOINODES` is raised only where an
 inode is allocated -- `ufs_fopen()` on a create and `ufs_mkdir()` -- so it is

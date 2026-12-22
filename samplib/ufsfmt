@@ -52,7 +52,8 @@
 //* BLKSIZE=4096 the default 10.0 works out to roughly one inode per
 //* 10 blocks, i.e. one file per 40 KB.
 //*
-//* Maximum file size is 4.06 MB (single indirect blocks).
+//* Maximum file size is 4 GB - 1 (single and double indirect blocks, from
+//* UFSD 1.7.0; 4.06 MB before, at BLKSIZE=4096).
 //* ------------------------------------------------------------------
 //*
 //ALLOC    EXEC PGM=IEFBR14

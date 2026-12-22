@@ -394,7 +394,7 @@ is an ordinary entry; nothing in the entry marks a link.
 |-------|---------|
 | 0–15 | Direct block addresses (16 × blksize bytes) |
 | 16 | Single indirect block (points to block of UINT32 addresses) |
-| 17 | Double indirect block (reserved; **not implemented in UFSD**) |
+| 17 | Double indirect block (points to a block of UINT32 addresses of single indirect blocks; followed by UFSD from 1.7.0) |
 | 18 | Triple indirect block (reserved; **not implemented in UFSD**) |
 
 **Maximum file sizes (4096-byte blocks):**
@@ -402,8 +402,8 @@ is an ordinary entry; nothing in the entry marks a link.
 | Addressing | Blocks | Max Size |
 |-----------|--------|----------|
 | Direct only (addr[0..15]) | 16 | 64 KB |
-| + Single indirect | 16 + 1024 | 4.06 MB — **UFSD effective maximum** |
-| + Double indirect | + 1,048,576 | 4.00 GB (format only; unimplemented in UFSD) |
+| + Single indirect | 16 + 1024 | 4.06 MB — UFSD 1.6 and older: effective maximum |
+| + Double indirect | + 1,048,576 | 4.00 GB — **UFSD effective maximum from 1.7.0**, capped by the 32-bit `filesize` (4 GB − 1 bytes) |
 | + Triple indirect | + 1,073,741,824 | 4.00 TB theoretical (format only; unimplemented in UFSD) |
 
 An indirect block is a sector filled with UINT32 block addresses.
@@ -411,15 +411,46 @@ Entries per indirect block: `blksize / sizeof(UINT32)` = `blksize / 4`.
 
 An address value of 0 means "not allocated" (sparse file / hole).
 
-> **UFSD implementation note:** UFSD reads and writes only direct
-> (addr[0..15]) and single-indirect (addr[16]) blocks. The addr[17] and
-> addr[18] slots are reserved by the format but never followed, so the
-> effective maximum file size under UFSD is **4.06 MB** (16 direct +
-> 1024 single-indirect blocks at 4 KB). A file written by another
-> format-compliant tool that uses double- or triple-indirect blocks is
-> **silently truncated on read** by UFSD: block resolution returns 0 for
-> any logical block beyond the single-indirect range, and the read stops
-> at that apparent hole.
+Maximum file sizes by block size, with `n = blksize / 4` and
+`16 + n + n²` blocks, capped at 4,294,967,295 bytes (UFSD 1.7.0):
+
+| Block size | Blocks | Max size | UFSD 1.6 and older |
+|-----------|--------|----------|--------------------|
+| 512 | 16,528 | 8,462,336 bytes (8.07 MB) | 73,728 bytes |
+| 1024 | 65,808 | 67,387,392 bytes (64.3 MB) | 278,528 bytes |
+| 2048 | 262,672 | 537,952,256 bytes (513 MB) | 1,081,344 bytes |
+| 4096 | 1,049,616 | 4,294,967,295 bytes (cap) | 4,259,840 bytes |
+| 8192 | 4,196,368 | 4,294,967,295 bytes (cap) | 16,908,288 bytes |
+
+> **UFSD implementation note (1.7.0):** UFSD reads and writes the direct
+> (addr[0..15]), single-indirect (addr[16]) and double-indirect (addr[17])
+> blocks, files and directories alike, through one block map
+> (`src/ufsd#bmp.c`). The triple-indirect slot addr[18] is reserved by
+> the format and never followed; a logical block past the double-indirect
+> range is "no space" (return code 44) on write and a hole on read.
+>
+> - **Remove, truncation:** `ufsd_bmap_free_from` gives back every block
+>   from a logical index on, with the single and double indirect blocks
+>   that become empty. Removing a file or a directory and opening an
+>   existing file for write (which empties it) free the whole map. It
+>   reads every indirect block it will give back before it frees the
+>   first one, so an unreadable indirect block changes nothing.
+> - **Allocation** is all or nothing: when the volume is full or an I/O
+>   fails while an indirect chain is built, every block the call took is
+>   given back.
+> - **Errors:** an indirect block that cannot be read is return code 52
+>   (I/O error) in FREAD and FWRITE, not a short read.
+> - **The 32-bit `filesize`:** FWRITE refuses a write that would pass
+>   4 GB − 1 as a whole (return code 44, before it takes a block).
+>
+> **UFSD 1.6 and older** never followed addr[17]: block resolution
+> returned 0 for any logical block beyond the single-indirect range, so
+> a file written by another tool (or by UFSD 1.7.0) that uses the
+> double-indirect block is **silently truncated on read**, the read
+> stopping at that apparent hole. Their free block scan (7.5) does not
+> mark the double-indirect block or the blocks behind it as used and can
+> hand them out again. A disk with such a file must not be mounted by
+> UFSD 1.6 or older. The disk format (format 1) does not change.
 
 ---
 
@@ -447,11 +478,17 @@ parent (`rename`, UFSD 1.7.0), its `..` entry is rewritten in place to the
 inode number of the new parent, and the link counts of both parents change
 (5.1).
 
-> **UFSD implementation note:** UFSD reads and writes the blocks of a
-> directory through `addr[0..15]` only (`src/ufsd#dir.c`), so a
-> directory holds at most `16 × blksize / 64` entries, `.` and `..`
-> included: 1024 at a block size of 4096. A directory written by another
-> tool that uses its indirect block is not read past `addr[15]`.
+> **UFSD implementation note:** From 1.7.0 UFSD reads and writes the blocks
+> of a directory through the same block map as a file (`src/ufsd#dir.c`,
+> `src/ufsd#bmp.c`): direct, single and double indirect. A directory grows
+> by one block when no entry is free, and the limits are those of a file
+> (5.5). At a block size of 4096, the 1040 blocks of the direct and the
+> single indirect blocks hold 66,560 entries. Lookup, add and remove walk
+> the blocks from the first one: they stay linear. UFSD 1.6 and older used
+> `addr[0..15]` only, so a directory held at most `16 × blksize / 64`
+> entries, `.` and `..` included (1024 at a block size of 4096), and a
+> directory written by another tool that uses its indirect block was not
+> read past `addr[15]`.
 
 ### 6.1 Path Resolution
 
@@ -574,8 +611,10 @@ disk (`sb_scan_refill` in `src/ufsd#sbl.c`):
    with `mode == 0` and `nlink == 0` is free and skipped. For every
    other inode (an inode with `mode != 0` and `nlink == 0`, a file that was
    removed while open, included; see 5.1), mark its `addr[0..15]`, its single indirect block
-   `addr[16]`, and every entry of that indirect block as used. Entries
-   of 0 or not below `volume_size` are ignored.
+   `addr[16]`, and every entry of that indirect block as used. From
+   1.7.0 also its double indirect block `addr[17]`, each single indirect
+   block listed in it, and every entry of those (`mark_inode_blocks`).
+   Entries of 0 or not below `volume_size` are ignored.
 3. Store the end-of-list mark (`freeblock[0] = 0`) and fill the cache
    above it, ascending from `datablock_start`, with the first (up to 50)
    blocks that are not marked. When none is found the cache stays empty.
@@ -587,9 +626,9 @@ handed out but not yet written into an inode on disk are marked as well
 - the block just popped in step 1 of 7.3, when the pop emptied the
   cache;
 - the blocks of the file being written, held in its in-memory inode,
-  including the entries of its indirect block. For that reason UFSD
+  including the entries of its indirect blocks. For that reason UFSD
   writes a new indirect block (zeroed) to disk before it allocates the
-  first data block the indirect block points to.
+  first block it points to.
 
 A scan that cannot read an indirect block gives up and leaves the cache
 empty, so the allocation fails with "no space" rather than hand out a
