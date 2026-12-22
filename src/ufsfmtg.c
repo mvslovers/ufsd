@@ -60,7 +60,8 @@ ufsfmt_geometry(UFSFMT_GEOM *g, unsigned total_blocks,
     memset(g, 0, sizeof(*g));
 
     if (blksize < UFSFMT_MIN_BLKSIZE || blksize > UFSFMT_MAX_BLKSIZE
-        || (blksize % UFSFMT_MIN_BLKSIZE) != 0U)
+        || (blksize % UFSFMT_MIN_BLKSIZE) != 0U
+        || (blksize & (blksize - 1U)) != 0U)  /* superblock keeps log2 only */
         return UFSFMT_GEOM_BLKSIZE;
 
     if (inode_pct < UFSFMT_MIN_INODEPCT || inode_pct > UFSFMT_MAX_INODEPCT)
@@ -96,7 +97,8 @@ ufsfmt_geometry(UFSFMT_GEOM *g, unsigned total_blocks,
     }
 
     for (n = blksize; n > 1U; n >>= 1)
-        g->blksize_shift++;                   /* 4096 -> 12 */
+        g->blksize_shift++;                   /* 4096 -> 12; blksize is a
+                                              ** power of two (checked) */
 
     /* Superblock free block cache: the first up-to-51 data blocks,
     ** ascending.  Anything beyond that lives in the V7 chain blocks

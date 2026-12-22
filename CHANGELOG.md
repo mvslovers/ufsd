@@ -34,6 +34,17 @@ and 40 more files, and a full disk on which a removed file's first block names
 the blocks of another file. Before the fix 2, 2, 9 and 5 blocks were given out
 twice; after it none, and every block reads back as written.
 
+- **`UFSFMT` refuses a block size that is not a power of two.** `BLKSIZE`
+  accepted every multiple of 512 from 512 to 8192, but a disk formatted with
+  1536, 2560, 3072, 3584, 4608, 5120, 5632, 6144, 6656, 7168 or 7680 could never
+  be mounted: the superblock keeps only the base-2 logarithm of the block size,
+  and UFSD refuses the mount with `UFSD062E` and `UFSD124E`. The format ended
+  with return code 0 and no warning. Now `UFSFMT` ends with `UFSFMT01E BLKSIZE n
+  MUST BE A POWER OF TWO FROM 512 TO 8192` and a return code of 8 before it
+  writes the disk. The valid sizes are 512, 1024, 2048, 4096 and 8192 and
+  behave as before. A disk that was already formatted with another size is not
+  changed: reformat it with one of the five sizes.
+
 ## 1.5.2 (2026-10-27)
 
 A release of one fix. Nothing is added to the interface.

@@ -60,13 +60,14 @@ Valid values:
 | 4096 | 32 | 64 | **Default of `UFSFMT`, recommended** |
 | 8192 | 64 | 128 | Maximum |
 
-`UFSFMT` accepts any multiple of 512 up to 8192. The superblock,
-however, records the block size only as `blksize_shift` (log2), and
-UFSD refuses a mount when `1 << blksize_shift` differs from the block
-size of the data set (`UFSD062E`, section 11). A block size that is not
-a power of two (1536, 3072, ...) can therefore be formatted but not
-mounted. Use one of the five sizes in the table. (Derived from
-`src/ufsfmtg.c` and `ufsd_sb_read` in `src/ufsd#sbl.c`; not run.)
+`UFSFMT` accepts only the five sizes in the table. The superblock
+records the block size only as `blksize_shift` (log2), and UFSD refuses
+a mount when `1 << blksize_shift` differs from the block size of the
+data set (`UFSD062E`, section 11). A block size that is not a power of
+two (1536, 3072, ...) could be formatted by releases before 1.6.0 but
+never mounted; `UFSFMT` now refuses it with `UFSFMT01E` before it writes
+the disk. (`src/ufsfmtg.c`, `src/ufsfmt.c`, `ufsd_sb_read` in
+`src/ufsd#sbl.c`.)
 
 On MVS the block size of the disk is the `BLKSIZE` of the data set: UFSD
 takes it from the data set label at open, not from the boot block.

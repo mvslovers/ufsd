@@ -131,7 +131,7 @@ applies, and the report shows what they were. Comments are written between
 #tab(caption: [The control statements of UFSFMT])[
   #table(columns: (1in, 1.6in, 0.8in, 1fr),
     [Keyword], [Value], [Default], [Meaning],
-    [#cmd("BLKSIZE")], [512 to 8192, a multiple of 512], [4096], [The block size.],
+    [#cmd("BLKSIZE")], [a power of two, 512 to 8192], [4096], [The block size.],
     [#cmd("DDNAME")], [a DD name], [#cmd("DISKFILE")], [The DD statement of the data set to format.],
     [#cmd("INODES")], [1.0 to 50.0], [10.0], [Percent of the blocks for inodes.],
     [#cmd("OWNER")], [1 to 8 characters], [none], [The owner of the root directory.],
