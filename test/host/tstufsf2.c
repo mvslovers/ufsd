@@ -439,6 +439,7 @@ test_readonly(void)
     CHECK(ufsd_fs_link_make(d, "x", 1, &dino) == UFSD_RC_ROFS, "link_make");
     CHECK(ufsd_fs_bmap_alloc_at(d, &dino, 0, &blk, &sync) == UFSD_RC_ROFS, "bmap_alloc_at");
     CHECK(ufsd_fs_bmap_free_all(d, &dino) == UFSD_RC_ROFS, "bmap_free_all");
+    CHECK(ufsd_fs_bmap_free_from(d, &dino, 0) == UFSD_RC_ROFS, "bmap_free_from");
     CHECK(ufsd_fs_rebuild(d) == UFSD_RC_ROFS, "rebuild");
     CHECK(ufsd_fs_sync(d) == UFSD_RC_OK && ufsd_fs_mount_check(d) == UFSD_RC_OK,
           "sync and mount check have nothing to do");
@@ -744,6 +745,23 @@ test_bmap(void)
           && phys == 0U, "triple, a hole in the triple block");
     ufsd_fs_bmap_end(&w);
 
+    /* One lookup without a walk (FTRUNCATE reads the end block with it): the
+    ** same answers through the format 2 walk. */
+    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 11, &phys) == UFSD_RC_OK && phys == 4444U,
+          "resolve: direct 11");
+    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N - 1, &phys) == UFSD_RC_OK
+          && phys == 6000U, "resolve: single, last");
+    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N + 7, &phys) == UFSD_RC_OK
+          && phys == 7000U, "resolve: double");
+    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino,
+                               12U + N + (unsigned)N * N + 1U * N * N + 3U * N + 9U,
+                               &phys) == UFSD_RC_OK && phys == 9000U,
+          "resolve: triple");
+    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N + 1, &phys) == UFSD_RC_OK
+          && phys == 0U, "resolve: a hole");
+    CHECK(ufsd_fs_bmap_max_blocks(&g_disk) == 12U + N + (unsigned)N * N + (unsigned)N * N * N,
+          "max_blocks: direct, single, double and triple");
+
     /* An unreadable indirect block is an error, not a hole. */
     dino.addr[12] = (g_nrec + 100U) * 4U;
     ufsd_fs_bmap_init(&w, &g_disk, &dino);
@@ -954,6 +972,28 @@ test_libufs(const char *what, const char *gz)
     CHECK(ufs_remove(ufs, "/hello.txt") == UFSD_RC_ROFS, "remove is refused");
     CHECK(ufs_rename(ufs, "/hello.txt", "/h2") == UFSD_RC_ROFS, "rename is refused");
     CHECK(ufs_symlink(ufs, "x", "/sl") == UFSD_RC_ROFS, "symlink is refused");
+    {
+        UFSFILE *fp = ufs_fopen(ufs, "/dir1/pattern.bin", "r");
+        unsigned i;
+
+        CHECK(fp != NULL, "a file opens for reading");
+        if (fp) {
+            CHECK(ufs_ftruncate(fp, 0) == UFSD_RC_INVALID,
+                  "ftruncate of a read-only open is refused");
+            /* Make the server think the open was for writing: the disk is
+            ** what refuses, before anything changes. */
+            for (i = 0; i < UFSD_MAX_GFILES; i++) {
+                if (g_gfiles[i].flags & UFSD_GF_USED)
+                    g_gfiles[i].open_mode |= UFSD_OPEN_WRITE;
+            }
+            CHECK(ufs_ftruncate(fp, 0) == UFSD_RC_ROFS, "ftruncate to 0 is refused: read-only");
+            CHECK(ufs_ftruncate(fp, 100000U) == UFSD_RC_ROFS,
+                  "ftruncate to grow is refused: read-only");
+            CHECK(ufs_stat(ufs, "/dir1/pattern.bin", &st) == UFSD_RC_OK
+                  && st.filesize == 20000U, "and the file is as it was");
+            ufs_fclose(&fp);
+        }
+    }
     CHECK(g_writes == 0, "nothing reached the block device");
 
     ufsfree(&ufs);
