@@ -93,6 +93,38 @@ ft_check_file(UFS *ufs, const char *path, unsigned size, unsigned keep, int id)
     return bad;
 }
 
+/* The first nbytes of the file read back and compared with the stream `id`;
+** the file may be longer.  Returns the number of differing calls. */
+static inline unsigned
+ft_check_prefix(UFS *ufs, const char *path, unsigned nbytes, int id)
+{
+    unsigned char *buf  = (unsigned char *)malloc(CHUNK);
+    unsigned char *want = (unsigned char *)malloc(CHUNK);
+    UFSFILE       *fp   = ufs_fopen(ufs, path, "r");
+    unsigned       off = 0, n, got, bad = 0;
+
+    if (!buf || !want || !fp) {
+        free(buf);
+        free(want);
+        if (fp) ufs_fclose(&fp);
+        return 1;
+    }
+    while (off < nbytes) {
+        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
+        got = ufs_fread(buf, 1, n, fp);
+        ft_fill(want, n, id, off / CHUNK);
+        if (got != n || memcmp(buf, want, n) != 0) {
+            bad++;
+            if (got != n) break;
+        }
+        off += n;
+    }
+    ufs_fclose(&fp);
+    free(buf);
+    free(want);
+    return bad;
+}
+
 /* Blocks a file of `size` bytes holds with every block there: data blocks and
 ** the indirect blocks that lead to them. */
 static inline unsigned
