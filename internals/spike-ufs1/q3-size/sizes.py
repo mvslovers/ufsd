@@ -126,7 +126,7 @@ def depth(name, seen=()):
     callees = set(fn["callees"])
     if name == "ffs_hashalloc":
         callees.add("ffs_nodealloccg" if "ffs_valloc" in seen else "ffs_alloccg")
-    for c in callees:
+    for c in sorted(callees):
         d, p = depth(c, seen + (name,))
         if d > best[0] or (d == best[0] and len(p) > len(best[1])):
             best = (d, p)
