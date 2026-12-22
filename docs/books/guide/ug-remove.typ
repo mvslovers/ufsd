@@ -14,15 +14,15 @@ release deletes its predecessor when it is installed, and the last step below
 would scratch the libraries that the new release installs into.
 
 #note[If you installed a development build of the main branch, its FMID is
-#cmd("TUFS160"), which none of the jobs below names. Go to
+#cmd("TUFS200") (a build of 1.6.0-dev carries #cmd("TUFS160")), which none of the jobs below names. Go to
 @ug-remove-dev first.]
 
 == What UFSD Put on the System <ug-remove-what>
 
-#tab(caption: [What release 1.5.2 installed])[
+#tab(caption: [What release 2.0.0 installed])[
   #table(columns: (1.6in, 1fr),
     [Item], [Name],
-    [FMID], [#cmd("TUFS152")],
+    [FMID], [#cmd("TUFS200")],
     [Load modules], [#cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT")],
     [Target library], [#cmd("UFSD.LINKLIB")],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],
@@ -37,7 +37,7 @@ data sets of this kind, add the qualifier to every name below, and the FMID
 is the one of that release.
 
 The staging library #cmd("UFSD.UFSDLOAD") is not on the list, because the
-accept job (#cmd("ufsd-1.5.2-accept.jcl")) scratches it in its last step. If
+accept job (#cmd("ufsd-2.0.0-accept.jcl")) scratches it in its last step. If
 the accept job never ran (you installed, tried the product, and want it gone),
 the library is still there, and the last step below scratches it with the
 others.
@@ -50,13 +50,20 @@ TUFS151   TYPE            = FUNCTION
           DELBY           = TUFS152
 ```)
 
-A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0 and 1.5.1 to 1.5.2
+(The screen shows the mark that 1.5.2 left for 1.5.1, as measured. Release 2.0.0 leaves
+#cmd("TUFS153") with #cmd("DELBY = TUFS200") in the same way.)
+
+A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1, 1.5.2 and 1.5.3 to 2.0.0
 carries one such mark for every step. Deleting the id of the current release and of its
 predecessor clears only the newest of them. Both ways below therefore name
 every id that UFSD has ever used (#cmd("TUFS110"), #cmd("TUFS120"),
 #cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"), #cmd("TUFS151") and #cmd("TUFS152")), and you
-need not know which releases the system has seen. The jobs are written for
-releases up to 1.5.2. A later release adds its own id to every list in this chapter.
+need not know which releases the system has seen. The jobs and the screens in this chapter
+were measured with the ids up to #cmd("TUFS152"). Release 2.0.0 and the release before it
+add two ids to every list in this chapter: #cmd("TUFS153") (release 1.5.3) and
+#cmd("TUFS200") (release 2.0.0). They go into the #cmd("DELETE") operand of
+#cmd("TUFSDEL") (on its second line, which has room) and into the #cmd("DEL") and #cmd("LIST")
+statements of the #cmd("UCLIN") jobs. The removal has not been run again with these two ids.
 
 == Step 1: Stop the Server <ug-remove-stop>
 
@@ -75,7 +82,7 @@ SMP deletes a function when a later function names it in a #cmd("DELETE")
 operand, and it removes the load modules of the deleted function from the
 libraries on the way. The job below receives, applies and accepts such a
 function. #cmd("TUFSDEL") has no elements. It deletes all UFSD ids up to 1.5.2
-in one #cmd("DELETE") statement.
+(as measured, see above) in one #cmd("DELETE") statement.
 
 *#cmd("TUFSDEL") is not a release FMID.* No release of UFSD ships it, the
 job brings it in by itself, and step 3 frees it again in the same flow. Do not
@@ -413,15 +420,18 @@ are in the distribution library.
 #idx("development build")
 #idx("TUFS160")
 A development build of the main branch is packaged under the FMID of the
-release that the branch is heading for. A build of 1.6.0-dev carries
-#cmd("TUFS160"), although 1.6.0 is not released. If you installed such a package
+release that the branch is heading for. A build of 2.0.0-dev carries
+#cmd("TUFS200"), although 2.0.0 is not released. (Until the branch was set to 2.0.0,
+a build of it was 1.6.0-dev and carried #cmd("TUFS160"). The examples of this section
+were measured with such a build, so read #cmd("TUFS160") in them for the id of your
+build.) If you installed such a package
 by SMP, the system holds an id that no release of this book knows. Neither the
 dummy function of step 2 nor the lists of step 3 name it, so it stays in both
 zones, and it still owns the load modules. Install a release only after you have
 cleaned it up as described here.
 
 A package that was built with a throwaway id of its own is the same case with
-another name. Wherever this section says #cmd("TUFS160"), read your id, and name
+another name. Wherever this section says #cmd("TUFS160"), read your id (#cmd("TUFS200") for a build of 2.0.0-dev), and name
 it in the same places. A current #cmd("mbt") refuses to package a pre-release
 without such an id, so a package of the first kind comes from an older
 #cmd("mbt").
@@ -445,7 +455,10 @@ UFSD has used these ids, and no others: #cmd("TUFS110"),
 #cmd("TUFS120"), #cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"),
 #cmd("TUFS151") and #cmd("TUFS152"). If the #cmd("FMID") is one of them, the
 system belongs to the main way and this section is not for you. If it is any
-other id, such as #cmd("TUFS160"), you are in the right section.
+other id, such as #cmd("TUFS160"), you are in the right section. (The ids
+#cmd("TUFS153") and #cmd("TUFS200") of the releases 1.5.3 and 2.0.0 are the ones
+that the list does not have yet. A development build of 2.0.0-dev carries
+#cmd("TUFS200") too, so the banner decides: if it ends in #cmd("-DEV"), this section is for you.)
 
 The steps are those of the main way, with two differences. #cmd("TUFS160") is
 named in every list, and the libraries stay.
@@ -548,7 +561,7 @@ unchanged, the #cmd("LIST") statements still show #cmd("TUFS160") as
 The return codes do not tell you this. The banner and the #cmd("FMID") do.
 
 *What has been measured.* The section was followed on two test systems, an
-MVS/CE and a TK5, each with a development build of release 1.6.0 installed under
+MVS/CE and a TK5, each with a development build of the source tree that was 1.6.0-dev then installed under
 #cmd("TUFS160") by SMP, and the release 1.5.2 (the released one, not a
 candidate) installed afterwards as above. The control run, without the section,
 was made on both as well. The two systems did not start from the same state:
@@ -593,7 +606,7 @@ SMP never owned these, so you have to take care of them:
 
 == Why RESTORE and REJECT Do Not Work <ug-remove-why>
 
-Since 1.6.0 the install job ends after the #cmd("APPLY"), and the #cmd("ACCEPT")
+Since 2.0.0 the install job ends after the #cmd("APPLY"), and the #cmd("ACCEPT")
 is the step of the accept job. So the answer depends on which of the two jobs
 has run.
 
@@ -654,11 +667,11 @@ found that changes the system entry, so this book does not change it. It
 removes the FMID in ways that do not need the PTS.
 
 *What this was measured with.* The statements about the two states and the
-three screens of the #cmd("RESTORE") were measured on a TK5 test container (HMASMP LVL 04.48) with a package of 1.6.0 built locally with mbt
+three screens of the #cmd("RESTORE") were measured on a TK5 test container (HMASMP LVL 04.48) with a package of the source tree that was 1.6.0-dev then, built locally with mbt
 3.0.1 (FMID #cmd("TUFS160"), #cmd("DELETE(TUFS140)")) and a second local package
 whose function deletes #cmd("TUFS160").
 
 The accept is worth its price: it fills the distribution library, which is the
 base that a later #cmd("RESTORE") of a PTF returns to, and without it the
-#cmd("RESTORE") would delete the module instead of reverting it. Since 1.6.0 you
+#cmd("RESTORE") would delete the module instead of reverting it. Since 2.0.0 you
 take that step yourself, with the accept job, after you have tried the product.

@@ -4,7 +4,7 @@
 
 #idx("libufs")
 #idx("client library")
-This chapter describes the client library #cmd("libufs") of UFSD (ufsd) 1.5.2
+This chapter describes the client library #cmd("libufs") of UFSD (ufsd) 2.0.0
 function by function: the prototype, the parameters, the value returned and the
 return codes that the function can give. How to build and run a program with it
 is the subject of the _UFSD User's Guide_. The statements about behaviour in
@@ -16,13 +16,13 @@ between them) except where the text names a difference
 (a path of 256 characters or more, and a read answered inline in #cmd("ufs_fread"));
 the server of release 1.5.2 was not run with this library. The functions for
 symbolic links (#cmd("ufs_symlink"), #cmd("ufs_readlink") and
-#cmd("ufs_lstat")) are new in release 1.7.0, and so are #cmd("ufs_rename"),
+#cmd("ufs_lstat")) are new in release 2.0.0, and so are #cmd("ufs_rename"),
 #cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They were checked
-against the source of that release and run against a server built from it (see
-the _UFSD User's Guide_); where an entry says "from release 1.7.0", an earlier
-library or server does not have the behaviour. #cmd("ufs_ftruncate") is new in
-release 1.7.0, too. Its entry was checked against the source of that release
-only. The changes of release 2.0.0
+against the source of the tree that was 1.7.0-dev then and run against a server
+built from it (see the _UFSD User's Guide_); where an entry says "from release
+2.0.0", an earlier library or server does not have the behaviour.
+#cmd("ufs_ftruncate") is new in release 2.0.0, too. Its entry was checked
+against the source of that tree only. The changes of release 2.0.0
 for file systems of format 2 (names of up to 255 characters, #cmd("UFS_FNAME_MAX"),
 the request #cmd("DIRNAME"), the path of #cmd("ufs_fopen")) were checked against
 the source of that release and run against a server built from it. Where an
@@ -137,9 +137,9 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
       #cmd("path") has 256 characters.],
     [#cmd("UFSDLIST")], [One directory entry (below).],
     [#cmd("UFSSTATFS")], [The totals of a file system, filled by
-      #cmd("ufs_statfs") (@ref-lib-statfs). Release 1.7.0 and later.],
+      #cmd("ufs_statfs") (@ref-lib-statfs). Release 2.0.0 and later.],
     [#cmd("UFS_STFS_RDONLY"), #cmd("UFS_STFS_OWNER")], [The bits 0x01 and 0x02 of
-      the field #cmd("flags") of #cmd("UFSSTATFS"). Release 1.7.0 and later.],
+      the field #cmd("flags") of #cmd("UFSSTATFS"). Release 2.0.0 and later.],
     [#cmd("UFS_PATH_MAX")], [256, the size of a path buffer, the end mark
       included.],
     [#cmd("UFS_FNAME_MAX")], [255, the longest name of a directory entry, without
@@ -159,14 +159,14 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("inode_number")], [unsigned], [The number of the inode.],
     [#cmd("filesize")], [unsigned], [The size in bytes. A directory has the
       size of its entries. A symbolic link has the length of its target.],
-    [#cmd("name")], [char[256]], [The name, ended by a null character. Up to
-      release 1.7.0 the field was #cmd("char[60]") and cut a name at 59
+    [#cmd("name")], [char[256]], [The name, ended by a null character. Before
+      release 2.0.0 the field was #cmd("char[60]") and cut a name at 59
       characters. From release 2.0.0 it holds a name of up to 255 characters
       (#cmd("UFS_FNAME_MAX") + 1 bytes), so a #cmd("UFSDLIST") is 200 bytes larger.
       A name of 60 or more characters occurs only on a file system of format 2.],
     [#cmd("attr")], [char[11]], [Ten characters and a null character. The first
       is #cmd("d") for a directory, #cmd("l") for a symbolic link (from release
-      1.7.0) or #cmd("-") for anything else (no other type character occurs),
+      2.0.0) or #cmd("-") for anything else (no other type character occurs),
       then #cmd("rwx") for the owner, the group and the others, with #cmd("-")
       for a missing bit.],
     [#cmd("owner")], [char[9]], [The owner, which is empty for a file that was
@@ -177,7 +177,7 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
       of the group as decimal text, as for the owner.],
     [#cmd("nlink")], [unsigned short], [The number of links: for a file, the
       number of its names\; for a directory, 2 plus its subdirectories (release
-      1.7.0 and later, see @ref-lib-mkdir).],
+      2.0.0 and later, see @ref-lib-mkdir).],
     [#cmd("mtime")], [mtime64_t], [The time of the last change, in milliseconds
       (type from #cmd("<ext/time64.h>") of LIBC/370).],
   )
@@ -254,7 +254,7 @@ Returns the code that a function stored in the session handle last, or -1 if
 #cmd("ufs") is NULL. The functions that store it are #cmd("ufs_chgdir"),
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_stat"),
 #cmd("ufs_fopen"), #cmd("ufs_setuser") and, for one failure,
-#cmd("ufs_diropen"), and from release 1.7.0 #cmd("ufs_lstat"),
+#cmd("ufs_diropen"), and from release 2.0.0 #cmd("ufs_lstat"),
 #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_rename"),
 #cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They store 0 on
 success. No other function stores it. #cmd("ufs_rename"), #cmd("ufs_link"),
@@ -265,7 +265,7 @@ function that fails before it sends the request stores nothing in these cases:
 a NULL #cmd("ufs") (the other arguments, too, for #cmd("ufs_stat"),
 #cmd("ufs_lstat"), #cmd("ufs_fopen") and #cmd("ufs_setuser")), an empty path or
 a path of 256 characters or more for #cmd("ufs_stat") and #cmd("ufs_lstat"), a
-path of 256 characters or more for #cmd("ufs_fopen") (252 or more up to release 1.7.0). #cmd("ufs_setuser")
+path of 256 characters or more for #cmd("ufs_fopen") (252 or more before release 2.0.0). #cmd("ufs_setuser")
 stores nothing for -1 either. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
 #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_symlink") and
 #cmd("ufs_readlink") do store #cmd("UFSD_RC_INVALID") when the library refuses
@@ -282,7 +282,7 @@ characters on a file system of format 1 and at most 255 on one of format 2
 A directory grows by one block when no entry is free, as a file does, and
 has no fixed number of entries (@ref-lim-limits). The next #cmd("ufs_fopen")
 that creates a file or #cmd("ufs_mkdir") gets #cmd("UFSD_RC_NOSPACE") when the
-disk has no free block for it. UFSD 1.6 and earlier held 1024 entries at the
+disk has no free block for it. UFSD releases before 2.0.0 held 1024 entries at the
 block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
 #cmd("UFSD_RC_NOSPACE") for the next one, also when the disk was empty.
 
@@ -305,7 +305,7 @@ block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
       #cmd("ufs_last_rc"). Target and path travel in one request of 256 bytes,
       each with its null character.],
     [#cmd("ufs_fopen")], [255], [Returns NULL for a path of 256 characters or more;
-      #cmd("ufs_last_rc") is not set. Up to release 1.7.0 the limit was 251: the
+      #cmd("ufs_last_rc") is not set. Before release 2.0.0 the limit was 251: the
       request is the mode as a word and the path with its null character. From
       release 2.0.0 a path of 252 to 255 characters is sent with a mode of one byte
       and without the null character, which only a server of release 2.0.0 reads.],
@@ -325,7 +325,7 @@ block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
 
 #idx("symbolic link")
 #idx("path resolution")
-This section holds from release 1.7.0. Every call that takes a path hands it to
+This section holds from release 2.0.0. Every call that takes a path hands it to
 UFSD, and UFSD resolves it name by name:
 
 + *The start.* A path with a leading slash starts at the root of the tree. The
@@ -337,8 +337,8 @@ UFSD, and UFSD resolves it name by name:
   (255 on a file system of format 2, release 2.0.0 and later: the length is that of
   the file system in which the name is looked up)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
-  exist gives 28 (NOFILE), one that is a file gives 36 (NOTDIR). Up to release
-  1.6.0 a longer name gave 28 (NOFILE), and a file in the directory part was
+  exist gives 28 (NOFILE), one that is a file gives 36 (NOTDIR). Before release
+  2.0.0 a longer name gave 28 (NOFILE), and a file in the directory part was
   read as a directory: its data blocks were taken for entries.
 + *Mounts.* A mount point is the root of the file system that is mounted on it,
   also in the middle of a path. #cmd("..") in the root of a mounted file system
@@ -426,7 +426,7 @@ int ufs_mkdir(UFS *ufs, const char *path);
 ```)
 
 Creates a directory. The parent has to exist. The directory is created with the
-mode #cmd("rwxr-xr-x"). Release 1.7.0 and later: the number of links of the
+mode #cmd("rwxr-xr-x"). Release 2.0.0 and later: the number of links of the
 parent goes up by 1, for the #cmd("..") of the new directory. A directory has
 2 links and one more for each subdirectory\; #cmd("ufs_mkdir"),
 #cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory keep the count. A
@@ -448,7 +448,7 @@ int ufs_rmdir(UFS *ufs, const char *path);
 
 Removes an empty directory. A symbolic link is not removed by this call, not
 even one that leads to a directory: use #cmd("ufs_remove").
-Release 1.7.0 and later: the number of links of the parent goes down by 1, but
+Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
@@ -465,11 +465,11 @@ int ufs_remove(UFS *ufs, const char *path);
 
 Removes a file. A directory is removed by #cmd("ufs_rmdir"). A symbolic link is
 removed by this call, also one that leads to a directory or nowhere, and only
-the link: what it leads to stays (from release 1.7.0). The call takes one
+the link: what it leads to stays (from release 2.0.0). The call takes one
 name away, and the file goes when its last name goes\; a file with more than one
 name (@ref-lib-link) stays under the others.
 
-Release 1.7.0 and later: if any session has a file open on the inode when its
+Release 2.0.0 and later: if any session has a file open on the inode when its
 last name is removed, the inode stays, with a link count of 0, and so do its
 blocks, until the last close of the file. The name is free at once. The
 open handles go on reading and writing. The blocks are freed at the last
@@ -496,7 +496,7 @@ UFSDDESC *ufs_diropen(UFS *ufs, const char *path,
 Opens a directory and reads all its entries into the memory of the program, sorted
 by name with #cmd("strcmp"), the entries #cmd("."), #cmd("..") first. A change
 made later is not seen by the handle. Each entry takes 48 bytes of the heap and
-its name with the null character (release 2.0.0 and later\; releases up to 1.7.0
+its name with the null character (release 2.0.0 and later\; earlier releases
 took about 112 bytes for each entry, whatever the name). The names are kept
 in one buffer. #cmd("pattern") is accepted and *ignored*: all entries are
 returned.
@@ -554,7 +554,7 @@ The field #cmd("nlink") is the number of names of a file, and for a directory
 2 plus its subdirectories (see @ref-lib-mkdir for what that means on a directory
 that an earlier release made).
 
-From release 1.7.0 a symbolic link in the last name of the path is followed:
+From release 2.0.0 a symbolic link in the last name of the path is followed:
 #cmd("out") describes what the link leads to, with its name. #cmd("ufs_lstat")
 describes the link. For the root of a file system and for a mount point the
 name is #cmd("/").
@@ -571,7 +571,7 @@ does not exist, #cmd("UFSD_RC_IO") if the file system cannot be read.
 #cmd("UFSD_RC_INVALID") if an argument is NULL, the path is empty, or the path
 is 256 characters or longer. None of these three cases stores the code for
 #cmd("ufs_last_rc"), because the library refuses them before it sends a request.
-From release 1.7.0 also the codes of @ref-lib-links.
+From release 2.0.0 also the codes of @ref-lib-links.
 
 === ufs_lstat <ref-lib-lstat>
 
@@ -580,7 +580,7 @@ From release 1.7.0 also the codes of @ref-lib-links.
 int ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out);
 ```)
 
-From release 1.7.0. As #cmd("ufs_stat"), but a symbolic link in the last name of
+From release 2.0.0. As #cmd("ufs_stat"), but a symbolic link in the last name of
 the path is not followed. #cmd("out") describes the link: #cmd("attr[0]") is
 #cmd("l"), #cmd("filesize") is the length of the target and #cmd("name") is the
 name of the link. The links in the other names of the path are followed. For
@@ -597,7 +597,7 @@ same conditions. A server of an earlier release answers
 int ufs_symlink(UFS *ufs, const char *target, const char *path);
 ```)
 
-From release 1.7.0. Creates the symbolic link #cmd("path") with the content
+From release 2.0.0. Creates the symbolic link #cmd("path") with the content
 #cmd("target"). The target is any text of at least one character. It is stored
 as given and is not looked at: it need not exist, and it may name the link
 itself. The parent directory of #cmd("path") has to exist. A link has the mode
@@ -629,7 +629,7 @@ that exists (32) are reported before 68 and 72. The code is stored for
 int ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size);
 ```)
 
-From release 1.7.0. Copies the target of the symbolic link #cmd("path") into
+From release 2.0.0. Copies the target of the symbolic link #cmd("path") into
 #cmd("buf"), with its null character. The last name of the path is not
 followed. #cmd("size") is the size of #cmd("buf"). If it is less than the length
 of the target plus one, the call returns #cmd("UFSD_RC_NAMETOOLONG") and writes
@@ -650,7 +650,7 @@ gives 20, and UFSD counts 20 as an error in the counter #cmd("ERRORS") of
 
 == Name and Time Functions <ref-lib-nam>
 
-Release 1.7.0 and later. The four functions of this section work on names and
+Release 2.0.0 and later. The four functions of this section work on names and
 times of objects that exist, and on the totals of a file system. A server of an
 earlier release answers each of them with #cmd("UFSD_RC_NOTIMPL") (24). Each
 stores its code for #cmd("ufs_last_rc") (@ref-lib-lastrc). Paths are those of
@@ -824,15 +824,15 @@ the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
 
 *Return value:* the handle, or NULL with the code in #cmd("ufs_last_rc"):
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if a directory of the path
-is missing\; a name longer than 59 characters gave this code up to release 1.6.0,
-and gives 64 from release 1.7.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
-#cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD 1.6 and
-earlier also when the directory held 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
+is missing\; a name longer than 59 characters gave this code before release 2.0.0,
+and gives 64 from release 2.0.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
+#cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD releases
+before 2.0.0 also when the directory held 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
 256), #cmd("UFSD_RC_INVALID"), and #cmd("UFSD_RC_IO") if the file system cannot
 be read or the program has no memory for the handle. A path of 256 characters or more,
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was (a path
-of 252 characters or more up to release 1.7.0). A file system of format 2 is read
+of 252 characters or more before release 2.0.0). A file system of format 2 is read
 only, so opening for writing gives #cmd("UFSD_RC_ROFS") there, also for a file
 that does not exist (release 2.0.0 and later).
 
@@ -894,8 +894,8 @@ opened for writing sets the error flag, and it stays set until
 *Do not mix with #cmd("ufs_fgets") or #cmd("ufs_fgetc") on one handle:* they
 read ahead 4096 bytes into the handle, which #cmd("ufs_fread") does not look at.
 
-From release 1.7.0 a hole in the file (@ref-lim-hole) reads as zeros up to the
-size of the file. UFSD 1.6 and earlier ended the read at the first block that
+From release 2.0.0 a hole in the file (@ref-lim-hole) reads as zeros up to the
+size of the file. UFSD releases before 2.0.0 ended the read at the first block that
 the file does not hold.
 
 === ufs_fwrite <ref-lib-fwrite>
@@ -938,7 +938,7 @@ bytes that it fills from UFSD.
 file, on an error, or for #cmd("num") of 0 or less. A last line without a
 line end is returned.
 
-From release 1.7.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
+From release 2.0.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
 that this function has read ahead and not yet returned.
 
 === ufs_fgetc <ref-lib-fgetc>
@@ -951,7 +951,7 @@ INT32 ufs_fgetc(UFSFILE *file);
 Returns the next byte as a value from 0 to 255, or #cmd("UFS_EOF") at the end of
 the file or on an error.
 
-From release 1.7.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
+From release 2.0.0, #cmd("ufs_ftruncate") (@ref-lib-ftruncate) drops the bytes
 that this function has read ahead and not yet returned.
 
 === ufs_fputs and ufs_fputc <ref-lib-fputs>
@@ -986,7 +986,7 @@ answered with a code; call it after #cmd("ufs_fsync").
 int ufs_ftruncate(UFSFILE *fp, UINT32 length);
 ```)
 
-Release 1.7.0 and later. Sets the size of a file that is open for writing to
+Release 2.0.0 and later. Sets the size of a file that is open for writing to
 #cmd("length") bytes. The handle must have been opened with a mode that
 opens for writing (@ref-lib-fopen). #cmd("ufs_fopen") still empties the file
 when it opens it for writing: there is no open for writing that keeps the data.
@@ -1140,12 +1140,12 @@ table gives the code of each request and the functions that send it.
     [0023], [FWRITE], [#cmd("ufs_fwrite"), and #cmd("ufs_fputs"),
       #cmd("ufs_fputc"), #cmd("ufs_fsync") and #cmd("ufs_fclose") when they send
       the collected text],
-    [0025], [FTRUNCATE], [#cmd("ufs_ftruncate") (from release 1.7.0)],
+    [0025], [FTRUNCATE], [#cmd("ufs_ftruncate") (from release 2.0.0)],
     [0030], [MKDIR], [#cmd("ufs_mkdir")],
     [0031], [CHGDIR], [#cmd("ufs_chgdir")],
     [0032], [RMDIR], [#cmd("ufs_rmdir")],
     [0033], [REMOVE], [#cmd("ufs_remove")],
-    [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 1.7.0)],
+    [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 2.0.0)],
     [0040], [DIROPEN], [#cmd("ufs_diropen")],
     [0041], [DIRREAD], [#cmd("ufs_diropen"), once for each entry. #cmd("ufs_dirread")
       sends nothing: the entries are in the memory of the program.],
@@ -1153,8 +1153,8 @@ table gives the code of each request and the functions that send it.
       more than 59 characters (release 2.0.0 and later).],
     [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
     [0060], [STAT], [#cmd("ufs_stat")],
-    [0061], [READLINK], [#cmd("ufs_readlink") (from release 1.7.0)],
-    [0062], [LSTAT], [#cmd("ufs_lstat") (from release 1.7.0)],
+    [0061], [READLINK], [#cmd("ufs_readlink") (from release 2.0.0)],
+    [0062], [LSTAT], [#cmd("ufs_lstat") (from release 2.0.0)],
   )
 ]
 
@@ -1180,7 +1180,7 @@ from the way the program uses it:
       system).],
     [Memory for each directory entry], [Release 2.0.0 and later: 48 bytes of the
       heap and the name with its null character, while the directory is open. About
-      112 bytes in release 1.7.0 and earlier.],
+      112 bytes before release 2.0.0.],
     [Name in a directory entry], [59 characters on a file system of format 1, 255
       on one of format 2 (release 2.0.0 and later).],
     [Path], [255 characters; 254 for the two paths of
@@ -1190,7 +1190,7 @@ from the way the program uses it:
     [Files of a session], [64, the open directories of #cmd("ufs_diropen")
       included. All sessions together have 256 (@ref-lim-limits).],
     [Entries in a directory], [No fixed number; 1024 at the block size of 4096
-      in UFSD 1.6 and earlier (@ref-lim-limits).],
+      in UFSD releases before 2.0.0 (@ref-lim-limits).],
     [Bytes for each request], [4096 (the 4K path). Writing sends a piece of
       248 bytes inline if the common storage has no free buffer.],
   )

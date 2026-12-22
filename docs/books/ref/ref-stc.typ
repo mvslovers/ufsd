@@ -14,7 +14,7 @@ of its own (@ref-fmt).
 #idx("load modules")
 The install job puts four load modules into #cmd("UFSD.LINKLIB"):
 
-#tab(caption: [The load modules of UFSD 1.5.2])[
+#tab(caption: [The load modules of UFSD 2.0.0])[
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
@@ -177,9 +177,9 @@ points where an error is listed, and the task is not usable then.
       the #cmd("UFSD060I") of a read/write file system whose list of free blocks
       has no end mark come #cmd("UFSD070I"), #cmd("UFSD076I") and
       #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
-      the _UFSD User's Guide_). Release 1.7.0 and later: #cmd("UFSD160I") or
+      the _UFSD User's Guide_). Release 2.0.0 and later: #cmd("UFSD160I") or
       #cmd("UFSD161W") follows them, still before the #cmd("UFSD060I") of that
-      file system (@ref-stc-unlinked). Release 2.0.0 and later:
+      file system (@ref-stc-unlinked). In the same release,
       #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system of
       format 2 that the member asked for read/write.],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
@@ -216,7 +216,7 @@ chapter on recovery of the _UFSD User's Guide_. In short:
 
 #idx("unlinked inodes")
 #idx("UFSD160I")
-Release 1.7.0 and later. A file that is open when its last name is removed
+Release 2.0.0 and later. A file that is open when its last name is removed
 keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
 If UFSD stops first, no one has the file open at the next start, and nothing
 names the inode. Every mount of a read/write file system therefore reads the

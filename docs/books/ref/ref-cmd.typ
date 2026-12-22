@@ -75,7 +75,7 @@ for each mounted file system.
   #table(columns: (1.2in, 1fr),
     [Line], [Value],
     [#cmd("UFSD010I")], [#cmd("ACTIVE") while UFSD accepts requests, #cmd("INACTIVE") after a stop was asked for.],
-    [#cmd("UFSD011I")], [Free request blocks and all request blocks (32 in release 1.5.2). Equal when no request is under way.],
+    [#cmd("UFSD011I")], [Free request blocks and all request blocks (32 in release 2.0.0). Equal when no request is under way.],
     [#cmd("UFSD012I")], [Free 4096-byte data buffers and all of them (16).],
     [#cmd("UFSD013I")], [The number of entries of the trace table (256).],
     [#cmd("UFSD014I")], [Requests handled since the start, not counting those that ended in a hard error; #cmd("UFSD015I") counts these.],
@@ -266,9 +266,9 @@ The table is meant for the support of the product, not for the operator.
 REBUILD scans the inodes of every read/write file system and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
 files use. The blocks of a file are its direct blocks, its single and its double
-indirect block (release 1.7.0 and later), and the blocks listed in them
+indirect block (release 2.0.0 and later), and the blocks listed in them
 (@ref-lim-file). It does not repair files that were stored wrongly before: files that
-already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.6.0 it guarantees this
+already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.5.3 it guarantees this
 about the list of free blocks: after the scan the list names only blocks that
 no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 "no chain block follows" and scans the inodes again when the list is used up

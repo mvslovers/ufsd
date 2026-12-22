@@ -11,8 +11,8 @@
   edition: [
     #text(font: head-font, weight: "bold", size: 11pt)[First Edition (October 2026)]
 
-    This edition applies to Version 1 Release 5 of UFSD, the virtual
-    filesystem server for MVS 3.8j (ufsd 1.5.2), and to all subsequent
+    This edition applies to Version 2 Release 0 of UFSD, the virtual
+    filesystem server for MVS 3.8j (ufsd 2.0.0), and to all subsequent
     releases and modifications until otherwise indicated in new editions.
 
     Comments on this book may be addressed to the issue tracker of the
