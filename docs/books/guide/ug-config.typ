@@ -206,7 +206,49 @@ has caught somebody.
     with a suffix #cmd("K") or #cmd("M"). UFSD ignores the value in release
     1.5.2. The block size of a file system is the one with which it was
     formatted.],
+  [The block buffers], [Release 2.0.0 and later. The statement #cmd("ROOT")
+    accepts #cmd("BLKBUF(n)"), the number of block buffers for the file
+    systems of format 2 (@ug-config-blkbuf).],
 )
+
+== Setting the Number of Block Buffers <ug-config-blkbuf>
+
+#idx("BLKBUF")
+#idx("block buffer")
+This section applies to release 2.0.0 and later, and only to file systems of
+format 2. A file system of format 1 does not use block buffers. If you mount
+none of format 2, you can leave #cmd("BLKBUF") out: UFSD takes no storage for
+the buffers.
+
+A file system of format 2 keeps its data in blocks of 4096 bytes, and a change
+to part of a block means that the block is read, changed and written again.
+UFSD keeps the blocks that it used last in storage, so that it need not read
+them again. The number of these blocks is the number of block buffers. One set
+of buffers serves all mounted file systems. It does not grow with the number of
+sessions or of open files.
+
+The statement #cmd("ROOT") sets the number:
+
+#screen(```
+ROOT     DSN(UFSD.ROOT) BLKBUF(16)
+```)
+
+The default is 8. The number can be 1 to 64. Choose it by the number of files
+that clients write at the same time: when UFSD appends to several files in
+turn, each file needs one buffer, or UFSD reads a block again at almost every
+append. The storage is one allocation of the started task, taken when the first
+file system of format 2 is mounted and given back when the last one is
+unmounted. With 8 buffers it is 36,864 bytes, with 64 buffers 266,240 bytes
+(section "The Block Buffer" in the _UFSD Reference_).
+
+If you write a number above 64, UFSD says #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
+start.
+
+When UFSD unmounts a file system or stops, it writes what the buffers still
+hold for that file system, after the superblock. If that fails, the console
+shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The unmount
+or the stop goes on, and the changes that were not written are lost. Check the
+file system before you use it again (@ug-recover).
 
 == When the Member Cannot Be Used <ug-config-failure>
 
@@ -232,6 +274,8 @@ Some faults in the member make the start fail, and some are only reported.
       same messages as for the root. UFSD starts without that file system.],
     [A statement is wrong (#cmd("UFSD101W") to #cmd("UFSD104W")).], [UFSD skips
       the statement and goes on.],
+    [#cmd("BLKBUF") is above 64 (#cmd("UFSD162W")).], [Release 2.0.0 and later.
+      UFSD uses 64 block buffers and goes on.],
   )
 ]
 
