@@ -533,7 +533,7 @@ Page rounding in CSA (subpool 241) was not measured; the figures are what
 
 | Row | Ist | Limit 2.0.0 |
 |---|---|---|
-| Format 1: `UFSD_DISK` 724 (768), `DCB` 104 (128), table slot 16 | 912 | 912 |
+| Format 1: `UFSD_DISK` 728 (768; 4 bytes for the pointer to the block buffer, which is NULL here), `DCB` 104 (128), table slot 16 | 912 | 912 |
 | Format 2, fixed part with one cached group | not there | 12,288 as one allocation, plus the 912 above |
 | Format 2, each further cached group | not there | 3,084 asked for (the spike's `cgsize` + 12) |
 
@@ -565,6 +565,58 @@ are design targets, not limits: the limit stays 12,288 per mount as above.
 The mount's cost in system storage (TIOT and JFCB entries from `DYNALLOC`, the
 DEB from `OPEN`) is not UFSD's own `GETMAIN` and was not measured; see "Not
 measured".
+
+**The block buffer** (format 2 only; bytes asked for; S, cc370; V is the page
+rule of "Pages", not a new measurement)
+
+Format 2 stores one BDAM record per 4,096-byte block and a fragment is an
+offset in it, so changing a fragment reads the record, changes it and writes it
+back. `include/ufsdbc.h` holds the buffer that absorbs the read half, and the
+write half when the caller lets a record wait. One buffer serves all mounts; it
+is one allocation, taken at the first format 2 mount and released at the last
+unmount, so a site with format 1 only pays nothing.
+
+| Row | Bytes | Limit 2.0.0 |
+|---|---|---|
+| Header, once | 48 | |
+| Each buffer: slot 16 + record 4,096 | 4,112 | |
+| **n = 8 (the default of `BLKBUF`)**: asked for 32,960 with the alignment, taken | **36,864** (9 pages) | 36,864 |
+| n = 64 (the hard bound): asked for 263,232, taken | 266,240 | 266,240 |
+| Per session, per open file | 0 | 0 |
+| Static buffers or tables | none | none; no frame above 4,096 |
+
+Eight single 4,096-byte buffers would take 65,536, so the buffer is one
+allocation. The bound is the start parameter `BLKBUF(n)` on the `ROOT`
+statement, 1 to 64, default 8; the number that is needed is the number of
+files being written at the same time (measured below). The UFSD module grows by
+4,624 bytes for the buffer, the parameter and the unmount and stop hooks.
+
+*Result (`TSTUFSBC`, records moved by 10,000 requests, one 1,024-byte
+fragment each, 4,096-byte records; the same code with and without the buffer;
+host counts, no device time):*
+
+| Work | No buffer reads / writes | 8 buffers, flushed after every request | flushed at the end |
+|---|---|---|---|
+| Append to one file | 7,500 / 10,000 | 0 / 10,000 | 0 / 2,500 |
+| Update in place, 4 records | 10,000 / 10,000 | 4 / 10,000 | 4 / 4 |
+| Update in place, 64 records at random | 10,000 / 10,000 | 8,682 / 10,000 | 8,670 / 8,670 |
+
+Appending by n files in turn needs n buffers: with n files and at least n
+buffers the reads are 0; with fewer buffers than files almost every append
+reads again (7,488 of 7,500). The write count depends on when the buffer is
+flushed, not on its size: a flush after every request (what the storage layer's
+sync does today on format 1) writes a record per request, as without the
+buffer, so then the buffer only removes the reads. It is not a periodic flush:
+UFSD has no timer, it syncs after each writing request, at unmount and at stop.
+
+Do sub-block writes justify 2 KB records? No, on these counts. The reads are
+the part that 2 KB records were to shorten, and the buffer takes them away for
+appends and for any working set that fits (4 reads for 10,000 updates), without
+the channel program layer and without the 10 to 17 % of a 3380 or 3390 track
+that 2 KB records cost. What stays is a random update of a record that is not
+in storage: one read and one write, and 2 KB records do not remove that, they
+only make the transfer half as long. The time of a read-modify-write on a real
+device (a revolution) is not measured: the guest is CPU bound.
 
 **One session** (bytes asked for; S)
 

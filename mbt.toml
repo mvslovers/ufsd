@@ -303,6 +303,18 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs its own ufsd_pool_cds
 sources = ["test/host/tstufspl.c", "src/ufsd#pol.c"]
 
+# TSTUFSBC — the block buffer for partial-block updates (#234). Links the real
+# src/ufsd#bbf.c over a RAM volume whose ufsd_blk_read/write count the records
+# they move; checks the behaviour (nothing unchanged is written, a fresh record
+# is not read, the bound, flush, forget, detach, a random run against a model)
+# and prints the records moved by 10,000 fragment appends and 10,000 in-place
+# updates with and without the buffer. Host-only (mvs = false): the stand-ins
+# are the test's own.
+[test.TSTUFSBC]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs its own ufsd_blk_read/write
+sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c"]
+
 # TSTUFSRQ — the request queue loses no request when a client pushes while the
 # server takes the last one (#159). Links src/ufsd#rq.c with a stand-in for the
 # CS (src/ufsd#rqc.c on the target) that runs a second "CPU" between a read and

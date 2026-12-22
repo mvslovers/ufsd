@@ -3,7 +3,7 @@
 ** AP-3a: Read and parse SYS1.PARMLIB(UFSDPRMx) via DD:UFSDPRM.
 **
 ** Config syntax (comments delimited by slash-star, or a leading '#'):
-**   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096)
+**   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096) BLKBUF(8)
 **   MOUNT  DSN(HTTPD.WEBROOT)  PATH(/www) MODE(RO)
 **   MOUNT  DSN(USER.HOME)      PATH(/u/USER) MODE(RW) OWNER(USER)
 **
@@ -165,6 +165,17 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
                 cfg->root_blksize = parse_size(val);
             if (cfg->root_blksize == 0)
                 cfg->root_blksize = 4096;
+            /* BLKBUF: the bound of the block buffer (ufsdbc.h); absent or
+            ** 0 = UFSD_BC_DEFBUF, above UFSD_BC_MAXBUF is cut to it. */
+            if (parse_param(p, "BLKBUF", val, sizeof(val))) {
+                cfg->blkbufs = parse_size(val);
+                if (cfg->blkbufs > UFSD_BC_MAXBUF) {
+                    wtof("UFSD162W PARMLIB: BLKBUF(%u) ABOVE %u, USING %u",
+                         cfg->blkbufs, (unsigned)UFSD_BC_MAXBUF,
+                         (unsigned)UFSD_BC_MAXBUF);
+                    cfg->blkbufs = UFSD_BC_MAXBUF;
+                }
+            }
             continue;
         }
 

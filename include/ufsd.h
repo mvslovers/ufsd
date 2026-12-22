@@ -62,6 +62,7 @@ typedef struct ufsd_dinode  UFSD_DINODE;
 typedef struct ufsd_dirent  UFSD_DIRENT;
 typedef struct ufsd_mount_cfg  UFSD_MOUNT_CFG;
 typedef struct ufsd_config     UFSD_CONFIG;
+typedef struct ufsd_bcache     UFSD_BCACHE;
 
 /* ============================================================
 ** AP-1e: On-disk UFS constants
@@ -185,6 +186,7 @@ struct ufsd_disk {
     char           mount_owner[9];  /* owner userid (or empty)       */
     unsigned char  format;          /* UFSD_FMT_1 / UFSD_FMT_2; 0 = 1   */
     unsigned       mount_mode;      /* UFSD_MOUNT_RO / UFSD_MOUNT_RW */
+    UFSD_BCACHE   *bc;              /* block buffer (ufsdbc.h), NULL = none */
 };
 
 /* ============================================================
@@ -203,6 +205,7 @@ struct ufsd_mount_cfg {
 struct ufsd_config {
     char             root_dsname[45];
     unsigned         root_blksize;    /* block size (default 4096)*/
+    unsigned         blkbufs;         /* BLKBUF(): block buffers, 0 = default */
     unsigned         nmounts;
     UFSD_MOUNT_CFG   mounts[UFSD_CFG_MAX_MOUNTS];
 };
@@ -240,6 +243,10 @@ struct ufsd_stc {
     ** (key 8) and is reachable from anywhere via anchor->server_stc. */
     unsigned        ddn_seq;        /* DYNALLOC DD name sequence    */
     unsigned        sess_serial;    /* session token serial         */
+    /* The block buffer of ufsdbc.h: one for all mounts, created when the
+    ** first disk that wants it is mounted. bc_max is its bound, 0 = default. */
+    UFSD_BCACHE    *bcache;
+    unsigned        bc_max;
 };
 
 /* ============================================================
@@ -928,6 +935,7 @@ int  ufsd_nam_reclaim(UFSD_DISK *disk)                                asm("UFSD@
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
 
 /* The storage layer interface: everything above the disk goes through it. */
+#include "ufsdbc.h"
 #include "ufsdfs.h"
 
 #endif /* UFSD_H */

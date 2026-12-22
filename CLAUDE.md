@@ -87,6 +87,7 @@ in `test/host/include/`.
 | UFSD#SES | `src/ufsd#ses.c` | Session management |
 | UFSD#INI | `src/ufsd#ini.c` | Disk init (TIOT, BDAM) |
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |
+| UFSD#BBF | `src/ufsd#bbf.c` | Block buffer for partial-block updates (format 2; portable, host-tested, TSTUFSBC); `include/ufsdbc.h` |
 | UFSD#SBL | `src/ufsd#sbl.c` | Superblock + alloc |
 | UFSD#INO | `src/ufsd#ino.c` | Inode I/O |
 | UFSD#BMP | `src/ufsd#bmp.c` | Block map of an inode: direct, single and double indirect blocks; allocation, block-range truncation (host-tested) |
