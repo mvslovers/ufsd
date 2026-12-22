@@ -49,7 +49,7 @@ Done.
 | Option | Default | Meaning |
 |---|---|---|
 | `--size` | `10M` | Size of the image. A number with the suffix `K`, `M` or `G` (also `KB`, `MB`, `GB`). |
-| `--blksize` | 4096 | Block size, 512 to 8192 in steps of 512. UFSD mounts only 512, 1024, 2048, 4096 and 8192: an image of another block size is created without a message, and UFSD refuses to mount it (`UFSD062E`, `UFSD124E`). |
+| `--blksize` | 4096 | Block size: a power of two, 512 to 8192 (512, 1024, 2048, 4096 or 8192), as UFSD mounts only these. From ufsd-utils 1.0.2, `create` refuses any other value and names the five sizes. Earlier versions accept every multiple of 512 up to 8192 without a message, and UFSD refuses to mount an image of another size (`UFSD062E`, `UFSD124E`). |
 | `--inodes` | 10 | Inodes as a percentage of the blocks, 1 to 50. A value outside that range is replaced by 10 without a message. |
 | `--owner`, `--group` | none | Owner and group of the root directory. The file system is unowned if you give none. |
 
