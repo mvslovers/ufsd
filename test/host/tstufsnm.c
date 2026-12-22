@@ -1478,6 +1478,152 @@ test_malformed(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** Symbolic links (#212 with #213): the name RENAME and LINK work on is the
+** link, not what it points at; UTIME and STATFS look through it.
+** ============================================================ */
+
+static int
+nm_is_link(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_lstat(ufs, path, &st) == UFSD_RC_OK && st.attr[0] == 'l';
+}
+
+static unsigned
+nm_lino_of(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_lstat(ufs, path, &st) == UFSD_RC_OK ? st.inode_number : 0U;
+}
+
+static void
+test_symlinks(void)
+{
+    UFS        *ufs = start(1);
+    UFSD_DINODE d;
+    UFSDLIST    st;
+    UFSSTATFS   sf;
+    mtime64_t   a1 = nm_stamp(1), m1 = nm_stamp(2);
+    char        buf[32];
+    unsigned    fino, lino, free0;
+
+    printf("\n--- symbolic links (#212) ---\n");
+    CHECK(ufs != NULL, "symlinks: session and /m");
+    if (!ufs) return;
+
+    CHECK(nm_put_file(ufs, "/f", 100U, 1), "symlinks: /f written");
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "symlinks: /d");
+    CHECK(nm_put_file(ufs, "/d/x", 50U, 2), "symlinks: /d/x written");
+    CHECK_EQ(ufs_symlink(ufs, "/f", "/l"), UFSD_RC_OK, "symlinks: /l -> /f");
+    CHECK_EQ(ufs_symlink(ufs, "/d", "/ld"), UFSD_RC_OK, "symlinks: /ld -> /d");
+    CHECK_EQ(ufs_symlink(ufs, "/nowhere", "/dang"), UFSD_RC_OK, "symlinks: /dang -> nothing");
+    CHECK_EQ(ufs_symlink(ufs, "/m", "/lm"), UFSD_RC_OK, "symlinks: /lm -> /m");
+    fino = nm_ino_of(ufs, "/f");
+    lino = nm_lino_of(ufs, "/l");
+    check_clean(0, "symlinks: before");
+
+    /* LINK: the last component of both names is not followed */
+    CHECK_EQ(ufs_link(ufs, "/l", "/l2"), UFSD_RC_OK, "link: a name for the symbolic link");
+    CHECK_EQ(nm_lino_of(ufs, "/l2"), lino, "link: it is the link's inode, not the file's");
+    CHECK(nm_is_link(ufs, "/l2"), "link: the new name is a symbolic link");
+    CHECK_EQ(ufs_lstat(ufs, "/l", &st), UFSD_RC_OK, "link: lstat the link");
+    CHECK_EQ(st.nlink, 2U, "link: the link has two names");
+    CHECK_EQ(nm_nlink_of(ufs, "/f"), 1, "link: the file keeps one name");
+    CHECK_EQ(ufs_readlink(ufs, "/l2", buf, sizeof buf), UFSD_RC_OK, "link: readlink on the new name");
+    CHECK(strcmp(buf, "/f") == 0, "link: the target is the same");
+    check_clean(0, "link to a symbolic link");
+    CHECK_EQ(ufs_remove(ufs, "/l2"), UFSD_RC_OK, "link: remove the second name");
+    CHECK(nm_is_link(ufs, "/l"), "link: the first name stays");
+
+    CHECK_EQ(ufs_link(ufs, "/f", "/l"), UFSD_RC_EXIST, "link: onto a symbolic link is EEXIST");
+    CHECK_EQ(ufs_link(ufs, "/f", "/dang"), UFSD_RC_EXIST,
+             "link: onto a dangling symbolic link is EEXIST");
+    CHECK_EQ(ufs_link(ufs, "/f", "/ld/y"), UFSD_RC_OK, "link: through a link in the directory part");
+    CHECK_EQ(nm_ino_of(ufs, "/d/y"), fino, "link: the name is in the directory the link points at");
+    CHECK_EQ(ufs_remove(ufs, "/d/y"), UFSD_RC_OK, "link: remove it");
+    CHECK_EQ(ufs_link(ufs, "/f", "/lm/y"), UFSD_RC_XDEV, "link: through a link into another filesystem");
+    CHECK_EQ(ufs_link(ufs, "/ld", "/ld2"), UFSD_RC_OK,
+             "link: a symbolic link to a directory is not a directory");
+    CHECK_EQ(ufs_remove(ufs, "/ld2"), UFSD_RC_OK, "link: remove it");
+    CHECK_EQ(ufs_link(ufs, "/dang", "/dang2"), UFSD_RC_OK, "link: a dangling link has a name too");
+    CHECK_EQ(ufs_remove(ufs, "/dang2"), UFSD_RC_OK, "link: remove it");
+    CHECK_EQ(ufs_link(ufs, "/ld/x", "/xx"), UFSD_RC_OK, "link: old name through a directory link");
+    CHECK_EQ(ufs_remove(ufs, "/xx"), UFSD_RC_OK, "link: remove it");
+
+    /* RENAME: the link moves, what it points at stays */
+    CHECK_EQ(ufs_rename(ufs, "/l", "/k"), UFSD_RC_OK, "rename: a symbolic link");
+    CHECK(nm_is_link(ufs, "/k"), "rename: still a symbolic link");
+    CHECK_EQ(nm_lino_of(ufs, "/k"), lino, "rename: the same inode");
+    CHECK(!nm_is_link(ufs, "/l"), "rename: the old name is gone");
+    CHECK_EQ(nm_ino_of(ufs, "/f"), fino, "rename: the file is where it was");
+    CHECK(nm_file_is(ufs, "/k", 100U, 1), "rename: the link still leads to the file");
+    CHECK_EQ(ufs_rename(ufs, "/k", "/ld/k"), UFSD_RC_OK, "rename: a symbolic link into a directory");
+    CHECK(nm_is_link(ufs, "/d/k"), "rename: it is in /d now");
+    CHECK_EQ(ufs_rename(ufs, "/d/k", "/l"), UFSD_RC_OK, "rename: and back");
+    check_clean(0, "rename a symbolic link");
+
+    CHECK_EQ(ufs_rename(ufs, "/ld/x", "/ld/z"), UFSD_RC_OK, "rename: through a link in the directory part");
+    CHECK(nm_file_is(ufs, "/d/z", 50U, 2), "rename: the file is renamed in the directory behind the link");
+    CHECK_EQ(ufs_rename(ufs, "/ld/z", "/ld/x"), UFSD_RC_OK, "rename: back");
+    CHECK_EQ(ufs_rename(ufs, "/f", "/lm/f"), UFSD_RC_XDEV,
+             "rename: through a link into another filesystem is EXDEV");
+    CHECK_EQ(ufs_rename(ufs, "/nodir/x", "/q"), UFSD_RC_NOFILE, "rename: ENOENT is kept");
+
+    /* a symbolic link under the new name is replaced, not followed */
+    free0 = free_blocks(0);
+    CHECK_EQ(ufs_rename(ufs, "/f", "/ld"), UFSD_RC_OK,
+             "rename: a file over a link to a directory replaces the link");
+    CHECK(nm_file_is(ufs, "/ld", 100U, 1), "rename: /ld is the file now");
+    CHECK(nm_exists(ufs, "/d/x"), "rename: the directory the link pointed at is untouched");
+    CHECK(free_blocks(0) >= free0, "rename: the replaced link's block is free again");
+    check_clean(0, "rename over a symbolic link");
+
+    CHECK_EQ(ufs_rename(ufs, "/ld", "/f"), UFSD_RC_OK, "rename: back");
+    CHECK_EQ(ufs_symlink(ufs, "/d", "/ld"), UFSD_RC_OK, "rename: /ld -> /d again");
+    CHECK_EQ(ufs_rename(ufs, "/d", "/ld"), UFSD_RC_NOTDIR,
+             "rename: a directory over a link to a directory is ENOTDIR");
+    CHECK_EQ(ufs_rename(ufs, "/f", "/dang"), UFSD_RC_OK, "rename: a file over a dangling link");
+    CHECK(nm_file_is(ufs, "/dang", 100U, 1), "rename: it took the name");
+    check_clean(0, "rename over a dangling link");
+
+    /* the links of one loop can be moved and linked, not walked */
+    CHECK_EQ(ufs_symlink(ufs, "/p2", "/p1"), UFSD_RC_OK, "loop: /p1 -> /p2");
+    CHECK_EQ(ufs_symlink(ufs, "/p1", "/p2"), UFSD_RC_OK, "loop: /p2 -> /p1");
+    CHECK_EQ(ufs_rename(ufs, "/p1/x", "/q"), UFSD_RC_LOOP, "loop: a path through it is ELOOP");
+    CHECK_EQ(ufs_link(ufs, "/p1/x", "/q"), UFSD_RC_LOOP, "loop: link through it is ELOOP");
+    CHECK_EQ(ufs_utime(ufs, "/p1", &a1, &m1), UFSD_RC_LOOP, "loop: utime follows it, ELOOP");
+    CHECK_EQ(ufs_statfs(ufs, "/p1", &sf), UFSD_RC_LOOP, "loop: statfs follows it, ELOOP");
+    CHECK_EQ(ufs_link(ufs, "/p1", "/p3"), UFSD_RC_OK, "loop: the link itself can be linked");
+    CHECK_EQ(ufs_rename(ufs, "/p3", "/p4"), UFSD_RC_OK, "loop: and renamed");
+    CHECK_EQ(ufs_remove(ufs, "/p4"), UFSD_RC_OK, "loop: remove");
+    CHECK_EQ(ufs_remove(ufs, "/p1"), UFSD_RC_OK, "loop: remove /p1");
+    CHECK_EQ(ufs_remove(ufs, "/p2"), UFSD_RC_OK, "loop: remove /p2");
+
+    /* UTIME and STATFS look through the link */
+    CHECK_EQ(ufs_symlink(ufs, "/dang", "/lf"), UFSD_RC_OK, "utime: /lf -> /dang");
+    CHECK_EQ(ufs_utime(ufs, "/lf", &a1, &m1), UFSD_RC_OK, "utime: through a link");
+    dino_of(0, nm_ino_of(ufs, "/dang"), &d);
+    CHECK(nm_same8(&d.atime, &a1) && nm_same8(&d.mtime, &m1),
+          "utime: the times of what the link points at are set");
+    CHECK_EQ(ufs_lstat(ufs, "/lf", &st), UFSD_RC_OK, "utime: lstat the link");
+    CHECK(!nm_same8(&st.mtime, &m1), "utime: the link's own time is not");
+    CHECK_EQ(ufs_utime(ufs, "/ld", &a1, &m1), UFSD_RC_OK, "utime: a link to a directory");
+    CHECK_EQ(ufs_remove(ufs, "/dang"), UFSD_RC_OK, "utime: the file goes");
+    CHECK_EQ(ufs_utime(ufs, "/lf", &a1, &m1), UFSD_RC_NOFILE, "utime: now the link dangles, ENOENT");
+    CHECK_EQ(ufs_statfs(ufs, "/lf", &sf), UFSD_RC_NOFILE, "statfs: a dangling link is ENOENT");
+    CHECK_EQ(ufs_statfs(ufs, "/lm", &sf), UFSD_RC_OK, "statfs: a link to a mount point");
+    CHECK_EQ(sf.bsize, BLK1, "statfs: it describes the mounted filesystem");
+    CHECK_EQ(ufs_statfs(ufs, "/ld", &sf), UFSD_RC_OK, "statfs: a link to a directory");
+    CHECK_EQ(sf.bsize, BLK0, "statfs: it describes the root filesystem");
+
+    check_clean(0, "symbolic links");
+    check_clean(1, "symbolic links: the mounted filesystem");
+    ufsfree(&ufs);
+}
+
 int
 main(void)
 {
@@ -1490,5 +1636,6 @@ main(void)
     test_rename();
     test_dir_link_counts();
     test_malformed();
+    test_symlinks();
     return mbt_test_summary("TSTUFSNM");
 }

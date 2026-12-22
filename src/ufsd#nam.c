@@ -75,6 +75,15 @@ is_mount_point(const UFSD_STC *stc, int disk_idx, unsigned ino)
     return ufsd_mount_child(stc->mountpt, stc->ndisks, disk_idx, ino) >= 0;
 }
 
+/* A name the resolver gave without a directory is the root of a filesystem:
+** the root of the tree has no name to move or replace (INVALID), the root of
+** a mounted filesystem is a mount point that stays (BUSY). */
+static int
+root_rc(int disk_idx, unsigned ino)
+{
+    return disk_idx > 0 && ino == UFSD_ROOT_INO ? UFSD_RC_BUSY : UFSD_RC_INVALID;
+}
+
 /* ============================================================
 ** ufsd_nam_dir_nlink
 **
@@ -155,7 +164,7 @@ ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
     ** to the inode until MODIFY REBUILD or the next mount. */
     rc = ufsd_fil_free_blocks(disk, dino);
     if (rc != UFSD_RC_OK) return rc;
-    return ufsd_fil_release_inode(disk, ino);
+    return ufsd_inode_release(disk, ino);
 }
 
 /* ============================================================
@@ -194,7 +203,7 @@ ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)
 
     rc = ufsd_fil_free_blocks(disk, &dino);
     if (rc != UFSD_RC_OK) return rc;
-    rc = ufsd_fil_release_inode(disk, g.ino);
+    rc = ufsd_inode_release(disk, g.ino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_sb_write(disk);
 }
@@ -241,7 +250,7 @@ reclaim_one(UFSD_DISK *disk, unsigned ino)
     if (ufsd_ino_read(disk, ino, &d) != UFSD_RC_OK) return UFSD_RC_IO;
     rc = ufsd_fil_free_blocks(disk, &d);
     if (rc != UFSD_RC_OK) return rc;
-    return ufsd_fil_release_inode(disk, ino);
+    return ufsd_inode_release(disk, ino);
 }
 
 int
@@ -306,51 +315,6 @@ ufsd_nam_reclaim(UFSD_DISK *disk)
 }
 
 /* ============================================================
-** Names for a request: the leaf of a path that does not exist yet
-** ============================================================ */
-
-/* Resolve `path` for a name that may be new.  On OK, *ino is the inode the
-** name has now (0 when it is free) and, when it is free, *parent is the
-** directory that takes it and `name` the name to give.
-**
-** A name that does not exist and cannot be made fails the same way MKDIR
-** does: NOFILE when a directory on the way is missing, NAMETOOLONG when
-** the last component is longer than a name can be, NOTDIR when the directory
-** it goes into is a file. */
-static int
-leaf_for_new(UFSD_DISK *disk, unsigned start, const char *mnt_path,
-             unsigned *ino, unsigned *parent, char *name)
-{
-    UFSD_DINODE pd;
-    const char *slash;
-    const char *base;
-
-    *parent  = 0;
-    name[0]  = '\0';
-    *ino = ufsd_path_lookup(disk, start, mnt_path, parent, name);
-    if (*ino != 0) return UFSD_RC_OK;
-
-    if (*parent == 0 || name[0] == '\0') return UFSD_RC_NOFILE;
-
-    /* path_lookup stops at the first missing component: it is the leaf only
-    ** when it is the last one. */
-    slash = strrchr(mnt_path, '/');
-    base  = slash ? slash + 1 : mnt_path;
-    if (strcmp(name, base) != 0) {
-        if (strlen(base) > UFSD_NAME_MAX
-            && strncmp(name, base, UFSD_NAME_MAX) == 0)
-            return UFSD_RC_NAMETOOLONG;
-        return UFSD_RC_NOFILE;
-    }
-    if (is_dot(name)) return UFSD_RC_INVALID;
-
-    if (ufsd_ino_read(disk, *parent, &pd) != UFSD_RC_OK) return UFSD_RC_IO;
-    if (!is_dir(&pd)) return UFSD_RC_NOTDIR;
-    return UFSD_RC_OK;
-}
-
-
-/* ============================================================
 ** do_utime
 **
 ** Request:  [0..3] flags, [4..11] atime, [12..19] mtime, [20..] path.
@@ -363,13 +327,11 @@ do_utime(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
     mtime64_t    now;
+    UFSD_RESOLVED r;
     const char  *path;
-    const char  *mnt_path;
     unsigned     len;
     unsigned     flags;
-    unsigned     start_ino;
     unsigned     ino;
-    int          didx;
     int          rc;
 
     ufs = (UFSD_UFS *)sess->ufs;
@@ -379,13 +341,15 @@ do_utime(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
     if (path == NULL || len == 0) return UFSD_RC_INVALID;
     memcpy(&flags, req->data, sizeof flags);
 
-    disk = ufsd_fil_resolve(stc, ufs, path, &didx, &start_ino, &mnt_path);
-    if (!disk) return UFSD_RC_IO;
+    /* A link in the last component is followed: the times of what it
+    ** points at change. */
+    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r.ino == 0) return UFSD_RC_NOFILE;
+    disk = r.disk;
+    ino  = r.ino;
 
-    ino = ufsd_path_lookup(disk, start_ino, mnt_path, NULL, NULL);
-    if (ino == 0) return UFSD_RC_NOFILE;
-
-    rc = ufsd_fil_check_write(disk, sess);
+    rc = ufsd_check_write(disk, sess);
     if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_ino_read(disk, ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
@@ -411,13 +375,12 @@ do_statfs(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
 {
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
+    UFSD_RESOLVED r;
     const char  *path;
-    const char  *mnt_path;
     unsigned     len;
-    unsigned     start_ino;
     unsigned     ipb;
     unsigned     v[7];
-    int          didx;
+    int          rc;
 
     ufs = (UFSD_UFS *)sess->ufs;
     if (!ufs) return UFSD_RC_BADSESS;
@@ -425,11 +388,10 @@ do_statfs(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     path = req_str(req, 0U, &len);
     if (path == NULL || len == 0) return UFSD_RC_INVALID;
 
-    disk = ufsd_fil_resolve(stc, ufs, path, &didx, &start_ino, &mnt_path);
-    if (!disk) return UFSD_RC_IO;
-
-    if (ufsd_path_lookup(disk, start_ino, mnt_path, NULL, NULL) == 0)
-        return UFSD_RC_NOFILE;
+    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r.ino == 0) return UFSD_RC_NOFILE;
+    disk = r.disk;
 
     ipb = disk->sb.inodes_per_block;
     if (ipb == 0) ipb = (unsigned)disk->blksize / UFSD_INODE_SIZE;
@@ -484,20 +446,20 @@ req_two_paths(const UFSREQ *req, const char **opath, const char **npath)
     return UFSD_RC_OK;
 }
 
-/* Both names looked up: the old one has to exist (NOFILE), the new one has
-** to be a name that exists or can be made (leaf_for_new). */
+/* Both names looked up.  A link in the last component is the name, not what
+** it points at: LINK links a symbolic link itself, RENAME moves it, and a
+** symbolic link under the new name is a name that exists.  The old name has
+** to exist (NOFILE); the new one exists or has a directory to go into (the
+** resolver gives NOFILE, NOTDIR, NAMETOOLONG for what cannot be made). */
 static int
 pair_resolve(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
              NAM_PAIR *p)
 {
-    UFSD_UFS   *ufs;
-    const char *opath;
-    const char *npath;
-    const char *omnt;
-    const char *nmnt;
-    unsigned    ostart;
-    unsigned    nstart;
-    int         rc;
+    UFSD_UFS     *ufs;
+    UFSD_RESOLVED r;
+    const char   *opath;
+    const char   *npath;
+    int           rc;
 
     ufs = (UFSD_UFS *)sess->ufs;
     if (!ufs) return UFSD_RC_BADSESS;
@@ -505,16 +467,23 @@ pair_resolve(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     rc = req_two_paths(req, &opath, &npath);
     if (rc != UFSD_RC_OK) return rc;
 
-    p->odisk = ufsd_fil_resolve(stc, ufs, opath, &p->odidx, &ostart, &omnt);
-    p->ndisk = ufsd_fil_resolve(stc, ufs, npath, &p->ndidx, &nstart, &nmnt);
-    if (!p->odisk || !p->ndisk) return UFSD_RC_IO;
+    rc = ufsd_resolve(stc, ufs, opath, UFSD_RES_NOFOLLOW, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r.ino == 0) return UFSD_RC_NOFILE;
+    p->odisk = r.disk;
+    p->odidx = r.didx;
+    p->oino  = r.ino;
+    p->opar  = r.parent_ino;
+    memcpy(p->oname, r.name, sizeof p->oname);
 
-    p->opar     = 0;
-    p->oname[0] = '\0';
-    p->oino = ufsd_path_lookup(p->odisk, ostart, omnt, &p->opar, p->oname);
-    if (p->oino == 0) return UFSD_RC_NOFILE;
-
-    return leaf_for_new(p->ndisk, nstart, nmnt, &p->nino, &p->npar, p->nname);
+    rc = ufsd_resolve(stc, ufs, npath, UFSD_RES_NOFOLLOW, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    p->ndisk = r.disk;
+    p->ndidx = r.didx;
+    p->nino  = r.ino;
+    p->npar  = r.parent_ino;
+    memcpy(p->nname, r.name, sizeof p->nname);
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -544,7 +513,7 @@ do_link(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
     if (p.nino != 0) return UFSD_RC_EXIST;
     if (p.odidx != p.ndidx) return UFSD_RC_XDEV;
 
-    rc = ufsd_fil_check_write(p.odisk, sess);
+    rc = ufsd_check_write(p.odisk, sess);
     if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_ino_read(p.odisk, p.oino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
@@ -710,12 +679,14 @@ rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
 {
     int rc;
 
-    if (r->p.opar == 0 || is_dot(r->p.oname)) return UFSD_RC_INVALID;
-    if (r->p.nino != 0 && (r->p.npar == 0 || is_dot(r->p.nname)))
-        return UFSD_RC_INVALID;
+    if (r->p.opar == 0) return root_rc(r->p.odidx, r->p.oino);
+    if (is_dot(r->p.oname)) return UFSD_RC_INVALID;
+    if (r->p.nino != 0 && r->p.npar == 0)
+        return root_rc(r->p.ndidx, r->p.nino);
+    if (r->p.nino != 0 && is_dot(r->p.nname)) return UFSD_RC_INVALID;
     if (r->p.odidx != r->p.ndidx) return UFSD_RC_XDEV;
 
-    rc = ufsd_fil_check_write(r->p.odisk, sess);
+    rc = ufsd_check_write(r->p.odisk, sess);
     if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_ino_read(r->p.odisk, r->p.oino, &r->odino) != UFSD_RC_OK)
@@ -798,7 +769,7 @@ rename_release_target(UFSD_ANCHOR *anchor, NAM_REN *r)
     r->ndino.nlink = 0;
     rc = ufsd_fil_free_blocks(p->odisk, &r->ndino);
     if (rc != UFSD_RC_OK) return rc;
-    return ufsd_fil_release_inode(p->odisk, p->nino);
+    return ufsd_inode_release(p->odisk, p->nino);
 }
 
 /* Steps 5 to 7: from the removal of the old name the request is done,

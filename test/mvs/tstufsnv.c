@@ -50,11 +50,13 @@ clean(UFS *ufs)
     static const char *names[] = {
         WORK "/f", WORK "/g", WORK "/h", WORK "/e", WORK "/open",
         WORK "/d/h", WORK "/d/i", WORK "/a/s/x", WORK "/b/t/x",
-        WORK "/b/t/y", WORK "/c/x", WORK "/more"
+        WORK "/b/t/y", WORK "/c/x", WORK "/more", WORK "/l", WORK "/k",
+        WORK "/l2", WORK "/ld", WORK "/dang", WORK "/lo", WORK "/p1", WORK "/p2",
+        WORK "/s/x"
     };
     static const char *dirs[] = {
         WORK "/a/s", WORK "/a/u", WORK "/b/t", WORK "/a", WORK "/b",
-        WORK "/c", WORK "/d", WORK "/p/q/r", WORK "/p/q", WORK "/p", WORK
+        WORK "/c", WORK "/d", WORK "/s", WORK "/p/q/r", WORK "/p/q", WORK "/p", WORK
     };
     unsigned i;
 
@@ -360,6 +362,99 @@ test_open(UFS *ufs)
     CHECK_EQ(free_blocks(ufs, HOME), free0, "open: the end of the session freed it");
 }
 
+/* ============================================================
+** Symbolic links: the name RENAME and LINK work on is the link itself, UTIME
+** and STATFS look through it
+** ============================================================ */
+
+static int
+is_link(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_lstat(ufs, path, &st) == UFSD_RC_OK && st.attr[0] == 'l';
+}
+
+static unsigned
+link_ino(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_lstat(ufs, path, &st) == UFSD_RC_OK ? st.inode_number : 0U;
+}
+
+static void
+test_symlinks(UFS *ufs, int have_other)
+{
+    UFSDLIST  st;
+    UFSSTATFS sf;
+    mtime64_t a1 = nm_stamp(1), m1 = nm_stamp(2);
+    unsigned  fino, lino;
+
+    printf("--- symbolic links ---\n");
+    CHECK(nm_put_file(ufs, WORK "/f", 100U, 1), "symlinks: file written");
+    CHECK_EQ(ufs_mkdir(ufs, WORK "/s"), UFSD_RC_OK, "symlinks: directory");
+    CHECK(nm_put_file(ufs, WORK "/s/x", 50U, 2), "symlinks: file in it");
+    fino = nm_ino_of(ufs, WORK "/f");
+    CHECK_EQ(ufs_symlink(ufs, WORK "/f", WORK "/l"), UFSD_RC_OK, "symlinks: link to a file");
+    CHECK_EQ(ufs_symlink(ufs, WORK "/s", WORK "/ld"), UFSD_RC_OK, "symlinks: link to a directory");
+    CHECK_EQ(ufs_symlink(ufs, WORK "/nowhere", WORK "/dang"), UFSD_RC_OK, "symlinks: dangling link");
+    lino = link_ino(ufs, WORK "/l");
+
+    CHECK_EQ(ufs_link(ufs, WORK "/l", WORK "/l2"), UFSD_RC_OK, "link: a name for the link");
+    CHECK_EQ(link_ino(ufs, WORK "/l2"), lino, "link: the link's inode, not the file's");
+    CHECK(is_link(ufs, WORK "/l2"), "link: a symbolic link");
+    CHECK_EQ(ufs_lstat(ufs, WORK "/l", &st), UFSD_RC_OK, "link: lstat");
+    CHECK_EQ(st.nlink, 2U, "link: two names");
+    CHECK_EQ(nm_nlink_of(ufs, WORK "/f"), 1, "link: the file keeps one name");
+    CHECK_EQ(ufs_remove(ufs, WORK "/l2"), UFSD_RC_OK, "link: remove the second name");
+    CHECK_EQ(ufs_link(ufs, WORK "/f", WORK "/l"), UFSD_RC_EXIST, "link: onto a link, EEXIST");
+    CHECK_EQ(ufs_link(ufs, WORK "/f", WORK "/dang"), UFSD_RC_EXIST, "link: onto a dangling link, EEXIST");
+    CHECK_EQ(ufs_link(ufs, WORK "/ld", WORK "/lo"), UFSD_RC_OK, "link: a link to a directory is not a directory");
+    CHECK_EQ(ufs_remove(ufs, WORK "/lo"), UFSD_RC_OK, "link: remove it");
+
+    CHECK_EQ(ufs_rename(ufs, WORK "/l", WORK "/k"), UFSD_RC_OK, "rename: a symbolic link");
+    CHECK(is_link(ufs, WORK "/k"), "rename: still a link");
+    CHECK_EQ(link_ino(ufs, WORK "/k"), lino, "rename: same inode");
+    CHECK_EQ(nm_ino_of(ufs, WORK "/f"), fino, "rename: the file stays");
+    CHECK_EQ(ufs_rename(ufs, WORK "/k", WORK "/l"), UFSD_RC_OK, "rename: and back");
+    CHECK_EQ(ufs_rename(ufs, WORK "/ld/x", WORK "/ld/y"), UFSD_RC_OK, "rename: through a link in the directory part");
+    CHECK(nm_file_is(ufs, WORK "/s/y", 50U, 2), "rename: renamed in the directory behind the link");
+    CHECK_EQ(ufs_rename(ufs, WORK "/s/y", WORK "/s/x"), UFSD_RC_OK, "rename: back");
+    CHECK_EQ(ufs_rename(ufs, WORK "/f", WORK "/ld"), UFSD_RC_OK,
+             "rename: a file over a link to a directory replaces the link");
+    CHECK(nm_file_is(ufs, WORK "/ld", 100U, 1), "rename: the name holds the file");
+    CHECK(nm_exists(ufs, WORK "/s/x"), "rename: the directory is untouched");
+    CHECK_EQ(ufs_rename(ufs, WORK "/ld", WORK "/f"), UFSD_RC_OK, "rename: the file back under its name");
+    CHECK_EQ(ufs_symlink(ufs, WORK "/s", WORK "/ld"), UFSD_RC_OK, "rename: link to a directory again");
+    CHECK_EQ(ufs_rename(ufs, WORK "/s", WORK "/ld"), UFSD_RC_NOTDIR,
+             "rename: a directory over a link to a directory, ENOTDIR");
+
+    CHECK_EQ(ufs_symlink(ufs, WORK "/p2", WORK "/p1"), UFSD_RC_OK, "loop: first link");
+    CHECK_EQ(ufs_symlink(ufs, WORK "/p1", WORK "/p2"), UFSD_RC_OK, "loop: second link");
+    CHECK_EQ(ufs_rename(ufs, WORK "/p1/x", WORK "/q"), UFSD_RC_LOOP, "loop: RENAME, ELOOP");
+    CHECK_EQ(ufs_link(ufs, WORK "/p1/x", WORK "/q"), UFSD_RC_LOOP, "loop: LINK, ELOOP");
+    CHECK_EQ(ufs_utime(ufs, WORK "/p1", &a1, &m1), UFSD_RC_LOOP, "loop: UTIME, ELOOP");
+    CHECK_EQ(ufs_statfs(ufs, WORK "/p1", &sf), UFSD_RC_LOOP, "loop: STATFS, ELOOP");
+
+    CHECK_EQ(ufs_utime(ufs, WORK "/l", &a1, &m1), UFSD_RC_OK, "utime: through a link");
+    CHECK_EQ(ufs_stat(ufs, WORK "/f", &st), UFSD_RC_OK, "utime: stat the file");
+    CHECK(nm_same8(&st.mtime, &m1), "utime: the file's time is set");
+    CHECK_EQ(ufs_utime(ufs, WORK "/dang", &a1, &m1), UFSD_RC_NOFILE, "utime: a dangling link, ENOENT");
+    CHECK_EQ(ufs_statfs(ufs, WORK "/dang", &sf), UFSD_RC_NOFILE, "statfs: a dangling link, ENOENT");
+    CHECK_EQ(ufs_statfs(ufs, WORK "/ld", &sf), UFSD_RC_OK, "statfs: through a link");
+    if (have_other) {
+        CHECK_EQ(ufs_symlink(ufs, OTHER, WORK "/lo"), UFSD_RC_OK, "symlinks: link to the other filesystem");
+        CHECK_EQ(ufs_statfs(ufs, WORK "/lo", &sf), UFSD_RC_OK, "statfs: link to another filesystem");
+        CHECK(sf.flags & UFS_STFS_RDONLY, "statfs: it describes the other filesystem");
+        CHECK_EQ(ufs_rename(ufs, WORK "/f", WORK "/lo/f"), UFSD_RC_XDEV, "rename: through a link, EXDEV");
+        CHECK_EQ(ufs_link(ufs, WORK "/f", WORK "/lo/f"), UFSD_RC_XDEV, "link: through a link, EXDEV");
+        CHECK_EQ(ufs_remove(ufs, WORK "/lo"), UFSD_RC_OK, "symlinks: remove it");
+    }
+
+    clean(ufs);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -401,6 +496,7 @@ main(int argc, char **argv)
     test_link(ufs, have_other);
     test_rename(ufs, have_other);
     test_open(ufs);
+    test_symlinks(ufs, have_other);
 
     clean(ufs);
     CHECK_EQ(free_blocks(ufs, HOME), free0, "the filesystem is as it was found");

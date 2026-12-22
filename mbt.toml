@@ -194,7 +194,7 @@ sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c",
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufssl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#sym.c",
-           "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsd#mnt.c", "src/ufsfmtg.c"]
 
 # TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
