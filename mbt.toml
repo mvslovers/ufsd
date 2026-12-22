@@ -246,8 +246,8 @@ sources = ["test/mvs/tstufssy.c", "client/libufs.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c",
-           "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
-           "src/ufsd#bmp.c", "src/ufsfmtg.c"]
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
+           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c"]
 
 # TSTUFSDB — double indirect blocks and directories past 16 blocks against a
 # running server (#211): files across the single/double boundary, a directory

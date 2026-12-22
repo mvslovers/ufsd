@@ -691,6 +691,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned     chunk;
     unsigned     bytes_read;
     UFSD_BMWALK  w;
+    unsigned     bsz;       /* block size, read once: the block buffer is this long */
     int          rc;
 
     if (req->data_len < 8U) return UFSD_RC_INVALID;
@@ -713,7 +714,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    blk = (char *)malloc(disk->blksize);
+    bsz = (unsigned)disk->blksize;
+    blk = (char *)malloc(bsz);
     if (!blk) return UFSD_RC_IO;
 
     /*
@@ -745,8 +747,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     while (bytes_read < count && gfile->position < dino.filesize) {
         unsigned phys;
 
-        blk_idx = gfile->position / (unsigned)disk->blksize;
-        blk_off = gfile->position % (unsigned)disk->blksize;
+        blk_idx = gfile->position / bsz;
+        blk_off = gfile->position % bsz;
 
         rc = ufsd_bmap_get(&w, blk_idx, &phys);
         if (rc != UFSD_RC_OK) break;
@@ -757,7 +759,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             break;
         }
 
-        chunk = (unsigned)disk->blksize - blk_off;
+        chunk = bsz - blk_off;
         if (gfile->position + chunk > dino.filesize)
             chunk = dino.filesize - gfile->position;
         if (chunk > count - bytes_read)
@@ -814,6 +816,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned        chunk;
     unsigned        sector;
     UFSD_BMWALK     w;
+    unsigned        bsz;    /* block size, read once: the block buffer is this long */
     int             rc;
     int             sb_dirty;
     int             wrc;
@@ -869,7 +872,8 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    blk = (char *)malloc(disk->blksize);
+    bsz = (unsigned)disk->blksize;
+    blk = (char *)malloc(bsz);
     if (!blk) return UFSD_RC_IO;
 
     bytes_written = 0;
@@ -878,8 +882,8 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     ufsd_bmap_init(&w, disk, &dino);
 
     while (bytes_written < count) {
-        blk_idx = gfile->position / (unsigned)disk->blksize;
-        blk_off = gfile->position % (unsigned)disk->blksize;
+        blk_idx = gfile->position / bsz;
+        blk_off = gfile->position % bsz;
 
         rc = ufsd_bmap_get(&w, blk_idx, &sector);
         if (rc != UFSD_RC_OK) break;
@@ -888,7 +892,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             rc = ufsd_bmap_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
             if (rc != UFSD_RC_OK) break;
             ufsd_bmap_reset(&w);        /* an indirect block changed */
-            memset(blk, 0, disk->blksize);
+            memset(blk, 0, bsz);
         } else {
             if (ufsd_blk_read(disk, sector, blk) != UFSD_RC_OK) {
                 rc = UFSD_RC_IO;
@@ -896,7 +900,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             }
         }
 
-        chunk = (unsigned)disk->blksize - blk_off;
+        chunk = bsz - blk_off;
         if (chunk > count - bytes_written)
             chunk = count - bytes_written;
 
