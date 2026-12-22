@@ -1,0 +1,31 @@
+ctl-size.img is not a character device
+CONTINUE? yes
+
+** ctl-size.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+PARTIALLY TRUNCATED INODE I=2051
+SALVAGE? no
+
+INCORRECT BLOCK COUNT I=2051 (152 should be 144)
+CORRECT? no
+
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+FREE BLK COUNT(S) WRONG IN SUPERBLK
+SALVAGE? no
+
+SUMMARY INFORMATION BAD
+SALVAGE? no
+
+BLK(S) MISSING IN BIT MAPS
+SALVAGE? no
+
+7575 files, 117027 used, 11880 free (176 frags, 2926 blocks, 0.1% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

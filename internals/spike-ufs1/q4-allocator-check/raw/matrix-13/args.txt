@@ -1,0 +1,3 @@
+binary: q4check
+args: --what all --seed 24 --slots 8 --mb 200 --ops 12000 --minfree 8
+harness exit: 0

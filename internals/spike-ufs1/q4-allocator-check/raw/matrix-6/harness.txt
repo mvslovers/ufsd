@@ -1,0 +1,42 @@
+geometry pseudo: 256 MB, ncg 16, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 257839, minfree 5, cache slots 2, seed 6
+verify churn: 978 checks, 0 mismatches
+verify churn: 3058 checks, 0 mismatches
+verify churn: 6064 checks, 0 mismatches
+verify churn: 9814 checks, 0 mismatches
+verify churn: 14515 checks, 0 mismatches
+verify churn: 20406 checks, 0 mismatches
+verify churn: 27280 checks, 0 mismatches
+verify churn: 35188 checks, 0 mismatches
+verify churn: 44030 checks, 0 mismatches
+verify churn: 54141 checks, 0 mismatches
+verify churn: 65177 checks, 0 mismatches
+verify churn: 77117 checks, 0 mismatches
+verify churn: 90095 checks, 0 mismatches
+verify churn: 103961 checks, 0 mismatches
+verify churn: 118641 checks, 0 mismatches
+verify churn: 134318 checks, 0 mismatches
+verify churn: 150844 checks, 0 mismatches
+verify churn: 168269 checks, 0 mismatches
+verify churn: 186695 checks, 0 mismatches
+verify churn: 206091 checks, 0 mismatches
+verify churn-final: 225487 checks, 0 mismatches
+verify final: 244883 checks, 0 mismatches
+final: total nbfree 43768 nffree 493 nifree 29700 ndir 62 (dsize 257839 frags)
+  cg 0: nbfree 3205 nffree 28 nifree 1907 ndir 4
+  cg 1: nbfree 3423 nffree 28 nifree 1939 ndir 3
+  cg 2: nbfree 3025 nffree 35 nifree 1882 ndir 3
+  cg 3: nbfree 2446 nffree 15 nifree 1799 ndir 5
+  cg 4: nbfree 3451 nffree 7 nifree 1950 ndir 2
+  cg 5: nbfree 2850 nffree 38 nifree 1869 ndir 3
+  cg 6: nbfree 2148 nffree 34 nifree 1803 ndir 5
+  cg 7: nbfree 2745 nffree 44 nifree 1846 ndir 4
+  cg 8: nbfree 2629 nffree 37 nifree 1784 ndir 5
+  cg 9: nbfree 2891 nffree 48 nifree 1899 ndir 3
+  cg 10: nbfree 1924 nffree 26 nifree 1778 ndir 5
+  cg 11: nbfree 2467 nffree 51 nifree 1845 ndir 4
+  cg 12: nbfree 2388 nffree 18 nifree 1820 ndir 5
+  cg 13: nbfree 2685 nffree 25 nifree 1861 ndir 4
+  cg 14: nbfree 3405 nffree 16 nifree 1941 ndir 2
+  cg 15: nbfree 2086 nffree 43 nifree 1777 ndir 5
+groups holding data: 16 of 16; io: 661423 reads, 153739 writes
+wrote <work>/matrix-6/ufs1-be.img (268435456 bytes), model: 6958 nodes

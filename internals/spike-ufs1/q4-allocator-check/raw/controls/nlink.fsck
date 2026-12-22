@@ -1,0 +1,20 @@
+ctl-nlink.img is not a character device
+CONTINUE? yes
+
+** ctl-nlink.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+LINK COUNT FILE I=3  OWNER=1000 MODE=100644
+SIZE=28 MTIME=Nov 14 22:13 2023   COUNT 3 SHOULD BE 2
+ADJUST? no
+
+** Phase 5 - Check Cyl groups
+7575 files, 117031 used, 11880 free (176 frags, 2926 blocks, 0.1% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

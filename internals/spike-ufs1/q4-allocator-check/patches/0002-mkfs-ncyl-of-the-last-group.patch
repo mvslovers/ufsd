@@ -1,0 +1,15 @@
+--- a/ffsmkfs.c
++++ b/ffsmkfs.c
+@@ -70,7 +70,11 @@
+     memset(cgbuf, 0, (u32)fs->fs_cgsize);
+     cgp->cg_magic = CG_MAGIC;
+     cgp->cg_cgx = (i32)cgx;
+-    cgp->cg_ncyl = (i16)fs->fs_cpg;
++    /* the last group carries the remainder, which is 0 when the cylinders
++    ** divide evenly: that is what fsck_ffs expects of a superblock without
++    ** the "updated" flag, which is how this one is written */
++    cgp->cg_ncyl = (i16)(cgx == (u32)fs->fs_ncg - 1 ? fs->fs_ncyl % fs->fs_cpg
++                                                     : fs->fs_cpg);
+     cgp->cg_niblk = (i16)fs->fs_ipg;
+     cgp->cg_ndblk = (i32)ndblk;
+     cgp->cg_btotoff = (i32)CG_HDRSIZE;

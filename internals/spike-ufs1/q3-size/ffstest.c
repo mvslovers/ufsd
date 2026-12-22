@@ -244,12 +244,18 @@ check_fs(struct env *e, const char *tag)
     inouse = (i32 *)calloc((u32)fs->fs_ipg * ncg, sizeof(i32));
     rc = (struct csum *)calloc(ncg, sizeof(struct csum));
 
-    /* metadata: everything below dblkno of every group, the cs area */
-    for (c = 0; c < ncg; c++)
-        mark(used, nfrags, cgbase(fs, c), (u32)fs->fs_dblkno, "metadata");
+    /* metadata, as the BSD layout has it: group 0 from the boot area, the
+    ** other groups from their superblock copy (what lies before it is data),
+    ** up to the first data block; the summary area takes whole fragments, the
+    ** rest of its last block is a run of free fragments (ufsd#230) */
+    for (c = 0; c < ncg; c++) {
+        u32 lo = c == 0 ? 0 : (u32)fs->fs_sblkno;
+
+        mark(used, nfrags, cgbase(fs, c) + lo, (u32)fs->fs_dblkno - lo,
+             "metadata");
+    }
     mark(used, nfrags, (u32)fs->fs_csaddr,
-         howmany((u32)fs->fs_cssize, (u32)fs->fs_bsize) * (u32)fs->fs_frag,
-         "cs area");
+         howmany((u32)fs->fs_cssize, (u32)fs->fs_fsize), "cs area");
 
     for (ino = 0; ino < g_nino; ino++) {
         struct dinode *ip = &g_ino[ino].di;
@@ -586,7 +592,7 @@ scen_random(const char *name, const struct ffs_mkparm *p, u32 nslots,
         file_free(&e, files[i]);
     check_fs(&e, "after delete all");
     CHECK(e.f.fs.fs_cstotal.cs_nbfree == e.sb0.fs_cstotal.cs_nbfree);
-    CHECK(e.f.fs.fs_cstotal.cs_nffree == 0);
+    CHECK(e.f.fs.fs_cstotal.cs_nffree == e.sb0.fs_cstotal.cs_nffree);
     CHECK(e.f.fs.fs_cstotal.cs_nifree == e.sb0.fs_cstotal.cs_nifree + 1);
     CHECK(e.f.fs.fs_cstotal.cs_ndir == 0);
     printf("  ops %u, ENOSPC %lu, dirs %u, io r/w %lu/%lu, pattern checks %u\n",
@@ -639,7 +645,7 @@ scen_fill(const char *name, const struct ffs_mkparm *p)
     file_free(&e, ROOTINO);
     check_fs(&e, "emptied");
     CHECK(e.f.fs.fs_cstotal.cs_nbfree == e.sb0.fs_cstotal.cs_nbfree);
-    CHECK(e.f.fs.fs_cstotal.cs_nffree == 0);
+    CHECK(e.f.fs.fs_cstotal.cs_nffree == e.sb0.fs_cstotal.cs_nffree);
     free(list);
     env_close(&e);
 }
@@ -880,7 +886,7 @@ scen_gap(const char *name, const struct ffs_mkparm *p)
     file_free(&e, ino);
     file_free(&e, ROOTINO);
     check_fs(&e, "gap freed");
-    CHECK(e.f.fs.fs_cstotal.cs_nffree == 0);
+    CHECK(e.f.fs.fs_cstotal.cs_nffree == e.sb0.fs_cstotal.cs_nffree);
     env_close(&e);
 }
 

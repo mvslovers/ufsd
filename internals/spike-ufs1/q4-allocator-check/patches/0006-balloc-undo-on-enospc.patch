@@ -1,0 +1,123 @@
+--- a/ffsbal.c
++++ b/ffsbal.c
+@@ -83,7 +83,8 @@
+     struct fs *fs = &f->fs;
+     u32 nindir = (u32)fs->fs_nindir, l, idx[3], bsize = (u32)fs->fs_bsize;
+     u32 nb, osize, nsize, pref, last, newb;
+-    int levels, ibslot, k, rc, fresh;
++    u32 newblk[NIADDR + 1], nnew = 0, anch_blk = 0, anch_idx = 0;
++    int levels, ibslot, k, rc, fresh, anch_inode = 0;
+     i32 *ibp;
+ 
+     *bnp = 0;
+@@ -159,54 +160,73 @@
+     ibp = (i32 *)f->ibuf;
+     nb = (u32)ip->di_ib[ibslot];
+     fresh = 0;
+-    if (nb == 0) {
+-        pref = ffs_blkpref(f, ino, 0, 0, ip->di_ib);
+-        rc = ffs_alloc(f, pref, bsize, &nb);
+-        if (rc)
+-            return rc;
+-        ip->di_ib[ibslot] = (i32)nb;
+-        ip->di_blocks += btodb(bsize);
+-        memset(f->ibuf, 0, bsize);
+-        if ((rc = blk_write(f, nb, f->ibuf, bsize)) != 0)
+-            return rc;
+-        fresh = 1;
+-    }
+     for (k = 0; k < levels; k++) {
+-        if (!fresh && (rc = blk_read(f, nb, f->ibuf, bsize)) != 0)
+-            return rc;
++        if (!fresh && nb != 0 && (rc = blk_read(f, nb, f->ibuf, bsize)) != 0)
++            goto fail;
++        if (nb == 0) {
++            /* the top of the tree is new: take a block, hang it on the inode */
++            pref = ffs_blkpref(f, ino, 0, 0, ip->di_ib);
++            if ((rc = ffs_alloc(f, pref, bsize, &nb)) != 0)
++                goto fail;
++            ip->di_ib[ibslot] = (i32)nb;
++            ip->di_blocks += btodb(bsize);
++            newblk[nnew++] = nb;
++            anch_inode = 1;
++            memset(f->ibuf, 0, bsize);
++            if ((rc = blk_write(f, nb, f->ibuf, bsize)) != 0)
++                goto fail;
++        }
+         fresh = 0;
+         newb = (u32)ibp[idx[k]];
+-        if (k == levels - 1) {
+-            if (newb == 0) {
+-                pref = ffs_blkpref(f, ino, lbn, idx[k], ibp);
+-                rc = ffs_alloc(f, pref, bsize, &newb);
+-                if (rc)
+-                    return rc;
+-                ibp[idx[k]] = (i32)newb;
+-                ip->di_blocks += btodb(bsize);
+-                if ((rc = blk_write(f, nb, f->ibuf, bsize)) != 0)
+-                    return rc;
+-            }
+-            *bnp = newb;
+-            return FFS_OK;
+-        }
+         if (newb == 0) {
+-            pref = ffs_blkpref(f, ino, 0, idx[k], ibp);
+-            rc = ffs_alloc(f, pref, bsize, &newb);
+-            if (rc)
+-                return rc;
++            /* a pointer in this block is empty: the block below is new */
++            pref = ffs_blkpref(f, ino, k == levels - 1 ? lbn : 0, idx[k], ibp);
++            if ((rc = ffs_alloc(f, pref, bsize, &newb)) != 0)
++                goto fail;
++            if (nnew == 0) {            /* first new block: remember where it hangs */
++                anch_inode = 0;
++                anch_blk = nb;
++                anch_idx = idx[k];
++            }
+             ibp[idx[k]] = (i32)newb;
+             ip->di_blocks += btodb(bsize);
++            newblk[nnew++] = newb;
+             if ((rc = blk_write(f, nb, f->ibuf, bsize)) != 0)
+-                return rc;
+-            memset(f->ibuf, 0, bsize);
+-            if ((rc = blk_write(f, newb, f->ibuf, bsize)) != 0)
+-                return rc;
+-            fresh = 1;
++                goto fail;
++            if (k != levels - 1) {
++                memset(f->ibuf, 0, bsize);
++                if ((rc = blk_write(f, newb, f->ibuf, bsize)) != 0)
++                    goto fail;
++                fresh = 1;
++            }
++        }
++        if (k == levels - 1) {
++            *bnp = newb;
++            return FFS_OK;
+         }
+         nb = newb;
+     }
+     return FFS_ECORRUPT;                /* not reached */
++
++fail:
++    /* undo what this call allocated: free the new blocks and cut the first
++    ** of them off the inode or the block it hangs on, as the BSD balloc does,
++    ** so the file does not keep indirect blocks its size does not reach */
++    for (k = 0; k < (int)nnew; k++) {
++        int err;
++
++        ffs_blkfree(f, newblk[k], bsize, &err);
++        ip->di_blocks -= btodb(bsize);
++    }
++    if (nnew > 0) {
++        if (anch_inode) {
++            ip->di_ib[ibslot] = 0;
++        } else if (blk_read(f, anch_blk, f->ibuf, bsize) == 0) {
++            ibp[anch_idx] = 0;
++            (void)blk_write(f, anch_blk, f->ibuf, bsize);
++        }
++    }
++    return rc;
+ }
+ 
+ /* free every block of an indirect tree of `level` levels (1..3), without

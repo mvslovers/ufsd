@@ -1,0 +1,113 @@
+File 'q3-size/ffsalloc.c'
+Lines executed:93.28% of 402
+Branches executed:100.00% of 254
+File 'q3-size/ffsbal.c'
+Lines executed:87.37% of 190
+Branches executed:98.41% of 126
+File 'q3-size/ffscg.c'
+Lines executed:77.31% of 119
+Branches executed:100.00% of 68
+File 'q3-size/ffsmkfs.c'
+Lines executed:93.18% of 220
+Branches executed:100.00% of 106
+File 'q4-allocator-check/ffstrunc.c'
+Lines executed:87.60% of 121
+Branches executed:100.00% of 96
+Lines executed:89.73% of 1052
+== ffsalloc.c: lines never executed
+167:        start = 0;
+195:    return -1;
+207:        return 0;
+220:        return 0;
+245:        return 0;
+247:        return 0;
+265:            return 0;
+276:        return 0;                       /* map says free run, none found */
+306:        return 0;
+340:        return 0;
+350:            ipref = 0;
+356:    return 0;                           /* counts said free, map says full */
+411:        return FFS_EINVAL;
+437:        *err = FFS_EINVAL;
+438:        return;
+443:        return;
+449:            *err = FFS_ECORRUPT;        /* freeing a free block */
+450:            return;
+460:                *err = FFS_ECORRUPT;    /* freeing a free fragment */
+461:                return;
+491:        return FFS_EINVAL;
+525:            return err;
+557:        return 0;
+596:        return FFS_ENOSPC;
+611:        return FFS_EINVAL;
+614:        return err;
+618:        return FFS_ECORRUPT;            /* freeing a free inode */
+== ffsbal.c: lines never executed
+66:            return rc;
+68:            return rc;
+71:            return err;
+92:        return FFS_EINVAL;
+103:                    return rc;
+136:        return FFS_EINVAL;
+150:            l -= nindir * nindir;
+151:            if (l / (nindir * nindir) >= nindir)
+152:                return 27;              /* EFBIG: past triple indirect */
+153:            levels = 3;
+154:            ibslot = 2;
+155:            idx[0] = l / (nindir * nindir);
+156:            idx[1] = (l / nindir) % nindir;
+157:            idx[2] = l % nindir;
+165:            goto fail;
+177:                goto fail;
+195:                goto fail;
+199:                    goto fail;
+209:    return FFS_ECORRUPT;                /* not reached */
+246:            return rc;
+252:                return err;
+265:                    return err;
+289:            return rc;
+298:            return err;
+== ffscg.c: lines never executed
+26:        return FFS_ENOMEM;
+29:        free(sbuf);
+30:        return FFS_EIO;
+37:        return FFS_ECORRUPT;
+39:        nslots = 1;
+41:        nslots = fs->fs_ncg;
+48:        ffs_unmount(f);
+49:        return FFS_ENOMEM;
+56:        ffs_unmount(f);
+57:        return FFS_EIO;
+87:        *err = FFS_EINVAL;
+88:        return NULL;
+95:                f->slot[i].dirty = 1;
+109:        *err = FFS_EIO;
+110:        return NULL;
+116:        *err = FFS_EIO;
+117:        return NULL;
+120:        *err = FFS_ECORRUPT;
+121:        return NULL;
+144:            rc = FFS_EIO;
+147:        rc = FFS_EIO;
+150:        return FFS_ENOMEM;
+153:        rc = FFS_EIO;
+176:ffs_memsize(const struct ffs *f)
+178:    return (u32)sizeof(struct ffs) + (u32)f->fs.fs_cssize +
+179:           (u32)f->nslots * (u32)sizeof(struct ffs_slot) +
+180:           (u32)f->nslots * (u32)f->fs.fs_cgsize + (u32)f->fs.fs_bsize;
+== ffsmkfs.c: lines never executed
+133:        return FFS_EIO;
+136:        return FFS_EIO;
+163:            hi++;
+167:        hi--;
+234:        return FFS_EINVAL;
+243:            continue;
+250:        return FFS_EINVAL;
+259:        nrcg--;                         /* last group too small: drop it */
+260:        size = nrcg * fpg;
+287:        rc = FFS_ENOMEM;
+296:            rc = FFS_EIO;
+301:            rc = FFS_EIO;
+319:        return FFS_EINVAL;
+322:        return FFS_ENOMEM;
+328:        *out = *fs;

@@ -1,0 +1,64 @@
+geometry pseudo: 128 MB, ncg 8, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 128911, minfree 5, cache slots 2, seed 12345
+verify basic: 77 checks, 0 mismatches
+verify grow: 166 checks, 0 mismatches
+verify interleave: 297 checks, 0 mismatches
+after grow: total nbfree 30210 nffree 8 nifree 16361 ndir 4 (dsize 128911 frags)
+  cg 0: nbfree 4024 nffree 0 nifree 2041 ndir 1
+  cg 1: nbfree 4004 nffree 0 nifree 2041 ndir 1
+  cg 2: nbfree 2989 nffree 3 nifree 2046 ndir 1
+  cg 3: nbfree 3111 nffree 0 nifree 2048 ndir 0
+  cg 4: nbfree 3995 nffree 5 nifree 2041 ndir 1
+  cg 5: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 6: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 7: nbfree 4029 nffree 0 nifree 2048 ndir 0
+verify bigdir: 5834 checks, 0 mismatches
+verify hugedir: 26977 checks, 0 mismatches
+verify trunc-start: 48132 checks, 0 mismatches
+verify trunc-step: 69287 checks, 0 mismatches
+verify trunc-step: 90442 checks, 0 mismatches
+verify trunc-step: 111597 checks, 0 mismatches
+verify trunc-step: 132752 checks, 0 mismatches
+verify truncate: 153913 checks, 0 mismatches
+verify sparse: 175152 checks, 0 mismatches
+verify optim-holes: 214667 checks, 0 mismatches
+optim: 2606 free fragments, fs_optim 0
+optim: 31 free fragments after growth, fs_optim 0
+verify optim: 254182 checks, 0 mismatches
+inodes: 9796 files until the inodes were gone, free inodes 0
+verify inodes-full: 352479 checks, 0 mismatches
+verify inodes-half: 421388 checks, 0 mismatches
+inodes: all removed, free inodes 9796
+verify inodes-removed: 460909 checks, 0 mismatches
+verify delete-before: 500705 checks, 0 mismatches
+verify delete-hard: 540495 checks, 0 mismatches
+verify delete-some: 580159 checks, 0 mismatches
+verify delete-reuse: 619943 checks, 0 mismatches
+verify groups: 660189 checks, 0 mismatches
+after groups: total nbfree 8272 nffree 15 nifree 9675 ndir 37 (dsize 128911 frags)
+  cg 0: nbfree 0 nffree 0 nifree 1927 ndir 26
+  cg 1: nbfree 0 nffree 0 nifree 2024 ndir 4
+  cg 2: nbfree 462 nffree 3 nifree 2042 ndir 2
+  cg 3: nbfree 0 nffree 1 nifree 1392 ndir 1
+  cg 4: nbfree 591 nffree 5 nifree 980 ndir 2
+  cg 5: nbfree 1803 nffree 6 nifree 579 ndir 1
+  cg 6: nbfree 4000 nffree 0 nifree 0 ndir 1
+  cg 7: nbfree 1416 nffree 0 nifree 731 ndir 0
+verify churn: 701773 checks, 0 mismatches
+verify churn: 744351 checks, 0 mismatches
+verify churn: 787629 checks, 0 mismatches
+verify churn: 831678 checks, 0 mismatches
+verify churn: 876464 checks, 0 mismatches
+verify churn: 922215 checks, 0 mismatches
+verify churn-final: 967966 checks, 0 mismatches
+verify final: 1013717 checks, 0 mismatches
+final: total nbfree 2926 nffree 176 nifree 8807 ndir 98 (dsize 128911 frags)
+  cg 0: nbfree 0 nffree 0 nifree 1059 ndir 87
+  cg 1: nbfree 0 nffree 0 nifree 2024 ndir 4
+  cg 2: nbfree 0 nffree 22 nifree 2042 ndir 2
+  cg 3: nbfree 0 nffree 0 nifree 1392 ndir 1
+  cg 4: nbfree 0 nffree 31 nifree 980 ndir 2
+  cg 5: nbfree 0 nffree 40 nifree 579 ndir 1
+  cg 6: nbfree 2926 nffree 12 nifree 0 ndir 1
+  cg 7: nbfree 0 nffree 71 nifree 731 ndir 0
+groups holding data: 8 of 8; io: 5226481 reads, 226059 writes
+wrote <work>/main/ufs1-be.img (134217728 bytes), model: 21579 nodes

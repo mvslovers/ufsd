@@ -1,0 +1,14 @@
+snap-truncate.img is not a character device
+CONTINUE? yes
+
+** snap-truncate.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+3526 files, 10259 used, 118652 free (20 frags, 29658 blocks, 0.0% fragmentation)
+exit 0

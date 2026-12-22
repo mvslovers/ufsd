@@ -1,0 +1,39 @@
+geometry pseudo: 36 MB, ncg 3, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 36043, minfree 2, cache slots 2, seed 22
+verify churn: 995 checks, 0 mismatches
+verify churn: 3257 checks, 0 mismatches
+verify churn: 6725 checks, 0 mismatches
+verify churn: 10907 checks, 0 mismatches
+verify churn: 16057 checks, 0 mismatches
+verify churn: 22243 checks, 0 mismatches
+verify churn: 29356 checks, 0 mismatches
+verify churn: 36685 checks, 0 mismatches
+verify churn: 44334 checks, 0 mismatches
+verify churn: 52527 checks, 0 mismatches
+verify churn: 60800 checks, 0 mismatches
+verify churn: 69058 checks, 0 mismatches
+verify churn: 77806 checks, 0 mismatches
+verify churn: 86899 checks, 0 mismatches
+verify churn: 96196 checks, 0 mismatches
+verify churn: 105660 checks, 0 mismatches
+verify churn: 115481 checks, 0 mismatches
+verify churn: 125651 checks, 0 mismatches
+verify churn: 135958 checks, 0 mismatches
+verify churn: 146404 checks, 0 mismatches
+verify churn: 156504 checks, 0 mismatches
+verify churn: 166596 checks, 0 mismatches
+verify churn: 177356 checks, 0 mismatches
+verify churn: 187868 checks, 0 mismatches
+verify churn: 198527 checks, 0 mismatches
+verify churn: 208885 checks, 0 mismatches
+verify churn: 219478 checks, 0 mismatches
+verify churn: 230573 checks, 0 mismatches
+verify churn: 241814 checks, 0 mismatches
+verify churn: 253286 checks, 0 mismatches
+verify churn-final: 264758 checks, 0 mismatches
+verify final: 276230 checks, 0 mismatches
+final: total nbfree 982 nffree 432 nifree 4284 ndir 62 (dsize 36043 frags)
+  cg 0: nbfree 192 nffree 255 nifree 888 ndir 39
+  cg 1: nbfree 239 nffree 170 nifree 1348 ndir 23
+  cg 2: nbfree 551 nffree 7 nifree 2048 ndir 0
+groups holding data: 3 of 3; io: 721716 reads, 197466 writes
+wrote <work>/matrix-11/ufs1-be.img (37748736 bytes), model: 9473 nodes

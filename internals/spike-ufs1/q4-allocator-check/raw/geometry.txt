@@ -1,0 +1,12 @@
+device 128 MB, 4096-byte blocks, 1024-byte fragments, one inode per 8192 bytes
+layout                                  ncg    cpg    fpg  cgsize  cssize mem 1 grp mem 4 grp     not data
+1 MB pseudo cylinders, 16 MB groups       8     16  16384    3072    1024      9620     18872      2161 KB (1.65 %)
+32 KB cylinders (makefs)                 11    374  11968    4096    1024     10644     22968      2217 KB (1.69 %)
+device 260 MB, 4096-byte blocks, 1024-byte fragments, one inode per 8192 bytes
+layout                                  ncg    cpg    fpg  cgsize  cssize mem 1 grp mem 4 grp     not data
+1 MB pseudo cylinders, 16 MB groups      17     16  16384    3072    1024      9620     18872      4573 KB (1.72 %)
+32 KB cylinders (makefs)                 23    374  11968    4096    1024     10644     22968      4617 KB (1.73 %)
+device 518 MB, 4096-byte blocks, 1024-byte fragments, one inode per 8192 bytes
+layout                                  ncg    cpg    fpg  cgsize  cssize mem 1 grp mem 4 grp     not data
+1 MB pseudo cylinders, 16 MB groups      33     16  16384    3072    1024      9620     18872      8861 KB (1.67 %)
+32 KB cylinders (makefs)                 45    374  11968    4096    1024     10644     22968      9017 KB (1.70 %)

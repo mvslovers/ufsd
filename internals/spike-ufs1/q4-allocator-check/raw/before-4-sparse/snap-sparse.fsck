@@ -1,0 +1,75 @@
+snap-sparse.img is not a character device
+CONTINUE? yes
+
+** snap-sparse.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+INCORRECT BLOCK COUNT I=2056 (20 should be 22)
+CORRECT? no
+
+16392 DUP I=2057
+16398 BAD I=2058
+INCORRECT BLOCK COUNT I=2058 (36 should be 40)
+CORRECT? no
+
+16696 DUP I=2060
+16697 DUP I=2060
+INCORRECT BLOCK COUNT I=2060 (210 should be 216)
+CORRECT? no
+
+** Phase 1b - Rescan For More DUPS
+16392 DUP I=2049
+16696 DUP I=2054
+16697 DUP I=2054
+** Phase 2 - Check Pathnames
+DUP/BAD  I=2049  OWNER=1000 MODE=100644
+SIZE=100 MTIME=Nov 14 22:13 2023  
+FILE=/sparse/gap1
+
+REMOVE? no
+
+DUP/BAD  I=2054  OWNER=1000 MODE=100644
+SIZE=20605 MTIME=Nov 14 22:14 2023  
+FILE=/sparse/gap5000
+
+REMOVE? no
+
+DUP/BAD  I=2057  OWNER=1000 MODE=100644
+SIZE=220108 MTIME=Nov 14 22:14 2023  
+FILE=/sparse/gap200000
+
+REMOVE? no
+
+DUP/BAD  I=2058  OWNER=1000 MODE=100644
+SIZE=2113600 MTIME=Nov 14 22:14 2023  
+FILE=/sparse/gap4200000
+
+REMOVE? no
+
+DUP/BAD  I=2060  OWNER=1000 MODE=100644
+SIZE=600095000 MTIME=Nov 14 22:14 2023  
+FILE=/sparse/far
+
+REMOVE? no
+
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+ALTERNATE SUPERBLK(S) ARE INCORRECT
+SALVAGE? no
+
+FREE BLK COUNT(S) WRONG IN SUPERBLK
+SALVAGE? no
+
+SUMMARY INFORMATION BAD
+SALVAGE? no
+
+BLK(S) MISSING IN BIT MAPS
+SALVAGE? no
+
+14 files, 229 used, 128683 free (3 frags, 32170 blocks, 0.0% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

@@ -1,0 +1,25 @@
+ufs1-be.img is not a character device
+CONTINUE? yes
+
+** ufs1-be.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+FREE BLK COUNT(S) WRONG IN SUPERBLK
+SALVAGE? no
+
+SUMMARY INFORMATION BAD
+SALVAGE? no
+
+BLK(S) MISSING IN BIT MAPS
+SALVAGE? no
+
+21 files, 8063 used, 56381 free (5 frags, 14094 blocks, 0.0% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

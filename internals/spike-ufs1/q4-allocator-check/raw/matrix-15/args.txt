@@ -1,0 +1,3 @@
+binary: q4check
+args: --what edge --seed 26 --slots 2 --mb 64 --minfree 0 --geom makefs
+harness exit: 0

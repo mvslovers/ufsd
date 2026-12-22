@@ -1,0 +1,37 @@
+run                          harness  fsck -n       fsck -y   snapshots      mount
+before-0-basic               0        exit 2, 13 msg CHANGED   0/2 clean      -
+before-1-basic               0        exit 2, 7 msg CHANGED   0/2 clean      -
+before-2-basic               0        exit 2, 7 msg CHANGED   0/2 clean      -
+before-3-basic               0        exit 2, 7 msg CHANGED   0/2 clean      -
+before-4-basic               0        clean         stable    2/2 clean      -
+before-4-sparse              1        exit 2, 42 msg CHANGED   1/2 clean      -
+before-5-edge                1        exit 2, 25 msg CHANGED   2/13 clean     -
+edge                         0        clean         stable    13/13 clean    20 paths, 0 differences
+fallback-makefs-geometry     0        clean         stable    11/11 clean    7623 paths, 0 differences
+fill-minfree0                0        clean         stable    3/3 clean      315 paths, 0 differences
+fill-minfree5                0        clean         stable    3/3 clean      279 paths, 0 differences
+main                         0        clean         stable    11/11 clean    7622 paths, 0 differences
+matrix-1                     0        clean         stable    -              -
+matrix-2                     0        clean         stable    -              -
+matrix-3                     0        clean         stable    -              -
+matrix-4                     0        clean         stable    -              -
+matrix-5                     0        clean         stable    -              -
+matrix-6                     0        clean         stable    -              -
+matrix-7                     0        clean         stable    -              -
+matrix-8                     0        clean         stable    -              -
+matrix-9                     0        clean         stable    -              -
+matrix-10                    0        clean         stable    -              -
+matrix-11                    0        clean         stable    -              -
+matrix-12                    0        clean         stable    -              -
+matrix-13                    0        clean         stable    -              -
+matrix-14                    0        clean         stable    -              -
+matrix-15                    0        clean         stable    -              -
+matrix-16                    0        clean         stable    -              -
+optim                        0        clean         stable    2/2 clean      2910 paths, 0 differences
+without-1-basic              0        exit 0, 6 msg CHANGED   0/2 clean      -
+without-2-basic              0        exit 2, 3 msg CHANGED   0/2 clean      -
+
+control bitmap: fsck_ffs exit 2
+control nlink: fsck_ffs exit 2
+control size: fsck_ffs exit 2
+part-3 suite: 2825336 checks, 0 failed, 689365 file-pattern block checks;93141 checks, 0 failed, 29158 file-pattern block checks;

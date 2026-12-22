@@ -1,0 +1,46 @@
+work.img is not a character device
+CONTINUE? yes
+
+** work.img
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+UNKNOWN FILE TYPE I=2051
+CLEAR? yes
+
+PARTIALLY TRUNCATED INODE I=2059
+SALVAGE? yes
+
+INCORRECT BLOCK COUNT I=2059 (8312 should be 8304)
+CORRECT? yes
+
+PARTIALLY TRUNCATED INODE I=2065
+SALVAGE? yes
+
+INCORRECT BLOCK COUNT I=2065 (16512 should be 16504)
+CORRECT? yes
+
+** Phase 2 - Check Pathnames
+UNALLOCATED  I=2051  OWNER=0 MODE=0
+SIZE=0 MTIME=Jan  1 00:00 1970  
+NAME=/edge/single_1_1
+
+REMOVE? yes
+
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+FREE BLK COUNT(S) WRONG IN SUPERBLK
+SALVAGE? yes
+
+SUMMARY INFORMATION BAD
+SALVAGE? yes
+
+BLK(S) MISSING IN BIT MAPS
+SALVAGE? yes
+
+20 files, 64383 used, 64 free (0 frags, 16 blocks, 0.0% fragmentation)
+
+***** FILE SYSTEM WAS MODIFIED *****
+exit 0

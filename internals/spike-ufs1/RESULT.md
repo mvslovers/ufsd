@@ -415,3 +415,21 @@ images cannot be made to pass `fsck_ffs` at acceptable cost.
   `q2-tools/data/host/offsets.txt`, and a read of the `fs_id`, `fs_maxbsize`,
   `fs_sblockloc` and 64-bit size words of the image of record.
 - No part directory was changed.
+
+## 8. Addendum: step B1 (ufsd#230)
+
+The first thing section 5 and 6 named is done: an image written by the
+allocator, in the 16 MB / 1 MB-cylinder layout, is clean under `fsck_ffs` and
+mounts read-only on Linux with the same tree, after a run that creates, grows,
+truncates and removes files and directories. Neither tool refused the 1 MB
+cylinders, so the `makefs` geometry is not needed as a fallback. The allocator
+as merged was not clean: six defects in `ffs_mkfs` and `ffs_balloc` (section 3
+of [`q4-allocator-check/RESULT.md`](q4-allocator-check/RESULT.md)), fixed in
+`q3-size/`. Against it, point 1 of section 6 ("UFSD-written images are
+unproven") is now "allocator-written images on the host pass"; an image written
+by UFSD on MVS is still the test of `plan-2.0.md` B.7. Row 4 of the table in
+3.5 (the pseudo cylinder and the superblock fields `ffs_mkfs` left zero) is
+closed by this step; the other rows are unchanged. Section 7's "No part
+directory was changed" described this document when it was written; `q3-size/`
+has changed since, by the fixes above.
+

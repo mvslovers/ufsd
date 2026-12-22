@@ -1,0 +1,53 @@
+--- a/ffsmkfs.c
++++ b/ffsmkfs.c
+@@ -108,6 +108,42 @@
+     return FFS_OK;
+ }
+ 
++/* fs_maxfilesize = bsize * (NDADDR + n + n^2 + n^3) - 1 with n = fs_nindir,
++** as the BSD mkfs computes it, in a pair of 32-bit words (no 64-bit type);
++** n and bsize are powers of two, so every term is a shift. fs_qbmask and
++** fs_qfmask are the complements of the block and fragment masks. */
++static void
++mk_maxfilesize(struct fs *fs)
++{
++    u32 hi = 0, lo = 0, t_hi, t_lo;
++    int sh = fs->fs_bshift, nsh = fs->fs_bshift - 2, k;
++
++    lo = (u32)fs->fs_bsize * NDADDR;
++    for (k = 1; k <= NIADDR; k++) {
++        int s = sh + nsh * k;               /* the term is 1 << s */
++
++        if (s >= 32) {
++            t_hi = 1U << (s - 32);
++            t_lo = 0;
++        } else {
++            t_hi = 0;
++            t_lo = 1U << s;
++        }
++        lo += t_lo;
++        if (lo < t_lo)
++            hi++;
++        hi += t_hi;
++    }
++    if (lo-- == 0)
++        hi--;
++    fs->fs_maxfilesize_hi = hi;
++    fs->fs_maxfilesize_lo = lo;
++    fs->fs_qbmask_hi = 0;
++    fs->fs_qbmask_lo = ~(u32)fs->fs_bmask;
++    fs->fs_qfmask_hi = 0;
++    fs->fs_qfmask_lo = ~(u32)fs->fs_fmask;
++}
++
+ /* constants of the layout that follow from the block and fragment size */
+ MK_STATIC void
+ mk_fields(struct fs *fs, const struct ffs_mkparm *p)
+@@ -146,6 +182,7 @@
+     fs->fs_clean = FS_CLEAN;
+     fs->fs_sbsize = (i32)fragroundup(fs, sizeof(struct fs));
+     fs->fs_cgmask = -1;
++    mk_maxfilesize(fs);
+     fs->fs_cgoffset = (i32)roundup(howmany(p->nsect, nspf), frag);
+     fs->fs_sblkno = (i32)roundup(howmany(BBSIZE + SBSIZE, p->fsize), frag);
+     fs->fs_cblkno = fs->fs_sblkno +

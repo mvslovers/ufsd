@@ -1,0 +1,14 @@
+ufs1-be.img is not a character device
+CONTINUE? yes
+
+** ufs1-be.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+1 files, 1 used, 128854 free (2 frags, 32213 blocks, 0.0% fragmentation)
+exit 0

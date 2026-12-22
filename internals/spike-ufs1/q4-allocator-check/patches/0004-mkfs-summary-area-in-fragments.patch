@@ -1,0 +1,50 @@
+--- a/ffsmkfs.c
++++ b/ffsmkfs.c
+@@ -103,17 +103,29 @@
+         setbit(cg_inosused(cgp), ROOTINO);      /* the root directory */
+         cgp->cg_cs.cs_nifree -= 3;
+         cgp->cg_cs.cs_ndir = 1;
+-        cscnt = howmany((u32)fs->fs_cssize, (u32)fs->fs_bsize) * frag;
++        cscnt = howmany((u32)fs->fs_cssize, (u32)fs->fs_fsize);
+     }
+     /* groups after the first start with data: the blocks before the
+     ** superblock copy are free (only group 0 keeps the boot area there) */
+     if (cgx > 0)
+         for (blk = 0; blk + frag <= (u32)fs->fs_sblkno; blk += frag)
+             mkfree_blk(fs, cgp, blk);
++    /* group 0: the summary area takes whole fragments, the rest of its last
++    ** block is a run of free fragments */
++    if (cgx == 0 && cscnt % frag != 0) {
++        u32 b0 = dmin + cscnt - cscnt % frag;
++
++        for (i = cscnt % frag; i < frag; i++)
++            setbit(map, b0 + i);
++        cgp->cg_cs.cs_nffree += (i32)(frag - cscnt % frag);
++        cgp->cg_frsum[frag - cscnt % frag]++;
++        cscnt += frag - cscnt % frag;
++    }
+     for (blk = dmin + cscnt; blk + frag <= ndblk; blk += frag)
+         mkfree_blk(fs, cgp, blk);
+     cs[cgx] = cgp->cg_cs;
+     fs->fs_cstotal.cs_nbfree += cgp->cg_cs.cs_nbfree;
++    fs->fs_cstotal.cs_nffree += cgp->cg_cs.cs_nffree;
+     fs->fs_cstotal.cs_nifree += cgp->cg_cs.cs_nifree;
+     fs->fs_cstotal.cs_ndir += cgp->cg_cs.cs_ndir;
+     if (io->write(io->arg, fsbtodb(fs, cgtod(fs, cgx)), cgbuf,
+@@ -256,7 +268,7 @@
+     fs->fs_csshift = fs->fs_bshift;
+     fs->fs_dsize = (i32)(size - (u32)fs->fs_sblkno -
+                          nrcg * (u32)(fs->fs_dblkno - fs->fs_sblkno) -
+-                         howmany((u32)fs->fs_cssize, p->bsize) * frag);
++                         howmany((u32)fs->fs_cssize, p->fsize));
+     return FFS_OK;
+ }
+ 
+@@ -279,7 +291,6 @@
+             rc = initcg(fs, cs, c, io, cgbuf, sbbuf);
+     }
+     if (rc == FFS_OK) {
+-        fs->fs_cstotal.cs_nffree = 0;
+         if (io->write(io->arg, fsbtodb(fs, (u32)fs->fs_csaddr), cs,
+                       (u32)fs->fs_cssize) != 0)
+             rc = FFS_EIO;
