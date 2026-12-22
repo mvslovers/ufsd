@@ -407,6 +407,7 @@ struct ufsd_anchor {
 #define UFSREQ_FREAD        0x0022U  /* AP-1e: read file             */
 #define UFSREQ_FWRITE       0x0023U  /* AP-1e: write file            */
 #define UFSREQ_FSEEK        0x0024U  /* AP-1e: seek (deferred)       */
+#define UFSREQ_FTRUNCATE    0x0025U  /* set the size of an open file */
 #define UFSREQ_MKDIR        0x0030U  /* AP-1e: make directory        */
 #define UFSREQ_CHGDIR       0x0031U  /* AP-1e: change directory      */
 #define UFSREQ_RMDIR        0x0032U  /* AP-1e: remove directory      */
@@ -852,6 +853,9 @@ int  ufsd_bmap_alloc_at(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned lbn,
 int  ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino,
                          unsigned first_lbn)                         asm("UFSD@BMF");
 int  ufsd_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)          asm("UFSD@BMZ");
+/* The number of logical blocks a file can have on this disk: 16 direct, N
+** through the single and N * N through the double indirect block. */
+unsigned ufsd_bmap_max_blocks(const UFSD_DISK *disk)                 asm("UFSD@BMM");
 
 /* ufsd#dir.c (AP-1e) -- directory and path operations */
 unsigned ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,

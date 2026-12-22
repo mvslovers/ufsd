@@ -25,111 +25,15 @@
 
 #include "ufsvol.h"
 
-/* Blocks the inode holds: data and indirect. */
-static unsigned
-held_blocks(const UFSD_DINODE *d)
-{
-    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
-    unsigned       b, n = 0;
-
-    count_refs(refs, d);
-    for (b = 0; b < g_nblk; b++)
-        if (refs[b]) n++;
-    free(refs);
-    return n;
-}
-
-/* The inode behind a path. */
-static int
-inode_of(UFS *ufs, const char *path, UFSD_DINODE *d)
-{
-    UFSDLIST st;
-
-    memset(d, 0, sizeof *d);
-    if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return -1;
-    return ufsd_ino_read(&g_disk, st.inode_number, d) == UFSD_RC_OK ? 0 : -1;
-}
-
-static void
-audit_clean(const char *label)
-{
-    char  msg[160];
-    AUDIT a;
-
-    audit(&a);
-    snprintf(msg, sizeof msg, "%s: no block referenced twice", label);
-    CHECK_EQ(a.shared, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no free-cache block is in use", label);
-    CHECK_EQ(a.cache_used, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no block in the free cache twice", label);
-    CHECK_EQ(a.cache_twice, 0, msg);
-}
-
 /* ============================================================
 ** Files by content: block i of file `id` is fill(.., id, i)
 ** ============================================================ */
 
-#define CHUNK 4096U
-
-static UFS *
-start(unsigned blksize, unsigned nblk, int chain, double inode_pct)
-{
-    UFS *ufs;
-
-    format(blksize, nblk, chain, inode_pct);
-    ufs = ufsnew();
-    if (ufs == NULL) return NULL;
-    if (ufs_mkdir(ufs, "/w") != UFSD_RC_OK) {
-        ufsfree(&ufs);
-        return NULL;
-    }
-    return ufs;
-}
-
-/* Writes nbytes in calls of 4096.  Returns the bytes written. */
-static unsigned
-put_file(UFS *ufs, const char *path, unsigned nbytes, int id)
-{
-    unsigned char buf[CHUNK];
-    UFSFILE      *fp = ufs_fopen(ufs, path, "w");
-    unsigned      off = 0, n, w;
-
-    if (!fp) return 0;
-    while (off < nbytes) {
-        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
-        fill(buf, n, id, (int)(off / CHUNK));
-        w = ufs_fwrite(buf, 1, n, fp);
-        off += w;
-        if (w < n) break;
-    }
-    ufs_fclose(&fp);
-    return off;
-}
-
-/* Reads the file back; returns the number of calls whose data differ from
-** what put_file() wrote or came back short, and a file that is longer or
-** shorter than nbytes counts one more. */
+/* The file read back: the pattern of file `id` in all of nbytes. */
 static unsigned
 check_file(UFS *ufs, const char *path, unsigned nbytes, int id)
 {
-    unsigned char buf[CHUNK], want[CHUNK];
-    UFSFILE      *fp = ufs_fopen(ufs, path, "r");
-    unsigned      off = 0, n, got, bad = 0;
-
-    if (!fp) return 1;
-    while (off < nbytes) {
-        n = nbytes - off < CHUNK ? nbytes - off : CHUNK;
-        got = ufs_fread(buf, 1, n, fp);
-        fill(want, n, id, (int)(off / CHUNK));
-        if (got != n || memcmp(buf, want, n) != 0) {
-            bad++;
-            if (got != n) break;
-        }
-        off += n;
-    }
-    if (ufs_fread(buf, 1, 1, fp) != 0) bad++;      /* nothing past the end */
-    ufs_fclose(&fp);
-    return bad;
+    return check_file_keep(ufs, path, nbytes, nbytes, id);
 }
 
 /* Fills the volume with files of at most 16 blocks (direct only), one block
@@ -184,7 +88,7 @@ static void
 test_boundary(void)
 {
     static const unsigned nb[] = { 144, 145, 150, 272, 273, 400 };
-    UFS         *ufs = start(512U, 3000U, 0, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 0, 50.0);
     UFSD_DINODE  d;
     unsigned     i;
     char         path[32], msg[160];
@@ -234,7 +138,7 @@ test_boundary(void)
 static void
 test_remove_gives_back(void)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSD_DINODE  d;
     unsigned     before, after, held;
 
@@ -315,7 +219,7 @@ list_entries(UFS *ufs, const char *path)
 static void
 test_directory_growth(void)
 {
-    UFS         *ufs = start(512U, 4000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 4000U, 1, 50.0);
     UFSD_DINODE  d;
     unsigned     before_mkdir, i, fsize;
     char         path[48];
@@ -400,7 +304,7 @@ test_directory_growth(void)
 static void
 chain_full(unsigned boundary, unsigned need, unsigned left)
 {
-    UFS           *ufs = start(512U, 700U, 0, 50.0);
+    UFS           *ufs = start_work(512U, 700U, 0, 50.0);
     unsigned char *data = (unsigned char *)calloc(1, 4096U);
     unsigned       w = 99, total0, total1, taken;
     unsigned       setup = boundary + 1U + (boundary > 144U ? 2U + (boundary - 272U) / 128U : 0U);
@@ -492,7 +396,7 @@ blocks_for(unsigned k)
 static void
 truncate_to(unsigned k)
 {
-    UFS         *ufs = start(512U, 3000U, 1, 50.0);
+    UFS         *ufs = start_work(512U, 3000U, 1, 50.0);
     UFSDLIST     st;
     UFSD_DINODE  d;
     unsigned     before, held, expect;
@@ -556,7 +460,7 @@ test_indirect_unreadable(void)
 {
     UFSD_DINODE d;
     unsigned    phys = 7;
-    UFS        *ufs = start(512U, 3000U, 1, 50.0);
+    UFS        *ufs = start_work(512U, 3000U, 1, 50.0);
 
     CHECK(ufs != NULL, "unreadable: session");
     if (!ufs) return;
@@ -619,7 +523,7 @@ static void
 test_100mb(void)
 {
     enum { MB100 = 100 * 1024 * 1024 };
-    UFS         *ufs = start(4096U, 26000U, 1, 1.0);
+    UFS         *ufs = start_work(4096U, 26000U, 1, 1.0);
     UFSD_DINODE  d;
     unsigned     before, free0, taken;
     unsigned     held;
@@ -660,7 +564,7 @@ test_100mb(void)
 static void
 test_filesize_limit(void)
 {
-    UFS           *ufs = start(4096U, 400U, 1, 10.0);
+    UFS           *ufs = start_work(4096U, 400U, 1, 10.0);
     unsigned char *data = (unsigned char *)calloc(1, 4096U);
     unsigned       w = 99, before;
     int            fd, rc;

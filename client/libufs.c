@@ -1433,6 +1433,46 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 }
 
 /* ============================================================
+** ufs_ftruncate
+**
+** FTRUNCATE: fd and the new length.  Pending write-behind bytes go to the
+** server first, so the size it sets is the size of what the caller wrote.  A
+** refusal leaves the handle as it was: no sticky error, the caller may read
+** or write on.
+** ============================================================ */
+
+int
+ufs_ftruncate(UFSFILE *fp, UINT32 length)
+{
+    UFSSSOB ufsssob;
+
+    if (!fp || fp->fd < 0 || memcmp(fp->eye, "LIBUFSFP", 8) != 0)
+        return UFSD_RC_BADFD;
+    if (fp->flags & LIBUFS_F_ERR) return fp->error;
+    if (fp->wbuf_len > LIBUFS_PUTC_BUFSZ) return UFSD_RC_INVALID;
+
+    if (fp->wbuf_len > 0 && libufs_wbuf_flush(fp) != 0)
+        return (fp->flags & LIBUFS_F_ERR) ? fp->error : UFSD_RC_IO;
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func                    = UFSREQ_FTRUNCATE;
+    ufsssob.token                   = fp->token;
+    *(unsigned *)ufsssob.data       = (unsigned)fp->fd;
+    *(unsigned *)(ufsssob.data + 4) = length;
+    ufsssob.data_len                = 8U;
+
+    if (libufs_issue(&ufsssob) != SSRTOK) return LIBUFS_RC_SSI;
+
+    /* What was read ahead may lie past the new end; the size may also have
+    ** grown, so an end of file seen before is no longer true. */
+    fp->rbuf_pos = 0;
+    fp->rbuf_len = 0;
+    fp->flags   &= ~LIBUFS_F_EOF;
+    return ufsssob.rc;
+}
+
+/* ============================================================
 ** Character / line I/O  (built on ufs_fread / ufs_fwrite)
 ** ============================================================ */
 

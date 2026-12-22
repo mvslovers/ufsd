@@ -281,6 +281,18 @@ sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c",
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
            "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c"]
 
+# TSTUFSFT — FTRUNCATE and ufs_ftruncate (#214). The fixture of TSTUFSDI: libufs
+# writes through the real file, directory, block map, inode and allocator layers
+# over a RAM volume. Cuts at every boundary of the block map, holes, refusals, a
+# 100 MB file, and a scan afterwards. Host-only (mvs = false): needs the
+# stand-in headers and its own stubs.
+[test.TSTUFSFT]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsft.c", "client/libufs.c", "src/ufsd#fil.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
+           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c"]
+
 # TSTUFSDB — double indirect blocks and directories past 16 blocks against a
 # running server (#211): files across the single/double boundary, a directory
 # of 300 entries, a volume filled twice. Needs a filesystem the test cannot make
@@ -289,6 +301,24 @@ sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c",
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SSI
 sources = ["test/mvs/tstufsdb.c", "client/libufs.c"]
+
+# TSTUFSFV — FTRUNCATE against a running server (#214): cuts at every boundary
+# of the block map, holes, refusals, write-behind, an unlinked open file, on the
+# working area of a standard UFSD (/u/ibmuser; /www for the read-only case). The
+# host test TSTUFSFT has the same cases against RAM volumes.
+[test.TSTUFSFV]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false                                        # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufsfv.c", "client/libufs.c"]
+
+# TSTUFSFH — a 100 MB file written, read back, compared, cut, grown, cut to
+# zero and removed against a running server (#214). Needs /DIND100 (4096-byte
+# blocks, 26000 blocks or more); without it the test skips itself. About 12
+# minutes on a throwaway container.
+[test.TSTUFSFH]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false                                        # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufsfh.c", "client/libufs.c"]
 
 # TSTUFSDH — a 100 MB file against a running server (#211). Needs /DIND100
 # (4096-byte blocks, 26000 blocks or more); without it the test skips itself.

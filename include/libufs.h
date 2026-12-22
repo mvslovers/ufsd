@@ -276,6 +276,17 @@ INT32    ufs_fputc(INT32 c, UFSFILE *file)                      asm("UFS#FPTC");
 INT32    ufs_fputs(const char *str, UFSFILE *file)              asm("UFS#FPTS");
 INT32    ufs_fgetc(UFSFILE *file)                               asm("UFS#FGTC");
 
+/* Set the size of a file open for writing.  A shorter size gives back the
+** blocks past it; a longer one leaves a hole that reads as zeros and takes no
+** block.  The position of the handle does not move.  Pending writes go first.
+** Bytes read ahead by ufs_fgetc or ufs_fgets and not yet returned are
+** dropped: the next read continues at the server's position.
+** Returns UFSD_RC_OK or the UFSD_RC_* code of the failure (UFSD_RC_BADFD,
+** UFSD_RC_ISDIR, UFSD_RC_INVALID for a handle that is read-only,
+** UFSD_RC_ROFS, UFSD_RC_NOSPACE for a size the file cannot reach).  The
+** handle stays usable after a refusal. */
+int      ufs_ftruncate(UFSFILE *fp, UINT32 length)              asm("UFS#FTRN");
+
 /* Stat (metadata lookup without open) */
 int      ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)          asm("UFS#STAT");
 
