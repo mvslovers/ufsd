@@ -267,7 +267,10 @@ the disk (#cmd("UFSD124E")) if one of these holds:
   than 512 bytes;
 - the number of inodes in a block is not the block size divided by 128;
 - the number of cylinder groups, of inodes in a group or of fragments in a group
-  is 0.
+  is 0\;
+- the first block of inodes of a group or the number of fragments in a group is
+  not a multiple of the number of fragments in a block (the inode area and every
+  group must start on a block boundary).
 
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits

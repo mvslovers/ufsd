@@ -352,7 +352,7 @@ with their offsets in the superblock in decimal:
 #tab(caption: [The superblock fields that UFSD reads])[
   #table(columns: (0.7in, 1.2in, 1fr),
     [Offset], [Field], [What UFSD does with it],
-    [16], [#cmd("fs_iblkno")], [The first block of inodes in a cylinder group, as a fragment address. 0 is refused.],
+    [16], [#cmd("fs_iblkno")], [The first block of inodes in a cylinder group, as a fragment address. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
     [24], [#cmd("fs_old_cgoffset")], [The stagger of the groups, used to find the start of a group.],
     [28], [#cmd("fs_old_cgmask")], [Used with the offset above.],
     [40], [#cmd("fs_old_dsize")], [The data fragments of the file system. If it is 0, UFSD takes the low word of the field at 1092.],
@@ -362,7 +362,7 @@ with their offsets in the superblock in decimal:
     [56], [#cmd("fs_frag")], [Fragments in a block: 1, 2, 4 or 8.],
     [120], [#cmd("fs_inopb")], [Inodes in a block. It must be the block size divided by 128.],
     [184], [#cmd("fs_ipg")], [Inodes in a group. 0 is refused.],
-    [188], [#cmd("fs_fpg")], [Fragments in a group. 0 is refused.],
+    [188], [#cmd("fs_fpg")], [Fragments in a group. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
     [196, 200], [#cmd("fs_cstotal")], [The free whole blocks and the free inodes of the whole file system, for #cmd("STATFS") and #cmd("STATS").],
     [1320], [#cmd("fs_maxsymlinklen")], [A symbolic link whose target is shorter than this is kept in the inode. UFSD takes at most 60.],
     [1324], [#cmd("fs_old_inodefmt")], [Must be 2, the form of inodes with 32-bit user and group numbers. Any other value is refused.],
@@ -371,7 +371,9 @@ with their offsets in the superblock in decimal:
 ]
 
 UFSD refuses the disk with #cmd("UFSD124E") when one of the checks in the table
-fails. It does not look at #cmd("fs_clean"), and it does not repair anything: a
+fails. The inode area and every group must start on a block boundary, which is
+why #cmd("fs_iblkno") and #cmd("fs_fpg") must be multiples of #cmd("fs_frag").
+UFSD does not look at #cmd("fs_clean"), and it does not repair anything: a
 disk that was not unmounted cleanly is read as it is.
 
 *The inode* is 128 bytes. Its place is found from the number of the inode,
@@ -405,8 +407,13 @@ gives. An address of 0 is a hole.
 entry crosses a chunk. An entry has the inode number (4 bytes), the length of the
 entry (2), the type (1), the length of the name (1) and the name, in 4-byte
 steps. An entry with the inode number 0 or a name of length 0 is free. An entry
-that does not fit in its chunk, or whose length is not a multiple of 4, ends the
-reading of that chunk, and UFSD goes on at the next one. UFSD compares a name with
+that is malformed in its length ends the reading of that chunk, and UFSD goes on
+at the next one. An entry is malformed in its length when the length is less than
+8 or not a multiple of 4, when the entry does not fit in its chunk, or when the
+name does not fit in the length of the entry. An entry whose name holds a zero
+byte or a slash is skipped like a damaged one, because no path can hold such a
+name. A directory of more than 16 MiB is refused with the return code 52 (IO), so
+that no directory walk is longer than that. UFSD compares a name with
 the bytes of the entry. The section "Disks of Format 2" of the _UFSD User's
 Guide_ says what that means for the names that a host tool writes.
 
