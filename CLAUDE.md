@@ -60,6 +60,8 @@ mbt package         # dist/: load + lib archives, SMP install package
 mbt deploy          # -> UFSD.DEV.LINKLIB (touches MVS)
 ```
 `python3 tools/check-module-data.py` checks constraint 7 against `mbt.toml`.
+`python3 tools/check-storage-layer.py` checks that the request files reach the
+disk only through `include/ufsdfs.h`.
 
 **libufs host tests:** `client/libufs.c` builds on the host unchanged; the test
 supplies its own `iefssreq()` (the only MVS call) and scripts the answers. To
@@ -96,6 +98,7 @@ in `test/host/include/`.
 | UFSD#RCL | `src/ufsd#rcl.c` | Orphan reclaim + liveness guard (startup + UFSDCLNP) |
 | UFSD#ASV | `src/ufsd#asv.c` | ASVT membership scan (portable, host-tested) |
 | UFSD#MNT | `src/ufsd#mnt.c` | Mount point table (portable, host-tested) |
+| UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection, and the format 1 side of what is not a plain forward: new directory, directory walk, link target, STATFS counts, orphan scan |
 | UFSDCLNP | `src/ufsdclnp.c` | Emergency cleanup utility (batch, AC(1)) |
 | UFSFMT | `src/ufsfmt.c`, `src/ufsfmtg.c` | Disk format utility (batch); `ufsfmtg.c` is the portable geometry half |
 
@@ -109,6 +112,9 @@ Client: `client/libufs.c` (stub library — includes ufs_stat), `client/libufsts
 - All CSA structures: GETMAIN SP=241, key-0
 - Every request validated before dispatch (eye catcher + func + session)
 - WTO messages: `UFSDnnnX` format (nnn=number, X=severity I/W/E)
+- Requests, mount and operator commands reach the disk only through
+  `ufsd_fs_*` (`include/ufsdfs.h`), never `ufsd_ino_*`, `ufsd_sb_*`,
+  `ufsd_blk_*`, `ufsd_bmap_*`, `ufsd_dir_*` or a directory block; CI checks it
 - Dispatch functions (ufsd#fil.c) NEVER write CSA directly — use resp_data[]
 - 4K data transfers use staging buffers (heap) — ufsd_dispatch copies to/from CSA
 - UFSFILE in libufs: ~8K per handle (4K rbuf + 4K wbuf) — document if this grows

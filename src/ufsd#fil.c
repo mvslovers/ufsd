@@ -52,59 +52,6 @@
 ** Internal helpers (static)
 ** ============================================================ */
 
-/* Check whether a directory contains only "." and ".." entries.
-** Returns 1 (empty) or 0 (not empty / I/O error). */
-static int
-dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
-{
-    UFSD_DINODE  dino;
-    UFSD_BMWALK  w;
-    UFSD_DIRENT *de;
-    char        *buf;
-    unsigned     i;
-    unsigned     j;
-    unsigned     nde;
-    unsigned     n_blocks;
-    unsigned     phys;
-    int          empty;
-
-    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
-
-    nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
-    n_blocks = (dino.filesize + (unsigned)disk->blksize - 1U)
-               / (unsigned)disk->blksize;
-
-    buf = (char *)malloc(disk->blksize);
-    if (!buf) return 0;
-
-    ufsd_bmap_init(&w, disk, &dino);
-    empty = 1;
-
-    for (i = 0; i < n_blocks && empty; i++) {
-        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK) {
-            empty = 0;
-            break;
-        }
-        if (phys == 0) continue;
-        if (ufsd_blk_read(disk, phys, buf) != UFSD_RC_OK) {
-            empty = 0;
-            break;
-        }
-        de = (UFSD_DIRENT *)buf;
-        for (j = 0; j < nde; j++, de++) {
-            if (de->ino == 0) continue;
-            if (strcmp(de->name, ".") == 0) continue;
-            if (strcmp(de->name, "..") == 0) continue;
-            empty = 0;
-            break;
-        }
-    }
-
-    ufsd_bmap_end(&w);
-    free(buf);
-    return empty;
-}
-
 /* ============================================================
 ** ufsd_inode_release
 **
@@ -130,10 +77,10 @@ ufsd_inode_release(UFSD_DISK *disk, unsigned ino)
     int         rc;
 
     memset(&cleared, 0, sizeof(cleared));
-    rc = ufsd_ino_write(disk, ino, &cleared);
+    rc = ufsd_fs_ino_write(disk, ino, &cleared);
     if (rc != UFSD_RC_OK) return rc;
 
-    ufsd_sb_free_inode(disk, ino);
+    ufsd_fs_ino_free(disk, ino);
     return UFSD_RC_OK;
 }
 
@@ -193,23 +140,6 @@ ufsd_req_string_ok(const UFSREQ *req, unsigned off)
     return memchr(req->data + off, '\0', req->data_len - off) != NULL;
 }
 
-/* ============================================================
-** What ufsd#nam.c takes from this file (see include/ufsd.h): the same
-** helpers the file operations use, so the naming operations carry no second
-** copy of them.
-** ============================================================ */
-int
-ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)
-{
-    return dir_is_empty(disk, dir_ino);
-}
-
-int
-ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)
-{
-    return ufsd_bmap_free_all(disk, dino);
-}
-
 static int
 do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
@@ -217,14 +147,11 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
     UFSD_RESOLVED r;
     const char  *path;
     const char  *dir_name;
-    char        *blk;
     unsigned     parent_ino;
     unsigned     new_ino;
-    unsigned     new_blk;
     int          rc;
     int          wrc;
 
@@ -253,52 +180,25 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
 
-    if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
-    if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK) {
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_NOSPACE;
-    }
-
-    blk = (char *)calloc(1U, disk->blksize);
-    if (!blk) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-
-    de       = (UFSD_DIRENT *)blk;
-    de->ino  = new_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, ".", 2);
-
-    de++;
-    de->ino  = parent_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, "..", 3);
-
-    rc = ufsd_blk_write(disk, new_blk, blk);
-    free(blk);
-
-    if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-
     memset(&dino, 0, sizeof(dino));
+    rc = ufsd_fs_dir_make(disk, new_ino, parent_ino, &dino);
+    if (rc != UFSD_RC_OK) {
+        ufsd_fs_ino_free(disk, new_ino);
+        return rc;
+    }
+
     dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
     dino.nlink    = 2;
-    dino.filesize = 2U * UFSD_DIRENT_SIZE;
-    dino.addr[0]  = new_blk;
     ufsd_stamp(&dino);
     memcpy(dino.owner, sess->owner, 9);
     memcpy(dino.group, sess->group, 9);
 
-    if (ufsd_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
+    if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
+        (void)ufsd_fs_bmap_free_all(disk, &dino);
+        ufsd_fs_ino_free(disk, new_ino);
         return UFSD_RC_IO;
     }
 
@@ -306,20 +206,20 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     ** before the name that needs it (#213). */
     rc = ufsd_nam_dir_nlink(disk, parent_ino, 1);
     if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
+        (void)ufsd_fs_bmap_free_all(disk, &dino);
         (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
         return rc;
     }
 
-    rc = ufsd_dir_add(disk, parent_ino, dir_name, new_ino);
+    rc = ufsd_fs_dir_add(disk, parent_ino, dir_name, new_ino);
     if (rc != UFSD_RC_OK) {
         (void)ufsd_nam_dir_nlink(disk, parent_ino, -1);
-        ufsd_sb_free_block(disk, new_blk);
+        (void)ufsd_fs_bmap_free_all(disk, &dino);
         (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
         return rc;
     }
 
-    return ufsd_sb_write(disk);
+    return ufsd_fs_sync(disk);
 }
 
 /* ============================================================
@@ -368,12 +268,12 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
 
-    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
-    if (!dir_is_empty(disk, dir_ino)) return UFSD_RC_NOTEMPTY;
+    if (!ufsd_fs_dir_isempty(disk, dir_ino)) return UFSD_RC_NOTEMPTY;
 
-    rc = ufsd_dir_remove(disk, parent_ino, dir_name);
+    rc = ufsd_fs_dir_remove(disk, parent_ino, dir_name);
     if (rc != UFSD_RC_OK) return rc;
 
     /* The parent no longer has this directory's ".." (#213), counted after
@@ -381,13 +281,13 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     rc = ufsd_nam_dir_nlink(disk, parent_ino, -1);
     if (rc != UFSD_RC_OK) return rc;
 
-    rc = ufsd_bmap_free_all(disk, &dino);
+    rc = ufsd_fs_bmap_free_all(disk, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
     rc = ufsd_inode_release(disk, dir_ino);
     if (rc != UFSD_RC_OK) return rc;
 
-    return ufsd_sb_write(disk);
+    return ufsd_fs_sync(disk);
 }
 
 /* ============================================================
@@ -426,7 +326,7 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
     dir_ino = r.ino;
 
     if (dir_ino == 0) return UFSD_RC_NOFILE;
-    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
     ufs->cwd_ino  = dir_ino;
@@ -486,10 +386,10 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
 
-    if (ufsd_ino_read(disk, file_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if (ufsd_fs_ino_read(disk, file_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
 
-    rc = ufsd_dir_remove(disk, parent_ino, file_name);
+    rc = ufsd_fs_dir_remove(disk, parent_ino, file_name);
     if (rc != UFSD_RC_OK) return rc;
 
     /* One name less.  At none the inode and its blocks go, unless a file is
@@ -497,7 +397,7 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_nam_unlink(anchor, r.didx, disk, file_ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    return ufsd_sb_write(disk);
+    return ufsd_fs_sync(disk);
 }
 
 /* ============================================================
@@ -552,21 +452,21 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (mode & UFSD_OPEN_WRITE) {
         if (file_ino != 0) {
             /* File exists: truncate */
-            if (ufsd_ino_read(disk, file_ino, &dino) != UFSD_RC_OK)
+            if (ufsd_fs_ino_read(disk, file_ino, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
             if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
             /* Fail before the inode is stamped as empty: on error the
             ** file keeps both its blocks and its size. */
-            rc = ufsd_bmap_free_all(disk, &dino);
+            rc = ufsd_fs_bmap_free_all(disk, &dino);
             if (rc != UFSD_RC_OK) return rc;
 
             dino.filesize = 0;
             ufsd_stamp(&dino);
-            if (ufsd_ino_write(disk, file_ino, &dino) != UFSD_RC_OK)
+            if (ufsd_fs_ino_write(disk, file_ino, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
-            if (ufsd_sb_write(disk) != UFSD_RC_OK) return UFSD_RC_IO;
+            if (ufsd_fs_sync(disk) != UFSD_RC_OK) return UFSD_RC_IO;
             new_ino = file_ino;
         } else {
             /* Create new file.  ufsd_resolve has already refused a path
@@ -575,7 +475,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                 return UFSD_RC_NOFILE;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
-            if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
+            if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
                 return UFSD_RC_NOINODES;
             memset(&dino, 0, sizeof(dino));
             dino.mode  = (unsigned short)(UFSD_IFREG | 0644U);
@@ -583,21 +483,21 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             ufsd_stamp(&dino);
             memcpy(dino.owner, sess->owner, 9);
             memcpy(dino.group, sess->group, 9);
-            if (ufsd_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-                ufsd_sb_free_inode(disk, new_ino);
+            if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
+                ufsd_fs_ino_free(disk, new_ino);
                 return UFSD_RC_IO;
             }
-            rc = ufsd_dir_add(disk, parent_ino, file_name, new_ino);
+            rc = ufsd_fs_dir_add(disk, parent_ino, file_name, new_ino);
             if (rc != UFSD_RC_OK) {
                 (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
                 return rc;
             }
-            if (ufsd_sb_write(disk) != UFSD_RC_OK) return UFSD_RC_IO;
+            if (ufsd_fs_sync(disk) != UFSD_RC_OK) return UFSD_RC_IO;
         }
     } else {
         /* Read mode: file must exist */
         if (file_ino == 0) return UFSD_RC_NOFILE;
-        if (ufsd_ino_read(disk, file_ino, &dino) != UFSD_RC_OK)
+        if (ufsd_fs_ino_read(disk, file_ino, &dino) != UFSD_RC_OK)
             return UFSD_RC_IO;
         if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
         new_ino = file_ino;
@@ -711,7 +611,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     /* Everything that can fail before the read comes first, so the staging
     ** buffer below is allocated after the last early return. */
-    rc = ufsd_ino_read(disk, gfile->ino, &dino);
+    rc = ufsd_fs_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
     bsz = (unsigned)disk->blksize;
@@ -742,7 +642,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     bytes_read = 0;
     rc         = UFSD_RC_OK;
-    ufsd_bmap_init(&w, disk, &dino);
+    ufsd_fs_bmap_init(&w, disk, &dino);
 
     while (bytes_read < count && gfile->position < dino.filesize) {
         unsigned phys;
@@ -750,11 +650,11 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         blk_idx = gfile->position / bsz;
         blk_off = gfile->position % bsz;
 
-        rc = ufsd_bmap_get(&w, blk_idx, &phys);
+        rc = ufsd_fs_bmap_get(&w, blk_idx, &phys);
         if (rc != UFSD_RC_OK) break;
         if (phys == 0) break;
 
-        if (ufsd_blk_read(disk, phys, blk) != UFSD_RC_OK) {
+        if (ufsd_fs_data_read(disk, phys, blk) != UFSD_RC_OK) {
             rc = UFSD_RC_IO;
             break;
         }
@@ -770,7 +670,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         gfile->position += chunk;
     }
 
-    ufsd_bmap_end(&w);
+    ufsd_fs_bmap_end(&w);
     free(blk);
 
     *(unsigned *)resp_data = bytes_read;
@@ -869,7 +769,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     ** a whole, before it takes a block, rather than wrapping the position. */
     if (count > 0xFFFFFFFFU - gfile->position) return UFSD_RC_NOSPACE;
 
-    rc = ufsd_ino_read(disk, gfile->ino, &dino);
+    rc = ufsd_fs_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
     bsz = (unsigned)disk->blksize;
@@ -879,22 +779,22 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     bytes_written = 0;
     rc            = UFSD_RC_OK;
     sb_dirty      = 0;
-    ufsd_bmap_init(&w, disk, &dino);
+    ufsd_fs_bmap_init(&w, disk, &dino);
 
     while (bytes_written < count) {
         blk_idx = gfile->position / bsz;
         blk_off = gfile->position % bsz;
 
-        rc = ufsd_bmap_get(&w, blk_idx, &sector);
+        rc = ufsd_fs_bmap_get(&w, blk_idx, &sector);
         if (rc != UFSD_RC_OK) break;
         if (sector == 0) {
             /* Allocate new data block (direct, single or double indirect) */
-            rc = ufsd_bmap_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
+            rc = ufsd_fs_bmap_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
             if (rc != UFSD_RC_OK) break;
-            ufsd_bmap_reset(&w);        /* an indirect block changed */
+            ufsd_fs_bmap_reset(&w);        /* an indirect block changed */
             memset(blk, 0, bsz);
         } else {
-            if (ufsd_blk_read(disk, sector, blk) != UFSD_RC_OK) {
+            if (ufsd_fs_data_read(disk, sector, blk) != UFSD_RC_OK) {
                 rc = UFSD_RC_IO;
                 break;
             }
@@ -906,7 +806,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
         memcpy(blk + blk_off, src + bytes_written, chunk);
 
-        if (ufsd_blk_write(disk, sector, blk) != UFSD_RC_OK) {
+        if (ufsd_fs_data_write(disk, sector, blk) != UFSD_RC_OK) {
             rc = UFSD_RC_IO;
             break;
         }
@@ -915,7 +815,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         gfile->position += chunk;
     }
 
-    ufsd_bmap_end(&w);
+    ufsd_fs_bmap_end(&w);
     free(blk);
 
     /* Update inode filesize and mtime after successful write */
@@ -923,9 +823,9 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         if (gfile->position > dino.filesize)
             dino.filesize = gfile->position;
         ufsd_stamp(&dino);
-        ufsd_ino_write(disk, gfile->ino, &dino);
+        ufsd_fs_ino_write(disk, gfile->ino, &dino);
         if (sb_dirty)
-            ufsd_sb_write(disk);
+            ufsd_fs_sync(disk);
     }
 
     *(unsigned *)resp_data = bytes_written;
@@ -1002,7 +902,7 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     dir_ino = r.ino;
     if (dir_ino == 0) return UFSD_RC_NOFILE;
 
-    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
@@ -1051,23 +951,14 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
            UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
     UFSD_DISK   *disk;
-    UFSD_DISK   *edisk;      /* disk holding the entry's inode */
     UFSD_GFILE  *gfile;
     UFSD_DINODE  dino;
     UFSD_DINODE  edino;
-    UFSD_BMWALK  w;
-    UFSD_DIRENT *de;
-    char        *blk;
-    unsigned     phys;
+    UFSD_DIRITEM item;
     int          fd;
     unsigned     gidx;
-    unsigned     blk_size;
-    unsigned     nde;
-    unsigned     n_blocks;
-    unsigned     entry_pos;
     unsigned     found_ino;
-    unsigned     i;
-    unsigned     j;
+    int          rc;
 
     if (req->data_len < 4U) return UFSD_RC_INVALID;
     fd = (int)*(unsigned *)req->data;
@@ -1083,113 +974,81 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
 
-    if (ufsd_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
 
-    blk_size = (unsigned)disk->blksize;
-    nde      = blk_size / UFSD_DIRENT_SIZE;
-    n_blocks = (dino.filesize + blk_size - 1U) / blk_size;
-
-    blk = (char *)malloc(blk_size);
-    if (!blk) return UFSD_RC_IO;
+    rc = ufsd_fs_dir_next(disk, &dino, &gfile->position, &item);
+    if (rc != UFSD_RC_OK && rc != UFSD_FS_END) return rc;
 
     found_ino = 0;
-    ufsd_bmap_init(&w, disk, &dino);
+    if (rc == UFSD_RC_OK) {
+        UFSD_DISK *edisk = disk;     /* disk holding the entry's inode */
 
-    /* The position counts entries, nde to a block: start at the block that
-    ** holds it, a large directory is not read from its first block on
-    ** every call. */
-    i         = gfile->position / nde;
-    entry_pos = i * nde;
+        found_ino = item.ino;
 
-    for ( ; i < n_blocks && found_ino == 0; i++) {
-        if (ufsd_bmap_get(&w, i, &phys) != UFSD_RC_OK || phys == 0) {
-            entry_pos += nde;
-            continue;
-        }
-        if (ufsd_blk_read(disk, phys, blk) != UFSD_RC_OK) {
-            entry_pos += nde;
-            continue;
-        }
-        de = (UFSD_DIRENT *)blk;
-        for (j = 0; j < nde && found_ino == 0; j++, de++, entry_pos++) {
-            if (entry_pos < gfile->position) continue;
-            if (de->ino == 0) continue;
+        /* Mount boundaries.  The entry names a directory on this
+        ** disk, but its inode may not be on this disk: "." and
+        ** ".." at a mounted root belong to the parent filesystem,
+        ** and a mount point directory is covered by the root of
+        ** whatever is mounted on it.  Both are read from the disk
+        ** that actually holds the inode, so a listing agrees with
+        ** a stat of the same path (issue #52) -- as `ls -l` does
+        ** in Unix, which stats each entry and crosses mounts. */
+        if (item.name[0] == '.' && item.name[1] == '\0') {
+            /* "." is this directory -- never a crossing. */
+        } else if (item.name[0] == '.' && item.name[1] == '.'
+                   && item.name[2] == '\0') {
+            if (gfile->ino == UFSD_ROOT_INO && gfile->disk_idx > 0) {
+                UFSD_MOUNTPT *mp = &stc->mountpt[gfile->disk_idx];
 
-            found_ino       = de->ino;
-            gfile->position = entry_pos + 1U;
-            edisk           = disk;
-
-            /* Mount boundaries.  The entry names a directory on this
-            ** disk, but its inode may not be on this disk: "." and
-            ** ".." at a mounted root belong to the parent filesystem,
-            ** and a mount point directory is covered by the root of
-            ** whatever is mounted on it.  Both are read from the disk
-            ** that actually holds the inode, so a listing agrees with
-            ** a stat of the same path (issue #52) -- as `ls -l` does
-            ** in Unix, which stats each entry and crosses mounts.
-            **
-            ** disk itself is not reassigned: it still owns the block
-            ** buffer this loop is walking. */
-            if (de->name[0] == '.' && de->name[1] == '\0') {
-                /* "." is this directory -- never a crossing. */
-            } else if (de->name[0] == '.' && de->name[1] == '.'
-                       && de->name[2] == '\0') {
-                if (gfile->ino == UFSD_ROOT_INO && gfile->disk_idx > 0) {
-                    UFSD_MOUNTPT *mp = &stc->mountpt[gfile->disk_idx];
-
-                    /* ".." at a mounted root is the directory
-                    ** CONTAINING the mount point (/u for /u/user),
-                    ** not the covered directory itself. */
-                    if (mp->pdisk >= 0 && mp->pino != 0U
-                        && stc->disks[mp->pdisk]) {
-                        found_ino = mp->pino;
-                        edisk     = stc->disks[mp->pdisk];
-                    }
+                /* ".." at a mounted root is the directory
+                ** CONTAINING the mount point (/u for /u/user),
+                ** not the covered directory itself. */
+                if (mp->pdisk >= 0 && mp->pino != 0U
+                    && stc->disks[mp->pdisk]) {
+                    found_ino = mp->pino;
+                    edisk     = stc->disks[mp->pdisk];
                 }
+            }
+        } else {
+            int child = ufsd_mount_child(stc->mountpt, stc->ndisks,
+                                         gfile->disk_idx, item.ino);
+            if (child >= 0 && stc->disks[child]) {
+                found_ino = UFSD_ROOT_INO;
+                edisk     = stc->disks[child];
+            }
+        }
+
+        memset(resp_data, 0, UFSD_DIRREAD_RLEN);
+        *(unsigned *)resp_data = found_ino;
+
+        if (ufsd_fs_ino_read(edisk, found_ino, &edino) == UFSD_RC_OK) {
+            mtime64_t mt;
+
+            *(unsigned *)(resp_data + 4)        = edino.filesize;
+            *(unsigned short *)(resp_data + 8)  = edino.mode;
+            *(unsigned short *)(resp_data + 10) = edino.nlink;
+
+            /* v1/v2 timestamp detection (matches ufs370):
+            ** v1: useconds < 1000000 -> sec+usec pair
+            ** v2: raw mtime64_t across both fields */
+            if (edino.mtime.v1.useconds < 1000000U) {
+                /* v1: convert seconds + usec to milliseconds */
+                __64_from_u32(&mt, edino.mtime.v1.seconds);
+                __64_mul_u32(&mt, 1000U, &mt);
+                __64_add_u32(&mt, edino.mtime.v1.useconds / 1000U, &mt);
             } else {
-                int child = ufsd_mount_child(stc->mountpt, stc->ndisks,
-                                             gfile->disk_idx, de->ino);
-                if (child >= 0 && stc->disks[child]) {
-                    found_ino = UFSD_ROOT_INO;
-                    edisk     = stc->disks[child];
-                }
+                /* v2: already mtime64_t (milliseconds) */
+                mt = edino.mtime.v2;
             }
+            memcpy(resp_data + 72, &mt, 8);
 
-            memset(resp_data, 0, UFSD_DIRREAD_RLEN);
-            *(unsigned *)resp_data = found_ino;
-
-            if (ufsd_ino_read(edisk, found_ino, &edino) == UFSD_RC_OK) {
-                mtime64_t mt;
-
-                *(unsigned *)(resp_data + 4)        = edino.filesize;
-                *(unsigned short *)(resp_data + 8)  = edino.mode;
-                *(unsigned short *)(resp_data + 10) = edino.nlink;
-
-                /* v1/v2 timestamp detection (matches ufs370):
-                ** v1: useconds < 1000000 -> sec+usec pair
-                ** v2: raw mtime64_t across both fields */
-                if (edino.mtime.v1.useconds < 1000000U) {
-                    /* v1: convert seconds + usec to milliseconds */
-                    __64_from_u32(&mt, edino.mtime.v1.seconds);
-                    __64_mul_u32(&mt, 1000U, &mt);
-                    __64_add_u32(&mt, edino.mtime.v1.useconds / 1000U, &mt);
-                } else {
-                    /* v2: already mtime64_t (milliseconds) */
-                    mt = edino.mtime.v2;
-                }
-                memcpy(resp_data + 72, &mt, 8);
-
-                memcpy(resp_data + 80, edino.owner, 9);
-                memcpy(resp_data + 89, edino.group, 9);
-            }
-            memcpy(resp_data + 12, de->name, UFSD_NAME_MAX);
-            resp_data[12 + UFSD_NAME_MAX] = '\0';
+            memcpy(resp_data + 80, edino.owner, 9);
+            memcpy(resp_data + 89, edino.group, 9);
         }
+        memcpy(resp_data + 12, item.name, UFSD_NAME_MAX);
+        resp_data[12 + UFSD_NAME_MAX] = '\0';
     }
-
-    ufsd_bmap_end(&w);
-    free(blk);
 
     if (found_ino == 0) {
         *(unsigned *)resp_data = 0U;
@@ -1286,7 +1145,7 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     ino  = r.ino;
     if (ino == 0) return UFSD_RC_NOFILE;
 
-    if (ufsd_ino_read(disk, ino, &dino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_read(disk, ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
 
     /* The root of a filesystem has no name of its own */

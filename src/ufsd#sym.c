@@ -73,50 +73,6 @@ resolve_mount(UFSD_STC *stc, const char *path, const char **out_path)
     return best_idx;
 }
 
-/* ============================================================
-** link_target
-**
-** Copy the target of the symbolic link `dino` into buf, NUL-terminated,
-** and return its length in *out_len.  One block read.
-**
-** An empty target is UFSD_RC_NOFILE, as in Unix.  A size no UFSD wrote
-** (over bufsz-1 or over a block), a missing block or an embedded NUL is
-** UFSD_RC_IO: the inode is damaged, and a guess would act on another path.
-** ============================================================ */
-static int
-link_target(UFSD_DISK *disk, const UFSD_DINODE *dino,
-            char *buf, unsigned bufsz, unsigned *out_len)
-{
-    char     *blk;
-    unsigned  size;
-    int       rc;
-
-    size = dino->filesize;
-    if (size == 0U) return UFSD_RC_NOFILE;
-    if (size >= bufsz || size > (unsigned)disk->blksize
-        || dino->addr[0] == 0U)
-        return UFSD_RC_IO;
-
-    blk = (char *)malloc(disk->blksize);
-    if (!blk) return UFSD_RC_IO;
-
-    rc = ufsd_blk_read(disk, dino->addr[0], blk);
-    if (rc == UFSD_RC_OK) {
-        if (memchr(blk, '\0', size) != NULL) {
-            rc = UFSD_RC_IO;
-        } else {
-            memcpy(buf, blk, size);
-            buf[size] = '\0';
-            *out_len  = size;
-        }
-    } else {
-        rc = UFSD_RC_IO;
-    }
-
-    free(blk);
-    return rc;
-}
-
 /* The state of one walk: `work` holds the path still to be walked, `p`
 ** points at its next component, `cur` is the directory that component is
 ** looked up in, on disk `didx`. */
@@ -172,7 +128,7 @@ walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
         return mp->pino;
     }
 
-    found = ufsd_dir_lookup(w->disk, w->cur, comp);
+    found = ufsd_fs_dir_lookup(w->disk, w->cur, comp);
     if (found == 0U || strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
         return found;
 
@@ -205,7 +161,7 @@ walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
 
     if (++*nlinks > UFSD_MAX_LINKS) return UFSD_RC_LOOP;
 
-    rc = link_target(w->disk, dino, tbuf, sizeof tbuf, &tlen);
+    rc = ufsd_fs_link_read(w->disk, dino, tbuf, sizeof tbuf, &tlen);
     if (rc != UFSD_RC_OK) return rc;
 
     rlen = strlen(rest);
@@ -317,7 +273,7 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         /* The inode is read unless the answer is the last component and
         ** it is to be left as it is. */
         if (!last || !(flags & UFSD_RES_NOFOLLOW)) {
-            if (ufsd_ino_read(w.disk, found, &dino) != UFSD_RC_OK)
+            if (ufsd_fs_ino_read(w.disk, found, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
 
             if ((dino.mode & UFSD_IFMT) == UFSD_IFLNK) {
@@ -369,10 +325,8 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_RESOLVED r;
     const char   *target;
     const char   *path;
-    char         *blk;
     unsigned      tlen;
     unsigned      new_ino;
-    unsigned      new_blk;
     int           rc;
 
     (void)resp_data;
@@ -401,56 +355,40 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     rc = ufsd_check_write(disk, sess);
     if (rc != UFSD_RC_OK) return rc;
 
-    /* The target is one block; ufsd_resolve reads it back with one read. */
-    if (tlen >= (unsigned)disk->blksize || tlen >= (unsigned)SYM_TARGET_MAX)
+    /* ufsd_resolve reads the target back in one piece. */
+    if (tlen > ufsd_fs_link_max(disk) || tlen >= (unsigned)SYM_TARGET_MAX)
         return UFSD_RC_NAMETOOLONG;
 
-    if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
-    if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK) {
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_NOSPACE;
-    }
-
-    blk = (char *)calloc(1U, disk->blksize);
-    if (!blk) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-    memcpy(blk, target, tlen);
-    rc = ufsd_blk_write(disk, new_blk, blk);
-    free(blk);
-    if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-
     memset(&dino, 0, sizeof(dino));
+    rc = ufsd_fs_link_make(disk, target, tlen, &dino);
+    if (rc != UFSD_RC_OK) {
+        ufsd_fs_ino_free(disk, new_ino);
+        return rc;
+    }
+
     dino.mode     = (unsigned short)(UFSD_IFLNK | 0777U);
     dino.nlink    = 1;
-    dino.filesize = tlen;
-    dino.addr[0]  = new_blk;
     ufsd_stamp(&dino);
     memcpy(dino.owner, sess->owner, 9);
     memcpy(dino.group, sess->group, 9);
 
-    if (ufsd_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
+    if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
+        (void)ufsd_fs_bmap_free_all(disk, &dino);
+        ufsd_fs_ino_free(disk, new_ino);
         return UFSD_RC_IO;
     }
 
-    rc = ufsd_dir_add(disk, r.parent_ino, r.name, new_ino);
+    rc = ufsd_fs_dir_add(disk, r.parent_ino, r.name, new_ino);
     if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
+        (void)ufsd_fs_bmap_free_all(disk, &dino);
         (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
         return rc;
     }
 
-    return ufsd_sb_write(disk);
+    return ufsd_fs_sync(disk);
 }
 
 /* ============================================================
@@ -483,10 +421,10 @@ ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess,
     if (rc != UFSD_RC_OK) return rc;
     if (r.ino == 0U) return UFSD_RC_NOFILE;
 
-    if (ufsd_ino_read(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if (ufsd_fs_ino_read(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFLNK) return UFSD_RC_INVALID;
 
-    rc = link_target(r.disk, &dino, tbuf, sizeof tbuf, &tlen);
+    rc = ufsd_fs_link_read(r.disk, &dino, tbuf, sizeof tbuf, &tlen);
     if (rc != UFSD_RC_OK) return rc;
 
     memcpy(resp_data, tbuf, tlen + 1U);

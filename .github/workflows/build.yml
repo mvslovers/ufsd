@@ -28,3 +28,6 @@ jobs:
 
       - name: Check module data
         run: python3 tools/check-module-data.py
+
+      - name: Check storage layer
+        run: python3 tools/check-storage-layer.py
