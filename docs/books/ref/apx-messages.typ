@@ -6,7 +6,8 @@
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
 the format utility UFSFMT can issue, in the order of the numbers. Each text is
 the one in the code of release 1.5.2, except #cmd("UFSD158I") and
-#cmd("UFSD159W"), which are new in release 1.6.0.
+#cmd("UFSD159W"), which are new in release 1.6.0, and #cmd("UFSD160I") and
+#cmd("UFSD161W"), which are new in release 1.7.0.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -137,9 +138,9 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
 ]
 
 
-=== Mounts, Free Lists and Rebuild (060 to 079, 158 and 159) <apx-messages-mount>
+=== Mounts, Free Lists and Rebuild (060 to 079, 158 to 161) <apx-messages-mount>
 
-#tab(caption: [Messages 060 to 079, 158 and 159])[
+#tab(caption: [Messages 060 to 079, 158 to 161])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one.],
@@ -165,6 +166,8 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error.],
     [#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)")], [Release 1.6.0 and later. At the mount of a read/write file system, UFSD found a list of free blocks that does not end with the end mark. It scanned the file system, as REBUILD does, and wrote the list with the mark. The number is the entries in the cache of free blocks after the scan, and it counts the mark (@ref-lim-free): 51 for 50 blocks and the mark. UFSD070I and UFSD076I of the scan come before it, and UFSD060I of the mount after it. The message appears once for a file system, because the next mount finds the mark. A new disk from UFSFMT, which does not write the mark, gets it at its first read/write mount. No action.],
     [#cmd("UFSD159W FREE BLOCK LIST OF DSN=dsn HAS NO END MARK, REBUILD FAILED RC=n")], [Release 1.6.0 and later. The scan at the mount, described under UFSD158I, failed. The code is the one of UFSD075E: 44 (no free block found), 52 (input/output error) or the code of the superblock write. If the scan itself fails, the list of free blocks stays empty and nothing is written\; the next write that needs a block scans again. If only the write of the superblock fails, the scan was good: the list in memory is complete, but the disk may not carry the end mark. In both cases the file system is mounted all the same and the next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported, and enter #cmd("F UFSD,REBUILD").],
+    [#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)")], [Release 1.7.0 and later. At the mount of a read/write file system, UFSD found n inodes that are in use and have no link, and freed them with their blocks. A client had a file open when its last name was removed, and UFSD stopped before the last close. The number b is the increase of the free blocks of the file system. The message comes before UFSD060I of the mount and appears only when something was freed. A read-only mount does not scan. No action.],
+    [#cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n")], [Release 1.7.0 and later. The scan for inodes that are in use and have no link, described under UFSD160I, could not finish. The code is 52 (input/output error), 8 (the inode list has more than 64 inodes in a block) or the code of a failed write of an inode or of the superblock. If inodes were freed before the failure, UFSD160I comes before this message. The other inodes stay as they were, and the file system is mounted all the same. The next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported.],
   )
 ]
 

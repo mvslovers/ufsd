@@ -226,6 +226,37 @@ write of the superblock fails, the list in memory is complete, but the disk may 
 mark. In both cases the next mount scans again. Remove the cause and enter
 #cmd("F UFSD,REBUILD"). The Reference lists both messages.
 
+#idx("UFSD160I")
+#idx("UFSD161W")
+#idx("reclaim", "unlinked inodes")
+*The mount frees files that lost their name.* From release 1.7.0, a client can
+remove the last name of a file that it has open, and the file stays until the
+last close (@ug-libufs-open). If UFSD stops in the meantime, the inode stays on
+the disk with no name and no link, and nobody has it open at the next start. The
+mount of a read/write file system looks for such inodes in one pass over its
+inode list, and frees each one with its blocks. It says so with
+#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)"),
+before #cmd("UFSD060I"). When there is nothing to free, the mount says nothing.
+The check runs at every read/write mount: the root, the mounts of the member and
+#cmd("MOUNT") from the console. A read-only mount never scans and never writes.
+It cannot take a file that has a name: UFSD, UFSFMT and ufsd-utils all write a
+link count of 1 or more for every file and directory they make.
+
+The example is a client that opened a file of 8 blocks in #cmd("/tmp"), removed
+its name, and went on holding the file while UFSD was stopped with #cmd("P UFSD")
+and started again. #cmd("STATS") showed 1269 free blocks of #cmd("UFSD.SCRATCH")
+while the client held the file, and 1277 after the start:
+
+#screen(raw(read("../ex/ug-ops/reclaim.txt")))
+
+If the pass cannot finish, the message is
+#cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n"). The file
+system is mounted all the same, the inodes that were not freed stay as they were,
+and the next mount tries again. The Reference lists both messages. A release
+before 1.7.0 does not look for these inodes: it counts such an inode as in use
+in its scans of free blocks and leaves it alone, so a disk that UFSD 1.7.0 has
+written mounts there without harm.
+
 #note[UFSD does not check whether the data set is mounted already. It compares
 only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
 mounts a data set a second time on the upper case form of its path:]

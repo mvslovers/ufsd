@@ -177,7 +177,9 @@ points where an error is listed, and the task is not usable then.
       the #cmd("UFSD060I") of a read/write file system whose list of free blocks
       has no end mark come #cmd("UFSD070I"), #cmd("UFSD076I") and
       #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
-      the _UFSD User's Guide_).],
+      the _UFSD User's Guide_). Release 1.7.0 and later: #cmd("UFSD160I") or
+      #cmd("UFSD161W") follows them, still before the #cmd("UFSD060I") of that
+      file system (@ref-stc-unlinked).],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of
@@ -207,6 +209,28 @@ chapter on recovery of the _UFSD User's Guide_. In short:
   (@ref-stc-clnp);
 - if clients are still inside the router, the reclaim waits for them for about
   12 seconds, then prints #cmd("UFSD152W") and goes on.
+
+=== Unlinked Inodes at the Mount <ref-stc-unlinked>
+
+#idx("unlinked inodes")
+#idx("UFSD160I")
+Release 1.7.0 and later. A file that is open when its last name is removed
+keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
+If UFSD stops first, no one has the file open at the next start, and nothing
+names the inode. Every mount of a read/write file system therefore reads the
+inode list once, from the first inode to the last block of the list, and frees
+each inode that is in use (its mode is not 0) and has a link count of 0, with
+its blocks and with the same routine that #cmd("ufs_remove") uses. Then the
+superblock is written. This is done for the root, for the file systems of the
+member and for #cmd("MOUNT") from the console, after the check of the free list
+(@ref-stc-start) and before the file system is entered in the table. A read-only
+mount never scans and never writes.
+
+The scan costs one read of each block of the inode list. It writes nothing if it
+finds nothing, and it says nothing. If it frees inodes, the console shows
+#cmd("UFSD160I") with their number and the blocks that came free\; if it
+cannot finish, #cmd("UFSD161W") (@apx-messages-mount). A failure does not stop
+the mount, and does not change the inodes it did not reach.
 
 == Stopping <ref-stc-stop>
 

@@ -89,6 +89,12 @@ leave the storage where it is, and only an IPL could remove it then.
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
 
+A file that a client had open when UFSD ended, and whose last name had been
+removed (@ug-libufs-open), is not in the common storage but on its disk: the
+inode stays with no link. The mount of that file system in this start frees it,
+and the console shows #cmd("UFSD160I") before the #cmd("UFSD060I") of the mount
+(@ug-ops-mount). There is nothing for you to do.
+
 == When the Start Refuses <ug-recover-guard>
 
 #idx("liveness check")
