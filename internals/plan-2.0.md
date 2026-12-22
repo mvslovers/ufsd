@@ -686,6 +686,38 @@ buffer and group cache above would take most of it out.
 - **Not in the starting point**: the 12,088-byte `UFSD_CONFIG` of 64 mounts,
   the whole-directory read of `ufs_diropen`, and the page cost of `UFSFILE`.
 
+### Step B, reading format 2: as built (#233)
+
+What the first production code of format 2 costs. The Ist is `main` at 738b3dd
+(UFSD 178,376, libufs 25,000, `UFSD_DISK` 728), the figures after are the
+output of `tools/mem-budget.py --peaks --check` on the branch; every limit above
+holds.
+
+| What | Before | After | Limit |
+|---|---|---|---|
+| UFSD load module | 178,376 | 190,464 (+12,088: `ufsd#u1.o` 7,824, the rest the dispatch in `ufsdfs.h`, `DIRNAME`, longer names) | `BASE_UFSD` + 28,672 for step B in all |
+| libufs, in every client | 25,000 | 26,312 (+1,312) | `BASE_LIBUFS` + 4,096 |
+| One format 1 mount | 912 | 912 (`UFSD_DISK` 732, still 768 as allocated) | 912 |
+| One format 2 mount | not there | 976: the 912 and `UFSD_F2`, 56 bytes (64 as allocated) | 12,288 with one cached group, plus the 912 |
+| One session, one open file (server) | 876; 32 | the same | no growth |
+| An open directory (client): `UFSDDESC` | 144 (192) | 344 (384) | |
+| An open directory: each entry | 112 | 48 and the name, `strlen + 1` bytes in one buffer | no growth: 48 + 63 characters is 112 |
+
+No cylinder group data, no bitmap and no group cache is held: the read path needs
+none. Inodes are found from `fs_iblkno` and `fs_ipg`, and `STATFS` reads the
+totals of the superblock, so the "cached groups" of the rules above come with
+the first request that allocates. The mount takes one block buffer for the
+superblock, which it gives back at once.
+
+**Requests on format 2** (the host build over the images of `TSTUFSF2`, every
+`malloc` of the server counted as libc370 would hand it out): `FREAD` of a file
+that needs the double indirect block 16,640 asked for (4 buffers: the block, the
+staging buffer, the single and the double indirect block; 32,768 pages), a file
+that needs the triple indirect block 20,800 (5 buffers, 40,960 pages; counted, no file
+of the images is that large);
+`DIRREAD`, `DIRNAME`, `FOPEN`, `STAT` and every other request one buffer, 4,160
+(8,192), a directory of more than 12 blocks two. All are within the 8 buffers.
+
 ### Not measured
 
 - **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
@@ -696,7 +728,7 @@ buffer and group cache above would take most of it out.
   spill of a 4,160-byte block makes both of its pages touched.
 - **CSA page rounding**, and the stack depth of the deepest call chain (the spike
   measured 1,104 bytes for the allocator alone).
-- The format 2 figures are the spike's, not production code's.
+- The format 2 figures of the tables above are the spike's, not production code's; the read side as built is in "Step B, reading format 2".
 
 ---
 
