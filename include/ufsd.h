@@ -391,6 +391,8 @@ struct ufsd_anchor {
 #define UFSREQ_RMDIR        0x0032U  /* AP-1e: remove directory      */
 #define UFSREQ_REMOVE       0x0033U  /* AP-1e: remove file           */
 #define UFSREQ_SYMLINK      0x0036U  /* create a symbolic link       */
+#define UFSREQ_RENAME       0x0034U  /* rename within one filesystem */
+#define UFSREQ_LINK         0x0035U  /* hard link                    */
 #define UFSREQ_DIROPEN      0x0040U  /* AP-1f: open directory            */
 #define UFSREQ_DIRREAD      0x0041U  /* AP-1f: read directory entry      */
 #define UFSREQ_DIRCLOSE     0x0042U  /* AP-1f: close directory handle    */
@@ -402,6 +404,8 @@ struct ufsd_anchor {
 ** these codes is answered UFSD_RC_NOTIMPL. */
 #define UFSREQ_CHMOD        0x0065U
 #define UFSREQ_CHOWN        0x0066U
+#define UFSREQ_UTIME        0x0063U  /* set access and modify time   */
+#define UFSREQ_STATFS       0x0064U  /* filesystem totals            */
 #define UFSREQ_MAX          0x00FFU
 
 /* Return codes (shared with libufs.h) */
@@ -522,6 +526,30 @@ struct ufsd_session {
 **   [89..97]= group (9 bytes, NUL-terminated)
 ** Total: 98 bytes */
 #define UFSD_DIRREAD_RLEN   98U
+
+/* RENAME and LINK request in req->data[]:
+**   [0..]   old path (NUL-terminated), then the new path (NUL-terminated)
+** UTIME request:
+**   [0..3]  flags: UFSD_UTIME_ATIME and/or UFSD_UTIME_MTIME say which of the
+**           two times follow as given; a time not given is the current time
+**   [4..11] access time (mtime64_t, ms since epoch)
+**   [12..19] modification time (mtime64_t)
+**   [20..]  path (NUL-terminated)
+** STATFS request: [0..] path.  Response, UFSD_STATFS_RLEN bytes, each an
+**   unsigned:
+**   [0..3]  block size in bytes
+**   [4..7]  data blocks of the filesystem
+**   [8..11] free data blocks
+**   [12..15] inodes the filesystem can hold (inode 1 is reserved)
+**   [16..19] free inodes
+**   [20..23] longest file name (UFSD_NAME_MAX)
+**   [24..27] mount flags: UFSD_STFS_* */
+#define UFSD_UTIME_ATIME    0x01U
+#define UFSD_UTIME_MTIME    0x02U
+#define UFSD_UTIME_PATH     20U
+#define UFSD_STATFS_RLEN    28U
+#define UFSD_STFS_RDONLY    0x01U  /* mounted read-only                   */
+#define UFSD_STFS_OWNER     0x02U  /* mount restricted to one owner       */
 
 /* Global file flags */
 #define UFSD_GF_USED        0x80000000U
@@ -841,5 +869,37 @@ int  ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
                       char *resp_data, unsigned *resp_data_len)      asm("UFSD@SYL");
 int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)     asm("UFSD@RDL");
+/* ufsd#fil.c -- what ufsd#nam.c takes from the file layer.  The same code
+** the file operations use; exported so that the naming operations do not
+** carry a second copy. */
+UFSD_DISK *ufsd_fil_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
+                            int *out_disk_idx, unsigned *out_start_ino,
+                            const char **out_path)                    asm("UFSD@FRS");
+int  ufsd_fil_check_write(UFSD_DISK *disk, UFSD_SESSION *sess)       asm("UFSD@FCW");
+int  ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)          asm("UFSD@FDE");
+int  ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)        asm("UFSD@FFB");
+int  ufsd_fil_release_inode(UFSD_DISK *disk, unsigned ino)           asm("UFSD@FRI");
+
+/* ufsd#nam.c -- names and links: RENAME, LINK, UTIME, STATFS, and an open
+** file that outlives its last name.
+**
+** ufsd_nam_dispatch   the four requests; NOTIMPL for any other code
+** ufsd_nam_open_count how many open files (not directories) of this
+**                     filesystem name this inode
+** ufsd_nam_unlink     take one name away from an inode whose directory entry
+**                     is already gone: nlink - 1, and at 0 the blocks and the
+**                     inode go, unless a file is still open on it
+** ufsd_nam_close      release a global file table entry; the last close of
+**                     an inode with no name frees its blocks and the inode
+** ufsd_nam_reclaim    at mount: free the inodes that had no name and no open
+**                     file left (a server that stopped with files open) */
+int  ufsd_nam_dispatch(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
+                       char *resp_data, unsigned *resp_data_len)      asm("UFSD@NMD");
+unsigned ufsd_nam_open_count(UFSD_ANCHOR *anchor, int disk_idx,
+                             unsigned ino)                            asm("UFSD@NMO");
+int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
+                     unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
+int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
+int  ufsd_nam_reclaim(UFSD_DISK *disk)                                asm("UFSD@NMR");
 
 #endif /* UFSD_H */

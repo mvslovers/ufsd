@@ -196,6 +196,19 @@ sources = ["test/host/tstufssl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsd#mnt.c", "src/ufsfmtg.c"]
 
+# TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
+# codes, and an open file that outlives its last name. The fixture of TSTUFSBA with
+# two volumes (a second filesystem mounted at /m): libufs writes through the real
+# file, naming, directory, inode and allocator layers over RAM volumes, and an audit
+# (a small fsck) checks every volume, also frozen at each block write of a request.
+# Host-only (mvs = false): needs the stand-in headers and its own stubs.
+[test.TSTUFSNM]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#sym.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
+           "src/ufsd#mnt.c", "src/ufsfmtg.c"]
+
 # TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
 # real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
 # only the block device and wtof() are stand-ins. Host-only (mvs = false): needs

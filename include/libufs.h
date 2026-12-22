@@ -147,6 +147,27 @@ struct libufs_dirlist {
 };
 
 /* ============================================================
+** UFSSTATFS -- filesystem totals returned by ufs_statfs
+**
+** Describes the filesystem that holds the path: the root filesystem or the
+** one mounted at the longest matching mount point.
+** ============================================================ */
+
+#define UFS_STFS_RDONLY  0x01U  /* mounted read-only                 */
+#define UFS_STFS_OWNER   0x02U  /* mount restricted to one owner     */
+
+typedef struct libufs_statfs  UFSSTATFS;
+struct libufs_statfs {
+    unsigned bsize;         /* block size in bytes                   */
+    unsigned blocks;        /* data blocks                           */
+    unsigned bfree;         /* free data blocks                      */
+    unsigned files;         /* inodes the filesystem can hold        */
+    unsigned ffree;         /* free inodes                           */
+    unsigned namemax;       /* longest file name                     */
+    unsigned flags;         /* UFS_STFS_*                            */
+};
+
+/* ============================================================
 ** UFSDDESC -- directory handle
 **
 ** AP-1f: Allocated by ufs_diropen(), freed by ufs_dirclose().
@@ -246,6 +267,20 @@ int      ufs_symlink(UFS *ufs, const char *target,
 int      ufs_readlink(UFS *ufs, const char *path, char *buf,
                       unsigned size)                            asm("UFS#RDLK");
 int      ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out)   asm("UFS#LSTA");
+/* Names, times and filesystem totals.  Every one returns UFSD_RC_OK or the
+** UFSD_RC_* code of the failure (UFSD_RC_XDEV: the two paths are on different
+** mounted filesystems; UFSD_RC_PERM: a hard link to a directory), and stores
+** it for ufs_last_rc().  Paths of 255 characters or fewer; two paths together
+** must fit one request (UFS_PATH_MAX - 2 characters in all). */
+int      ufs_rename(UFS *ufs, const char *oldpath,
+                    const char *newpath)                        asm("UFS#REN");
+int      ufs_link(UFS *ufs, const char *oldpath,
+                  const char *newpath)                          asm("UFS#LNK");
+/* A NULL time is the current time. */
+int      ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
+                   const mtime64_t *mtime)                      asm("UFS#UTM");
+int      ufs_statfs(UFS *ufs, const char *path,
+                    UFSSTATFS *out)                             asm("UFS#STFS");
 
 /* Seek / status */
 INT32    ufs_fseek(UFSFILE *fp, INT32 offset, INT32 whence)     asm("UFS#FSEE");

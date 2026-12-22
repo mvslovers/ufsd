@@ -27,5 +27,9 @@
 #define UFSD_RC_ROFS        68   /* read-only filesystem             */
 #define UFSD_RC_EACCES      72   /* permission denied (owner check)  */
 #define UFSD_RC_LOOP        76   /* too many symbolic links (ELOOP)  */
+#define UFSD_RC_XDEV        80   /* not the same filesystem (EXDEV)  */
+#define UFSD_RC_PERM        84   /* operation not permitted (EPERM)  */
+#define UFSD_RC_MLINK       88   /* too many links (EMLINK)          */
+#define UFSD_RC_BUSY        92   /* in use as a mount point (EBUSY)  */
 
 #endif /* UFSDRC_H */
