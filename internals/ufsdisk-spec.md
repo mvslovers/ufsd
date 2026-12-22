@@ -443,12 +443,25 @@ The block taken last from a batch, `freeblock[0]`, is the next chain
 block. Its contents are copied into the cache before the caller gets
 the block and overwrites it.
 
+A `freeblock[0]` of 0 is the **end-of-list mark**: the batch is the last
+one and no chain block follows. V7's `mkfs` writes it into the last chain
+block; UFSFMT does not (the `freeblock[0]` of its last chain block is a
+block that was never written and reads as a chain with count 0).
+
 > **UFSD implementation note (chain validation):** UFSD accepts a chain
 > block only when `1 <= nfreeblock <= 51` and every entry is below
 > `volume_size`. Anything else counts as a broken chain, and UFSD falls
 > back on the scan of section 7.5. The last block of a disk whose free
 > list fits entirely in the superblock is no chain block, and the scan
 > takes over when that one is popped.
+>
+> **UFSD implementation note (end-of-list mark):** a popped 0 is not
+> handed out; UFSD refills the cache by the scan of section 7.5 and pops
+> again. The scan and a free into an empty cache (7.4) both leave a 0 at
+> `freeblock[0]`, so only a chain block the formatter wrote is ever read
+> as a chain. Without the mark, the lowest free block of the disk ends a
+> scanned cache, and on a formatted disk that block can still be an
+> intact chain block whose entries are in use by now (ufsd#171).
 
 ### 7.4 Deallocation
 
@@ -468,6 +481,11 @@ Push the freed block number onto the superblock cache:
 > the next scan (section 7.5), not by a remount. UFSD therefore only
 > *consumes* chain blocks and never *produces* them: chain blocks exist
 > on disk only where the formatter wrote them.
+>
+> A free into an empty cache (`nfreeblock == 0`) first stores the
+> end-of-list mark (`freeblock[0] = 0`, `nfreeblock = 1`) and then
+> pushes the block: a freed block holds file data and must not be read
+> as a chain block when it is popped last (7.3).
 
 ### 7.5 UFSD: The Free Block Scan
 
@@ -481,8 +499,9 @@ disk (`sb_scan_refill` in `src/ufsd#sbl.c`):
    other inode, mark its `addr[0..15]`, its single indirect block
    `addr[16]`, and every entry of that indirect block as used. Entries
    of 0 or not below `volume_size` are ignored.
-3. Fill the cache, ascending from `datablock_start`, with the first (up
-   to 51) blocks that are not marked.
+3. Store the end-of-list mark (`freeblock[0] = 0`) and fill the cache
+   above it, ascending from `datablock_start`, with the first (up to 50)
+   blocks that are not marked. When none is found the cache stays empty.
 
 The scan believes only the inode list **on disk**. Blocks that UFSD has
 handed out but not yet written into an inode on disk are marked as well
