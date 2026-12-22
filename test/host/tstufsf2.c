@@ -476,6 +476,8 @@ test_refusals(void)
         { 188,  0U,          "no fragment per group" },
         { 16,   0U,          "no inode area" },
         { 120,  16U,         "a wrong number of inodes per block" },
+        { 16,   3U,          "an inode area that does not start on a block" },
+        { 188,  1001U,       "a group that does not hold whole blocks" },
     };
 
     printf("--- layer: a mount refuses\n");
@@ -521,6 +523,26 @@ test_refusals(void)
     CHECK(mount_image() == UFSD_RC_OK, "restored again, it mounts");
     unmount_image();
 
+    /* A group offset that is not a whole block moves the inode table by a
+    ** fragment; the last inode of a block then lies past the block, and it
+    ** is an error, not a read of what follows the buffer. */
+    {
+        unsigned char save[8];
+        UFSD_DINODE   dino;
+        unsigned      ipg;
+
+        memcpy(save, sb + 24, 8);
+        ipg = ((unsigned)sb[184] << 24) | ((unsigned)sb[185] << 16)
+              | ((unsigned)sb[186] << 8) | sb[187];
+        put32(sb + 24, 1U);
+        put32(sb + 28, 0U);
+        CHECK(mount_image() == UFSD_RC_OK, "a group offset of 1 fragment mounts");
+        CHECK(ufsd_fs_ino_read(&g_disk, ipg + 31U, &dino) == UFSD_RC_IO,
+              "the last inode of a block that is moved past it is an I/O error");
+        unmount_image();
+        memcpy(sb + 24, save, 8);
+    }
+
     g_nrec = 2;                        /* the superblock is not there */
     CHECK(mount_image() != UFSD_RC_OK && g_disk.f2 == NULL,
           "a data set too short for the superblock");
@@ -565,6 +587,49 @@ test_damage(void)
     while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) n++;
     CHECK(n == 302U, "302 entries: 300 files, . and ..");
 
+    /* An entry is returned with its name NUL-padded to the end of the field:
+    ** what the item held before is not in the answer. */
+    {
+        unsigned k, stale = 0, seen = 0;
+
+        pos = 0;
+        for (;;) {
+            memset(&item, 0xAA, sizeof item);
+            if (ufsd_fs_dir_next(d, &dino, &pos, &item) != UFSD_RC_OK) break;
+            seen++;
+            for (k = (unsigned)strlen(item.name); k < sizeof item.name; k++)
+                if (item.name[k] != '\0') stale++;
+        }
+        CHECK(seen == 302U && stale == 0U,
+              "the bytes of a name field after the NUL are zero");
+    }
+
+    /* A name with a '/' or a NUL in it is skipped like a damaged entry: the
+    ** first entry of the third chunk is "entry-..." of the same length. */
+    blk = g_img + (size_t)(phys / 4U) * BSZ + (phys % 4U) * 1024U;
+    {
+        unsigned char *e = blk + 2 * 512;
+        unsigned       want = 0, lost;
+        unsigned char  keep = e[8 + 1];
+
+        pos = 0; n = 0;
+        while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) n++;
+        want = n;
+        e[8 + 1] = '/';
+        pos = 0; n = 0;
+        while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) {
+            n++;
+            if (strchr(item.name, '/') != NULL) n += 1000U;
+        }
+        lost = want - n;
+        CHECK(n < want && n < 1000U && lost == 1U, "a name with a '/' is not listed");
+        e[8 + 1] = '\0';
+        pos = 0; n = 0;
+        while (ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_OK) n++;
+        CHECK(n == want - 1U, "nor is a name with a NUL");
+        e[8 + 1] = keep;
+    }
+
     /* A record length of 0 in the third chunk of the first block: that chunk
     ** is lost, the others are not, and the walk ends. */
     blk = g_img + (size_t)(phys / 4U) * BSZ + (phys % 4U) * 1024U;
@@ -601,8 +666,16 @@ test_damage(void)
     dino.mode     = UFSD_IFDIR | 0755U;
     dino.filesize = 0xFFFFFFFFU;
     pos = 0;
+    CHECK(ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_IO,
+          "a directory of 4 GiB is refused, not walked");
+    dino.filesize = 16U * 1024U * 1024U;
+    pos = 0;
     CHECK(ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_FS_END,
-          "a directory of 4 GiB that is all hole ends the walk");
+          "a directory of 16 MiB that is all hole ends the walk");
+    dino.filesize = 16U * 1024U * 1024U + 1U;
+    pos = 0;
+    CHECK(ufsd_fs_dir_next(d, &dino, &pos, &item) == UFSD_RC_IO,
+          "one byte more is refused");
     unmount_image();
     free(g_img);
     g_img = NULL;

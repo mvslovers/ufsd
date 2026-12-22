@@ -978,6 +978,8 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned     at;
     int          rc;
 
+    memset(&item, 0, sizeof item);
+
     if (req->data_len < 4U) return UFSD_RC_INVALID;
     fd = (int)*(unsigned *)req->data;
 
@@ -1103,6 +1105,8 @@ do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned     gidx;
     unsigned     pos;
     int          rc;
+
+    memset(&item, 0, sizeof item);
 
     if (req->data_len < 8U) return UFSD_RC_INVALID;
     fd  = (int)*(unsigned *)req->data;

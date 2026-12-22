@@ -73,6 +73,7 @@
 /* A directory is cut into chunks of 512 bytes; no entry crosses one.  An
 ** entry is: inode (4), record length (2), type (1), name length (1), name. */
 #define F2_DIRBLK       512U
+#define F2_DIR_MAX      (16U * 1024U * 1024U)   /* largest directory read */
 #define DE_FIXED        8U
 
 /* ============================================================
@@ -140,6 +141,10 @@ ufsd_f2_mount(UFSD_DISK *disk)
     if (be32(sb + SB_INOPB) != bsz / DI_INODE_SIZE) goto done;
     if (be32(sb + SB_NCG) == 0U || be32(sb + SB_IPG) == 0U
         || be32(sb + SB_FPG) == 0U || be32(sb + SB_IBLKNO) == 0U)
+        goto done;
+    /* An inode block and a group start on a block boundary; otherwise the
+    ** inode table does not lie in whole blocks of one record. */
+    if (be32(sb + SB_IBLKNO) % frag != 0U || be32(sb + SB_FPG) % frag != 0U)
         goto done;
 
     f = (UFSD_F2 *)calloc(1U, sizeof *f);
@@ -297,6 +302,10 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
         free(buf);
         return UFSD_RC_IO;
     }
+    if (off + ((ino % inopb) + 1U) * DI_INODE_SIZE > (unsigned)disk->blksize) {
+        free(buf);
+        return UFSD_RC_IO;
+    }
     di = buf + off + (ino % inopb) * DI_INODE_SIZE;
 
     if (be32(di + DI_SIZE_HI) != 0U) {
@@ -421,7 +430,9 @@ ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 ** multiple of 4, or whose name does not fit it, spoils the rest of its chunk:
 ** the walk goes on at the next chunk.  A hole in a directory is skipped as a
 ** whole; a block that cannot be read ends the walk with UFSD_RC_IO, so that a
-** short list is never taken for a complete one.
+** short list is never taken for a complete one.  A directory above F2_DIR_MAX
+** bytes is refused with UFSD_RC_IO, so that no walk is longer than that.  An
+** entry whose name holds a NUL or a '/' is skipped like a damaged one.
 ** ============================================================ */
 static int
 f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
@@ -448,6 +459,7 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
 
     bsz  = (unsigned)disk->blksize;
     size = dir->filesize;
+    if (size > F2_DIR_MAX) return UFSD_RC_IO;
     nblk = size / bsz + ((size % bsz != 0U) ? 1U : 0U);
     nlen = (name != NULL) ? (unsigned)strlen(name) : 0U;
 
@@ -494,11 +506,15 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
             ino   = be32(e);
             boff += reclen;
             if (ino == 0U || namlen == 0U) continue;
+            if (memchr(e + DE_FIXED, '\0', namlen) != NULL
+                || memchr(e + DE_FIXED, '/', namlen) != NULL)
+                continue;                       /* no name a path can hold */
             if (name != NULL && (namlen != nlen
                                  || memcmp(e + DE_FIXED, name, nlen) != 0))
                 continue;
 
             out->ino = ino;
+            memset(out->name, 0, sizeof out->name);
             memcpy(out->name, e + DE_FIXED, namlen);
             out->name[namlen] = '\0';
             found = 1;
