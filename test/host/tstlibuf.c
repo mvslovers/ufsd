@@ -2066,6 +2066,132 @@ test_long_names(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** FTRUNCATE on the wire (#214)
+** ============================================================ */
+
+static void
+test_ftruncate_wire(void)
+{
+    UFS     *ufs;
+    UFSFILE *fp;
+
+    printf("\n--- FTRUNCATE on the wire (#214) ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    fp = open_file(ufs, "w");
+    if (fp) {
+        /* fd and length, nothing else */
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_ftruncate(fp, 123456U), UFSD_RC_OK, "ftruncate: ok");
+        EXPECT_CALLS(1, "ftruncate");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FTRUNCATE, "ftruncate: function code");
+        CHECK_EQ(g_seen[0].token, TOKEN, "ftruncate: session token");
+        CHECK_EQ(g_seen[0].data_len, 8U, "ftruncate: data_len");
+        CHECK_EQ(get_u32(g_seen[0].data), 7U, "ftruncate: fd");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 123456U, "ftruncate: length");
+        CHECK_EQ(ufs_ferror(fp), 0, "ftruncate: no error on the handle");
+
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_ftruncate(fp, 0U), UFSD_RC_OK, "ftruncate: zero");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 0U, "ftruncate: length 0 sent");
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_ftruncate(fp, 0xFFFFFFFFU), UFSD_RC_OK, "ftruncate: 4 GB - 1");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 0xFFFFFFFFU, "ftruncate: length sent whole");
+
+        /* a refusal comes back as the code, and the handle stays usable */
+        begin();
+        s_rc(UFSD_RC_ISDIR);
+        CHECK_EQ(ufs_ftruncate(fp, 5U), UFSD_RC_ISDIR, "ftruncate: server rc");
+        CHECK_EQ(ufs_ferror(fp), 0, "ftruncate: a refusal is not a sticky error");
+        begin();
+        s_rc(UFSD_RC_NOSPACE);
+        CHECK_EQ(ufs_ftruncate(fp, 5U), UFSD_RC_NOSPACE, "ftruncate: server rc, NOSPACE");
+        CHECK_EQ(ufs_ferror(fp), 0, "ftruncate: NOSPACE is not a sticky error");
+
+        /* the transport fails */
+        begin();
+        s_transport(SSRTDIST);
+        CHECK_EQ(ufs_ftruncate(fp, 5U), -1, "ftruncate: transport failure");
+        begin();
+        s_refused(8);
+        CHECK(ufs_ftruncate(fp, 5U) != UFSD_RC_OK, "ftruncate: router refusal");
+
+        /* write-behind goes first, in its own request */
+        begin();
+        ufs_fputc('a', fp);
+        ufs_fputc('b', fp);
+        CHECK_EQ(g_ncall, 0, "ftruncate: fputc sends nothing yet");
+        s_ok_u32(2U);
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_ftruncate(fp, 1U), UFSD_RC_OK, "ftruncate: with pending bytes");
+        EXPECT_CALLS(2, "ftruncate after fputc");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FWRITE, "ftruncate: the pending bytes are written first");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 2U, "ftruncate: both bytes");
+        CHECK_EQ(g_seen[1].func, UFSREQ_FTRUNCATE, "ftruncate: then the cut");
+        CHECK_EQ(fp->wbuf_len, 0U, "ftruncate: write-behind buffer empty");
+
+        /* a failed flush stops the cut */
+        begin();
+        ufs_fputc('c', fp);
+        s_rc(UFSD_RC_NOSPACE);
+        CHECK(ufs_ftruncate(fp, 1U) != UFSD_RC_OK, "ftruncate: the flush fails");
+        EXPECT_CALLS(1, "ftruncate after a failed flush");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FWRITE, "ftruncate: only the write was sent");
+
+        close_file(&fp);
+    }
+
+    /* read-ahead is dropped, and an end of file seen before is forgotten */
+    fp = open_file(ufs, "r");
+    if (fp) {
+        fp->rbuf_pos = 3U;
+        fp->rbuf_len = 10U;
+        fp->flags   |= LIBUFS_F_EOF;
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_ftruncate(fp, 5U), UFSD_RC_OK, "ftruncate: reading handle");
+        CHECK_EQ(fp->rbuf_len, 0U, "ftruncate: read-ahead dropped");
+        CHECK_EQ(fp->rbuf_pos, 0U, "ftruncate: read position reset");
+        CHECK_EQ(ufs_feof(fp), 0, "ftruncate: end of file forgotten");
+        close_file(&fp);
+    }
+
+    /* no handle, a handle that is not one */
+    begin();
+    CHECK_EQ(ufs_ftruncate(NULL, 5U), UFSD_RC_BADFD, "ftruncate: no handle");
+    {
+        UFSFILE junk;
+
+        memset(&junk, 0, sizeof junk);
+        junk.fd = 7;
+        CHECK_EQ(ufs_ftruncate(&junk, 5U), UFSD_RC_BADFD, "ftruncate: no eye catcher");
+        memcpy(junk.eye, "LIBUFSFP", 8);
+        junk.fd = -1;
+        CHECK_EQ(ufs_ftruncate(&junk, 5U), UFSD_RC_BADFD, "ftruncate: closed handle");
+    }
+    CHECK_EQ(g_ncall, 0, "ftruncate: nothing sent");
+
+    /* a handle that failed earlier refuses, with that error */
+    fp = open_file(ufs, "w");
+    if (fp) {
+        fp->flags |= LIBUFS_F_ERR;
+        fp->error  = UFSD_RC_IO;
+        begin();
+        CHECK_EQ(ufs_ftruncate(fp, 5U), UFSD_RC_IO, "ftruncate: failed handle");
+        CHECK_EQ(g_ncall, 0, "ftruncate: failed handle sends nothing");
+        fp->flags &= ~LIBUFS_F_ERR;
+        close_file(&fp);
+    }
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -2087,6 +2213,7 @@ main(void)
     test_symlinks();
     test_names_wire();
     test_long_names();
+    test_ftruncate_wire();
 
     CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
 
