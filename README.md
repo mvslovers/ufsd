@@ -21,10 +21,11 @@ Client Address Space          UFSD STC Address Space
 
 ## Known Limitations
 
-- **No per-file permission system.** Access control is mount-level only (RO/RW mode + OWNER restriction). There are no per-file or per-inode permission checks. Full RACF/RAKF integration is planned for a future release.
+- **No per-file permission system.** Access control is mount-level only (RO/RW mode + OWNER restriction). There are no per-file or per-inode permission checks. UFSD 2.0 is to enforce Unix permissions against the caller's identity; see [the 2.0 plan](internals/plan-2.0.md).
 - After `/C UFSD` the ESTAE deliberately retains the SSI registration and CSA; the next `/S UFSD` reclaims them automatically (UFSDCLNP remains the standalone fallback)
 - No symbolic links, hard links, or file locking
 - Maximum file size: 4.06 MB (single indirect blocks)
+- Links, larger files, long names and permissions are planned in [`internals/plan-2.0.md`](internals/plan-2.0.md) (#204)
 - On-disk format is not finalized — images may not be portable across future versions
 
 ## Installation
