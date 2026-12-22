@@ -3,7 +3,7 @@
 ** AP-3a: Read and parse SYS1.PARMLIB(UFSDPRMx) via DD:UFSDPRM.
 **
 ** Config syntax (comments delimited by slash-star, or a leading '#'):
-**   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096) BLKBUF(8)
+**   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096) BLKBUF(8) CGBUF(8)
 **   MOUNT  DSN(HTTPD.WEBROOT)  PATH(/www) MODE(RO)
 **   MOUNT  DSN(USER.HOME)      PATH(/u/USER) MODE(RW) OWNER(USER)
 **
@@ -116,6 +116,22 @@ blkbuf_bound(unsigned n)
 }
 
 /* ============================================================
+** cgbuf_bound
+**
+** The number of group buffers asked for, cut to UFSD_CG_MAXBUF.
+** ============================================================ */
+static unsigned
+cgbuf_bound(unsigned n)
+{
+    if (n > UFSD_CG_MAXBUF) {
+        wtof("UFSD164W PARMLIB: CGBUF(%u) ABOVE %u, USING %u",
+             n, UFSD_CG_MAXBUF, UFSD_CG_MAXBUF);
+        return UFSD_CG_MAXBUF;
+    }
+    return n;
+}
+
+/* ============================================================
 ** ufsd_cfg_read
 **
 ** Read DD:UFSDPRM and parse into UFSD_CONFIG.
@@ -185,6 +201,9 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
             ** 0 = UFSD_BC_DEFBUF, above UFSD_BC_MAXBUF is cut to it. */
             if (parse_param(p, "BLKBUF", val, sizeof(val)))
                 cfg->blkbufs = blkbuf_bound(parse_size(val));
+            /* CGBUF: the bound of the group cache (ufsdcg.h), the same way */
+            if (parse_param(p, "CGBUF", val, sizeof(val)))
+                cfg->cgbufs = cgbuf_bound(parse_size(val));
             continue;
         }
 

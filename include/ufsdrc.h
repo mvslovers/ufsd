@@ -30,6 +30,6 @@
 #define UFSD_RC_XDEV        80   /* not the same filesystem (EXDEV)  */
 #define UFSD_RC_PERM        84   /* operation not permitted (EPERM)  */
 #define UFSD_RC_MLINK       88   /* too many links (EMLINK)          */
-#define UFSD_RC_BUSY        92   /* in use as a mount point (EBUSY)  */
+#define UFSD_RC_BUSY        92   /* in use (EBUSY): a mount point    */
 
 #endif /* UFSDRC_H */

@@ -63,6 +63,7 @@ typedef struct ufsd_dirent  UFSD_DIRENT;
 typedef struct ufsd_mount_cfg  UFSD_MOUNT_CFG;
 typedef struct ufsd_config     UFSD_CONFIG;
 typedef struct ufsd_bcache     UFSD_BCACHE;
+typedef struct ufsd_cgcache    UFSD_CGCACHE;
 
 /* ============================================================
 ** AP-1e: On-disk UFS constants
@@ -187,6 +188,7 @@ struct ufsd_disk {
     unsigned char  format;          /* UFSD_FMT_1 / UFSD_FMT_2; 0 = 1   */
     unsigned       mount_mode;      /* UFSD_MOUNT_RO / UFSD_MOUNT_RW */
     UFSD_BCACHE   *bc;              /* block buffer (ufsdbc.h), NULL = none */
+    UFSD_CGCACHE  *cg;              /* group cache (ufsdcg.h), NULL = none  */
 };
 
 /* ============================================================
@@ -206,6 +208,7 @@ struct ufsd_config {
     char             root_dsname[45];
     unsigned         root_blksize;    /* block size (default 4096)*/
     unsigned         blkbufs;         /* BLKBUF(): block buffers, 0 = default */
+    unsigned         cgbufs;          /* CGBUF(): group buffers, 0 = default  */
     unsigned         nmounts;
     UFSD_MOUNT_CFG   mounts[UFSD_CFG_MAX_MOUNTS];
 };
@@ -247,6 +250,10 @@ struct ufsd_stc {
     ** first disk that wants it is mounted. bc_max is its bound, 0 = default. */
     UFSD_BCACHE    *bcache;
     unsigned        bc_max;
+    /* The group cache and indirect buffer of ufsdcg.h, the same way:
+    ** cg_max is CGBUF(), 0 = default. */
+    UFSD_CGCACHE   *cgcache;
+    unsigned        cg_max;
 };
 
 /* ============================================================
@@ -931,6 +938,7 @@ int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@N
 
 /* The storage layer interface: everything above the disk goes through it. */
 #include "ufsdbc.h"
+#include "ufsdcg.h"
 #include "ufsdfs.h"
 
 #endif /* UFSD_H */

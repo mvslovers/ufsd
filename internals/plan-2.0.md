@@ -632,8 +632,8 @@ mounts", part 3, section 6) and did not build it. This section is the contract
 that step B's code is written against: format 2 reading (#233) and writing
 (the write step) take groups and the indirect buffer from it and from nowhere else.
 The module is `ufsd#cgc.c` with `include/ufsdcg.h`, host-tested like the block
-buffer (`TSTUFSCG`); the first format 2 PR that needs it adds it, and the
-prototypes below are what that header says.
+buffer (`TSTUFSCG`); it exists (#254), and the prototypes below are what that
+header says.
 
 *Storage.* One allocation, taken at the first format 2 mount and released at
 the last unmount (a site with format 1 only pays nothing), holds the header, n
@@ -643,12 +643,19 @@ bytes:
 | Row | Bytes | Limit 2.0.0 |
 |---|---|---|
 | Header, once | 48 | |
+| The table of the mounts that use the cache: 64 entries of 16 (disk, number of groups, locator, groups lost) | 1,024 | |
 | Each slot: owner, group number, time of use, dirty = 16, and its group buffer 4,096 | 4,112 | |
 | The one indirect block buffer, for all mounts | 4,096 | |
-| **n = 8 (the default of `CGBUF`)**: 48 + 8 x 4,112 + 4,096 + 8 = 37,048 asked for, taken | **40,960** (10 pages) | 40,960 |
-| n = 64 (the hard bound): 267,320 asked for, taken | 270,336 | 270,336 |
-| n = 1 (the lower bound): 8,264 asked for, taken | 12,288 | |
+| **n = 8 (the default of `CGBUF`)**: 48 + 1,024 + 8 x 4,112 + 4,096 + 8 = 38,072 asked for, taken | **40,960** (10 pages) | 40,960 |
+| n = 64 (the hard bound): 268,344 asked for, taken | 270,336 | 270,336 |
+| n = 1 (the lower bound): 9,288 asked for, taken | 12,288 | |
 | Per mount, per session, per open file | 0 | 0 |
+
+The sizes are cc370's, taken from `include/ufsdcg.h` by `tools/mem-budget.py`
+(`cgc.*`). The table of mounts is how the cache knows, per mount, how many
+groups the volume has and where a group lies; it is in the allocation, not in
+the mount, so the 4,088 of a mount's fixed part stay what they were. The
+table is why `ufsd_cg_attach` takes the geometry (below).
 
 A group buffer is 4,096 bytes, the block size, not the 3,072 of the spike's
 proposed layout, because `fs_cgsize <= fs_bsize` is all that holds for every
@@ -662,7 +669,8 @@ in the same allocation because a separate 4,096-byte allocation would take
 *Start parameter.* `CGBUF(n)` on the `ROOT` statement, next to `BLKBUF(n)` and
 read the same way: 1 to 64, default 8; a missing parameter, 0 or a value
 without a leading digit gives the default; a value above 64 is cut to 64 and
-UFSD says so (a message beside `UFSD162W`; the number is the PR's). **The
+UFSD says so (`UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64`, next to
+`UFSD162W` of `BLKBUF`). **The
 minimum is 1**: with one group buffer, every mount works. There is no group
 reserved for a mount, and no relation between `CGBUF` and the number of
 mounts.
@@ -671,9 +679,14 @@ mounts.
 
 ```
 /* at the first and the last format 2 mount */
-int   ufsd_cg_attach(UFSD_STC *stc, UFSD_DISK *disk);
-         /* creates the cache at the first; UFSD_RC_NOSPACE if the storage is not
-            there or the volume does not fit a slot (block size, fs_cgsize) */
+int   ufsd_cg_attach(UFSD_STC *stc, UFSD_DISK *disk, const UFSD_CGGEO *geo);
+         /* creates the cache at the first.  geo says how many groups the volume
+            has, how large a group block is (fs_cgsize) and gives the function
+            that turns a group number into a record number: the cache does not
+            know UFS1.  UFSD_RC_NOSPACE if the storage is not there, the table
+            of 64 mounts is full, or the volume does not fit a slot (block size
+            not 4,096, fs_cgsize above 4,096); UFSD_RC_INVALID for no groups,
+            no function, or a disk that is attached already */
 int   ufsd_cg_detach(UFSD_STC *stc, UFSD_DISK *disk);
          /* writes disk's groups, drops its slots, destroys the cache at the
             last; UFSD_RC_IO if a write failed (the slots are dropped anyway) */
@@ -683,22 +696,28 @@ void *ufsd_cg_get(UFSD_DISK *disk, unsigned cgx, int *err);
          /* the group block of group cgx of disk, read if it is not in storage.
             The group is held until ufsd_cg_put; at most one group is held at a
             time, by any mount.  NULL and *err = UFSD_RC_BUSY if one is held,
-            UFSD_RC_IO if the read failed or no slot can be freed */
+            UFSD_RC_INVALID if disk is not attached or cgx is not a group of
+            it, UFSD_RC_IO if the read failed, the group has no record, no slot
+            can be freed or an earlier write of this disk's groups was lost */
 int   ufsd_cg_put(UFSD_DISK *disk, void *cgp, int modified);
          /* releases the group; modified = 1 marks its slot dirty (UFSD_RC_IO on
-            a read-only disk).  The group stays in storage until its slot is
+            a read-only disk, the slot stays clean; UFSD_RC_INVALID if cgp is
+            not the group held).  The group stays in storage until its slot is
             needed */
+int   ufsd_cg_release(UFSD_STC *stc);
+         /* the guard the dispatcher calls when a request ends: 1 if a group
+            was still held (released and marked dirty), else 0 */
 
 /* write back, at every sync of the storage layer */
 int   ufsd_cg_flush(UFSD_DISK *disk);
          /* writes every dirty slot of disk; UFSD_RC_IO if one failed (the
-            others are still written) */
+            others are still written) or if a group of disk was lost, below */
 
 /* the one indirect block buffer, UFSD_CG_SLOT (4,096) bytes */
 void *ufsd_cg_ibuf(UFSD_STC *stc);
 
 void  ufsd_cg_stat(UFSD_STC *stc, UFSD_CGSTAT *out);
-         /* hits, misses, reads, writes, evictions, dirty, nbuf */
+         /* hits, misses, reads, writes, evictions, dirty, lost, held, nbuf */
 ```
 
 *Eviction.* `ufsd_cg_get` of a group that is not in a slot takes an empty slot,
@@ -707,15 +726,35 @@ victim is written to **its owner's** disk first, then the slot is read for the
 caller. If that write fails, the slot stays dirty and the next least recently
 used slot is taken instead, so one failing volume cannot stop the other mounts;
 the failure is reported to the owner by its next `ufsd_cg_flush` or detach
-(`UFSD_RC_IO`). Only when no slot can be freed, `ufsd_cg_get` fails. A slot
+(`UFSD_RC_IO`), and the dirty slot is written again at each flush. If every slot
+is dirty and cannot be written (always so with `CGBUF(1)`, where there is no
+other slot), the oldest of them is **dropped unwritten**: another mount's
+request must not wait for a volume that cannot be written. The owner is marked
+as having lost a group. From then on its `ufsd_cg_get`, `ufsd_cg_flush` and
+`ufsd_cg_detach` answer `UFSD_RC_IO` until it is unmounted, because the groups
+on its disk no longer match what it did. `ufsd_cg_get` fails for the caller
+only when no slot can be freed at all (the read of its own group failed). A slot
 belongs to the disk that read it (key: disk, group number), so a group of one
-mount is never handed out for another. A held group is never a victim; that is
-why one group is held at a time, and why the minimum of 1 works. A caller that
+mount is never handed out for another. A held group is never a victim (while one is held, every other `ufsd_cg_get`
+answers `UFSD_RC_BUSY`); that is why one group is held at a time, and why the
+minimum of 1 works. A caller that
 needs two groups at the same time must say so here first, and the minimum
 becomes 2. The storage layer calls `ufsd_cg_flush` at every sync, as it does
 `ufsd_bc_flush`, so a group written by one request is on disk when the request
 ends and an eviction between requests finds clean slots; a request that touches
 more groups than the cache has makes eviction write.
+
+*Held, and the two points the module settles.* **Busy:** `UFSD_RC_BUSY` (92,
+already in `ufsdrc.h`) is the answer to a second `ufsd_cg_get` while a group is
+held. It is an internal code: no request returns it to a client, and an
+allocator that gets it has a defect (it nested two group fetches) and fails
+its request with `UFSD_RC_IO`. **No group across a parked request:** a group is
+held only between `ufsd_cg_get` and `ufsd_cg_put` inside one allocator call,
+which does not return to the dispatcher in between, so a request that is parked
+(C.6) never holds one. `ufsd_cg_release` is the guard: the dispatcher calls it
+when a request ends; if it finds a group held it releases it, marks it dirty
+(what was done to it is not known) and says so, and the defect is the code that
+took the group. The first write step wires the call into the dispatcher.
 
 *The indirect buffer.* The dispatcher is single-threaded and an allocator call
 does not return to it before it is done, so one buffer is enough for all
@@ -727,9 +766,11 @@ touch it, so an allocator may hold the buffer across a group fetch.
 *What must be tested* (`TSTUFSCG`, with the cache module): more mounts than
 slots (64 mounts on 1 and on 8 slots) each allocating and freeing, and every
 volume is correct afterwards; a dirty victim goes to its owner, not to the
-caller's volume; a failing owner does not fail another mount's request; detach
-of one mount leaves the groups of the others alone; the storage of the
-allocation is the figure in the table.
+caller's volume; a failing owner does not fail another mount's request, with
+two buffers and with one; detach of one mount leaves the groups of the others
+alone; the storage of the allocation is the figure in the table. All of it is
+in `test/host/tstufscg.c` (395 assertions, 64 mounts on 1, 8 and 64 buffers
+against a model, seeded).
 
 *Result* (`tools/mem-budget.py`, address space, each mount with the 912 of
 format 1; the per-mount design is the spike's formula at 17 groups, one

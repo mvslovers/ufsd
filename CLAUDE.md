@@ -88,6 +88,7 @@ in `test/host/include/`.
 | UFSD#INI | `src/ufsd#ini.c` | Disk init (TIOT, BDAM) |
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |
 | UFSD#BBF | `src/ufsd#bbf.c` | Block buffer for partial-block updates (format 2; portable, host-tested, TSTUFSBC); `include/ufsdbc.h` |
+| UFSD#CGC | `src/ufsd#cgc.c` | Cylinder group cache of all format 2 mounts and the one indirect block buffer (portable, host-tested, TSTUFSCG); `include/ufsdcg.h`, start parameter `CGBUF(n)` |
 | UFSD#SBL | `src/ufsd#sbl.c` | Superblock + alloc |
 | UFSD#INO | `src/ufsd#ino.c` | Inode I/O |
 | UFSD#BMP | `src/ufsd#bmp.c` | Block map of an inode: direct, single and double indirect blocks; allocation, block-range truncation (host-tested) |

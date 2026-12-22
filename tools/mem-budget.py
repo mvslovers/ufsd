@@ -209,6 +209,9 @@ SIZEOF = [
     ("UFSD_DISK",      H_UFSD, "UFSD_DISK"),
     ("UFSD_BCACHE",    H_UFSD, "UFSD_BCACHE"),
     ("UFSD_BCSLOT",    H_UFSD, "UFSD_BCSLOT"),
+    ("UFSD_CGCACHE",   H_UFSD, "UFSD_CGCACHE"),
+    ("UFSD_CGSLOT",    H_UFSD, "UFSD_CGSLOT"),
+    ("UFSD_CGDISK",    H_UFSD, "UFSD_CGDISK"),
     ("UFSD_SB",        H_UFSD, "UFSD_SB"),
     ("UFSD_MOUNTPT",   H_UFSD, "UFSD_MOUNTPT"),
     ("UFSD_MOUNT_CFG", H_UFSD, "UFSD_MOUNT_CFG"),
@@ -591,8 +594,12 @@ def figures(mod, sz):
     # Format 2: the fixed part of a mount (worst case: 128 groups, 2 GB) and the
     # one cache of all mounts
     f["f2.fixed.req"], f["f2.fixed.vm"] = fmt2_fixed(128)
-    for tag, n in (("default", CG_DEFBUF), ("max", CG_MAXBUF)):
-        f["cgc.%s.req" % tag], f["cgc.%s.vm" % tag] = cg_cache(n)
+    f["cgc.header"] = (sz["UFSD_CGCACHE"] - sz["UFSD_CGSLOT"]
+                       - CG_MAXDISK * sz["UFSD_CGDISK"])
+    f["cgc.disks"] = CG_MAXDISK * sz["UFSD_CGDISK"]
+    f["cgc.slot"] = sz["UFSD_CGSLOT"]
+    for tag, n in (("default", CG_DEFBUF), ("max", CG_MAXBUF), ("min", 1)):
+        f["cgc.%s.req" % tag], f["cgc.%s.vm" % tag] = cg_cache(n, sz)
 
     # One mounted filesystem, format 1
     f[K_DISK] = heap(sz["UFSD_DISK"])
@@ -627,15 +634,14 @@ def figures(mod, sz):
 # indirect buffer, 1,416 bytes (the in-core superblock is 1,380 of them), plus
 # 16 bytes per cylinder group, rounded up to a fragment.  The group buffers and
 # the one indirect buffer are not per mount: they live in the cache of all
-# mounts (plan-2.0.md, "The group cache").  Not measured on production code,
-# which does not exist yet; when include/ufsdcg.h does, take the sizes from the
-# probe as "bc.*" does.
+# mounts (plan-2.0.md, "The group cache"), whose sizes are cc370's sizeof of
+# include/ufsdcg.h.  The fixed part is not measured on production code, which
+# does not exist yet.
 F2_STATE = 1416
-CG_HEADER = 48           # eye catcher, counters, pointers
-CG_SLOT = 16             # owner, group number, use time, dirty
 CG_DATA = 4096           # one group buffer = one block (fs_cgsize <= fs_bsize)
 CG_DEFBUF = 8            # default of CGBUF()
 CG_MAXBUF = 64           # hard bound of CGBUF()
+CG_MAXDISK = 64          # mounts the cache has a table entry for
 
 
 def fmt2_fixed(groups, fsize=1024):
@@ -645,10 +651,13 @@ def fmt2_fixed(groups, fsize=1024):
     return req, vsize(req)
 
 
-def cg_cache(n):
-    """The group cache of all mounts, one allocation: header, n slots, n group
-    buffers and the one indirect buffer.  (asked for, address space)"""
-    req = CG_HEADER + n * (CG_SLOT + CG_DATA) + CG_DATA + 8
+def cg_cache(n, sz):
+    """The group cache of all mounts, one allocation: header, the table of
+    mounts, n slots (the first is in sizeof(UFSD_CGCACHE)), 8 bytes of
+    alignment, n group buffers and the one indirect buffer, as
+    ufsd_cg_size() asks for it.  (asked for, address space)"""
+    req = (sz["UFSD_CGCACHE"] + (n - 1) * sz["UFSD_CGSLOT"] + 8
+           + (n + 1) * CG_DATA)
     return req, vsize(req)
 
 
@@ -710,11 +719,13 @@ def report(mod, sz, f, frames, data, sites):
         req, vm = fmt2_fixed(g)
         p("  %6d          %6d        %6d" % (g, req, vm))
     p("")
-    p("== Group cache of all mounts (one allocation, CGBUF(n); %d + n x %d + %d + 8) =="
-      % (CG_HEADER, CG_SLOT + CG_DATA, CG_DATA))
+    p("== Group cache of all mounts (one allocation, CGBUF(n); %d header + %d table of mounts"
+      % (f["cgc.header"], f["cgc.disks"]))
+    p("   + n x %d + %d indirect buffer + 8) =="
+      % (f["cgc.slot"] + CG_DATA, CG_DATA))
     p("  group buffers   asked for   address space")
     for n in (1, 2, 4, CG_DEFBUF, 16, CG_MAXBUF):
-        req, vm = cg_cache(n)
+        req, vm = cg_cache(n, sz)
         p("  %6d%s         %7d       %7d" % (n, "*" if n == CG_DEFBUF else " ", req, vm))
     p("  * the default")
     p("")

@@ -621,6 +621,7 @@ ufsd_ufs_init(UFSD_STC *stc)
     }
 
     stc->bc_max = cfg.blkbufs;
+    stc->cg_max = cfg.cgbufs;
 
     /* Mount root filesystem via DYNALLOC */
     rc = ufsd_disk_mount_dyn(stc, cfg.root_dsname, "/",
@@ -724,6 +725,9 @@ ufsd_ufs_term(UFSD_STC *stc)
         if (ufsd_bc_detach(stc, d) != UFSD_RC_OK)
             wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
                  d->dsn);
+        if (ufsd_cg_detach(stc, d) != UFSD_RC_OK)
+            wtof("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=%s",
+                 d->dsn);
         /* Save ddname before close_disk frees the struct */
         memcpy(ddname, d->ddname, 9);
         close_disk(d);
@@ -785,6 +789,9 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
 
     if (ufsd_bc_detach(stc, disk) != UFSD_RC_OK)
         wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
+             disk->dsn);
+    if (ufsd_cg_detach(stc, disk) != UFSD_RC_OK)
+        wtof("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=%s",
              disk->dsn);
 
     /* Save ddname, close, DYNFREE if applicable */
