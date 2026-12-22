@@ -126,6 +126,29 @@ mbt check           # run every available suite (host first, then MVS)
 matrix. `LIBUFTST` needs a running UFSD: it drives the server through the
 SSI. Run only selected tests with `mbt test --mvs --only LIBUFTST`.
 
+**Test on the started task: `test/stc/mountchk.sh`.** The mount-time free list
+check (`ufsd_sb_mount_check`) is covered twice: `TSTUFSMK` on the host calls the
+function itself, and `mountchk.sh` proves that `ufsd_disk_mount_dyn` calls it.
+It is a script, not a `mbt test`, because it needs operator commands (MOUNT,
+UNMOUNT) and the console log. It formats a new disk (UFSFMT leaves the free list
+without the end mark), mounts it read-only, read/write and read/write again, and
+counts `UFSD158I`: 0, 1, 1 in total. A server built without the call fails the
+read/write step. Run it only in a throwaway container:
+
+```sh
+eval "$(mvsce-target up NAME)"                 # or: mvsce-target status NAME
+mbt build --all && mbt deploy --target env     # -> UFSD.DEV.LINKLIB
+test/stc/mountchk.sh                           # swaps the build in, runs, cleans up
+mvsce-target down NAME
+```
+
+After several deploys the DEV library's directory is full and `mbt deploy`
+says so without failing: add `--reallocate`, and check the commit in the
+`UFSD000I` line the script prints.
+
+It reads the container from the environment (`MBT_TARGET_*`), never from
+`~/.mbt/targets.toml`, and refuses to run without `MVSCE_TARGET_NAME`.
+
 ## Architecture
 
 ### Cross-Address-Space Communication
