@@ -1,0 +1,16 @@
+IMGSUM 512
+RAW 0
+RAW 2
+SB
+INO 2
+LS /
+LS /dir1
+CAT /hello.txt
+CAT /dir1/note.txt
+SUM /hello.txt
+SUM /dir1/note.txt
+SUM /dir1/pattern.bin
+PATTERN /dir1/pattern.bin 7 3 251
+SUM /dir1/big.bin
+PATTERN /dir1/big.bin 13 5 253
+SUM /nothere

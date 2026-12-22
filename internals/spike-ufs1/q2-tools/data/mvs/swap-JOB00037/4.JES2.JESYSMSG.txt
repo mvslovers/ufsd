@@ -1,0 +1,28 @@
+IEF236I ALLOC. FOR UFSSWAP COPY
+IEF237I JES2 ALLOCATED TO SYSPRINT
+IEF237I 251  ALLOCATED TO IN
+IEF237I 190  ALLOCATED TO OUT
+IEF237I JES2 ALLOCATED TO SYSIN
+IEF142I UFSSWAP COPY - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   JES2.JOB00037.SO0102                         SYSOUT
+IEF285I   UFSD.DEV.LINKLIB                             KEPT          *------251
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   MVSLOVER.UFSD.LOADLIB                        KEPT          *--------6
+IEF285I   VOL SER NOS= PUB001.
+IEF285I   JES2.JOB00037.SI0101                         SYSIN
+IEF373I STEP /COPY    / START 26356.0605
+IEF374I STEP /COPY    / STOP  26356.0605 CPU    0MIN 00.08SEC SRB    0MIN 00.04SEC VIRT   512K SYS   200K
+**** JOB NAME: UFSSWAP  JOBCARD READ 2026/356 06:05:13 370/148 VS2 R03.8 MVSC ******************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          1  USER CORE:        512K  START TIME:   06:05:13     CPU TIME:    00:00:00.12  ACTIVE TIME:  00:00:00.34 *
+*  STEP NAME:     COPY      SYSTEM CORE:      200K  STOP TIME:    06:05:13     SRB TIME:    00:00:00.04  ALLOC TIME:   06:05:13    *
+*  PROGRAM NAME:  IEBCOPY   REGION SIZE:      512K  ELAPSED TIME: 00:00:00.35  TCB TIME:    00:00:00.08  PROGRAM LOAD: 06:05:13    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                1,352      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350       251  190/D3390         6                                                                                       *
+************************************************************************************************************************************
+IEF375I  JOB /UFSSWAP / START 26356.0605
+IEF376I  JOB /UFSSWAP / STOP  26356.0605 CPU    0MIN 00.08SEC SRB    0MIN 00.04SEC

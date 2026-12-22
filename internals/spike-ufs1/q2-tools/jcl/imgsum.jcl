@@ -1,0 +1,16 @@
+//UFS1SUM  JOB (ACCT),'UFS1 IMGSUM',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+//*
+//* Spike ufsd#209 q2: read a big-endian UFS1 image that was loaded unchanged
+//* into a BDAM data set (RECFM=U, BLKSIZE=4096).  Read-only.
+//*
+//READ     EXEC PGM=UFS1RD,REGION=2048K
+//STEPLIB  DD  DISP=SHR,DSN=UFS1RD.DEV.LINKLIB
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=*
+//IMAGE    DD  DISP=SHR,DSN=IBMUSER.UFS1.IMAGE
+//SYSIN    DD  *
+IMGSUM 512
+SB
+/*
+//

@@ -1,0 +1,33 @@
+U UFS1RD: DD IMAGE open, BLKSIZE=4096 LRECL=4096 RECFM=C0
+U > IMGSUM 512
+U IMGSUM 512 records, 2097152 bytes, crc32=AC346F12
+U > SB
+U boot area, bytes 0-15 (UFS1 leaves it unused; UFSD format 1 keeps its boot block here):
+U 00000000: 00000000 00000000 00000000 00000000
+U super block starts at byte 8192 (record 2); first 64 bytes:
+U 00002000: 00000000 00000000 00000010 00000018
+U 00002010: 0000001C 00000020 00000000 FFFFFFFF
+U 00002020: 6553F100 00000800 000007DF 00000001
+U 00002030: 00001000 00000400 00000004 00000005
+U fs_magic at super block + 1372 (byte 9564), 16 bytes:
+U 00002558: 00000000 00011954 00000000 00000000
+U fs_magic     = 0x00011954   (UFS1 magic 0x00011954, read as a big-endian word)
+U fs_bsize     = 4096
+U fs_fsize     = 1024
+U fs_frag      = 4
+U fs_sblkno    = 16 (fragments)
+U fs_cblkno    = 24
+U fs_iblkno    = 28
+U fs_dblkno    = 32
+U fs_ncg       = 1
+U fs_ipg       = 32
+U fs_fpg       = 2048
+U fs_nindir    = 1024
+U fs_inopb     = 32
+U fs_sbsize    = 2048
+U fs_cgsize    = 1024
+U fs_size      = 2048 fragments
+U fs_dsize     = 2015 fragments
+U fs_clean     = 1, fs_fmod = 0
+U fs_old_inodefmt = 2 (2 = 4.4BSD inodes)
+U UFS1RD end rc=0

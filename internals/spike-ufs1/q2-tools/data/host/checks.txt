@@ -1,0 +1,156 @@
+== the image
+
+$ ls -l /work/img/ufs1-be.img
+-rw-r--r-- 1 root root 2097152 Dec 22 10:56 /work/img/ufs1-be.img
+[exit 0]
+
+$ sha256sum /work/img/ufs1-be.img
+978bcf70bd03f70fa7fabdcef66a12c95d05ff87383d018c99ae7d9e0d350d90  /work/img/ufs1-be.img
+[exit 0]
+
+$ python3 -I -c import sys,zlib; print('crc32 %08X' % zlib.crc32(open(sys.argv[1],'rb').read())) /work/img/ufs1-be.img
+crc32 AC346F12
+[exit 0]
+
+== byte order: boot area, super block, magic (fs_magic is at super block + 1372 = byte 9564)
+
+$ xxd -s 0 -l 16 /work/img/ufs1-be.img
+00000000: 0000 0000 0000 0000 0000 0000 0000 0000  ................
+[exit 0]
+
+$ xxd -s 8192 -l 64 /work/img/ufs1-be.img
+00002000: 0000 0000 0000 0000 0000 0010 0000 0018  ................
+00002010: 0000 001c 0000 0020 0000 0000 ffff ffff  ....... ........
+00002020: 6553 f100 0000 0800 0000 07df 0000 0001  eS..............
+00002030: 0000 1000 0000 0400 0000 0004 0000 0005  ................
+[exit 0]
+
+$ xxd -s 9560 -l 16 /work/img/ufs1-be.img
+00002558: 0000 0000 0001 1954 0000 0000 0000 0000  .......T........
+[exit 0]
+
+== the files of the tree: size, sha256, crc32
+28 08c5388a11ef2241491e7a0e4f452e8fb4c33db7322e2d5c6a0960c01ffd0217 962D0C17 hello.txt
+12 f957b19529906961933c5c30f8713c500a9bb5d9d0695c40d48c97a26a3594ec E472FF82 dir1/note.txt
+20000 4fe4653c6da90440cf2b0942329f979584f3f49568bfd87045f5a50a523ae266 AB846D26 dir1/pattern.bin
+70000 11c9e327e6d9ace66394348d4baf1163cde0e41ef58d83c766f492bdc565f37b C36CD3C4 dir1/big.bin
+
+== fsck_ffs on the image (read only: -n)
+
+$ /work/build/fsck_ffs -n -f /work/img/ufs1-be.img
+/work/img/ufs1-be.img is not a character device
+CONTINUE? yes
+
+** /work/img/ufs1-be.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)
+[exit 0]
+
+== fsck_ffs finds damage (control): link count of inode 3 changed from 2 to 7 in a copy
+
+$ /work/build/fsck_ffs -n -f /tmp/damaged.img
+/tmp/damaged.img is not a character device
+CONTINUE? yes
+
+** /tmp/damaged.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+LINK COUNT DIR I=3  OWNER=1000 MODE=40775
+SIZE=512 MTIME=Nov 14 22:13 2023   COUNT 7 SHOULD BE 2
+ADJUST? no
+
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+[exit 2]
+
+== Sleuth Kit reads it in user space (no mount, no root)
+
+$ fsstat -f ufs1 /work/img/ufs1-be.img
+FILE SYSTEM INFORMATION
+--------------------------------------------
+File System Type: UFS 1
+Last Written: 2023-11-14 22:13:20 (UTC)
+Last Mount Point: 
+Flags:  Updated Flag Location
+
+METADATA INFORMATION
+--------------------------------------------
+Inode Range: 0 - 32
+Root Directory: 2
+Num of Avail Inodes: 23
+Num of Directories: 2
+
+CONTENT INFORMATION
+--------------------------------------------
+Fragment Range: 0 - 2047
+Block Size: 4096
+Fragment Size: 1024
+Num of Avail Full Blocks: 478
+Num of Avail Fragments: 2
+
+CYLINDER GROUP INFORMATION
+--------------------------------------------
+Number of Cylinder Groups: 1
+Inodes per group: 32
+Fragments per group: 2048
+
+Group 0:
+  Last Written: 2023-11-14 22:13:20 (UTC)
+  Inode Range: 0 - 31
+  Fragment Range: 0 - 2047
+    Boot Block: 0 - 7
+    Super Block: 8 - 11
+    Super Block: 16 - 19
+    Group Desc: 24 - 27
+    Inode Table: 28 - 31
+    Data Fragments: 32 - 2047
+  Global Summary (from the superblock summary area):
+    Num of Dirs: 2
+    Num of Avail Blocks: 478
+    Num of Avail Inodes: 23
+    Num of Avail Frags: 2
+  Local Summary (from the group descriptor):
+    Num of Dirs: 2
+    Num of Avail Blocks: 478
+    Num of Avail Inodes: 23
+    Num of Avail Frags: 2
+    Last Block Allocated: 112
+    Last Fragment Allocated: 112
+    Last Inode Allocated: 0
+[exit 0]
+
+$ fls -f ufs1 -r -p /work/img/ufs1-be.img
+d/d 3:	dir1
+r/r 6:	dir1/note.txt
+r/r 7:	dir1/pattern.bin
+r/r 8:	dir1/big.bin
+r/r 4:	hello.txt
+r/r 5:	»≈””÷K„Á„
+V/V 32:	$OrphanFiles
+[exit 0]
+
+$ icat -f ufs1 /work/img/ufs1-be.img 4 | sha256sum
+08c5388a11ef2241491e7a0e4f452e8fb4c33db7322e2d5c6a0960c01ffd0217  -
+
+$ icat -f ufs1 /work/img/ufs1-be.img 6 | sha256sum
+f957b19529906961933c5c30f8713c500a9bb5d9d0695c40d48c97a26a3594ec  -
+
+$ icat -f ufs1 /work/img/ufs1-be.img 7 | sha256sum
+4fe4653c6da90440cf2b0942329f979584f3f49568bfd87045f5a50a523ae266  -
+
+$ icat -f ufs1 /work/img/ufs1-be.img 8 | sha256sum
+11c9e327e6d9ace66394348d4baf1163cde0e41ef58d83c766f492bdc565f37b  -

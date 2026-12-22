@@ -1,0 +1,13 @@
+    1     //UFSSWAP  JOB (ACCT),'SWAP UFSD',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),    JOB   37
+          //         NOTIFY=$MVSMF,USER=IBMUSER,PASSWORD=   BY MVSMF
+          ***
+          *** Spike ufsd#209 q2: copy the UFSD 1.6.0-dev modules (deployed to
+          *** UFSD.DEV.LINKLIB) into the library the started task runs from.  Run it
+          *** with UFSD stopped.  Throwaway container only.
+          ***
+    2     //COPY     EXEC PGM=IEBCOPY
+    3     //SYSPRINT DD  SYSOUT=*
+    4     //IN       DD  DSN=UFSD.DEV.LINKLIB,DISP=SHR
+    5     //OUT      DD  DSN=MVSLOVER.UFSD.LOADLIB,DISP=OLD
+    6     //SYSIN    DD  *
+          //
