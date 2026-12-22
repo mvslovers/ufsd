@@ -253,8 +253,7 @@ names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain
 block, and scans the inodes again when the list is used up down to the mark.
 The list therefore keeps naming only free blocks while it is used up. A list
-that a scan of an earlier release built has no end mark. After the upgrade to
-1.6.0, run #cmd("REBUILD") once (@ug-install-rebuild-once).
+that a scan of an earlier release built has no end mark.
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets

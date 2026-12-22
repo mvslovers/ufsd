@@ -417,33 +417,6 @@ predecessor. #cmd("TUFS151") is 1.5.1, and #cmd("TUFS152"), the FMID of this
 release, deletes #cmd("TUFS151"). An older owner of #cmd("MOD(UFSD)") stays,
 and then SMP installs nothing.
 
-=== After the Upgrade to 1.6.0: Rebuild Once <ug-install-rebuild-once>
-
-#idx("REBUILD")
-#idx("upgrade")
-Release 1.6.0 needs one more step, whichever release you come from. *Run
-#cmd("F UFSD,REBUILD") once after the upgrade, on every read/write file system,
-before anything writes to it.*
-
-A free list that an earlier release built by a scan (#cmd("F UFSD,REBUILD"), or
-a write that found the list empty) can end on a block that still looks like a
-chain block from format time. The first write that empties that list then takes
-blocks that files are using. The REBUILD of this release ends the list so that
-this cannot happen. The REBUILD of 1.5.2 did not, so a disk on which it was run
-must be scanned again with this release.
-
-After a REBUILD of this release the free list names only blocks that no file
-uses, and it stays that way while the list is used up. Files that already share
-a block, which releases before 1.5.2 could cause, stay damaged. #cmd("REBUILD")
-does not repair them.
-
-Start UFSD after the upgrade (#cmd("/S UFSD")), and enter the command before
-your clients write. It scans every read/write file system and holds up all
-clients while it runs (@ug-ops-rebuild). On each file system the answer shows
-#cmd("UFSD070I FREE BLOCK SCAN: FOUND 50 BLOCKS (CACHE REFILLED TO 51)"): a
-scan of 1.6.0 finds at most 50 blocks, because the first entry of the list is
-the end mark. A #cmd("FOUND 51 BLOCKS") would be the scan of an earlier release.
-
 === From 1.5.1 <ug-install-from151>
 
 An upgrade from the release just before is the steps in @ug-install-upload
