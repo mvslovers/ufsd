@@ -345,8 +345,10 @@ as one request.
 ## Repeating the measurement
 
 All commands from `internals/spike-ufs1/q1-bdam/` of a checkout of this branch.
-Needs `mbt` 3 with cc370 1.6.x and libc370 2.24.1 or later, Docker, the
-`mvsce-target` script and python3.
+Needs `mbt` 3 with cc370 1.6.x, Docker, the `mvsce-target` script and python3.
+The numbers above were measured with the libc370 version pinned in this
+directory's `mbt.toml` (2.24.1). `analyze.py` accepts only directories below
+the working directory.
 
 ```sh
 eval "$(mvsce-target up NAME)"                  # local, no --host

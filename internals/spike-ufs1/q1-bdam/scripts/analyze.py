@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""analyze.py [--md] DIR [DIR ...]
+"""analyze.py [--md] DIR [DIR ...]   (DIRs must lie below the working directory)
 
 Read the "R " lines of every *SYSPRINT.txt below the given directories
 (one directory per job: run-1, run-2, ...) and print, per operation and
@@ -17,11 +17,22 @@ OPS = ["R-seq", "R-rnd", "R-hot", "R-trk", "W-seq", "W-rnd", "FR-rnd", "FW-rnd"]
 LINE = re.compile(r"^R var=(\S+) op=(\S+) rep=(\d+) n=(\d+) us=(\d+) errs=(\d+)")
 
 
+def inside_cwd(d):
+    """Resolve d and accept it only when it lies below the working directory
+    (the script is run from the q1-bdam directory, data is under out/ or data/)."""
+    root = os.path.realpath(os.getcwd())
+    path = os.path.realpath(d)
+    if path != root and not path.startswith(root + os.sep):
+        sys.exit("analyze.py: %s is outside the working directory" % d)
+    return path
+
+
 def load(dirs):
     data = defaultdict(list)          # (op, var) -> [(job, rep, rate, us, n)]
     bad = []
-    for d in dirs:
-        for f in sorted(glob.glob(os.path.join(d, "**", "*SYSPRINT.txt"), recursive=True)):
+    for arg in dirs:
+        d = inside_cwd(arg)
+        for f in sorted(glob.glob(os.path.join(glob.escape(d), "**", "*SYSPRINT.txt"), recursive=True)):
             job = os.path.basename(os.path.dirname(f)) or d
             for line in open(f, errors="replace"):
                 m = LINE.match(line)
