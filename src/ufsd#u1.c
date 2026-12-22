@@ -465,6 +465,10 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
             cend = (boff / F2_DIRBLK + 1U) * F2_DIRBLK;
             if (cend > end) cend = end;
 
+            if (boff + DE_FIXED > cend) {       /* not even a header is left */
+                boff = cend;
+                continue;
+            }
             e      = buf + boff;
             reclen = be16(e + 4U);
             namlen = e[7];

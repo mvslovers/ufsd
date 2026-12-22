@@ -741,10 +741,12 @@ dirread_one(UFSDDESC *ddesc, LIBUFS_DIRCENT *out, char *name)
     /* A name over 59 characters came cut; the position tells where to ask
     ** for the rest.  If that fails the entry is not shown cut: the listing
     ** fails (the caller sees NULL), as for any other failed read. */
-    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG
-        && dirname_long(ddesc, *(unsigned *)(ufsssob.data + UFSD_DIRREAD_RLEN),
-                        name) != 0)
-        return -1;
+    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+        unsigned pos;
+
+        memcpy(&pos, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof pos);
+        if (dirname_long(ddesc, pos, name) != 0) return -1;
+    }
 
     return 1;  /* got an entry */
 }
@@ -970,9 +972,12 @@ stat_req(unsigned func, UFS *ufs, const char *path, UFSDLIST *out)
 
     memcpy(out->name, ufsssob.data + 12, 59);
     out->name[59] = '\0';
-    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG
-        && *(unsigned *)(ufsssob.data + UFSD_DIRREAD_RLEN) == UFSD_STAT_NOTOKEN)
-        stat_longname(path, out->name);
+    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+        unsigned token;
+
+        memcpy(&token, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof token);
+        if (token == UFSD_STAT_NOTOKEN) stat_longname(path, out->name);
+    }
 
     memcpy(&out->mtime, ufsssob.data + 72, 8);
 
@@ -1118,7 +1123,7 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
         mode = UFSD_OPEN_WRITE;
 
     pathlen = strlen(path);
-    if (pathlen == 0U || pathlen > (unsigned)UFSREQ_MAX_INLINE - 1U) return NULL;
+    if (pathlen > (unsigned)UFSREQ_MAX_INLINE - 1U) return NULL;
 
     memset(&ufsssob, 0, sizeof(ufsssob));
     memcpy(ufsssob.eye, UFSSSOB_EYE, 4);

@@ -1068,7 +1068,7 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         memcpy(resp_data + 12, item.name, UFSD_NAME_MAX);
         resp_data[12 + UFSD_NAME_MAX] = '\0';
         if (strlen(item.name) > UFSD_NAME_MAX)
-            *(unsigned *)(resp_data + UFSD_DIRREAD_RLEN) = at;
+            memcpy(resp_data + UFSD_DIRREAD_RLEN, &at, sizeof at);
     }
 
     if (found_ino == 0) {
@@ -1247,7 +1247,9 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
 
     *resp_data_len = UFSD_DIRREAD_RLEN;
     if (strlen(r.name) > UFSD_NAME_MAX) {
-        *(unsigned *)(resp_data + UFSD_DIRREAD_RLEN) = UFSD_STAT_NOTOKEN;
+        unsigned notoken = UFSD_STAT_NOTOKEN;
+
+        memcpy(resp_data + UFSD_DIRREAD_RLEN, &notoken, sizeof notoken);
         *resp_data_len = UFSD_DIRREAD_RLEN_LONG;
     }
     return UFSD_RC_OK;
