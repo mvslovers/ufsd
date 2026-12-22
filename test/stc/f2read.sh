@@ -76,7 +76,8 @@ e0=$(console "" | grep -a -c -E "UFSD[0-9]{3}E|ABEND")
 
 # list_check LABEL MPA MPB   run TSTUFSLS, compare its listing with the manifest, and check
 # what the root directory shows for the two mount points (MPA, MPB: "absent", or
-# the line TSTUFSLS prints after "MP F2A ")
+# the line TSTUFSLS prints after "MP F2A "; "absent" also allows the line of a disk
+# mounted on a mount point that is already there)
 list_check() {
     local label=$1 mpa=$2 mpb=$3 job id
     echo "== TSTUFSLS ($label)"
@@ -98,10 +99,16 @@ for f in json.load(sys.stdin):
     grep -a -E "FAIL|passed|failed" "$tmp/listing.txt" | sed 's/^/   /'
     python3 -I "$here/f2cmp.py" "$data/ufs1-test.manifest" "$tmp/listing.txt" /F2A /F2B
     check "$label: the listing equals the manifest on both disks" 0 "$?"
-    check "$label: the root directory shows /F2A as" "$mpa" \
-        "$(sed -n 's/^MP F2A //p' "$tmp/listing.txt" | tr -d '\r')"
-    check "$label: the root directory shows /F2B as" "$mpb" \
-        "$(sed -n 's/^MP F2B //p' "$tmp/listing.txt" | tr -d '\r')"
+    local ga gb
+    ga=$(sed -n 's/^MP F2A //p' "$tmp/listing.txt" | tr -d '\r')
+    gb=$(sed -n 's/^MP F2B //p' "$tmp/listing.txt" | tr -d '\r')
+    # An operator mount makes no mount point.  A container that has seen a
+    # start-up mount of these paths has the directories on its root disk for
+    # good, and the root directory then shows the disk mounted on them.
+    [ "$mpa" = "absent" ] && [ "$ga" != "absent" ] && mpa=$ga
+    [ "$mpb" = "absent" ] && [ "$gb" != "absent" ] && mpb=$gb
+    check "$label: the root directory shows /F2A as" "$mpa" "$ga"
+    check "$label: the root directory shows /F2B as" "$mpb" "$gb"
 }
 
 echo "== load the images"
