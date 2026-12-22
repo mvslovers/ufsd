@@ -210,6 +210,15 @@ sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsd#mnt.c", "src/ufsfmtg.c"]
 
+# TSTUFSNV -- the same requests against a running server (#213): RENAME, LINK, UTIME and
+# STATFS with their error codes, and an open file that outlives its last name, on the
+# filesystems the standard UFSDPRM0 mounts (/tmp, /u/ibmuser, /www); what is not mounted
+# is skipped with a message.
+[test.TSTUFSNV]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false                                        # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufsnv.c", "client/libufs.c"]
+
 # TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
 # real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
 # only the block device and wtof() are stand-ins. Host-only (mvs = false): needs
