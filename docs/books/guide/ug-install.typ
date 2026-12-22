@@ -871,7 +871,7 @@ That case has not been run.
       block is not the boot block of format 1, and the four bytes at byte
       9564 are not the UFS1 magic number #cmd("00011954") of format 2 (@ug-disks-f2). It was not
       formatted with UFSFMT, or it is not the data set you meant. The message
-      shows what UFSD found. Release 1.7.0 and earlier print only
+      shows what UFSD found. Releases before 2.0.0 print only
       #cmd("(TYPE=xxxx)"), and they refuse a data set of format 2 in the same
       way.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)") or #cmd("UFSD044E ddname: NOT A VALID UFS DISK (BOOT BLOCK UNREADABLE)").],

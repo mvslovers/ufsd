@@ -251,7 +251,7 @@ looked for first. A data set that is neither is refused with
 #cmd("UFSD044E"), and the message shows what UFSD found there
 (@ug-install-trouble).
 
-#note[UFSD 1.7.0 and earlier do not know format 2. They look at the boot block
+#note[Releases before 2.0.0 do not know format 2. They look at the boot block
 only and refuse a data set of format 2 with #cmd("UFSD044E"). They do not
 write to it. As a mount, UFSD goes on with its other disks. As the root, UFSD
 issues #cmd("UFSD061E") and ends with return code 8.]
