@@ -867,7 +867,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** holes, which take no block and read as zeros.
 **
 ** What can fail without changing anything comes first: the request is
-** validated, the end block is read, and ufsd_bmap_free_from reads every
+** validated, the end block is read, and ufsd_fs_bmap_free_from reads every
 ** indirect block it is to give back before it frees one.  A write that fails
 ** after blocks were freed leaves the size as it was; the inode is written so
 ** that it no longer points to what was given back.
@@ -899,7 +899,7 @@ ftr_find(const UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
     rc = ufsd_check_write(disk, sess);
     if (rc != UFSD_RC_OK) return rc;
 
-    rc = ufsd_ino_read(disk, gfile->ino, dino);
+    rc = ufsd_fs_ino_read(disk, gfile->ino, dino);
     if (rc != UFSD_RC_OK) return rc;
     if ((dino->mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
     if ((dino->mode & UFSD_IFMT) != UFSD_IFREG) return UFSD_RC_INVALID;
@@ -916,8 +916,8 @@ ftr_set_size(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
 {
     dino->filesize = length;
     ufsd_stamp(dino);
-    return ufsd_ino_write(disk, ino, dino) == UFSD_RC_OK ? UFSD_RC_OK
-                                                         : UFSD_RC_IO;
+    return ufsd_fs_ino_write(disk, ino, dino) == UFSD_RC_OK ? UFSD_RC_OK
+                                                            : UFSD_RC_IO;
 }
 
 /* The block that ends a file cut to `length` (a length inside a block): its
@@ -936,12 +936,12 @@ ftr_tail(UFSD_DISK *disk, const UFSD_DINODE *dino, unsigned length,
     *tail = NULL;
     if (off == 0U) return UFSD_RC_OK;
 
-    rc = ufsd_bmap_resolve(disk, dino, length / bsz, &phys);
+    rc = ufsd_fs_bmap_resolve(disk, dino, length / bsz, &phys);
     if (rc != UFSD_RC_OK || phys == 0U) return rc;
 
     *tail = (char *)malloc(bsz);
     if (*tail == NULL) return UFSD_RC_IO;
-    if (ufsd_blk_read(disk, phys, *tail) != UFSD_RC_OK) {
+    if (ufsd_fs_data_read(disk, phys, *tail) != UFSD_RC_OK) {
         free(*tail);
         *tail = NULL;
         return UFSD_RC_IO;
@@ -966,16 +966,16 @@ ftr_shrink(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
     if (rc != UFSD_RC_OK) return rc;
 
     memcpy(saved_addr, dino->addr, sizeof saved_addr);
-    rc = ufsd_bmap_free_from(disk, dino,
-                             length / bsz + (length % bsz != 0U ? 1U : 0U));
+    rc = ufsd_fs_bmap_free_from(disk, dino,
+                                length / bsz + (length % bsz != 0U ? 1U : 0U));
     if (rc == UFSD_RC_OK && tail != NULL
-        && ufsd_blk_write(disk, tail_blk, tail) != UFSD_RC_OK)
+        && ufsd_fs_data_write(disk, tail_blk, tail) != UFSD_RC_OK)
         rc = UFSD_RC_IO;
     free(tail);
 
     if (rc == UFSD_RC_OK) {
         rc = ftr_set_size(disk, ino, dino, length);
-        if (rc == UFSD_RC_OK && ufsd_sb_write(disk) != UFSD_RC_OK)
+        if (rc == UFSD_RC_OK && ufsd_fs_sync(disk) != UFSD_RC_OK)
             rc = UFSD_RC_IO;
         return rc;
     }
@@ -984,8 +984,8 @@ ftr_shrink(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
     ** must stop naming what is free now; the size stays, and what is gone
     ** reads as holes. */
     if (memcmp(saved_addr, dino->addr, sizeof saved_addr) != 0) {
-        (void)ufsd_ino_write(disk, ino, dino);
-        (void)ufsd_sb_write(disk);
+        (void)ufsd_fs_ino_write(disk, ino, dino);
+        (void)ufsd_fs_sync(disk);
     }
     return rc;
 }
@@ -1016,7 +1016,7 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     ** a write that runs out of blocks, before the size changes. */
     bsz = (unsigned)disk->blksize;
     if (length / bsz + (length % bsz != 0U ? 1U : 0U)
-        > ufsd_bmap_max_blocks(disk))
+        > ufsd_fs_bmap_max_blocks(disk))
         return UFSD_RC_NOSPACE;
     return ftr_set_size(disk, gfile->ino, &dino, length);
 }

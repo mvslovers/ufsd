@@ -258,6 +258,40 @@ ufsd_fs_bmap_alloc_at(UFSD_DISK *d, UFSD_DINODE *dino, unsigned lbn,
 static inline int
 ufsd_fs_bmap_free_all(UFSD_DISK *d, UFSD_DINODE *dino)
 { return UFSD_IS_F2(d) ? UFSD_RC_ROFS : ufsd_bmap_free_all(d, dino); }
+/* Free every block from logical block first_lbn on (holes are skipped, an
+** indirect block that is left empty goes too); the inode keeps the rest. */
+static inline int
+ufsd_fs_bmap_free_from(UFSD_DISK *d, UFSD_DINODE *dino, unsigned first_lbn)
+{ return UFSD_IS_F2(d) ? UFSD_RC_ROFS
+                       : ufsd_bmap_free_from(d, dino, first_lbn); }
+/* The disk block of logical block lbn without a walk; *phys is 0 for a hole.
+** The walk of the disk's own format, and it ends the walk it began. */
+static inline int
+ufsd_fs_bmap_resolve(UFSD_DISK *d, const UFSD_DINODE *dino, unsigned lbn,
+                     unsigned *phys)
+{
+    UFSD_BMWALK w;
+    int         rc;
+
+    if (!UFSD_IS_F2(d)) return ufsd_bmap_resolve(d, dino, lbn, phys);
+    ufsd_bmap_init(&w, d, dino);
+    rc = ufsd_f2_bmap_get(&w, lbn, phys);
+    ufsd_bmap_end(&w);
+    return rc;
+}
+/* How many logical blocks a file can have on this disk: 12 direct blocks and
+** what one, two and three levels of indirect blocks reach (0xFFFFFFFF when
+** that does not fit an unsigned). */
+static inline unsigned
+ufsd_fs_bmap_max_blocks(const UFSD_DISK *d)
+{
+    unsigned n;
+
+    if (!UFSD_IS_F2(d)) return ufsd_bmap_max_blocks(d);
+    n = (unsigned)d->blksize / 4U;
+    if (n > 1024U) return 0xFFFFFFFFU;
+    return UFSD_F2_NDADDR + n + n * n + n * n * n;
+}
 
 /* The longest symbolic link target ufsd_fs_link_make can store. */
 static inline unsigned
