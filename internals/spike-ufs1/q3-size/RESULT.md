@@ -9,6 +9,17 @@ mounted filesystem? From that: defaults for fragment size and group size.
 This is spike code. It is not linked into UFSD and not meant to be merged as
 product code; it was written to be measured.
 
+> **Update, ufsd#230 (step B1).** Letting this allocator write an image and
+> giving it to `fsck_ffs` found six defects in `ffsmkfs.c` and `ffsbal.c`; they
+> are fixed in these sources, and `ffstest.c` reserves the layout the BSD tools
+> expect ([`../q4-allocator-check/RESULT.md`](../q4-allocator-check/RESULT.md),
+> section 3). Everything below, and `raw/`, is as measured on the sources as
+> merged in #218. What changed in the numbers: allocator code 16,984 bytes is
+> now 17,224 (`ffsbal.o` 4,260 to 4,500), `ffsmkfs.o` 6,568 to 7,744, the stack
+> frame of `ffs_balloc` 224 to 264 bytes (deepest chain 1,104 to 1,144); the
+> structures and the storage per mount are unchanged; the suite runs 2,825,336
+> checks and the small build 93,141, all passing.
+
 ## 1. Answer in short
 
 * **Code**: 16,984 bytes (0x4258) of cc370 `-O1` text for the whole

@@ -54,6 +54,19 @@ cgbytes(u32 cpg, u32 ipg, u32 fpg)
            howmany(fpg, 8U);
 }
 
+/* mark one whole block free in a group being built */
+static void
+mkfree_blk(const struct fs *fs, struct cg *cgp, u32 blk)
+{
+    u32 i;
+
+    for (i = 0; i < (u32)fs->fs_frag; i++)
+        setbit(cg_blksfree(cgp), blk + i);
+    cgp->cg_cs.cs_nbfree++;
+    (*cg_blks(cgp, fsbtodb(fs, blk) / (u32)fs->fs_spc))++;
+    cg_blktot(cgp)[fsbtodb(fs, blk) / (u32)fs->fs_spc]++;
+}
+
 MK_STATIC int
 initcg(struct fs *fs, struct csum *cs, u32 cgx, const struct ffs_io *io,
        u8 *cgbuf, u8 *sbbuf)
@@ -70,7 +83,11 @@ initcg(struct fs *fs, struct csum *cs, u32 cgx, const struct ffs_io *io,
     memset(cgbuf, 0, (u32)fs->fs_cgsize);
     cgp->cg_magic = CG_MAGIC;
     cgp->cg_cgx = (i32)cgx;
-    cgp->cg_ncyl = (i16)fs->fs_cpg;
+    /* the last group carries the remainder, which is 0 when the cylinders
+    ** divide evenly: that is what fsck_ffs expects of a superblock without
+    ** the "updated" flag, which is how this one is written */
+    cgp->cg_ncyl = (i16)(cgx == (u32)fs->fs_ncg - 1 ? fs->fs_ncyl % fs->fs_cpg
+                                                     : fs->fs_cpg);
     cgp->cg_niblk = (i16)fs->fs_ipg;
     cgp->cg_ndblk = (i32)ndblk;
     cgp->cg_btotoff = (i32)CG_HDRSIZE;
@@ -86,17 +103,29 @@ initcg(struct fs *fs, struct csum *cs, u32 cgx, const struct ffs_io *io,
         setbit(cg_inosused(cgp), ROOTINO);      /* the root directory */
         cgp->cg_cs.cs_nifree -= 3;
         cgp->cg_cs.cs_ndir = 1;
-        cscnt = howmany((u32)fs->fs_cssize, (u32)fs->fs_bsize) * frag;
+        cscnt = howmany((u32)fs->fs_cssize, (u32)fs->fs_fsize);
     }
-    for (blk = dmin + cscnt; blk + frag <= ndblk; blk += frag) {
-        for (i = 0; i < frag; i++)
-            setbit(map, blk + i);
-        cgp->cg_cs.cs_nbfree++;
-        (*cg_blks(cgp, fsbtodb(fs, blk) / (u32)fs->fs_spc))++;
-        cg_blktot(cgp)[fsbtodb(fs, blk) / (u32)fs->fs_spc]++;
+    /* groups after the first start with data: the blocks before the
+    ** superblock copy are free (only group 0 keeps the boot area there) */
+    if (cgx > 0)
+        for (blk = 0; blk + frag <= (u32)fs->fs_sblkno; blk += frag)
+            mkfree_blk(fs, cgp, blk);
+    /* group 0: the summary area takes whole fragments, the rest of its last
+    ** block is a run of free fragments */
+    if (cgx == 0 && cscnt % frag != 0) {
+        u32 b0 = dmin + cscnt - cscnt % frag;
+
+        for (i = cscnt % frag; i < frag; i++)
+            setbit(map, b0 + i);
+        cgp->cg_cs.cs_nffree += (i32)(frag - cscnt % frag);
+        cgp->cg_frsum[frag - cscnt % frag]++;
+        cscnt += frag - cscnt % frag;
     }
+    for (blk = dmin + cscnt; blk + frag <= ndblk; blk += frag)
+        mkfree_blk(fs, cgp, blk);
     cs[cgx] = cgp->cg_cs;
     fs->fs_cstotal.cs_nbfree += cgp->cg_cs.cs_nbfree;
+    fs->fs_cstotal.cs_nffree += cgp->cg_cs.cs_nffree;
     fs->fs_cstotal.cs_nifree += cgp->cg_cs.cs_nifree;
     fs->fs_cstotal.cs_ndir += cgp->cg_cs.cs_ndir;
     if (io->write(io->arg, fsbtodb(fs, cgtod(fs, cgx)), cgbuf,
@@ -106,6 +135,42 @@ initcg(struct fs *fs, struct csum *cs, u32 cgx, const struct ffs_io *io,
                   (u32)fs->fs_sbsize) != 0)
         return FFS_EIO;
     return FFS_OK;
+}
+
+/* fs_maxfilesize = bsize * (NDADDR + n + n^2 + n^3) - 1 with n = fs_nindir,
+** as the BSD mkfs computes it, in a pair of 32-bit words (no 64-bit type);
+** n and bsize are powers of two, so every term is a shift. fs_qbmask and
+** fs_qfmask are the complements of the block and fragment masks. */
+static void
+mk_maxfilesize(struct fs *fs)
+{
+    u32 hi = 0, lo = 0, t_hi, t_lo;
+    int sh = fs->fs_bshift, nsh = fs->fs_bshift - 2, k;
+
+    lo = (u32)fs->fs_bsize * NDADDR;
+    for (k = 1; k <= NIADDR; k++) {
+        int s = sh + nsh * k;               /* the term is 1 << s */
+
+        if (s >= 32) {
+            t_hi = 1U << (s - 32);
+            t_lo = 0;
+        } else {
+            t_hi = 0;
+            t_lo = 1U << s;
+        }
+        lo += t_lo;
+        if (lo < t_lo)
+            hi++;
+        hi += t_hi;
+    }
+    if (lo-- == 0)
+        hi--;
+    fs->fs_maxfilesize_hi = hi;
+    fs->fs_maxfilesize_lo = lo;
+    fs->fs_qbmask_hi = 0;
+    fs->fs_qbmask_lo = ~(u32)fs->fs_bmask;
+    fs->fs_qfmask_hi = 0;
+    fs->fs_qfmask_lo = ~(u32)fs->fs_fmask;
 }
 
 /* constants of the layout that follow from the block and fragment size */
@@ -146,6 +211,7 @@ mk_fields(struct fs *fs, const struct ffs_mkparm *p)
     fs->fs_clean = FS_CLEAN;
     fs->fs_sbsize = (i32)fragroundup(fs, sizeof(struct fs));
     fs->fs_cgmask = -1;
+    mk_maxfilesize(fs);
     fs->fs_cgoffset = (i32)roundup(howmany(p->nsect, nspf), frag);
     fs->fs_sblkno = (i32)roundup(howmany(BBSIZE + SBSIZE, p->fsize), frag);
     fs->fs_cblkno = fs->fs_sblkno +
@@ -202,7 +268,7 @@ mk_geometry(struct fs *fs, const struct ffs_mkparm *p)
     fs->fs_csshift = fs->fs_bshift;
     fs->fs_dsize = (i32)(size - (u32)fs->fs_sblkno -
                          nrcg * (u32)(fs->fs_dblkno - fs->fs_sblkno) -
-                         howmany((u32)fs->fs_cssize, p->bsize) * frag);
+                         howmany((u32)fs->fs_cssize, p->fsize));
     return FFS_OK;
 }
 
@@ -225,7 +291,6 @@ mk_write(struct fs *fs, const struct ffs_io *io)
             rc = initcg(fs, cs, c, io, cgbuf, sbbuf);
     }
     if (rc == FFS_OK) {
-        fs->fs_cstotal.cs_nffree = 0;
         if (io->write(io->arg, fsbtodb(fs, (u32)fs->fs_csaddr), cs,
                       (u32)fs->fs_cssize) != 0)
             rc = FFS_EIO;
