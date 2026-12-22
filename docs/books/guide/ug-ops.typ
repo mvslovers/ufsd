@@ -206,6 +206,18 @@ list until it is mounted read/write. The root is mounted read/write at the start
 checked like the others. An empty list is left alone: the first write that needs a block
 scans anyway.
 
+The example is the first start of release 1.6.0 on three file systems whose lists an
+earlier release had built. The root is scanned, too, although #cmd("MOUNT LIST") shows
+it as #cmd("RO") afterwards:
+
+#screen(raw(read("../ex/ug-ops/mount-scan.txt")))
+
+The next start shows only the #cmd("UFSD060I") and #cmd("UFSD040I") lines. A
+#cmd("MOUNT") from the console does the same for the data set it mounts. This is a new
+disk from #cmd("UFSFMT"), which had been mounted read only before without a scan:
+
+#screen(raw(read("../ex/ug-ops/mount-scan-rw.txt")))
+
 While the scan runs, UFSD handles no other request, so the first read/write mount of a file system
 takes as long as a #cmd("REBUILD") of it (@ug-ops-rebuild) and is the longer the larger the file system is.
 If the scan fails, the message is #cmd("UFSD159W") and the file system is mounted all the

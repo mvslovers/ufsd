@@ -146,6 +146,10 @@ applies, and the report shows what they were. Comments are written between
 The return code is 0 when the data set was formatted, 4 when #cmd("HELP") was
 asked for (nothing was written), and 8 when the format did not complete.
 
+#cmd("UFSFMT") does not write the end mark of the list of free blocks. The first
+read/write mount of a new disk therefore scans it once and says #cmd("UFSD158I")
+(@ug-ops-mount). On a new disk that takes little time.
+
 === Owner and Group <ug-disks-owner>
 
 #idx("owner")

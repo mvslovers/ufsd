@@ -173,7 +173,11 @@ points where an error is listed, and the task is not usable then.
       cannot be read or has no root (@ref-cfg-errors). Return code 8, after the
       end procedure below.],
     [#cmd("UFSD060I"), #cmd("UFSD122W"), #cmd("UFSD123W"), #cmd("UFSD125W"),
-      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount).],
+      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount). Before
+      the #cmd("UFSD060I") of a read/write file system whose list of free blocks
+      has no end mark come #cmd("UFSD070I"), #cmd("UFSD076I") and
+      #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
+      the _UFSD User's Guide_).],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of
