@@ -87,7 +87,9 @@ mounted, and optionally the mode and the owner:
     [#cmd("DSN(name)")], [Required. The data set to mount.],
     [#cmd("PATH(/path)")], [Required. The absolute path of the mount point.],
     [#cmd("MODE(RO)") or #cmd("MODE(RW)")], [Read only or read/write. The
-      default is read only.],
+      default is read only. A file system of format 2 is always mounted read
+      only, also with #cmd("MODE(RW)"), and UFSD says #cmd("UFSD164I")
+      (@ug-disks-f2-mount).],
     [#cmd("OWNER(userid)")], [Only this user ID may write to the file system
       (@ug-config-access).],
   )
@@ -124,6 +126,10 @@ allocated with #cmd("DISP=OLD") if it is mounted read/write, and with
 - No other job can use a read/write file system while UFSD runs. Another job
   that needs it must wait, or fail with an allocation error.
 - A read only file system can be read by another job at the same time.
+
+A file system of format 2 (@ug-disks-f2) that is asked for read/write is mounted
+read only, but its data set stays allocated with #cmd("DISP=OLD"). Give it
+#cmd("MODE(RO)") if another job is to read it.
 
 === The Number of Mounts <ug-config-number>
 
@@ -315,7 +321,8 @@ Some faults in the member make the start fail, and some are only reported.
     [The root cannot be mounted.], [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") and RC 8. The message before it says why: a
       data set that does not exist (#cmd("UFSD120E")), a data set that is not a
       file system (#cmd("UFSD044E")), a damaged superblock (#cmd("UFSD062E"),
-      #cmd("UFSD124E")).],
+      #cmd("UFSD124E")), or, for a file system of format 2, a superblock that
+      UFSD does not accept (#cmd("UFSD124E") alone, @ug-disks-f2-ds).],
     [A child cannot be mounted.], [#cmd("UFSD123W CANNOT MOUNT DSN=... ON ...") and the
       same messages as for the root. UFSD starts without that file system.],
     [A statement is wrong (#cmd("UFSD101W") to #cmd("UFSD104W")).], [UFSD skips

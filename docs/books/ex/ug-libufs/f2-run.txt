@@ -1,0 +1,21 @@
+statfs  rc=0 bsize=4096 blocks=2029 bfree=845 namemax=255 rdonly=1
+entry   -rw-rw-r-- 1000 100      4096 blk.bin
+entry   -rw-rw-r-- 1000 100      4097 blk1.bin
+entry   drwxrwxr-x 1000 100       512 dir1
+entry   drwxr-xr-x 1000 100       512 empty
+entry   -rw-rw-r-- 1000 100        28 hello.txt
+entry   -rw-r----- 1000 100   4400000 huge.bin
+entry   lrwxrwxrwx 1000 100         9 link-fast
+entry   lrwxrwxrwx 1000 100       109 link-slow
+entry   drwxrwxr-x 1000 100       512 long
+entry   drwxrwxr-x 1000 100      9728 many
+entry   -rw-rw-r-- 1000 100         1 one.bin
+entry   -rw-rw-r-- 1000 100         0 zero.bin
+stat    hello.txt 28 bytes, mtime Tue Nov 14 17:13:20 2023
+read    hello.txt 28 bytes, the first is 48
+read    huge.bin 4400000 bytes
+long    -rw-rw-r-- 255 characters
+stat    23 bytes, relative path
+stat    absolute path of 264 characters rc=20
+fopen w rc=68
+mkdir   rc=68

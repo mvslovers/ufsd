@@ -138,6 +138,14 @@ example the file system on #cmd("/tmp") has 1275 free blocks, of which 51 are in
 the cache. The first number goes up and down as UFSD uses and refills the
 cache, and it is no reason for concern.
 
+For a file system of format 2 (@ug-disks-f2) the first number is always 0:
+UFSD keeps no cache for it. The second numbers are the free blocks and the free
+inodes that the superblock of the disk counts, and they do not change while the
+disk is mounted. Free fragments, the parts of a block, are not counted. The
+disk of @ug-disks-f2-mount shows this:
+
+#screen(raw(read("../ex/ug-ops/stats-f2.txt")))
+
 The numbers to watch are the free requests and buffers (they should return
 to their maximum when no client is active), #cmd("IN FLIGHT") (the requests
 being served at this moment), and the free blocks and inodes of each file
@@ -169,6 +177,10 @@ and the owner. Use it to check what UFSD understood of the configuration:
 
 #screen(raw(read("../ex/ug-ops/mount-list.txt")))
 
+Release 2.0.0 and later: a file system of format 2 has #cmd("FORMAT=2") at the
+end of its line (@ug-disks-f2-mount has a list). A line of format 1 is as it
+was.
+
 To mount a file system while UFSD runs, give the data set and the path:
 
 #screen(```
@@ -185,11 +197,21 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
   console is therefore #cmd("/U/IBMUSER"). Use the configuration member for
   paths with lower case letters.
 - The mode is read/write only if the value begins with #cmd("RW"). Anything
-  else is read only.
+  else is read only. A file system of format 2 is read only whatever you ask
+  (release 2.0.0 and later, see below).
 - The console command does not create the directory of the mount point. If
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
   the member creates the directory (@ug-config-points).
+
+A file system of format 2 (@ug-disks-f2) that is asked for read/write is
+mounted read only, and UFSD says so first with #cmd("UFSD164I"). The example is
+the command #cmd("F UFSD,MOUNT DSN=IBMUSER.UFS1.IMAGE,PATH=/F2A,MODE=RW") on a
+disk of format 2:
+
+#screen(raw(read("../ex/ug-ops/mount-f2.txt")))
+
+The directory #cmd("/F2A") was there, so there is no #cmd("UFSD126W").
 
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.

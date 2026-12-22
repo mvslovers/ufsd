@@ -8,13 +8,14 @@ the format utility UFSFMT can issue, in the order of the numbers. Each text is
 the one in the code of release 1.5.2, except #cmd("UFSD158I") and
 #cmd("UFSD159W"), which are new in release 1.6.0, and #cmd("UFSD160I") and
 #cmd("UFSD161W"), which are new in release 1.7.0, and #cmd("UFSD162W"),
-#cmd("UFSD163W"), #cmd("UFSD164W") and #cmd("UFSD165W"), which are new in
-release 2.0.0.
+#cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I") and #cmd("UFSD165W"),
+which are new in release 2.0.0.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
 #cmd("I") information, #cmd("W") warning, #cmd("E") error. Some numbers are used with more than one letter (#cmd("UFSD045E") and
-#cmd("UFSD045I") are different messages), so look for the whole id.
+#cmd("UFSD045I") are different messages, and so are #cmd("UFSD164W") and
+#cmd("UFSD164I")), so look for the whole id.
 
 In the texts, #cmd("n") stands for a number, #cmd("xxxx") for a number in
 hexadecimal, #cmd("dsn") for a data set name, #cmd("ddname") for a DD name,
@@ -112,7 +113,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD042E CANNOT ALLOCATE DISK HANDLE FOR ddname")], [There is no storage for the control block of the file system. The mount fails.],
     [#cmd("UFSD042E CANNOT ALLOCATE DCB FOR ddname")], [There is no storage for the data control block. The mount fails.],
     [#cmd("UFSD043E CANNOT OPEN ddname")], [The data set could not be opened with BDAM. The mount fails. The DD name is the one that UFSD allocated for the data set.],
-    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)")], [Block 0 of the data set is not the boot block of a UFS file system. The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. The value is the type found in the block.],
+    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)")], [Block 0 of the data set is not the boot block of a UFS file system, and from release 2.0.0 the data set has no superblock of format 2 either (the magic number of UFS1 at byte 9564). The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. The value is the type found in block 0.],
     [#cmd("UFSD045E CANNOT ALLOCATE SESSION TABLE")], [No storage for the session table. Return code 8.],
     [#cmd("UFSD045I SESSION TABLE: n SLOTS")], [The session table is ready. UFSD 1.5.2 has 64 slots.],
     [#cmd("UFSD046E CANNOT ENTER SUPERVISOR STATE FOR SESSION INIT")], [Supervisor state could not be entered for the session table. Return code 8.],
@@ -145,7 +146,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
 #tab(caption: [Messages 060 to 079, 158 to 161])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
-    [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one.],
+    [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one. A file system of format 2 is always RO (release 2.0.0 and later).],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode)")], [The same, for a mount without an owner.],
     [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 16 slots, the root included. The mount fails, and a UFSD123W follows when the statement was in the configuration.],
     [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W or UFSD106E. UFSD ends with return code 8.],
@@ -157,7 +158,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD065E MOUNT: PATH MUST BE ABSOLUTE")], [The path of a mount does not begin with a slash. The mount fails.],
     [#cmd("UFSD067E MOUNT: path ALREADY MOUNTED")], [Another file system is mounted at this path. The mount fails.],
     [#cmd("UFSD068I n FILESYSTEM(S) MOUNTED:")], [The first line of the answer to MOUNT LIST.],
-    [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one.],
+    [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one. Release 2.0.0 and later: a file system of format 2 has FORMAT=2 at the end of the line.],
     [#cmd("UFSD070E CANNOT ALLOCATE UFS HANDLE")], [There was no storage for the control block of a new session. The session is not opened and the client gets an error.],
     [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, during REBUILD, and at the mount of a read/write file system whose list has no end mark (UFSD158I). It is not an error. The first number is the blocks found, at most 50. The second is the size of the cache after the refill, and it counts the end mark, so it is one more than the first (@ref-lim-free).],
     [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system.],
@@ -233,7 +234,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (TEXT UNIT BUILD ERROR)")], [The request for the allocation could not be built, for example because the data set name is empty. The mount fails.],
     [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above. The mount is tried all the same.],
     [#cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path")], [A mount statement of the member failed. The message before it says why. The start goes on without it.],
-    [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD062E or UFSD063E before it). The data set is released and the mount fails.],
+    [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD062E or UFSD063E before it). The data set is released and the mount fails. For a file system of format 2 (release 2.0.0 and later) the message comes alone, when the superblock is not one that UFSD accepts (the checks are in the chapter "Limits and Disk Format").],
     [#cmd("UFSD125W dsn ROOT OWNER=owner, MOUNTED OWNER=owner")], [The disk was formatted for one user ID and mounted with OWNER() naming another. The mount goes on, and OWNER() of the mount decides who may write.],
     [#cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK")], [UFSD did not find the mount point on the file system above. The file system is mounted all the same; what is lost is the link in listings of the parent directory.],
     [#cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=dsn")], [The superblock of a read/write file system could not be written at a stop or an unmount. Treat the file system as damaged and check it before you use it again.],
@@ -241,6 +242,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
     [#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a block that the block buffer still held for the file system could not be written. The buffer is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD131I") or #cmd("UFSD130W"). Treat the file system as damaged and check it before you use it again.],
+    [#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY")], [Release 2.0.0 and later. The data set holds a file system of format 2, and the mount asked for read/write (#cmd("MODE(RW)") in the member or #cmd("MODE=RW") in the command). UFSD mounts it read only. #cmd("UFSD060I") follows with the mode #cmd("RO"). The data set stays allocated with #cmd("DISP=OLD"). The message is not issued for a mount that asked for read only.],
     [#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a group block that the group cache still held for the file system could not be written, or an earlier group block of the file system had been dropped unwritten (@ref-cfg-cgbuf). The cache is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD163W") if there is one. Treat the file system as damaged and check it before you use it again.],
   )
 ]

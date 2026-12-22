@@ -852,10 +852,13 @@ That case has not been run.
       allocated. It does not exist, or it is in use. Create it first
       (@ug-disks).],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)").], [The data
-      set exists, but its first block is not that of a UFS file system.
-      It was not formatted with UFSFMT.],
+      set exists, but it is not a file system of either format: its first block is
+      not that of a UFS file system, and it has no superblock of format 2
+      (@ug-disks-f2). It was not formatted with UFSFMT.],
     [#cmd("UFSD062E") or #cmd("UFSD124E").], [A check of the superblock
-      failed. The data set was not formatted with UFSFMT, or it is damaged.],
+      failed. The data set was not formatted with UFSFMT, or it is damaged. For a
+      disk of format 2, the superblock is one that UFSD does not accept
+      (@ug-disks-f2-ds).],
     [S106 at the start on a new library.], [The XMIT was sent in text mode.
       Send it again in binary and run the install job again.],
   )

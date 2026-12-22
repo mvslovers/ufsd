@@ -21,6 +21,11 @@ block, a superblock, a list of inodes and the data blocks. The data set is
 created and formatted by you before UFSD starts (@ug-disks). UFSD never
 allocates or formats a disk by itself.
 
+Release 2.0.0 and later: a file system has one of two formats. Format 1 is the
+one that UFSD itself formats. Format 2 is the file system UFS of 4.4BSD, which a
+host tool writes. UFSD mounts it and reads it, and does not write it
+(@ug-disks-f2).
+
 All file systems form one tree. The first one is the _root_ and is mounted on
 #cmd("/"). Every other one is mounted on a directory of a file system that is
 already in the tree:
@@ -83,6 +88,8 @@ FTP server with a few users. It does not suit a heavy parallel load.
   largest file is 8.07 MB (the chapter "Limits and Disk Format" of the _UFSD
   Reference_ has the table). UFSD 1.6 and earlier did not follow the double
   indirect block, so a file ended at 4.06 MB at the block size 4096.
+  A file system of format 2 has the same limit: UFSD cannot read a file of
+  4 GB or more (@ug-disks-f2-ds).
 - *A file system has a fixed number of inodes.* It is set when the disk is
   formatted (@ug-disks-space). A directory takes an inode, too.
 - *The sizes of the tables are fixed* when UFSD is built:
@@ -98,7 +105,8 @@ FTP server with a few users. It does not suit a heavy parallel load.
     [Request blocks in the common storage], [32],
     [Data buffers of 4096 bytes in the common storage], [16],
     [Entries in the trace table], [256],
-    [Longest name in a directory], [59 characters],
+    [Longest name in a directory], [59 characters, 255 on a file system of
+      format 2 (release 2.0.0 and later)],
   )
 ]
 
