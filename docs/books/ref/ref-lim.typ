@@ -118,6 +118,17 @@ inode numbers. The two numbers after #cmd("FREEBLK=") in #cmd("UFSD018I") are
 the number of entries in the cache and the total number of free blocks. Read
 the free space from the second number.
 
+#idx("end mark")
+The first entry of the cache of free blocks can be a 0, the end mark of the
+list. It says that no chain block follows: when the entries above it are used
+up, UFSD scans the inodes for free blocks instead of reading a block as a chain.
+A scan of release 1.6.0 (#cmd("F UFSD,REBUILD"), or a write that finds the list
+empty) writes the mark and then up to 50 blocks, and a block freed into an
+empty cache is put above a mark as well. So the number of entries counts the
+mark, and 51 entries are 50 blocks. #cmd("UFSFMT") does not write the mark. The
+free blocks of a new disk are in chain blocks (@ref-lim-format) that UFSD reads
+as chain blocks. A cache that a scan of an earlier release built has no mark.
+
 #note[*Removed inodes* (ufsd\#130): UFSD 1.5.1 clears the inode of a removed
 file or directory on the disk, so the cache refill and #cmd("F UFSD,REBUILD")
 find it again. UFSD 1.5.0 and earlier did not clear it, and once more than 64
@@ -188,8 +199,10 @@ see @ref-fmt-geometry.
     [010], [4], [The total number of free blocks.],
     [014], [4], [The total number of free inodes.],
     [018], [4], [The time of the creation. The same as 00C.],
-    [01C], [4], [The number of entries in the cache of free blocks.],
-    [020], [204], [The cache of free blocks, 51 entries.],
+    [01C], [4], [The number of entries in the cache of free blocks. It counts
+      the end mark.],
+    [020], [204], [The cache of free blocks, 51 entries. The first entry is 0
+      when it is the end mark.],
     [0EC], [4], [The number of entries in the cache of free inodes.],
     [0F0], [256], [The cache of free inodes, 64 entries.],
     [1F0], [4], [The number of inodes in a block.],

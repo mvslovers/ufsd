@@ -129,7 +129,7 @@ owner of the mount, if there is one, in parentheses.
 
 Each of #cmd("FREEBLK") and #cmd("FREEINODE") has two numbers. The first is the
 number of entries in the cache that UFSD keeps in the superblock (at most 51
-blocks and 64 inodes), and the second is the total number of free blocks or
+for blocks and 64 for inodes), and the second is the total number of free blocks or
 inodes of the file system. Read the free space from the second number. In the
 example the file system on #cmd("/tmp") has 1275 free blocks, of which 51 are in
 the cache. The first number goes up and down as UFSD uses and refills the
@@ -243,8 +243,17 @@ file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
 #cmd("UFSD074I REBUILD: ... DONE, FREEBLK=n FREEINODE=n") or
 #cmd("UFSD075E ... FAILED"). Because UFSD does one thing at a time, clients wait
 until the scan is over. On a large disk that can take some time, so choose a
-quiet moment. #cmd("REBUILD") does not repair files that were stored wrongly
-before, and it makes no promise about the state of the free lists afterwards.
+quiet moment.
+
+#cmd("REBUILD") does not repair files that were stored wrongly before: files
+that already share a block (releases before 1.5.2 could cause that) stay
+damaged. What it does guarantee, since release
+1.6.0, is the free list. After a scan the list of free blocks of a file system
+names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
+reads a 0 as "no chain block follows", never reads the block before it as a chain
+block, and scans the inodes again when the list is used up down to the mark.
+The list therefore keeps naming only free blocks while it is used up. A list
+that a scan of an earlier release built has no end mark.
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets
@@ -253,9 +262,14 @@ unmount, so it does not tell the place of the file system in the table.
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A line such as #cmd("FOUND 124 INODES (CACHE REFILLED TO 64)") shows the total
+A line such as #cmd("FOUND 126 INODES (CACHE REFILLED TO 64)") shows the total
 number found and the size of the cache after the refill. The cache holds at
-most 51 blocks and 64 inodes.
+most 51 entries for blocks and 64 for inodes. After a scan of the blocks, the
+first entry is the end mark, so the cache holds at most 50 blocks:
+#cmd("FOUND 50 BLOCKS (CACHE REFILLED TO 51)"). The mark counts as an entry,
+so #cmd("FREEBLK=51") in #cmd("UFSD074I") stands for 50 blocks and the mark. On a file system with fewer free
+blocks the scan finds that number, and the cache holds one more entry than
+blocks.
 
 == Things to Know <ug-ops-know>
 

@@ -155,11 +155,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD068I n FILESYSTEM(S) MOUNTED:")], [The first line of the answer to MOUNT LIST.],
     [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one.],
     [#cmd("UFSD070E CANNOT ALLOCATE UFS HANDLE")], [There was no storage for the control block of a new session. The session is not opened and the client gets an error.],
-    [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, and during REBUILD. It is not an error.],
+    [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, and during REBUILD. It is not an error. The first number is the blocks found, at most 50. The second is the size of the cache after the refill, and it counts the end mark, so it is one more than the first (@ref-lim-free).],
     [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system.],
     [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD does not scan a read only file system.],
     [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
-    [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the free blocks and inodes after it.],
+    [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
     [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system.],
     [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write or a REBUILD and is not an error.],
   )

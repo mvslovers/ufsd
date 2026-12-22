@@ -89,9 +89,10 @@ for each mounted file system.
 *FREEBLK and FREEINODE.* Each shows two numbers, #cmd("a/b"). The second, #cmd("b"),
 is the number of free blocks (or inodes) of the whole file system. The first,
 #cmd("a"), is the number of entries in the list of free blocks (or inodes)
-that UFSD keeps in memory. That list has room for 51 blocks and 64
-inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
-that you can measure. UFSD refills the list from the disk when it runs empty
+that UFSD keeps in memory. That list has room for 51 entries for blocks and 64
+for inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
+that you can measure. After a scan, one entry of the list of blocks is the end
+mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list from the disk when it runs empty
 (#cmd("UFSD070I"), #cmd("UFSD076I")). Read the free space from #cmd("b").
 
 == SESSIONS <ref-cmd-sessions>
@@ -250,8 +251,15 @@ The table is meant for the support of the product, not for the operator.
 
 REBUILD scans the inodes of every read/write file system and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
-files use. It does not repair files that were stored wrongly before, and it
-makes no promise about the state of the free lists afterwards. For each file
+files use. It does not repair files that were stored wrongly before: files that
+already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.6.0 it guarantees this
+about the list of free blocks: after the scan the list names only blocks that
+no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
+"no chain block follows" and scans the inodes again when the list is used up
+down to the mark, so the list keeps naming only free blocks while it is used
+up. The scan puts the mark first and then up to 50 blocks, so the list holds
+at most 51 entries and #cmd("FREEBLK=") in #cmd("UFSD074I") counts the mark. A
+list that a scan of an earlier release built has no end mark. For each file
 system it answers:
 
 #screen(```
