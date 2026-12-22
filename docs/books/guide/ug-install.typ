@@ -851,10 +851,18 @@ That case has not been run.
     [#cmd("UFSD120E") for the root or a mount.], [The data set cannot be
       allocated. It does not exist, or it is in use. Create it first
       (@ug-disks).],
-    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)").], [The data
-      set exists, but it is not a file system of either format: its first block is
-      not that of a UFS file system, and it has no superblock of format 2
-      (@ug-disks-f2). It was not formatted with UFSFMT.],
+    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)").], [The data
+      set exists, but it is not a file system of either format: its first
+      block is not the boot block of format 1, and the four bytes at byte
+      9564 are not the UFS1 magic number #cmd("00011954") of format 2 (@ug-disks-f2). It was not
+      formatted with UFSFMT, or it is not the data set you meant. The message
+      shows what UFSD found. Release 1.7.0 and earlier print only
+      #cmd("(TYPE=xxxx)"), and they refuse a data set of format 2 in the same
+      way.],
+    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)") or #cmd("UFSD044E ddname: NOT A VALID UFS DISK (BOOT BLOCK UNREADABLE)").],
+      [UFSD could not read the word at byte 9564 because the data set is too
+      short, or it could not read block 0. Check the allocation of the data
+      set (@ug-disks).],
     [#cmd("UFSD062E") or #cmd("UFSD124E").], [A check of the superblock
       failed. The data set was not formatted with UFSFMT, or it is damaged. For a
       disk of format 2, the superblock is one that UFSD does not accept

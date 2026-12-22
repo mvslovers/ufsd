@@ -344,7 +344,8 @@ laid out.
 complement of the boot block of format 1 are right, the disk is of format 1.
 Otherwise it looks at the four bytes at byte 9564 of the data set: if they are
 #cmd("00 01 19 54"), the disk is of format 2. A disk that is neither gets
-#cmd("UFSD044E").
+#cmd("UFSD044E"), and the message gives the first two halfwords of block 0 and
+the four bytes at byte 9564, so that you can see what the data set holds.
 
 *The superblock* is at byte 8192 of the data set. UFSD reads these fields,
 with their offsets in the superblock in decimal:
