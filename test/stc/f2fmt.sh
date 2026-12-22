@@ -51,7 +51,6 @@ stc_env
 
 stamp=$(date +%H%M%S)
 dsns=()
-newds() { local d="IBMUSER.UFSFM.T$stamp$1"; dsns+=("$d"); echo "$d"; }
 
 cleanup() {
     echo "== cleanup"
@@ -84,7 +83,10 @@ else
 fi
 e0=$(console "" | grep -a -c -E "UFSD[0-9]{3}E|ABEND")
 
-# alloc DSN BLOCKS   a RECFM=U BLKSIZE=4096 data set of at least BLOCKS blocks
+# alloc DSN BLOCKS   a RECFM=U BLKSIZE=4096 data set of at least BLOCKS blocks.  A
+# data set allocated where a deleted one lay still holds its blocks, a format
+# 2 disk of an earlier run in this container: every first format below says
+# FORCE, and says so in the listing (UFSFMT05W) when there was one.
 alloc() {
     local dsn=$1 blocks=$2 tracks base
     local h=(-H "X-CSRF-ZOSMF-HEADER: 1")
@@ -150,9 +152,9 @@ mount_check() {   # mount_check LABEL DSN
 }
 
 echo "== case 1: no statements"
-ds1=$(newds A)
+ds1=IBMUSER.UFSFM.T${stamp}A; dsns+=("$ds1")
 alloc "$ds1" 1024
-fmt c1 "$ds1" ""
+fmt c1 "$ds1" "FORCE"
 cat "$tmp/c1.job"
 check "default: return code" 0000 "$(cc c1)"
 sysprint c1 | grep -a -E "UFSFMT(18|26|83|84|85|86|87|88|89)I" | sed 's/^/   /'
@@ -194,9 +196,9 @@ wait_for "UFSD064I UNMOUNTING $ds1 FROM /F2N" $((u0 + 1)) 30 || echo "   (no UFS
 sleep 3
 
 echo "== case 2: UID, GID, FRAGSIZE, GROUPSIZE, INODES"
-ds2=$(newds B)
+ds2=IBMUSER.UFSFM.T${stamp}B; dsns+=("$ds2")
 alloc "$ds2" 4096
-fmt c2 "$ds2" "UID 1000|GID 100|FRAGSIZE 2048|GROUPSIZE 8|INODES 2.0"
+fmt c2 "$ds2" "FORCE|UID 1000|GID 100|FRAGSIZE 2048|GROUPSIZE 8|INODES 2.0"
 cat "$tmp/c2.job"
 check "options: return code" 0000 "$(cc c2)"
 sysprint c2 | grep -a -E "UFSFMT(18|83|84|88|89|86)I" | sed 's/^/   /'
@@ -222,9 +224,9 @@ wait_for "UFSD064I UNMOUNTING $ds2 FROM /F2N" $((u0 + 1)) 30 || echo "   (no UFS
 sleep 3
 
 echo "== case 3: FORMAT 1"
-ds3=$(newds C)
+ds3=IBMUSER.UFSFM.T${stamp}C; dsns+=("$ds3")
 alloc "$ds3" 1280
-fmt c3 "$ds3" "FORMAT 1|OWNER IBMUSER|GROUP ADMIN"
+fmt c3 "$ds3" "FORCE|FORMAT 1|OWNER IBMUSER|GROUP ADMIN"
 cat "$tmp/c3.job"
 check "format 1: return code" 0000 "$(cc c3)"
 check "format 1: the listing says format 1" 1 "$(sysprint c3 | grep -a -c -F 'UFSFMT87I   Format  . . . . . 1 (V7)')"
