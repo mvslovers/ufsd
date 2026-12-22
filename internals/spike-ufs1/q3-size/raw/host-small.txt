@@ -1,0 +1,57 @@
+scenario 4K/1K 6MB (seed 1, slots 1)
+  RESULT 4K/1K 6MB: nbfree 499 nffree 65 nifree 1267 ndir 26, ENOSPC 1, io 959/4101 cg 740/723
+  ops 1500, ENOSPC 1, dirs 25, io r/w 1236/4378, pattern checks 2711
+  group-block transfers: 1017 reads, 1000 writes (3 groups, 1 slots)
+scenario 4K/1K 6MB (seed 1, slots 3)
+  RESULT 4K/1K 6MB: nbfree 499 nffree 65 nifree 1267 ndir 26, ENOSPC 1, io 222/3378 cg 3/0
+  ops 1500, ENOSPC 1, dirs 25, io r/w 222/3378, pattern checks 5422
+  group-block transfers: 3 reads, 0 writes (3 groups, 3 slots)
+scenario 4K/1K 6MB seed 7 (seed 7, slots 2)
+  RESULT 4K/1K 6MB seed 7: nbfree 269 nffree 12 nifree 1386 ndir 24, ENOSPC 293, io 2629/10594 cg 338/335
+  ops 1500, ENOSPC 293, dirs 23, io r/w 2764/10664, pattern checks 8513
+  group-block transfers: 409 reads, 405 writes (3 groups, 2 slots)
+scenario 4K/1K 6MB minfree 10 small files (seed 19, slots 2)
+  RESULT 4K/1K 6MB minfree 10 small files: nbfree 1207 nffree 17 nifree 1267 ndir 33, ENOSPC 0, io 253/1590 cg 128/125
+  ops 1500, ENOSPC 0, dirs 32, io r/w 283/1619, pattern checks 9508
+  group-block transfers: 158 reads, 154 writes (3 groups, 2 slots)
+scenario 4K/1K 6MB optspace (seed 23, slots 2)
+  RESULT 4K/1K 6MB optspace: nbfree 695 nffree 46 nifree 1208 ndir 34, ENOSPC 0, io 338/2774 cg 145/141
+  ops 1500, ENOSPC 0, dirs 33, io r/w 383/2819, pattern checks 11693
+  group-block transfers: 190 reads, 186 writes (3 groups, 2 slots)
+scenario 4K/1K 6MB: short block then a later block
+scenario 4K/1K 6MB: I/O errors
+  44 errors reported, no crash
+scenario 4K/1K 3 groups: damaged metadata
+scenario 4K/1K 6MB: fill to ENOSPC
+  files 1533, free blocks left 315 (minfree 5%), free inodes 0
+scenario 4K/1K 6MB: fragments
+scenario 4K/1K 6MB: inode exhaustion and directory spread
+  40 directories over 3 groups: min 10, max 15 per group
+scenario 4K/512 5MB (seed 3, slots 2)
+  RESULT 4K/512 5MB: nbfree 145 nffree 135 nifree 2760 ndir 34, ENOSPC 0, io 411/3518 cg 179/176
+  ops 1500, ENOSPC 0, dirs 33, io r/w 509/3616, pattern checks 17017
+  group-block transfers: 277 reads, 274 writes (3 groups, 2 slots)
+scenario 4K/512 5MB: fragments
+scenario 4K/512 5MB: fill to ENOSPC
+  files 1638, free blocks left 13 (minfree 5%), free inodes 1431
+scenario 4K/4K 4MB (seed 5, slots 2)
+  RESULT 4K/4K 4MB: nbfree 49 nffree 0 nifree 250 ndir 29, ENOSPC 94, io 2/2944 cg 2/0
+  ops 1500, ENOSPC 94, dirs 28, io r/w 2/2944, pattern checks 22372
+  group-block transfers: 2 reads, 0 writes (2 groups, 2 slots)
+scenario 4K/4K 4MB: fill to ENOSPC
+  files 509, free blocks left 267 (minfree 5%), free inodes 0
+scenario 8K/1K 6MB (seed 9, slots 3)
+  RESULT 8K/1K 6MB: nbfree 19 nffree 149 nifree 525 ndir 27, ENOSPC 96, io 212/2979 cg 3/0
+  ops 1500, ENOSPC 96, dirs 26, io r/w 212/2979, pattern checks 25658
+  group-block transfers: 3 reads, 0 writes (3 groups, 3 slots)
+scenario 8K/1K 6MB: fragments
+scenario 2K/512 4MB (seed 11, slots 2)
+  RESULT 2K/512 4MB: nbfree 623 nffree 26 nifree 1822 ndir 36, ENOSPC 134, io 435/5652 cg 2/0
+  ops 1500, ENOSPC 134, dirs 35, io r/w 483/5652, pattern checks 29127
+  group-block transfers: 2 reads, 0 writes (2 groups, 2 slots)
+scenario 512/512 4MB: indirect levels (sparse)
+  di_blocks 17 (512-byte units) for 512/512 4MB
+scenario 1K/512 6MB: indirect levels (sparse)
+  di_blocks 34 (512-byte units) for 1K/512 6MB
+
+93059 checks, 0 failed, 29129 file-pattern block checks

@@ -1,0 +1,26 @@
+schema = 3
+
+# Scratch mbt project for the MVS control run of the allocator spike
+# (ufsd#209 q3). It only builds ../ffstest.c (small suite) as a test module;
+# it is not part of the ufsd build. See ../RESULT.md.
+
+[project]
+name = "ffsspk"
+version = "0.0.0-dev"
+kind = "application"
+
+[toolchain]
+cc370 = "1.6.1"
+libc370 = "2.24.1"
+mbt = "3.0"
+
+[build]
+cflags = ["-DFFS_SMALL", "-DFFS_TINY", "-I", ".."]
+
+[tests]
+rent = false
+reus = false
+
+[test.FFSTEST]
+rent = false
+sources = ["../ffstest.c", "../ffsalloc.c", "../ffsbal.c", "../ffscg.c", "../ffsmkfs.c"]

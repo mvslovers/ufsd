@@ -1,0 +1,4 @@
+LD370 MAP  UFSDX  ENTRY @@CRT0 012F58  LENGTH 025B40
+          PC    0000C0  0002E0  build/ufsd#blk.o
+          PC    0092C8  0002E4  build/ufsd#ino.o
+          PC    00AF60  0010A8  build/ufsd#sbl.o

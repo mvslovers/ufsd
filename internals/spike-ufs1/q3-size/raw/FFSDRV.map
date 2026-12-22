@@ -1,0 +1,108 @@
+LD370 MAP  FFSDRV  ENTRY @@CRT0 004550  LENGTH 007F00
+
+SECTION   TYPE  ORIGIN  LENGTH  SOURCE
+          PC    000000  0002EC  ffsdrv.o
+  @@MAIN        000008
+  MAIN          000014
+          PC    0002F0  002748  ffsalloc.o
+  FFS@FRAG      00047C
+  FFS@ALLO      001864
+  FFS@BLKF      001A80
+  FFS@REAL      001ED8
+  FFS@BLKP      00222C
+  FFS@DIRP      0025E4
+  FFS@VALL      0026DC
+  FFS@VFRE      0027F0
+          PC    002A38  0010A4  ffsbal.o
+  FFS@BALL      002DC8
+  FFS@FREE      003980
+          PC    003AE0  000A6C  ffscg.o
+  FFS@MOUN      003AE0
+  FFS@CGGE      003EC0
+  FFS@CGMO      0041F8
+  FFS@SYNC      0042A8
+  FFS@UNMO      004410
+  FFS@MEMS      0044C8
+          PC    004550  000278  <cc370>/lib/libc.a(@@crt0.o) autocall
+  @@CRT0        004550
+          PC    0047C8  000148  <cc370>/lib/libc.a(malloc.o) autocall
+  MALLOC        0047E8
+          PC    004910  000074  <cc370>/lib/libc.a(free.o) autocall
+  FREE          004910
+          PC    004988  00010C  <cc370>/lib/libc.a(calloc.o) autocall
+  CALLOC        004988
+          PC    004A98  0001E4  <cc370>/lib/libc.a(@@crtset.o) autocall
+  @@CRTSET      004AA4
+          PC    004C80  0000E8  <cc370>/lib/libc.a(@@grtset.o) autocall
+  @@GRTSET      004C8C
+          PC    004D68  0002F8  <cc370>/lib/libc.a(@@crtget.o) autocall
+  @@CRTGET      004DA4
+          PC    005060  000420  <cc370>/lib/libc.a(@@start.o) autocall
+  @@START       005060
+          PC    005480  000380  <cc370>/lib/libc.a(@@exit.o) autocall
+  @@EXIT        005480
+          PC    005800  0000B8  <cc370>/lib/libc.a(@@getm.o) autocall
+  @@GETM        005800
+          PC    0058B8  000084  <cc370>/lib/libc.a(@@errno.o) autocall
+  @@ERRNO       0058BC
+          PC    005940  000280  <cc370>/lib/libc.a(@@wtofmt.o) autocall
+  @@WFSTR       005940
+  @@WFHEX       005A08
+  @@WFDEC       005AD4
+          PC    005BC0  00015C  <cc370>/lib/libc.a(wto.o) autocall
+  WTO           005BC0
+          PC    005D20  000660  <cc370>/lib/libc.a(@@wtotb.o) autocall
+  @@WTOTB       005D20
+          PC    006380  00003C  <cc370>/lib/libc.a(@@freem.o) autocall
+  @@FREEM       006380
+          PC    0063C0  0000B8  <cc370>/lib/libc.a(@@ppaget.o) autocall
+  @@PPAGET      0063C0
+          PC    006478  0000F0  <cc370>/lib/libc.a(@@lk.o) autocall
+  @@LK          006498
+          PC    006568  0000B0  <cc370>/lib/libc.a(@@arcou.o) autocall
+  @@ARCOU       006570
+          PC    006618  0001D0  <cc370>/lib/libc.a(@@aradd.o) autocall
+  @@ARADD       006620
+          PC    0067E8  0000EC  <cc370>/lib/libc.a(@@lkunlk.o) autocall
+  @@LKUNLK      006808
+          PC    0068D8  000074  <cc370>/lib/libc.a(@@grtget.o) autocall
+  @@GRTGET      0068D8
+          PC    006950  000074  <cc370>/lib/libc.a(@@rtinit.o) autocall
+  @@RTINIT      006950
+          PC    0069C8  000064  <cc370>/lib/libc.a(@@exita.o) autocall
+  @@EXITA       0069C8
+          PC    006A30  000090  <cc370>/lib/libc.a(strchr.o) autocall
+  STRCHR        006A30
+          PC    006AC0  0000D0  <cc370>/lib/libc.a(@@arfre.o) autocall
+  @@ARFRE       006AC8
+          PC    006B90  000080  <cc370>/lib/libc.a(strlen.o) autocall
+  STRLEN        006B90
+          PC    006C10  000058  <cc370>/lib/libc.a(wtoline.o) autocall
+  WTOLINE       006C10
+          PC    006C68  000518  <cc370>/lib/libc.a(@@@try.o) autocall
+  @@@TRY        007010
+  @@TRYINF      007088
+  @@@TRYRC      007104
+          PC    007180  0001F0  <cc370>/lib/libc.a(@@enqdeq.o) autocall
+  @@ENQDEQ      007180
+          PC    007370  0000C4  <cc370>/lib/libc.a(@@arnew.o) autocall
+  @@ARNEW       007378
+          PC    007438  0000FC  <cc370>/lib/libc.a(@@grtres.o) autocall
+  @@GRTRES      007444
+          PC    007538  000174  <cc370>/lib/libc.a(@@crtres.o) autocall
+  @@CRTRES      007538
+          PC    0076B0  00030A  <cc370>/lib/libc.a(@@estae.o) autocall
+  @@ESTAE       007780
+          PC    0079C0  00042C  <cc370>/lib/libc.a(@@ppahrv.o) autocall
+  @@PPAHRV      0079D4
+          PC    007DF0  00010C  <cc370>/lib/libc.a(@@ardel.o) autocall
+  @@ARDEL       007DF8
+
+UNRESOLVED
+@@STKLEN  WX
+CTHREAD   WX
+@@PREMAI  WX
+@@SOESTA  WX
+FCLOSE    WX
+@@SOEXIT  WX
+@@SOEND   WX

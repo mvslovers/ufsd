@@ -1,0 +1,14 @@
+ffstest
+ffstest_small
+ffsgeom
+*.o
+raw/FFSDRV
+raw/FFSFMT
+raw/FFSBASE
+raw/lv*/
+raw/*.o
+mvs/build
+mvs/.mbt
+ffslimits
+!raw/*.s
+!raw/*.map

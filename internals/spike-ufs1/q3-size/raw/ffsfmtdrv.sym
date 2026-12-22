@@ -1,0 +1,64 @@
+#as370-sym	1
+#source	ffsfmtdrv.s
+#note	one record per as370 symbol-table entry, in as370's own order (first definition
+#note	or first reference), not sorted.
+#note	value and length are decimal. value is section-relative for a symbol in a DSECT
+#note	and absolute -- the section origin already added -- for any other defined symbol.
+#note	To resolve a displacement: among the records whose sect is the addressed
+#note	section's, with defined=1 AND type not ABS, take the nearest value at or below
+#note	the target. ABS is excluded because an absolute EQU keeps the section its card
+#note	was written in while holding no address in it -- every module writes R0 EQU 0
+#note	through R15 EQU 15 inside a CSECT, and a scan that keeps them answers R4 for
+#note	4(,12). as370 skips ABS in the same two places, expr_sect and using_for.
+#note	Where defined=0 the symbol was referenced and never defined: value and length say
+#note	nothing and the record must be skipped by anything scanning for an address.
+#note	sect 0 is no section at all -- an external reference, or a symbol never defined.
+#note	An empty name is a section the source never named: the implicit private code
+#note	(type PC) or an unnamed DSECT (dsect=1). sectname is empty for the same reason.
+#columns	name	value	length	type	sect	sectname	dsect	esdid	defined	entry
+@@CRT0	0	0	ER	0		0	2	0	0
+FFS@MKFS	0	0	ER	0		0	3	0	0
+	0	0	PC	1		0	1	1	0
+R0	0	1	ABS	1		0	0	1	0
+R1	1	1	ABS	1		0	0	1	0
+R2	2	1	ABS	1		0	0	1	0
+R3	3	1	ABS	1		0	0	1	0
+R4	4	1	ABS	1		0	0	1	0
+R5	5	1	ABS	1		0	0	1	0
+R6	6	1	ABS	1		0	0	1	0
+R7	7	1	ABS	1		0	0	1	0
+R8	8	1	ABS	1		0	0	1	0
+R9	9	1	ABS	1		0	0	1	0
+R10	10	1	ABS	1		0	0	1	0
+R11	11	1	ABS	1		0	0	1	0
+R12	12	1	ABS	1		0	0	1	0
+R13	13	1	ABS	1		0	0	1	0
+R14	14	1	ABS	1		0	0	1	0
+R15	15	1	ABS	1		0	0	1	0
+DSA	0	0	REL	2	DSA	1	0	1	0
+DSAFLAGS	0	4	REL	2	DSA	1	0	1	0
+DSAPREV	4	4	REL	2	DSA	1	0	1	0
+DSANEXT	8	4	REL	2	DSA	1	0	1	0
+DSAR14	12	4	REL	2	DSA	1	0	1	0
+DSAR15	16	4	REL	2	DSA	1	0	1	0
+DSAR0	20	4	REL	2	DSA	1	0	1	0
+DSAR1	24	4	REL	2	DSA	1	0	1	0
+DSAR2	28	4	REL	2	DSA	1	0	1	0
+DSAR3	32	4	REL	2	DSA	1	0	1	0
+DSAR4	36	4	REL	2	DSA	1	0	1	0
+DSAR5	40	4	REL	2	DSA	1	0	1	0
+DSAR6	44	4	REL	2	DSA	1	0	1	0
+DSAR7	48	4	REL	2	DSA	1	0	1	0
+DSAR8	52	4	REL	2	DSA	1	0	1	0
+DSAR9	56	4	REL	2	DSA	1	0	1	0
+DSAR10	60	4	REL	2	DSA	1	0	1	0
+DSAR11	64	4	REL	2	DSA	1	0	1	0
+DSAR12	68	4	REL	2	DSA	1	0	1	0
+DSALWA	72	4	REL	2	DSA	1	0	1	0
+DSANAB	76	4	REL	2	DSA	1	0	1	0
+@@MAIN	8	2	REL	1		0	0	1	1
+MAIN	20	2	REL	1		0	0	1	1
+@@FEN0	64	1	REL	1		0	0	1	0
+@@PG0	66	1	REL	1		0	0	1	0
+@@L1	138	1	REL	1		0	0	1	0
+@@PGT0	168	1	REL	1		0	0	1	0

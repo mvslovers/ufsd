@@ -1,0 +1,24 @@
+szfs 1380
+szcg 172
+szdino 128
+szcsum 16
+szffs 1416
+szslot 12
+szio 12
+szmkp 36
+O0 ffsalloc 14728
+O0 ffsbal 6392
+O0 ffscg 3788
+O0 ffsmkfs 9160
+O1 ffsalloc 10056
+O1 ffsbal 4260
+O1 ffscg 2668
+O1 ffsmkfs 6568
+O2 ffsalloc 9980
+O2 ffsbal 4236
+O2 ffscg 2588
+O2 ffsmkfs 6616
+Os ffsalloc 9700
+Os ffsbal 4148
+Os ffscg 2540
+Os ffsmkfs 6408

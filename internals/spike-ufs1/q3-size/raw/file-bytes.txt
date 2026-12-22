@@ -1,0 +1,11 @@
+18321 FFSBASE
+36857 FFSDRV
+24993 FFSFMT
+16560 ffsalloc.o
+6960 ffsbal.o
+800 ffsbase.o
+4640 ffscg.o
+1920 ffsdrv.o
+640 ffsfmtdrv.o
+10320 ffsmkfs.o
+320 ffssize.o
