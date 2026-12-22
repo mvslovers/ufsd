@@ -58,11 +58,15 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS152`** for 1.5.2, deleting `TUFS151`. 1.5.2 is a patch, so
-its `mbt.toml` sets both explicitly (`fmid = "TUFS152"`, `delete =
-["TUFS151"]`); it was cut on the branch `release-1.5.x`, which carries those
-two lines and `version = "1.5.2"`. `main` stays on `1.6.0-dev` and has neither
-line. The derivation from `[project] version` and `[smp] prefix` (1.5.0 gave
+Current: **`TUFS153`** for 1.5.3, deleting `TUFS152`; both are patches, cut on
+the branch `release-1.5.x`, whose `mbt.toml` sets `fmid` and `delete` explicitly
+(1.5.2: `fmid = "TUFS152"`, `delete = ["TUFS151"]`). `main` carries
+`2.0.0-dev` (there is no 1.6.0 and no 1.7.0, ufsd#258). Its FMID is derived
+(`TUFS200`), its `delete` is explicit: `delete = ["TUFS153"]`, the one place
+that says what 2.0.0 replaces. If a release before 2.0.0 is cut from
+`release-1.5.x`, change that line to its id, and the lists named below
+(`docs/installation.md` section 10, `TUFSDEL` in `docs/uninstall.md`) with it.
+The derivation from `[project] version` and `[smp] prefix` (1.5.0 gave
 `TUFS150`, deleting `TUFS140`) covers an `x.y.0` release only (measured with
 mbt 3.0.0-dev 6db906e):
 
@@ -73,21 +77,24 @@ mbt 3.0.0-dev 6db906e):
   set `fmid = "TUFS141"` and `delete = ["TUFS140"]`.
 - **The minor after a patch needs `delete` by hand too.** An `x.y.0` derives
   `DELETE` of the previous minor's id whatever was released in between, so
-  1.6.0 would delete `TUFS150`, while `TUFS152` is the installed owner. Cut
-  1.6.0 with `delete = ["TUFS152"]` beside the derived `fmid`. A successor
-  that does not delete the installed owner of `MOD(UFSD)` should install
-  nothing at RC 00 -- the element-ownership wall in
+  2.0.0 would delete `TUFS190`, a level that never existed, while `TUFS153` is
+  the installed owner. 2.0.0 is cut with `delete = ["TUFS153"]` beside the
+  derived `fmid`. A successor that does not delete the installed owner of
+  `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not
-  measured.
+  measured. A prerelease (`2.0.0-dev`) does not package at all unless `fmid` is
+  set to a throwaway id as well; to look at the install job of `main`, set one
+  in a copy of `mbt.toml`, run `mbt package`, and read `++VER ... DELETE(...)`
+  in `ufsd-<version>-inst.jcl` (it names `TUFS153` when the line above is in).
 - **A release deletes only its immediate predecessor**, so a system that
   skipped a release still has an older owner of `MOD(UFSD)` and takes the
   same wall. 1.4.0 met it: `TUFS140` does not delete `TUFS120`, and its
   package README still described 1.3.0's path from 1.2.x (fixed after the
   release; the release page carries the correction). `docs/installation.md`
   section 10 opens with the `LIST CDS/ACDS MOD(UFSD)` check -- keep it, and
-  update its "direct upgrade" owner with every release: with 1.5.2 it is
-  `TUFS151`, and a system on `TUFS150` (1.5.0) has its own subsection there
-  (1.6.0 makes the direct owner `TUFS152`). The ids of every release go into
+  update its "direct upgrade" owner with every release: with 2.0.0 it is
+  `TUFS153`, and a system on `TUFS152` is covered by the 1.5.3 chain (1.5.3
+  deletes it). The ids of every release go into
   the `++VER` of the dummy function `TUFSDEL` and the lists of
   `docs/uninstall.md`, so add the new id there with each release.
 
@@ -95,7 +102,11 @@ Burned here: `TUFS110` (1.1.x, never released but accepted on a test system),
 `TUFS120` (1.2.0-1.2.2, `REC APP ACC` on mvsdev), `TUFS130` (1.3.0,
 released 2026-09-14), `TUFS140` (1.4.0, released 2026-10-13), `TUFS150` (1.5.0,
 released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
-`release-1.5.x`) and `TUFS152` (assigned to 1.5.2; spent once it is released).
+`release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`)
+and `TUFS153` (assigned to 1.5.3; spent once it is released). `TUFS160` and
+`TUFS170` go to no release: 1.6.0 and 1.7.0 are not released, `main` ships as
+2.0.0 (`TUFS200`). (A development build of `main` as 1.6.0-dev carried
+`TUFS160`; see the development-build section of `docs/uninstall.md`.)
 `TUFS121` and `TUFS122` are never assigned -- those releases shipped under `TUFS120` when the rule was one id per *minor*, so the
 id space skips. `TUFS131` was assigned to 1.3.1, which was never cut -- the
 libc370 2.0 port made the next release 1.4.0 -- so it is unspent and stays

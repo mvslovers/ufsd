@@ -420,7 +420,7 @@ at `BLKSIZE=512`. `do_fwrite` also refuses, as a whole and before it takes a
 block, a write that would pass 4 GB − 1 (the 32-bit `filesize`). A file larger
 than that fails mid-write on a filesystem with any amount of free space. The
 triple indirect block is reserved by the on-disk format and never followed.
-UFSD 1.6 and older stopped at the single-indirect ceiling, 1040 blocks or 4.06 MB
+UFSD 1.5.x and older stopped at the single-indirect ceiling, 1040 blocks or 4.06 MB
 at the usual `BLKSIZE=4096`. A client mapping rc 44 to a protocol reply should
 not word it as "filesystem full". See [ufsdisk-spec.md](ufsdisk-spec.md) §5.5
 for the capacity table.

@@ -79,9 +79,14 @@ H_LIBUFS = "libufs.h"
 H_OSIO = "mvs/osio.h"
 
 
-# What the plan measured Ist against: main at b6cce58 (mbt.toml 1.6.0-dev, all
-# of step A except FTRUNCATE).  When 1.7.0 is tagged, run this script on the tag
-# and replace both numbers; the limits below follow.
+# What the plan measured Ist against: one fixed commit of main, with step A in
+# (all of it but FTRUNCATE, #214) and before the work of steps B and C changed
+# the server.  UFSD 2.0.0 ships steps A, B and C together (ufsd#258), so no
+# release tag stands for it.  BASE_UFSD and BASE_LIBUFS are the module lengths
+# of this commit, measured on it with this script's own link step
+# (ld370 --map), not carried over.  To move the base, build the new commit,
+# measure it the same way and change all three lines; the limits below follow.
+BASE_COMMIT = "b6cce583a2bf03e548fccf689ea061333ff0df5f"
 BASE_UFSD = 172944
 BASE_LIBUFS = 25000
 
@@ -944,6 +949,7 @@ def check(f, quiet=False):
     say = (lambda *a: None) if quiet else print
     say("")
     say("== Limits (internals/plan-2.0.md, Memory budget) ==")
+    say("  code limits are a delta to the base commit %s" % BASE_COMMIT[:12])
     for key in sorted(LIMITS):
         lim = LIMITS[key]
         val = f.get(key)

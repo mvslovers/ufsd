@@ -244,7 +244,7 @@ The job runs six steps, each conditional on the one before, so it stops at
 the first failure rather than building on it. **It ends after the `APPLY`**:
 the function is applied, not accepted. The accept is a job of its own,
 `ufsd-<version>-accept.jcl`, which you submit when you have tried the product
-(see [The accept job](#the-accept-job) below). A package before 1.6.0 had five
+(see [The accept job](#the-accept-job) below). A package before 2.0.0 had five
 files and one job with eight steps, whose last two were `ACCEPT` and `CLEANUP`.
 
 | Step | What it does |
@@ -305,9 +305,9 @@ If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
 the SMP inventory. Each release deletes **only the one immediately before
 it**, so the owner is cleared as part of the install only when you come from
-that release. The usual cause is skipping a release: a system still on 1.5.0
-(`TUFS150`), 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
-installing 1.5.2 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
+that release. The usual cause is skipping a release: a system still on 1.5.2
+(`TUFS152`), 1.5.0 (`TUFS150`), 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
+installing 2.0.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
 throwaway id, or ufsd 1.1.x, which was never released but was applied on at
 least one system under `TUFS110`. `LIST CDS MOD(UFSD) .` names the owner;
@@ -381,13 +381,13 @@ members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 `RGN`).
 
 **What has been measured, and with what.** These statements, and the two tables
-above, were measured on a TK5 test container with a package of 1.6.0 that was
-built locally with mbt 3.0.1 (`FMID TUFS160`, `DELETE(TUFS140)`): a first
+above, were measured on a TK5 test container with a package of the tree that was 1.6.0-dev
+then (it is 2.0.0-dev now), built locally with mbt 3.0.1 (`FMID TUFS160`, `DELETE(TUFS140)`): a first
 install, an upgrade from 1.4.0, the accept job after both, a second submit,
 a `RESTORE` before the accept on a first install, and the accept job after
 that `RESTORE`. The refusal of `RESTORE` before the accept on an upgrade was
 measured with a second local package (a function that deletes `TUFS160`)
-applied over an accepted 1.6.0. The UFSD server of the container was running
+applied over an accepted package of that tree. The UFSD server of the container was running
 during every job (the jobs do not touch it; the new modules are used from the
 next start). Not measured: the accept job on MVS/CE, and on a system with more
 than one SMP product in the zones.
@@ -617,7 +617,10 @@ only the one immediately before it:
 /*
 ```
 
-- **`TUFS151`:** an upgrade from 1.5.1. Run `/P UFSD`, the install job, then `/S UFSD`.
+- **`TUFS153`:** an upgrade from 1.5.3. Run `/P UFSD`, the install job, then `/S UFSD`.
+- **`TUFS152`, `TUFS151`:** 1.5.2 and 1.5.1 — this release deletes `TUFS153`
+  only. Install 1.5.3 first (it deletes `TUFS152`), then this release; or use the
+  fallback described for 1.5.0 below.
 - **`TUFS150`:** 1.5.0 — this release deletes `TUFS151` only. See
   [Coming from 1.5.0](#coming-from-150).
 - **`TUFS140`:** 1.4.0 — likewise not deleted by this release. See
@@ -630,14 +633,14 @@ only the one immediately before it:
   latter. Run the allocation job, then the install job.
 
 Each release has an FMID of its own and deletes only its predecessor's:
-`TUFS151` is 1.5.1, and `TUFS152` (this release) deletes `TUFS151`. An older
+`TUFS153` is 1.5.3, and `TUFS200` (this release) deletes `TUFS153`. An older
 owner of `MOD(UFSD)` is left in place, and then SMP installs nothing.
 
-**The first read/write mount after the upgrade to 1.6.0 scans the file system.**
+**The first read/write mount of 1.5.3 or 2.0.0 scans the file system, whichever you run first.**
 A free list that an earlier release built by a scan can end on a block that still
 looks like a chain block from format time, and the first write that empties it then
-takes blocks that files are using. The list of 1.6.0 ends with an end mark, which
-prevents that. UFSD rebuilds a list without the mark by itself, once, at the first
+takes blocks that files are using. The list of 1.5.3 and 2.0.0 ends with an end mark, which
+prevents that. An upgrade from 1.5.3 to 2.0.0 does not scan again. UFSD rebuilds a list without the mark by itself, once, at the first
 read/write mount, so there is no `F UFSD,REBUILD` to enter. Each such file system
 shows the messages of the scan and then `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
 END MARK, REBUILT (FREEBLK=n)` at the start, and the next start is silent. The scan
@@ -673,8 +676,8 @@ alloc job would fail on `DISP=(NEW,CATLG)` — harmlessly, but it has nothing to
 do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
-deletes the one before it — 1.5.2 is `TUFS152` and its `++VER` reads
-`DELETE(TUFS151)`. SMP deletes the predecessor's load modules from the target
+deletes the one before it — 2.0.0 is `TUFS200` and its `++VER` reads
+`DELETE(TUFS153)`. SMP deletes the predecessor's load modules from the target
 library and copies the new ones in, and the module entries in its inventory
 become this release's. The removal in
 [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
@@ -753,7 +756,7 @@ is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
 **Only 1.3.0 deletes `TUFS120`.** Every release deletes the one immediately
-before it and nothing older, so this release (`TUFS152`, `DELETE(TUFS151)`)
+before it and nothing older, so this release (`TUFS200`, `DELETE(TUFS153)`)
 leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
 module, copies nothing and ends `RC 00`: the trap described under section 5 of this guide.
 Release the inventory by hand first, in step 2.
@@ -811,8 +814,8 @@ this release. The alternative is to walk the releases in order — 1.3.0, 1.4.0,
 ### Coming from 1.5.0
 
 1.5.0 (`TUFS150`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes `TUFS151` only,
-and a system that went from 1.5.0 straight to 1.5.2 never had it. `TUFS150`
+to allocate and no `STEPLIB` to re-point. This release deletes `TUFS153` only,
+and a system that went from 1.5.0 straight to 2.0.0 never had it. `TUFS150`
 still owns `MOD(UFSD)`:
 
 ```
@@ -872,8 +875,8 @@ the User's Guide). A stop is what you should do.
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes `TUFS151` only,
-and a system that went from 1.4.0 straight to 1.5.2 never had it. `TUFS140`
+to allocate and no `STEPLIB` to re-point. This release deletes `TUFS153` only,
+and a system that went from 1.4.0 straight to 2.0.0 never had it. `TUFS140`
 still owns `MOD(UFSD)`:
 
 ```
@@ -929,7 +932,7 @@ library), and the server came up as 1.5.2.
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes `TUFS151` only, so
+1.2.x is the inventory wall — this release deletes `TUFS153` only, so
 `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` and ends
 `RC 00` with nothing copied.
 

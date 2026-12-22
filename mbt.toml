@@ -2,7 +2,7 @@ schema = 3
 
 [project]
 name = "ufsd"
-version = "1.6.0-dev"
+version = "2.0.0-dev"
 kind = "application"
 
 [toolchain]
@@ -556,7 +556,13 @@ readme = "docs/installation.md"
 # already use for applied usermods (TMVS804, TJES801, TNIP800, ...). A test
 # install needs a throwaway id *and* throwaway module names -- a throwaway id
 # alone just measures the ownership wall above.
-prefix = "TUFS"  # FMID and delete follow from the version
+prefix = "TUFS"  # the FMID follows from the version
+# 2.0.0 is the first release after 1.5.3 (1.6.0 and 1.7.0 are not released on
+# their own, ufsd#258). The derivation would delete TUFS190, a level that never
+# existed, while TUFS153 owns MOD(UFSD): this line is the one place that names
+# what 2.0.0 replaces. Keep it equal to the last published 1.5.x FMID, and to the
+# list in docs/installation.md section 10 and the TUFSDEL job of docs/uninstall.md.
+delete = ["TUFS153"]            # the level this one replaces
 prereq = []                     # no [dependencies]; RAKF is a *runtime* one
 accept_fmid = true              # accept the FMID once so a PTF can be RESTOREd
 lklib = "UFSD.UFSDLOAD"         # staging: what the load XMIT is received into

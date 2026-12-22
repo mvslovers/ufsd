@@ -6,7 +6,20 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
-## 1.7.0 (not yet released)
+## 2.0.0 (not yet released)
+
+There is no release 1.6.0 and no release 1.7.0: what was planned for them
+ships with 2.0.0. A system on release 1.5.3 (`TUFS153`) is the direct upgrade;
+2.0.0 deletes that function and nothing older (see `docs/installation.md`,
+section 10).
+
+**Already released in 1.5.3.** The fixes of #171 (a rebuilt free list ends
+with an end mark and no longer names a block in use), #201 (the first
+read/write mount rebuilds a list without the mark) and #195 (`UFSFMT` refuses
+a block size that is not a power of two) are part of release 1.5.3 and are
+described below as they were written for it. A system that comes from 1.5.3
+has them already: its free lists carry the mark and `UFSD158I` does not appear
+again.
 
 ### Added
 
@@ -25,16 +38,6 @@ Earlier releases are described on their GitHub release pages.
 
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
-
-### Read this first
-
-- **The disk format does not change.** A disk that release 1.7.0 has written
-  with holes in files mounts on release 1.6.x. There a hole inside a file ends
-  the read, as the end of the file does: 1.6.x `FREAD` stops at the first
-  block-map entry of 0, and the rest of the file is not seen. (The books say
-  more about holes in the _UFSD Reference_, chapter "Limits and Disk Format".)
-
-## 1.6.0 (not yet released)
 
 ### Read this first
 
@@ -59,6 +62,12 @@ Earlier releases are described on their GitHub release pages.
 - After a scan of this release the free list names only blocks that no file
   uses, and it stays that way while the list is used up. Files that already
   share a block stay damaged (see 1.5.2).
+
+- **`FTRUNCATE` does not change the disk format.** A disk that this release has
+  written with holes in files mounts on release 1.5.x. There a hole inside a
+  file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the
+  first block-map entry of 0, and the rest of the file is not seen. (The books say
+  more about holes in the _UFSD Reference_, chapter "Limits and Disk Format".)
 
 ### Fixed
 

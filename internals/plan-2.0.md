@@ -15,12 +15,13 @@ without bringing a filesystem of its own:
   cannot forge;
 - callers that need no APF authorization.
 
-The work comes in four steps. Step A changes no disk format and ships first.
-Steps B and C make UFSD 2.0.0. Step D waits for a Unix layer that wants it.
+The work comes in four steps. Step A changes no disk format and is built first.
+Steps A, B and C all ship as UFSD 2.0.0: there is no release 1.6.0 or 1.7.0 in
+between (board, 2026-12-22). Step D waits for a Unix layer that wants it.
 
 | Step | Content | Disk format | Release |
 |---|---|---|---|
-| A | New requests, double indirect blocks, larger directories | unchanged | 1.7.0 |
+| A | New requests, double indirect blocks, larger directories | unchanged | 2.0.0 |
 | B | Disk format 2 is 4.4BSD UFS1, after a spike; UFSFMT writes format 2 by default | new | 2.0.0 |
 | C | SVC transport replaces the SSI; identity from the caller's ACEE; permissions; file locks; 64 mounts | unchanged by C | 2.0.0 |
 | D | mount, unmount and the mount list as requests | unchanged | after 2.0.0, on demand |
@@ -30,10 +31,10 @@ The disk format today is described in [`ufsdisk-spec.md`](ufsdisk-spec.md)
 
 ---
 
-## Step A — requests and sizes on format 1 (1.7.0)
+## Step A — requests and sizes on format 1 (2.0.0)
 
-Nothing in step A changes what is on disk, so a disk written by 1.7.0 still
-mounts on 1.6.x, with one exception named under A.2.
+Nothing in step A changes what is on disk, so a disk written by 2.0.0 still
+mounts on 1.5.x, with one exception named under A.2.
 
 ### A.1 New requests
 
@@ -81,7 +82,7 @@ remove and the free block scan:
 | 8 KB | 16.1 MB | 4 GB (capped by the 32-bit `filesize`) |
 
 A disk keeps format 1. A **file** larger than the single indirect range is
-the exception mentioned above: UFSD 1.6.x and older read it only up to that
+the exception mentioned above: UFSD 1.5.x and older read it only up to that
 range. The release notes say so, and `ufsd-utils` learns to read the double
 indirect block in the same release.
 
@@ -266,7 +267,8 @@ needs a second image anyway.
 ### B.7 Done when
 
 - UFSD 2.0.0 mounts format 1 and format 2 disks side by side.
-- UFSD 1.7.0 refuses a format 2 data set (measured).
+- A UFSD that has no format 2 refuses a format 2 data set (measured with the
+  tree before step B, UFSD044E).
 - An image written by UFSD on MVS, downloaded unchanged, passes `fsck_ffs`
   after a test run that creates, grows, truncates, renames and removes files
   and directories.
@@ -452,10 +454,15 @@ requirement of this plan. This section fixes what 2.0.0 may cost, in bytes,
 next to what UFSD costs today. **Every PR of step B and C quotes the output of
 `tools/mem-budget.py --peaks --check` against it, and QA checks the quote.**
 
-**Ist** is `main` at b6cce58 (`mbt.toml` 1.6.0-dev: all of step A except
-`FTRUNCATE`). When 1.7.0 is tagged, the script is run on the tag, the Ist
-column is replaced and so are `BASE_UFSD` and `BASE_LIBUFS` at the top of the
-script; the code limits are written as a delta to them.
+**Ist** is `main` at `b6cce583a2bf03e548fccf689ea061333ff0df5f` (`BASE_COMMIT` in
+`tools/mem-budget.py`): all of step A except `FTRUNCATE` (#214), and none of
+step B or C. 2.0.0 ships A, B and C together, so no tag stands for the Ist; this
+commit is the last one before the work that the budget limits (#230 on). The
+script's `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured
+on it (172,944 and 25,000 bytes); the code limits are written as a delta to
+them. If the base moves, for instance to the commit that merges `FTRUNCATE`,
+measure the new commit the same way and replace the Ist column, the SHA here and
+the three lines in the script together.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
@@ -1085,7 +1092,7 @@ Step D starts when a Unix layer that will use it is ready to.
 | `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |
-| Version | Step A: 1.7.0. Steps B and C: 2.0.0 |
+| Version | Steps A, B and C: 2.0.0, one release (board, 2026-12-22) |
 | Storage | The limits of "Memory budget"; every PR of steps B and C quotes `tools/mem-budget.py --peaks --check` |
 | Group cache and indirect block buffer of format 2 | One for all mounts, a start parameter `CGBUF(n)` (1 to 64, default 8), no group reserved for a mount; a mount's own limit is its fixed part (board, 2026-12-22) |
 
