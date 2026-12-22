@@ -895,11 +895,6 @@ int  ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
                       char *resp_data, unsigned *resp_data_len)      asm("UFSD@SYL");
 int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)     asm("UFSD@RDL");
-/* ufsd#fil.c -- what ufsd#nam.c takes from the file layer.  The same code
-** the file operations use; exported so that the naming operations do not
-** carry a second copy. */
-int  ufsd_fil_dir_empty(UFSD_DISK *disk, unsigned dir_ino)          asm("UFSD@FDE");
-int  ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)        asm("UFSD@FFB");
 
 /* ufsd#nam.c -- names and links: RENAME, LINK, UTIME, STATFS, and an open
 ** file that outlives its last name.
