@@ -1,0 +1,24 @@
+geometry pseudo: 128 MB, ncg 8, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 128911, minfree 5, cache slots 2, seed 1
+  MISMATCH q4-allocator-check/q4check.c:933: /sparse/gap1: byte 0 is 20, expected 08
+  MISMATCH q4-allocator-check/q4check.c:933: /sparse/gap5000: byte 0 is 00, expected 97
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/gap50000: di_blocks 20, pointers own 22
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/gap4200000: di_blocks 36, pointers own 40
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/far: di_blocks 210, pointers own 216
+verify sparse: 85 checks, 5 mismatches
+  MISMATCH q4-allocator-check/q4check.c:933: /sparse/gap1: byte 0 is 20, expected 08
+  MISMATCH q4-allocator-check/q4check.c:933: /sparse/gap5000: byte 0 is 00, expected 97
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/gap50000: di_blocks 20, pointers own 22
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/gap4200000: di_blocks 36, pointers own 40
+  MISMATCH q4-allocator-check/q4check.c:882: /sparse/far: di_blocks 210, pointers own 216
+verify final: 170 checks, 10 mismatches
+final: total nbfree 32170 nffree 3 nifree 16368 ndir 2 (dsize 128911 frags)
+  cg 0: nbfree 4001 nffree 2 nifree 2045 ndir 1
+  cg 1: nbfree 3995 nffree 1 nifree 2035 ndir 1
+  cg 2: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 3: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 4: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 5: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 6: nbfree 4029 nffree 0 nifree 2048 ndir 0
+  cg 7: nbfree 4029 nffree 0 nifree 2048 ndir 0
+groups holding data: 8 of 8; io: 292756 reads, 263 writes
+wrote <work>/before-4-sparse/ufs1-be.img (134217728 bytes), model: 14 nodes

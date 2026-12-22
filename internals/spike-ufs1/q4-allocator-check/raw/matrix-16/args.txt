@@ -1,0 +1,3 @@
+binary: q4check
+args: --what optim --seed 27 --slots 1 --mb 48 --geom makefs
+harness exit: 0

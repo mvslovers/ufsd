@@ -1,0 +1,14 @@
+snap-optim.img is not a character device
+CONTINUE? yes
+
+** snap-optim.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+6585 files, 22772 used, 106083 free (31 frags, 26513 blocks, 0.0% fragmentation)
+exit 0

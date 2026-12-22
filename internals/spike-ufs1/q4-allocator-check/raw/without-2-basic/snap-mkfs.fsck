@@ -1,0 +1,19 @@
+snap-mkfs.img is not a character device
+CONTINUE? yes
+
+** snap-mkfs.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+SUMMARY INFORMATION BAD
+SALVAGE? no
+
+1 files, 1 used, 64446 free (2 frags, 16111 blocks, 0.0% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

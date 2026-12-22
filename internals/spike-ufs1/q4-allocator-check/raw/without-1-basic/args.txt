@@ -1,0 +1,3 @@
+binary: q4check-6-no1
+args: --what basic --seed 1 --slots 2 --mb 64 --snaps
+harness exit: 0

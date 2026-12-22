@@ -1,0 +1,17 @@
+geometry pseudo: 40 MB, ncg 3, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 40139, minfree 5, cache slots 2, seed 13
+verify optim-holes: 17459 checks, 0 mismatches
+optim: 2714 free fragments, fs_optim 0
+optim: 2 free fragments after growth, fs_optim 0
+verify optim: 34918 checks, 0 mismatches
+inodes: 3231 files until the inodes were gone, free inodes 0
+verify inodes-full: 71769 checks, 0 mismatches
+verify inodes-half: 98924 checks, 0 mismatches
+inodes: all removed, free inodes 3231
+verify inodes-removed: 116389 checks, 0 mismatches
+verify final: 133854 checks, 0 mismatches
+final: total nbfree 7087 nffree 2 nifree 3231 ndir 3 (dsize 40139 frags)
+  cg 0: nbfree 3074 nffree 2 nifree 1108 ndir 2
+  cg 1: nbfree 3033 nffree 0 nifree 1076 ndir 1
+  cg 2: nbfree 980 nffree 0 nifree 1047 ndir 0
+groups holding data: 3 of 3; io: 463561 reads, 81605 writes
+wrote <work>/optim/ufs1-be.img (41943040 bytes), model: 9234 nodes

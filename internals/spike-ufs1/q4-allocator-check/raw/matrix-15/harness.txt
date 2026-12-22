@@ -1,0 +1,25 @@
+geometry makefs: 64 MB, ncg 6, cpg 374, fpg 11968, ipg 1504, cgsize 4096, cssize 1024, dsize 64319, minfree 0, cache slots 2, seed 26
+edge: filler 23277568 bytes, 0 free blocks and 5 free fragments left
+edge trial 0: single, 0 free blocks: no space, size 49152 -> 49152, free blocks now 0
+edge trial 1: single, 1 free blocks: no space, size 49152 -> 49152, free blocks now 1
+edge trial 2: single, 2 free blocks: grown, size 49152 -> 53248, free blocks now 0
+edge trial 3: double, 0 free blocks: no space, size 4243456 -> 4243456, free blocks now 0
+edge trial 4: double, 1 free blocks: no space, size 4243456 -> 4243456, free blocks now 1
+edge trial 5: double, 2 free blocks: no space, size 4243456 -> 4243456, free blocks now 2
+edge trial 6: double, 3 free blocks: grown, size 4243456 -> 4247552, free blocks now 0
+edge trial 7: double2, 0 free blocks: no space, size 8437760 -> 8437760, free blocks now 0
+edge trial 8: double2, 1 free blocks: no space, size 8437760 -> 8437760, free blocks now 1
+edge trial 9: double2, 2 free blocks: grown, size 8437760 -> 8441856, free blocks now 0
+edge trial 10: frag, 0 free blocks: no space, size 3000 -> 3000, free blocks now 0
+edge trial 11: frag, 1 free blocks: grown, size 3000 -> 4096, free blocks now 0
+verify edge: 185 checks, 0 mismatches
+verify final: 310 checks, 0 mismatches
+final: total nbfree 0 nffree 8 nifree 9001 ndir 2 (dsize 64319 frags)
+  cg 0: nbfree 0 nffree 2 nifree 1501 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1484 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 4: nbfree 0 nffree 6 nifree 1504 ndir 0
+  cg 5: nbfree 0 nffree 0 nifree 1504 ndir 0
+groups holding data: 6 of 6; io: 189632 reads, 37907 writes
+wrote <work>/matrix-15/ufs1-be.img (67108864 bytes), model: 29 nodes

@@ -1,0 +1,16 @@
+--what all --seed 1 --ops 8000 --slots 1
+--what all --seed 2 --ops 8000 --slots 2 --minfree 0
+--what all --seed 3 --ops 8000 --slots 3 --minfree 10
+--what all --seed 4 --ops 8000 --slots 8 --geom makefs
+--what all --seed 5 --ops 8000 --slots 1 --geom makefs --minfree 0
+--what churn --seed 6 --ops 20000 --slots 2 --mb 256
+--what churn --seed 7 --ops 20000 --slots 4 --mb 64
+--what churn --seed 8 --ops 20000 --slots 1 --mb 48 --minfree 1
+--what churn --seed 9 --ops 30000 --slots 2 --mb 40 --minfree 0 --geom makefs
+--what churn --seed 21 --ops 30000 --slots 1 --mb 100
+--what churn --seed 22 --ops 30000 --slots 2 --mb 36 --minfree 2
+--what all --seed 23 --slots 1 --mb 160 --ops 12000
+--what all --seed 24 --slots 8 --mb 200 --ops 12000 --minfree 8
+--what fill --seed 25 --slots 1 --mb 64 --geom makefs --minfree 0
+--what edge --seed 26 --slots 2 --mb 64 --minfree 0 --geom makefs
+--what optim --seed 27 --slots 1 --mb 48 --geom makefs

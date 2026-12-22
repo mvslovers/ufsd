@@ -1,0 +1,35 @@
+geometry pseudo: 128 MB, ncg 8, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 128911, minfree 0, cache slots 2, seed 11
+fill pseudo: 124 files, first ENOSPC after 124 creates
+verify fill-full: 1043 checks, 0 mismatches
+full: total nbfree 0 nffree 0 nifree 16208 ndir 2 (dsize 128911 frags)
+  cg 0: nbfree 0 nffree 0 nifree 2045 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1875 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 5: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 6: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 7: nbfree 0 nffree 0 nifree 2048 ndir 0
+verify fill-freed: 1570 checks, 0 mismatches
+verify fill-again: 3465 checks, 0 mismatches
+full again: total nbfree 0 nffree 10 nifree 16066 ndir 2 (dsize 128911 frags)
+  cg 0: nbfree 0 nffree 0 nifree 2045 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1733 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 3: nbfree 0 nffree 5 nifree 2048 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 5: nbfree 0 nffree 1 nifree 2048 ndir 0
+  cg 6: nbfree 0 nffree 2 nifree 2048 ndir 0
+  cg 7: nbfree 0 nffree 2 nifree 2048 ndir 0
+verify final: 5360 checks, 0 mismatches
+final: total nbfree 0 nffree 10 nifree 16066 ndir 2 (dsize 128911 frags)
+  cg 0: nbfree 0 nffree 0 nifree 2045 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1733 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 3: nbfree 0 nffree 5 nifree 2048 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 5: nbfree 0 nffree 1 nifree 2048 ndir 0
+  cg 6: nbfree 0 nffree 2 nifree 2048 ndir 0
+  cg 7: nbfree 0 nffree 2 nifree 2048 ndir 0
+groups holding data: 8 of 8; io: 375988 reads, 110382 writes
+wrote <work>/fill-minfree0/ufs1-be.img (134217728 bytes), model: 822 nodes

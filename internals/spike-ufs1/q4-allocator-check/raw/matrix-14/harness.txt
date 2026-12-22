@@ -1,0 +1,29 @@
+geometry makefs: 64 MB, ncg 6, cpg 374, fpg 11968, ipg 1504, cgsize 4096, cssize 1024, dsize 64319, minfree 0, cache slots 1, seed 25
+fill makefs: 61 files, first ENOSPC after 61 creates
+verify fill-full: 641 checks, 0 mismatches
+full: total nbfree 0 nffree 0 nifree 8915 ndir 2 (dsize 64319 frags)
+  cg 0: nbfree 0 nffree 0 nifree 1501 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1398 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 5: nbfree 0 nffree 0 nifree 1504 ndir 0
+verify fill-freed: 964 checks, 0 mismatches
+verify fill-again: 1983 checks, 0 mismatches
+full again: total nbfree 0 nffree 1 nifree 8852 ndir 2 (dsize 64319 frags)
+  cg 0: nbfree 0 nffree 1 nifree 1501 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1335 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 5: nbfree 0 nffree 0 nifree 1504 ndir 0
+verify final: 3002 checks, 0 mismatches
+final: total nbfree 0 nffree 1 nifree 8852 ndir 2 (dsize 64319 frags)
+  cg 0: nbfree 0 nffree 1 nifree 1501 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 1335 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 4: nbfree 0 nffree 0 nifree 1504 ndir 0
+  cg 5: nbfree 0 nffree 0 nifree 1504 ndir 0
+groups holding data: 6 of 6; io: 191064 reads, 55189 writes
+wrote <work>/matrix-14/ufs1-be.img (67108864 bytes), model: 643 nodes

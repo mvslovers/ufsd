@@ -1,0 +1,23 @@
+snap-basic.img is not a character device
+CONTINUE? yes
+
+** snap-basic.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+INCORRECT MAXFILESIZE=0 IN SUPERBLOCK
+FIX? no
+
+INCORRECT QBMASK=0 IN SUPERBLOCK
+FIX? no
+
+INCORRECT QFMASK=0 IN SUPERBLOCK
+FIX? no
+
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+21 files, 8063 used, 56384 free (8 frags, 14094 blocks, 0.0% fragmentation)
+exit 0

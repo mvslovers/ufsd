@@ -1,0 +1,30 @@
+geometry pseudo: 64 MB, ncg 4, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 64447, minfree 5, cache slots 4, seed 7
+verify churn: 1033 checks, 0 mismatches
+verify churn: 3217 checks, 0 mismatches
+verify churn: 6237 checks, 0 mismatches
+verify churn: 10167 checks, 0 mismatches
+verify churn: 14849 checks, 0 mismatches
+verify churn: 20477 checks, 0 mismatches
+verify churn: 27006 checks, 0 mismatches
+verify churn: 34551 checks, 0 mismatches
+verify churn: 42887 checks, 0 mismatches
+verify churn: 52447 checks, 0 mismatches
+verify churn: 62752 checks, 0 mismatches
+verify churn: 74009 checks, 0 mismatches
+verify churn: 86182 checks, 0 mismatches
+verify churn: 99139 checks, 0 mismatches
+verify churn: 112751 checks, 0 mismatches
+verify churn: 127328 checks, 0 mismatches
+verify churn: 142197 checks, 0 mismatches
+verify churn: 157473 checks, 0 mismatches
+verify churn: 172878 checks, 0 mismatches
+verify churn: 188196 checks, 0 mismatches
+verify churn-final: 203514 checks, 0 mismatches
+verify final: 218832 checks, 0 mismatches
+final: total nbfree 1335 nffree 471 nifree 5749 ndir 62 (dsize 64447 frags)
+  cg 0: nbfree 103 nffree 118 nifree 1366 ndir 18
+  cg 1: nbfree 238 nffree 97 nifree 1427 ndir 16
+  cg 2: nbfree 201 nffree 163 nifree 1389 ndir 16
+  cg 3: nbfree 793 nffree 93 nifree 1567 ndir 12
+groups holding data: 4 of 4; io: 572268 reads, 135541 writes
+wrote <work>/matrix-7/ufs1-be.img (67108864 bytes), model: 6634 nodes

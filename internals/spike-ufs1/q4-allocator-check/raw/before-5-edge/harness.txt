@@ -1,0 +1,29 @@
+geometry pseudo: 64 MB, ncg 4, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 64447, minfree 0, cache slots 1, seed 12
+edge: filler 23412736 bytes, 0 free blocks and 1 free fragments left
+edge trial 0: single, 0 free blocks: no space, size 49152 -> 49152, free blocks now 0
+edge trial 1: single, 1 free blocks: no space, size 49152 -> 49152, free blocks now 0
+edge trial 2: single, 2 free blocks: grown, size 49152 -> 53248, free blocks now 0
+edge trial 3: double, 0 free blocks: no space, size 4243456 -> 4243456, free blocks now 0
+edge trial 4: double, 1 free blocks: no space, size 4243456 -> 4243456, free blocks now 0
+edge trial 5: double, 2 free blocks: no space, size 4243456 -> 4243456, free blocks now 0
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double_2_5: 1 block pointers past the end
+edge trial 6: double, 3 free blocks: grown, size 4243456 -> 4247552, free blocks now 0
+edge trial 7: double2, 0 free blocks: no space, size 8437760 -> 8437760, free blocks now 0
+edge trial 8: double2, 1 free blocks: no space, size 8437760 -> 8437760, free blocks now 0
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double2_1_8: 1 block pointers past the end
+edge trial 9: double2, 2 free blocks: grown, size 8437760 -> 8441856, free blocks now 0
+edge trial 10: frag, 0 free blocks: no space, size 3000 -> 3000, free blocks now 0
+edge trial 11: frag, 1 free blocks: grown, size 3000 -> 4096, free blocks now 1
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double_2_5: 1 block pointers past the end
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double2_1_8: 1 block pointers past the end
+verify edge: 185 checks, 4 mismatches
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double_2_5: 1 block pointers past the end
+  MISMATCH q4-allocator-check/q4check.c:881: /edge/double2_1_8: 1 block pointers past the end
+verify final: 310 checks, 6 mismatches
+final: total nbfree 1 nffree 0 nifree 8169 ndir 2 (dsize 64447 frags)
+  cg 0: nbfree 1 nffree 0 nifree 2045 ndir 1
+  cg 1: nbfree 0 nffree 0 nifree 2028 ndir 1
+  cg 2: nbfree 0 nffree 0 nifree 2048 ndir 0
+  cg 3: nbfree 0 nffree 0 nifree 2048 ndir 0
+groups holding data: 4 of 4; io: 190085 reads, 38037 writes
+wrote <work>/before-5-edge/ufs1-be.img (67108864 bytes), model: 29 nodes

@@ -1,0 +1,19 @@
+geometry makefs: 48 MB, ncg 5, cpg 374, fpg 11968, ipg 1504, cgsize 4096, cssize 1024, dsize 48135, minfree 5, cache slots 1, seed 27
+verify optim-holes: 17867 checks, 0 mismatches
+optim: 2610 free fragments, fs_optim 0
+optim: 2 free fragments after growth, fs_optim 0
+verify optim: 35734 checks, 0 mismatches
+inodes: 4539 files until the inodes were gone, free inodes 0
+verify inodes-full: 80841 checks, 0 mismatches
+verify inodes-half: 112328 checks, 0 mismatches
+inodes: all removed, free inodes 4539
+verify inodes-removed: 130201 checks, 0 mismatches
+verify final: 148074 checks, 0 mismatches
+final: total nbfree 9013 nffree 2 nifree 4539 ndir 3 (dsize 48135 frags)
+  cg 0: nbfree 2435 nffree 2 nifree 1500 ndir 2
+  cg 1: nbfree 2171 nffree 0 nifree 757 ndir 1
+  cg 2: nbfree 2177 nffree 0 nifree 739 ndir 0
+  cg 3: nbfree 2229 nffree 0 nifree 791 ndir 0
+  cg 4: nbfree 1 nffree 0 nifree 752 ndir 0
+groups holding data: 5 of 5; io: 576606 reads, 92825 writes
+wrote <work>/matrix-16/ufs1-be.img (50331648 bytes), model: 10542 nodes

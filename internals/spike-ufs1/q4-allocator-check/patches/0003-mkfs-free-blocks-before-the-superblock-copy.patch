@@ -1,0 +1,43 @@
+--- a/ffsmkfs.c
++++ b/ffsmkfs.c
+@@ -54,6 +54,19 @@
+            howmany(fpg, 8U);
+ }
+ 
++/* mark one whole block free in a group being built */
++static void
++mkfree_blk(const struct fs *fs, struct cg *cgp, u32 blk)
++{
++    u32 i;
++
++    for (i = 0; i < (u32)fs->fs_frag; i++)
++        setbit(cg_blksfree(cgp), blk + i);
++    cgp->cg_cs.cs_nbfree++;
++    (*cg_blks(cgp, fsbtodb(fs, blk) / (u32)fs->fs_spc))++;
++    cg_blktot(cgp)[fsbtodb(fs, blk) / (u32)fs->fs_spc]++;
++}
++
+ MK_STATIC int
+ initcg(struct fs *fs, struct csum *cs, u32 cgx, const struct ffs_io *io,
+        u8 *cgbuf, u8 *sbbuf)
+@@ -92,13 +105,13 @@
+         cgp->cg_cs.cs_ndir = 1;
+         cscnt = howmany((u32)fs->fs_cssize, (u32)fs->fs_bsize) * frag;
+     }
+-    for (blk = dmin + cscnt; blk + frag <= ndblk; blk += frag) {
+-        for (i = 0; i < frag; i++)
+-            setbit(map, blk + i);
+-        cgp->cg_cs.cs_nbfree++;
+-        (*cg_blks(cgp, fsbtodb(fs, blk) / (u32)fs->fs_spc))++;
+-        cg_blktot(cgp)[fsbtodb(fs, blk) / (u32)fs->fs_spc]++;
+-    }
++    /* groups after the first start with data: the blocks before the
++    ** superblock copy are free (only group 0 keeps the boot area there) */
++    if (cgx > 0)
++        for (blk = 0; blk + frag <= (u32)fs->fs_sblkno; blk += frag)
++            mkfree_blk(fs, cgp, blk);
++    for (blk = dmin + cscnt; blk + frag <= ndblk; blk += frag)
++        mkfree_blk(fs, cgp, blk);
+     cs[cgx] = cgp->cg_cs;
+     fs->fs_cstotal.cs_nbfree += cgp->cg_cs.cs_nbfree;
+     fs->fs_cstotal.cs_nifree += cgp->cg_cs.cs_nifree;

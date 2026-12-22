@@ -1,0 +1,3 @@
+binary: q4check
+args: --what all --seed 4 --ops 8000 --slots 8 --geom makefs
+harness exit: 0

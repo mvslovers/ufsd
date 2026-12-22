@@ -1,0 +1,36 @@
+--- a/ffsbal.c
++++ b/ffsbal.c
+@@ -90,20 +90,21 @@
+     if (size == 0 || size > bsize || fragoff(fs, size) != 0)
+         return FFS_EINVAL;
+ 
+-    if (lbn < NDADDR) {
+-        /* a short last block grows to a whole block before a later one */
+-        if (ip->di_size_lo != 0) {
+-            last = (ip->di_size_lo - 1) >> fs->fs_bshift;
+-            if (last < NDADDR && last < lbn && ip->di_db[last] != 0) {
+-                osize = blksize_of(f, ip, last);
+-                if (osize < bsize) {
+-                    rc = grow_direct(f, ino, ip, last, osize, bsize, &nb);
+-                    if (rc)
+-                        return rc;
+-                }
+-                ip->di_size_lo = (last + 1) << fs->fs_bshift;
++    /* a short last block grows to a whole block before a later one, whether
++    ** that later block is direct or behind an indirect block */
++    if (ip->di_size_lo != 0) {
++        last = (ip->di_size_lo - 1) >> fs->fs_bshift;
++        if (last < NDADDR && last < lbn && ip->di_db[last] != 0) {
++            osize = blksize_of(f, ip, last);
++            if (osize < bsize) {
++                rc = grow_direct(f, ino, ip, last, osize, bsize, &nb);
++                if (rc)
++                    return rc;
+             }
++            ip->di_size_lo = (last + 1) << fs->fs_bshift;
+         }
++    }
++    if (lbn < NDADDR) {
+         nb = (u32)ip->di_db[lbn];
+         if (nb != 0) {
+             if (ip->di_size_lo >= ((lbn + 1) << fs->fs_bshift)) {

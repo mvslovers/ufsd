@@ -1,0 +1,73 @@
+geometry makefs: 128 MB, ncg 11, cpg 374, fpg 11968, ipg 1504, cgsize 4096, cssize 1024, dsize 128855, minfree 5, cache slots 2, seed 12345
+verify basic: 77 checks, 0 mismatches
+verify grow: 166 checks, 0 mismatches
+verify interleave: 297 checks, 0 mismatches
+after grow: total nbfree 30196 nffree 8 nifree 16521 ndir 4 (dsize 128855 frags)
+  cg 0: nbfree 2937 nffree 0 nifree 1497 ndir 1
+  cg 1: nbfree 2917 nffree 0 nifree 1497 ndir 1
+  cg 2: nbfree 1902 nffree 3 nifree 1502 ndir 1
+  cg 3: nbfree 2024 nffree 0 nifree 1504 ndir 0
+  cg 4: nbfree 2908 nffree 5 nifree 1497 ndir 1
+  cg 5: nbfree 2942 nffree 0 nifree 1504 ndir 0
+  cg 6: nbfree 2942 nffree 0 nifree 1504 ndir 0
+  cg 7: nbfree 2942 nffree 0 nifree 1504 ndir 0
+  cg 8: nbfree 2942 nffree 0 nifree 1504 ndir 0
+  cg 9: nbfree 2942 nffree 0 nifree 1504 ndir 0
+  cg 10: nbfree 2798 nffree 0 nifree 1504 ndir 0
+verify bigdir: 5834 checks, 0 mismatches
+verify hugedir: 26977 checks, 0 mismatches
+verify trunc-start: 48132 checks, 0 mismatches
+verify trunc-step: 69287 checks, 0 mismatches
+verify trunc-step: 90442 checks, 0 mismatches
+verify trunc-step: 111597 checks, 0 mismatches
+verify trunc-step: 132752 checks, 0 mismatches
+verify truncate: 153913 checks, 0 mismatches
+verify sparse: 175152 checks, 0 mismatches
+verify optim-holes: 214667 checks, 0 mismatches
+optim: 2634 free fragments, fs_optim 0
+optim: 31 free fragments after growth, fs_optim 0
+verify optim: 254182 checks, 0 mismatches
+inodes: 9956 files until the inodes were gone, free inodes 0
+verify inodes-full: 353439 checks, 0 mismatches
+verify inodes-half: 422828 checks, 0 mismatches
+inodes: all removed, free inodes 9956
+verify inodes-removed: 462349 checks, 0 mismatches
+verify delete-before: 502145 checks, 0 mismatches
+verify delete-hard: 541935 checks, 0 mismatches
+verify delete-some: 581599 checks, 0 mismatches
+verify delete-reuse: 621383 checks, 0 mismatches
+verify groups: 661629 checks, 0 mismatches
+after groups: total nbfree 8259 nffree 11 nifree 9835 ndir 37 (dsize 128855 frags)
+  cg 0: nbfree 0 nffree 0 nifree 719 ndir 7
+  cg 1: nbfree 0 nffree 0 nifree 1489 ndir 4
+  cg 2: nbfree 494 nffree 3 nifree 733 ndir 1
+  cg 3: nbfree 0 nffree 0 nifree 763 ndir 0
+  cg 4: nbfree 305 nffree 1 nifree 1479 ndir 7
+  cg 5: nbfree 398 nffree 6 nifree 603 ndir 1
+  cg 6: nbfree 2913 nffree 0 nifree 0 ndir 1
+  cg 7: nbfree 1978 nffree 0 nifree 407 ndir 0
+  cg 8: nbfree 539 nffree 1 nifree 1441 ndir 8
+  cg 9: nbfree 659 nffree 0 nifree 1474 ndir 7
+  cg 10: nbfree 973 nffree 0 nifree 727 ndir 1
+verify churn: 703227 checks, 0 mismatches
+verify churn: 745864 checks, 0 mismatches
+verify churn: 789221 checks, 0 mismatches
+verify churn: 833248 checks, 0 mismatches
+verify churn: 878104 checks, 0 mismatches
+verify churn: 923846 checks, 0 mismatches
+verify churn-final: 969588 checks, 0 mismatches
+verify final: 1015330 checks, 0 mismatches
+final: total nbfree 2996 nffree 264 nifree 8965 ndir 98 (dsize 128855 frags)
+  cg 0: nbfree 0 nffree 0 nifree 0 ndir 60
+  cg 1: nbfree 0 nffree 0 nifree 1446 ndir 4
+  cg 2: nbfree 0 nffree 0 nifree 733 ndir 1
+  cg 3: nbfree 0 nffree 0 nifree 763 ndir 0
+  cg 4: nbfree 0 nffree 13 nifree 1479 ndir 7
+  cg 5: nbfree 0 nffree 9 nifree 603 ndir 1
+  cg 6: nbfree 2372 nffree 9 nifree 0 ndir 1
+  cg 7: nbfree 1 nffree 185 nifree 407 ndir 0
+  cg 8: nbfree 0 nffree 23 nifree 1441 ndir 8
+  cg 9: nbfree 49 nffree 19 nifree 1366 ndir 15
+  cg 10: nbfree 574 nffree 6 nifree 727 ndir 1
+groups holding data: 11 of 11; io: 5248585 reads, 226406 writes
+wrote <work>/fallback-makefs-geometry/ufs1-be.img (134217728 bytes), model: 21746 nodes

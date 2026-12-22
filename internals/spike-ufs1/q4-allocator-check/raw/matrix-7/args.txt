@@ -1,0 +1,3 @@
+binary: q4check
+args: --what churn --seed 7 --ops 20000 --slots 4 --mb 64
+harness exit: 0

@@ -1,0 +1,14 @@
+work.img is not a character device
+CONTINUE? yes
+
+** work.img
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+9 files, 60 used, 128851 free (7 frags, 32211 blocks, 0.0% fragmentation)
+exit 0

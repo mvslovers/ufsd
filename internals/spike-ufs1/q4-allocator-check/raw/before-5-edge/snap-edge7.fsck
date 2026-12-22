@@ -1,0 +1,46 @@
+snap-edge7.img is not a character device
+CONTINUE? yes
+
+** snap-edge7.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+UNKNOWN FILE TYPE I=2051
+CLEAR? no
+
+PARTIALLY TRUNCATED INODE I=2059
+SALVAGE? no
+
+INCORRECT BLOCK COUNT I=2059 (8312 should be 8304)
+CORRECT? no
+
+** Phase 2 - Check Pathnames
+DUP/BAD  I=2051  OWNER=1000 MODE=100644
+SIZE=49152 MTIME=Nov 14 22:13 2023  
+FILE=/edge/single_1_1
+
+REMOVE? no
+
+BAD TYPE VALUE  I=2051  OWNER=1000 MODE=100644
+SIZE=49152 MTIME=Nov 14 22:13 2023  
+FILE=/edge/single_1_1
+
+FIX? no
+
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+FREE BLK COUNT(S) WRONG IN SUPERBLK
+SALVAGE? no
+
+SUMMARY INFORMATION BAD
+SALVAGE? no
+
+BLK(S) MISSING IN BIT MAPS
+SALVAGE? no
+
+23 files, 64390 used, 1 free (1 frags, 0 blocks, 0.0% fragmentation)
+
+***** UNRESOLVED INCONSISTENCIES REMAIN *****
+exit 2

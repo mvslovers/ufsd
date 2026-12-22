@@ -1,0 +1,5 @@
+groups: 8, fragments per group: 16384, inodes per group: 2048
+inodes in use per group: [987, 24, 6, 656, 1068, 1469, 2048, 1317]
+files with blocks in more than one group: 216 of 7494 with blocks
+most groups under one file: 5 (inode 409, groups [2, 4, 5, 6, 7])
+files with their blocks in a group other than their inode's: 823

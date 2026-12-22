@@ -1,0 +1,12 @@
+geometry pseudo: 64 MB, ncg 4, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 64444, minfree 5, cache slots 2, seed 1
+verify basic: 77 checks, 0 mismatches
+verify grow: 166 checks, 0 mismatches
+verify interleave: 297 checks, 0 mismatches
+verify final: 428 checks, 0 mismatches
+final: total nbfree 14094 nffree 5 nifree 8169 ndir 4 (dsize 64444 frags)
+  cg 0: nbfree 3990 nffree 2 nifree 2034 ndir 2
+  cg 1: nbfree 4004 nffree 0 nifree 2041 ndir 1
+  cg 2: nbfree 2989 nffree 3 nifree 2046 ndir 1
+  cg 3: nbfree 3111 nffree 0 nifree 2048 ndir 0
+groups holding data: 4 of 4; io: 23822 reads, 4659 writes
+wrote <work>/before-3-basic/ufs1-be.img (67108864 bytes), model: 22 nodes

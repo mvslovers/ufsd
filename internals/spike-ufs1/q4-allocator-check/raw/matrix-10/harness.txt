@@ -1,0 +1,43 @@
+geometry pseudo: 100 MB, ncg 7, cpg 16, fpg 16384, ipg 2048, cgsize 3072, cssize 1024, dsize 100507, minfree 5, cache slots 1, seed 21
+verify churn: 1124 checks, 0 mismatches
+verify churn: 3003 checks, 0 mismatches
+verify churn: 5457 checks, 0 mismatches
+verify churn: 9051 checks, 0 mismatches
+verify churn: 13423 checks, 0 mismatches
+verify churn: 18578 checks, 0 mismatches
+verify churn: 24545 checks, 0 mismatches
+verify churn: 31418 checks, 0 mismatches
+verify churn: 39422 checks, 0 mismatches
+verify churn: 48073 checks, 0 mismatches
+verify churn: 57519 checks, 0 mismatches
+verify churn: 67949 checks, 0 mismatches
+verify churn: 79086 checks, 0 mismatches
+verify churn: 91062 checks, 0 mismatches
+verify churn: 103834 checks, 0 mismatches
+verify churn: 117503 checks, 0 mismatches
+verify churn: 132004 checks, 0 mismatches
+verify churn: 147085 checks, 0 mismatches
+verify churn: 163032 checks, 0 mismatches
+verify churn: 179938 checks, 0 mismatches
+verify churn: 197563 checks, 0 mismatches
+verify churn: 216126 checks, 0 mismatches
+verify churn: 235550 checks, 0 mismatches
+verify churn: 255541 checks, 0 mismatches
+verify churn: 276475 checks, 0 mismatches
+verify churn: 298439 checks, 0 mismatches
+verify churn: 321143 checks, 0 mismatches
+verify churn: 344322 checks, 0 mismatches
+verify churn: 367718 checks, 0 mismatches
+verify churn: 391329 checks, 0 mismatches
+verify churn-final: 414940 checks, 0 mismatches
+verify final: 438551 checks, 0 mismatches
+final: total nbfree 1721 nffree 713 nifree 10574 ndir 62 (dsize 100507 frags)
+  cg 0: nbfree 67 nffree 148 nifree 1302 ndir 13
+  cg 1: nbfree 7 nffree 100 nifree 1417 ndir 11
+  cg 2: nbfree 32 nffree 102 nifree 1436 ndir 9
+  cg 3: nbfree 37 nffree 113 nifree 1331 ndir 12
+  cg 4: nbfree 235 nffree 137 nifree 1542 ndir 8
+  cg 5: nbfree 414 nffree 108 nifree 1498 ndir 9
+  cg 6: nbfree 929 nffree 5 nifree 2048 ndir 0
+groups holding data: 7 of 7; io: 1094400 reads, 222195 writes
+wrote <work>/matrix-10/ufs1-be.img (104857600 bytes), model: 9969 nodes
