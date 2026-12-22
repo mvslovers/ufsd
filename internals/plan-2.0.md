@@ -175,11 +175,21 @@ for further filesystems later.
 
 Format 1 carries its boot block in sector 0 with `type == 2`; UFSD before
 2.0.0 refuses everything else with `UFSD044E` (section 11). A UFS1 disk keeps
-its boot area unused and its superblock at byte offset 8192, recognised by the
-magic number `0x011954`. UFSD 2.0.0 checks for the format 1 boot block first,
-then for the UFS1 magic. The spike confirms that UFSD 1.x refuses a UFS1 data
-set cleanly instead of misreading it; if it does not, UFSFMT writes a boot
-block in the unused boot area that format 1 rejects.
+its boot area unused and its superblock at byte offset 8192. The magic number
+`0x00011954` is **not** at the start of the superblock: it is the last field,
+`fs_magic`, at superblock offset 1372, so at **byte 9564** of the disk. With
+4096-byte BDAM records that is record 2, offset 1372; UFSD reads by byte
+offset, so the check does not depend on the block size of the data set. In the
+spike image (`internals/spike-ufs1/q2-tools/data/ufs1-be.img.gz`) the word at
+9564 is `00 01 19 54`, the bytes at 8192 are zero, and the pattern occurs
+nowhere else in the 2 MiB.
+
+UFSD 2.0.0 checks for the format 1 boot block first, then for the UFS1 magic
+at byte 9564. The spike measured that UFSD 1.x refuses a UFS1 data set
+cleanly (`UFSD044E`, `TYPE=0000`, no abend). That refusal rests on the
+all-zero boot area, not on a check for the magic: only a first word `0002
+FFFD` is taken for format 1. UFSFMT leaves the boot area of a format 2 disk at
+zero. A boot block written there by a BSD tool was not tried.
 
 ### B.4 Names and code pages
 
@@ -351,14 +361,19 @@ Advisory locks on whole files, in the manner of `flock()`:
 ### C.7 Mounts
 
 The limit of 16 mounted filesystems, the root included, rises to 64, the
-number of sessions. The storage of one disk table entry is measured first and
-written here.
+number of sessions. A mounted format 1 filesystem costs 912 bytes, so 64 of
+them cost 58,368 (Memory budget). The limit also reaches `UFSDPRM`: UFSD
+reads it into a stack local that is 3,064 bytes at 16 mounts and would be
+12,088 at 64; it moves to the heap or is read mount by mount, because no
+stack frame may pass 4 KB.
 
 ### C.8 Memory
 
-Per session: 72 bytes of identity (uid, gid, 16 groups), 4.6 KB for 64
-sessions. The user and group tables: at most about 40 KB. The SVC routine
-and its copy of the anchor address: under 4 KB of CSA.
+The numbers, measured and limited, are in **Memory budget** below. What step
+C adds to it: 72 bytes of identity (uid, gid, 16 groups) in each session slot
+and in each request block, the user and group tables, the lock state, and the
+SVC routine in CSA (4,096 bytes at most; the SSI router, 28,240 bytes of CSA
+today, goes).
 
 ### C.9 What clients must do
 
@@ -384,6 +399,250 @@ and its copy of the anchor address: under 4 KB of CSA.
   after a cancel (measured each time).
 - A security review of the SVC routine has been done and its findings
   addressed.
+
+## Memory budget (2.0.0)
+
+UFSD runs on systems with a few MB of main storage, and storage is the first
+requirement of this plan. This section fixes what 2.0.0 may cost, in bytes,
+next to what UFSD costs today. **Every PR of step B and C quotes the output of
+`tools/mem-budget.py --peaks --check` against it, and QA checks the quote.**
+
+**Ist** is `main` at b6cce58 (`mbt.toml` 1.6.0-dev: all of step A except
+`FTRUNCATE`). When 1.7.0 is tagged, the script is run on the tag, the Ist
+column is replaced and so are `BASE_UFSD` and `BASE_LIBUFS` at the top of the
+script; the code limits are written as a delta to them.
+
+**Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
+
+```
+python3 tools/mem-budget.py --peaks --check   # everything below; exit 1 over a limit
+python3 tools/mem-budget.py --mvs-probe F.c   # the MVS heap probe of "Pages"
+```
+
+The script runs `mbt clean` and `mbt build --all -v` (it removes `build/` and `dist/`
+and rebuilds `build/`), then repeats each
+`cc370` with `-S` and each `ld370` with `--map`, and reads: module lengths
+from the map; `sizeof` of every control block from a probe file compiled by
+cc370 (not the host compiler); every stack frame (`PDPPRLG ... FRAME=n`) and
+every data area (`DS XLn`) from the assembler text; every `malloc`, `calloc`,
+`realloc` and `getmain` in `src/` and `client/`; and, with `--peaks`, the heap
+peak of each request in a host build of the real file layer over a RAM volume
+(the sources of `TSTUFSBA`), counting every allocation as libc370 would hand it
+out. A new buffer therefore shows up in a diff of the script's output. Each
+table below says in its heading how its Ist figures came about: **S** sizeof by
+cc370, **M** load map, **H** host probe, **V** measured on MVS in a throwaway
+container. A limit is a design figure (**E**) unless its basis says otherwise.
+
+### Pages: what a `malloc` costs
+
+libc370's `malloc` is one `GETMAIN` of (size + 8) bytes rounded up to 64
+(`@@getm.asm`). MVS then gives out pages. Measured on MVS 3.8j (a batch step
+in a throwaway container, JOB00041, 24 blocks per size, the commonest distance
+between consecutive blocks; the program is `--mvs-probe`):
+
+| `malloc(n)` | distance between blocks |
+|---|---|
+| 2,048 to 4,088 | 4,096 |
+| 4,089 to 8,184 | 8,192 |
+| 8,185 to 12,280 | 12,288 |
+| 12,281 to 16,376 | 16,384 |
+| 16,377 to 20,472 (16,384 measured) | 20,480 |
+| 32,760 | 32,768 |
+| 32,768 and 35,584 | 36,864 |
+
+That is ceil((n + 8) / 4096) pages from about 2 KB up; smaller blocks are
+packed. The 4,032 bytes a 4,160-byte request leaves in its second page are
+reused by later small allocations (32 of forty 1,000-byte blocks landed inside
+the span of forty 4,096-byte blocks, JOB00037), but only if there are any. The rules
+that follow from it, and the script's `vsize()`:
+
+- A block buffer of 4,096 bytes costs **8,192**, one of 4,088 costs 4,096.
+  Block buffers are not taken one `malloc` at a time: eight of them in one
+  allocation cost 36,864, eight single ones 65,536.
+- A table is sized so that n + 8 ends at or just under a page boundary.
+- The client's `UFSFILE` (8,228 bytes: two 4,096-byte buffers and 36 bytes)
+  takes 12,288 per open file; at 8,184 bytes or fewer it would take 8,192.
+
+### Rules
+
+1. **Code**: the UFSD load module grows by at most 40,960 bytes over
+   `BASE_UFSD`; step B at most 28,672, step C at most 12,288.
+2. **No static data area and no stack frame above 4,096 bytes** (checked:
+   `frame.max`, `data.max`). Today the resident modules have no writable static
+   (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
+   and the largest frame is 3,368 bytes (`ufsd_ufs_init`, which holds
+   `UFSD_CONFIG`).
+3. **Format 2 holds cylinder group data, bitmaps and buffers only when a
+   request needs them, and only a bounded number of groups**: 16 bytes per
+   group stay (the cylinder group summary), 3,084 per cached group
+   (`internals/spike-ufs1/RESULT.md`). The number of cached groups is a start
+   parameter, default 2.
+4. **No growth per session or per open file** beyond the rows below.
+5. **Block buffers and tables follow "Pages"**.
+
+### Ist and limits
+
+**Code** (bytes; M)
+
+| Row | Ist | Limit 2.0.0 | Basis of the limit |
+|---|---|---|---|
+| UFSD load module (private region) | 172,944 (own objects 79,292, libc370 93,284) | `BASE_UFSD` + 40,960 | below |
+| UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
+| UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
+| libufs, in every client program | 25,000 (own 13,824) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
+
+How the 40,960 for the UFSD module compares with what is known (bytes):
+
+| Part | Lower bound | Basis |
+|---|---|---|
+| UFS1 allocator: group choice, block and fragment allocation and free, bitmaps, block mapping, mount, group cache | 16,984 | measured, spike part 3, cc370 -O1; spike code |
+| UFS1 directory entries, inode access, the storage layer interface (B.2), format detection | 4,260 | measured analogues in format 1: `ufsd#dir` 2,784, `ufsd#ino` 740, `ufsd#blk` 736 |
+| **Step B, lower bound** | **21,244** | |
+| **Step B, limit** | **28,672** | 7,428 for what the spike left out (cluster maps, truncate to a length, hardening), which it says makes the production allocator larger, without a figure |
+| `/etc/passwd` and `/etc/group` reader, tables (C.4) | 2,588 | measured analogue: the parmlib reader `ufsd#cfg` |
+| Permission check (C.5), identity and `SETUSER` (C.3) | 2,500 | E |
+| `FLOCK` and parked waiters (C.6) | 3,000 | E |
+| **Step C, lower bound** | **8,088** | |
+| **Step C, limit** | **12,288** | 4,200 reserve |
+
+**Start-up allocations and CSA** (bytes asked for; S. The pages in brackets are
+what the address space grows by; V)
+
+| Row | Ist | Limit 2.0.0 |
+|---|---|---|
+| Session table, 64 slots | 64 x 556 = 35,584 (36,864) | 64 x 628 = 40,192 (40,960): +72 identity per slot |
+| Global file table, 256 entries | 256 x 32 = 8,192 (12,288) | 256 x 40 = 10,240 (12,288): +4 position, +4 lock state |
+| Lock table (C.6) | none | at most 4,080 (4,096) |
+| User and group tables (C.4) | none | one allocation of at most 36,856 (36,864): 1,024 users x 16, 256 groups x 16, at most 4,094 memberships x 4 |
+| Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 |
+| `UFSDPRM` as read at start | stack local, 3,064 | at most 4,096, so not a stack local of 64 entries (12,088) |
+| CSA: anchor | 192 | 192 |
+| CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 376 = 12,096: the identity (72) is stamped into the request |
+| CSA: 16 buffers of 4,100 | 65,664 | 65,664 |
+| CSA: trace ring | 4,160 | 4,160 |
+| CSA: router or SVC routine | 28,240 | at most 4,096 |
+| **CSA total** | **108,048** | **86,208** |
+
+Page rounding in CSA (subpool 241) was not measured; the figures are what
+`getmain` is asked for. The startup banner of the image's UFSD 1.4.0 says
+`78K CSA` for pools of 9K, 64K and 4K, which fits.
+
+**One mount** (bytes asked for; S)
+
+| Row | Ist | Limit 2.0.0 |
+|---|---|---|
+| Format 1: `UFSD_DISK` 724 (768), `DCB` 104 (128), table slot 16 | 912 | 912 |
+| Format 2, fixed part with one cached group | not there | 12,288 as one allocation, plus the 912 above |
+| Format 2, each further cached group | not there | 3,084 asked for (the spike's `cgsize` + 12) |
+
+The format 2 figure is the spike's formula, 1,416 + block size + 16 bytes per
+group (in whole fragments) + n x (3,072 + 12), applied to 4,096-byte blocks and
+16 MB groups: **9,620 bytes asked for with one cached group** on any volume up
+to 64 groups (1 GB), 10,644 up to 96 groups (the 3390 data set limit). It is
+not measured on production code, which does not exist yet.
+
+| Volume groups, cached | Asked for | One allocation takes |
+|---|---|---|
+| 17 (3350), 1 | 9,620 | 12,288 |
+| 17, 2 (the default) | 12,704 | 16,384 |
+| 17, 4 | 18,872 | 20,480 |
+| 96 (3390 limit), 1 | 10,644 | 12,288 |
+
+The board's starting point, "at most 12 KB with one cached group", stands, with
+two conditions the measurement makes explicit. **It holds only if the mount's
+structures are one allocation of at most 12,280 bytes**; taken as separate
+allocations the same structures take up to 14,848, because the 4,096-byte
+buffer alone takes 8,192 and the cached group 4,096. And it holds for one cached group: at the default of
+two a mount takes 16,384, so 64 format 2 mounts take 1 MB. The spike names the
+remedy: **one group cache for all mounts** ("one pool for all mounts", part 3,
+section 6), at least one group per mount, the total a start parameter. The
+4,096-byte buffer of the formula is the allocator's indirect block buffer; the
+dispatcher is single-threaded, so one such buffer would do for all mounts. Both
+are design targets, not limits: the limit stays 12,288 per mount as above.
+
+The mount's cost in system storage (TIOT and JFCB entries from `DYNALLOC`, the
+DEB from `OPEN`) is not UFSD's own `GETMAIN` and was not measured; see "Not
+measured".
+
+**One session** (bytes asked for; S)
+
+| Row | Ist | Limit 2.0.0 |
+|---|---|---|
+| Server: slot in the session table 556 (with 64 file slots of 8) + `UFSD_UFS` 276 (320) | 876 | 628 + 320 = 948 |
+| Client: `UFS` 296 (320) | 320 | 320 |
+
+**One open file** (bytes; S)
+
+| Row | Ist | Limit 2.0.0 |
+|---|---|---|
+| Global: entry in the global file table | 32 | 40 |
+| Per session: file slot (`UFSD_FD`) | 8 | 8 |
+| Client: `UFSFILE` handle, asked for (pages) | 8,256 (12,288) | 8,256 |
+| Client: an open directory, `UFSDDESC` 144 (192) + 112 per entry, all entries read at open | 192 + 112 x n | no growth |
+
+The last row is a finding, not a limit: `ufs_diropen` reads the whole directory
+into the client's heap. With step A.3 a directory can hold 66,000 entries, which is
+7.4 MB in the client's address space (and the doubling `realloc` briefly more).
+A streaming `ufs_dirread` is a question for the library, not part of this plan.
+
+**One request in the server** (transient; the high-water of heap asked for, and
+the pages; H)
+
+| Request | Ist | Limit 2.0.0 |
+|---|---|---|
+| `FWRITE` across the double indirect block: 6 block buffers | 24,960 (49,152) | at most 8 buffers, 33,280 asked for (65,536 as single allocations, 36,864 from one arena) |
+| `FWRITE` on a volume without a free chain: scan, 9 allocations | 34,368 (66,624) on 32 MB | format 1 as today; the scan's bitmap is one bit per block: 8,384 (12,288) on a 3350, 16,640 on a 3380, 49,216 (53,248) on a volume of the 3390 data set limit |
+| `FREAD`, 4 | 16,640 (32,768) | 8 buffers |
+| `REMOVE`, 3; `DIRREAD`, 2; every other request 1 | 12,480; 8,320; 4,160 | 8 buffers |
+
+Format 2 must not scan a volume: its bitmaps are read one group at a time, so
+no request needs more than the group in hand.
+
+**What a small site pays** (6 mounts, 8 sessions, one write in flight; address
+space of the private region; the script prints this as "Profile"):
+
+| | As built | At the limits (format 2) |
+|---|---|---|
+| UFSD load module | 172,944 | 213,904 |
+| Session and file tables | 49,152 | 94,208 |
+| 6 mounts | 5,472 | 79,200 |
+| 8 sessions | 2,560 | 2,560 |
+| One write in flight | 49,152 | 65,536 |
+| **Sum** | **279,280** | **455,408** |
+
+CSA, client storage and system storage come on top. The mounts are the large
+step, 79,200 of 455,408 at the limits against 5,472 today; the shared block
+buffer and group cache above would take most of it out.
+
+### What the measurement changes in the starting point
+
+- **Code +24 KB** is not enough. What is measured or measurable from the
+  existing code sums to 21,244 for step B and 8,088 for step C, 29,332 together
+  (24 KB is 24,576), before the part the spike left out. The limit is **+40
+  KB** (40,960, +23.7 %), split by step (28,672 and 12,288). The script checks
+  the total; a PR of step B or C states the growth of the module against its
+  step's share, and a step that stays below its share does not hand the rest
+  to the next one without a new decision here.
+- **Format 2 mount at most 12 KB with one cached group** stands, as one
+  allocation (above), and the default of two cached groups costs 16 KB: the
+  cache is a pool for all mounts, or the default is one group.
+- **No growth per session and per open file** holds apart from 72 bytes of
+  identity per session (and per request in CSA, which C.8 had not counted) and
+  8 bytes per global file entry.
+- **Not in the starting point**: the 12,088-byte `UFSD_CONFIG` of 64 mounts,
+  the whole-directory read of `ufs_diropen`, and the page cost of `UFSFILE`.
+
+### Not measured
+
+- **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
+  Whoever opens the first PR of C.7 measures it: 64 mounts of a test disk, the
+  free private area before and after.
+- **Real storage** (frames in use) as against address space: the figures above are
+  address space; a page that is never touched costs no frame, and the 64-byte
+  spill of a 4,160-byte block makes both of its pages touched.
+- **CSA page rounding**, and the stack depth of the deepest call chain (the spike
+  measured 1,104 bytes for the allocator alone).
+- The format 2 figures are the spike's, not production code's.
 
 ---
 
@@ -423,8 +682,16 @@ Step D starts when a Unix layer that will use it is ready to.
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |
 | Version | Step A: 1.7.0. Steps B and C: 2.0.0 |
+| Storage | The limits of "Memory budget"; every PR of steps B and C quotes `tools/mem-budget.py --peaks --check` |
 
 ## Open questions
 
 - The results of the spike (B.1): record size against fragment size, the
   defaults for fragment and cylinder group size, where the code page goes.
+- The group cache of format 2: per mount (default 2 groups, 16,384 bytes per
+  mount, 1 MB at 64 mounts) or one pool for all mounts, and one block buffer for
+  all mounts instead of one each (Memory budget).
+- `UFSFILE` takes 12,288 bytes of address space per open file, 4,096 more than
+  a size of 8,184 bytes would, and `ufs_diropen` reads a whole directory into
+  the client's heap (112 bytes per entry): whether libufs changes is not decided
+  here, the budget only says "no growth".
