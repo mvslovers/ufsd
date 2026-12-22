@@ -364,10 +364,11 @@ Advisory locks on whole files, in the manner of `flock()`:
 
 The limit of 16 mounted filesystems, the root included, rises to 64, the
 number of sessions. A mounted format 1 filesystem costs 912 bytes, so 64 of
-them cost 58,368 (Memory budget). The limit also reaches `UFSDPRM`: UFSD
-reads it into a stack local that is 3,064 bytes at 16 mounts and would be
-12,088 at 64; it moves to the heap or is read mount by mount, because no
-stack frame may pass 4 KB.
+them cost 58,368; a format 2 one adds at most 4,096, and its cylinder groups
+come from the one cache of all mounts, so 64 of them cost 320,512 and the cache
+(Memory budget). The limit also reaches `UFSDPRM`: UFSD reads it into a stack
+local that is 3,064 bytes at 16 mounts and would be 12,088 at 64; it moves to
+the heap or is read mount by mount, because no stack frame may pass 4 KB.
 
 ### C.8 Memory
 
@@ -475,10 +476,14 @@ that follow from it, and the script's `vsize()`:
    and the largest frame is 3,368 bytes (`ufsd_ufs_init`, which holds
    `UFSD_CONFIG`).
 3. **Format 2 holds cylinder group data, bitmaps and buffers only when a
-   request needs them, and only a bounded number of groups**: 16 bytes per
-   group stay (the cylinder group summary), 3,084 per cached group
-   (`internals/spike-ufs1/RESULT.md`). The number of cached groups is a start
-   parameter, default 2.
+   request needs them, and in one place for all mounts**: per mount only the
+   fixed part stays (the in-core superblock and 16 bytes per group, the
+   cylinder group summary; at most 4,088 bytes in one allocation). The
+   cylinder groups in use live in **one cache shared by all mounts**, with
+   the one indirect block buffer of the allocator in the same allocation;
+   its size is the start parameter `CGBUF(n)`, default 8 (see "The group
+   cache"). No group is reserved for a mount, so the storage does not grow
+   with the number of mounts.
 4. **No growth per session or per open file** beyond the rows below.
 5. **Block buffers and tables follow "Pages"**.
 
@@ -534,33 +539,30 @@ Page rounding in CSA (subpool 241) was not measured; the figures are what
 | Row | Ist | Limit 2.0.0 |
 |---|---|---|
 | Format 1: `UFSD_DISK` 728 (768; 4 bytes for the pointer to the block buffer, which is NULL here), `DCB` 104 (128), table slot 16 | 912 | 912 |
-| Format 2, fixed part with one cached group | not there | 12,288 as one allocation, plus the 912 above |
-| Format 2, each further cached group | not there | 3,084 asked for (the spike's `cgsize` + 12) |
+| Format 2, fixed part | not there | 4,088 asked for as one allocation (4,096), plus the 912 above |
+| Format 2, cylinder groups and indirect block buffer | not there | none per mount: the one cache of all mounts, below |
 
-The format 2 figure is the spike's formula, 1,416 + block size + 16 bytes per
-group (in whole fragments) + n x (3,072 + 12), applied to 4,096-byte blocks and
-16 MB groups: **9,620 bytes asked for with one cached group** on any volume up
-to 64 groups (1 GB), 10,644 up to 96 groups (the 3390 data set limit). It is
-not measured on production code, which does not exist yet.
+The fixed part of a format 2 mount is the spike's formula without its group
+buffers and its indirect buffer: 1,416 bytes of in-core state (the in-core
+superblock is 1,380 of them) plus 16 bytes per group, in whole fragments. It
+is **2,440 bytes asked for on any volume up to 64 groups (1 GB), 3,464 up to
+128 groups** (the 3390 data set limit is 96). Either is one page (4,096)
+as `malloc` hands it out. It is not measured on production code, which does
+not exist yet; the limit of 4,088 leaves 624 bytes over the worst case for
+what production needs beyond the spike. The 912 of format 1 may be folded
+into the same allocation (3,352 on 17 groups, below 4,088), which saves 912
+per mount; the limit does not demand it.
 
-| Volume groups, cached | Asked for | One allocation takes |
+| Volume groups | Asked for | One allocation takes |
 |---|---|---|
-| 17 (3350), 1 | 9,620 | 12,288 |
-| 17, 2 (the default) | 12,704 | 16,384 |
-| 17, 4 | 18,872 | 20,480 |
-| 96 (3390 limit), 1 | 10,644 | 12,288 |
+| up to 64 (17 on a 3350) | 2,440 | 4,096 |
+| 96 (3390 limit) | 3,464 | 4,096 |
 
-The board's starting point, "at most 12 KB with one cached group", stands, with
-two conditions the measurement makes explicit. **It holds only if the mount's
-structures are one allocation of at most 12,280 bytes**; taken as separate
-allocations the same structures take up to 14,848, because the 4,096-byte
-buffer alone takes 8,192 and the cached group 4,096. And it holds for one cached group: at the default of
-two a mount takes 16,384, so 64 format 2 mounts take 1 MB. The spike names the
-remedy: **one group cache for all mounts** ("one pool for all mounts", part 3,
-section 6), at least one group per mount, the total a start parameter. The
-4,096-byte buffer of the formula is the allocator's indirect block buffer; the
-dispatcher is single-threaded, so one such buffer would do for all mounts. Both
-are design targets, not limits: the limit stays 12,288 per mount as above.
+What the board decided on 2026-12-22, and what it replaces: the draft counted
+the group buffers (3,084 each) and the 4,096-byte indirect buffer per mount,
+which made 12,288 with one cached group and 16,384 with two, so 64 format 2
+mounts took 1 MB. Both are now shared (next section), and a mount's limit is
+its fixed part alone.
 
 The mount's cost in system storage (TIOT and JFCB entries from `DYNALLOC`, the
 DEB from `OPEN`) is not UFSD's own `GETMAIN` and was not measured; see "Not
@@ -618,6 +620,132 @@ in storage: one read and one write, and 2 KB records do not remove that, they
 only make the transfer half as long. The time of a read-modify-write on a real
 device (a revolution) is not measured: the guest is CPU bound.
 
+**The group cache** (format 2 only; bytes asked for; S for the sizes of the
+parts, V is the page rule of "Pages", not a new measurement)
+
+The allocator of format 2 works on one cylinder group at a time: it reads the
+group's block (the inode and fragment bitmaps and the counts), changes it and
+writes it back. The spike's per-mount cache (`ffs_cgget`) already hands out one
+group, valid until the next `ffs_cgget`; the production design keeps that rule
+and lets all mounts share the buffers. The spike names this ("one pool for all
+mounts", part 3, section 6) and did not build it. This section is the contract
+that step B's code is written against: format 2 reading (#233) and writing
+(the write step) take groups and the indirect buffer from it and from nowhere else.
+The module is `ufsd#cgc.c` with `include/ufsdcg.h`, host-tested like the block
+buffer (`TSTUFSCG`); the first format 2 PR that needs it adds it, and the
+prototypes below are what that header says.
+
+*Storage.* One allocation, taken at the first format 2 mount and released at
+the last unmount (a site with format 1 only pays nothing), holds the header, n
+slots, n group buffers of 4,096 bytes and **one indirect block buffer** of 4,096
+bytes:
+
+| Row | Bytes | Limit 2.0.0 |
+|---|---|---|
+| Header, once | 48 | |
+| Each slot: owner, group number, time of use, dirty = 16, and its group buffer 4,096 | 4,112 | |
+| The one indirect block buffer, for all mounts | 4,096 | |
+| **n = 8 (the default of `CGBUF`)**: 48 + 8 x 4,112 + 4,096 + 8 = 37,048 asked for, taken | **40,960** (10 pages) | 40,960 |
+| n = 64 (the hard bound): 267,320 asked for, taken | 270,336 | 270,336 |
+| n = 1 (the lower bound): 8,264 asked for, taken | 12,288 | |
+| Per mount, per session, per open file | 0 | 0 |
+
+A group buffer is 4,096 bytes, the block size, not the 3,072 of the spike's
+proposed layout, because `fs_cgsize <= fs_bsize` is all that holds for every
+volume UFSFMT can write, and a slot that is too small for a mount would mean
+that mount cannot work. A format 2 volume whose block size is not 4,096 or
+whose `fs_cgsize` exceeds 4,096 is refused at mount (the message is the mount
+PR's). The unused 1,024 bytes of a slot are the price. The indirect buffer is
+in the same allocation because a separate 4,096-byte allocation would take
+8,192.
+
+*Start parameter.* `CGBUF(n)` on the `ROOT` statement, next to `BLKBUF(n)` and
+read the same way: 1 to 64, default 8; a missing parameter, 0 or a value
+without a leading digit gives the default; a value above 64 is cut to 64 and
+UFSD says so (a message beside `UFSD162W`; the number is the PR's). **The
+minimum is 1**: with one group buffer, every mount works. There is no group
+reserved for a mount, and no relation between `CGBUF` and the number of
+mounts.
+
+*Interface* (`ufsdcg.h`; the names follow `ufsdbc.h`, `UFSD_RC_*` as there):
+
+```
+/* at the first and the last format 2 mount */
+int   ufsd_cg_attach(UFSD_STC *stc, UFSD_DISK *disk);
+         /* creates the cache at the first; UFSD_RC_NOSPACE if the storage is not
+            there or the volume does not fit a slot (block size, fs_cgsize) */
+int   ufsd_cg_detach(UFSD_STC *stc, UFSD_DISK *disk);
+         /* writes disk's groups, drops its slots, destroys the cache at the
+            last; UFSD_RC_IO if a write failed (the slots are dropped anyway) */
+
+/* request and release */
+void *ufsd_cg_get(UFSD_DISK *disk, unsigned cgx, int *err);
+         /* the group block of group cgx of disk, read if it is not in storage.
+            The group is held until ufsd_cg_put; at most one group is held at a
+            time, by any mount.  NULL and *err = UFSD_RC_BUSY if one is held,
+            UFSD_RC_IO if the read failed or no slot can be freed */
+int   ufsd_cg_put(UFSD_DISK *disk, void *cgp, int modified);
+         /* releases the group; modified = 1 marks its slot dirty (UFSD_RC_IO on
+            a read-only disk).  The group stays in storage until its slot is
+            needed */
+
+/* write back, at every sync of the storage layer */
+int   ufsd_cg_flush(UFSD_DISK *disk);
+         /* writes every dirty slot of disk; UFSD_RC_IO if one failed (the
+            others are still written) */
+
+/* the one indirect block buffer, UFSD_CG_SLOT (4,096) bytes */
+void *ufsd_cg_ibuf(UFSD_STC *stc);
+
+void  ufsd_cg_stat(UFSD_STC *stc, UFSD_CGSTAT *out);
+         /* hits, misses, reads, writes, evictions, dirty, nbuf */
+```
+
+*Eviction.* `ufsd_cg_get` of a group that is not in a slot takes an empty slot,
+or else the least recently used slot of any mount that is not held. A dirty
+victim is written to **its owner's** disk first, then the slot is read for the
+caller. If that write fails, the slot stays dirty and the next least recently
+used slot is taken instead, so one failing volume cannot stop the other mounts;
+the failure is reported to the owner by its next `ufsd_cg_flush` or detach
+(`UFSD_RC_IO`). Only when no slot can be freed, `ufsd_cg_get` fails. A slot
+belongs to the disk that read it (key: disk, group number), so a group of one
+mount is never handed out for another. A held group is never a victim; that is
+why one group is held at a time, and why the minimum of 1 works. A caller that
+needs two groups at the same time must say so here first, and the minimum
+becomes 2. The storage layer calls `ufsd_cg_flush` at every sync, as it does
+`ufsd_bc_flush`, so a group written by one request is on disk when the request
+ends and an eviction between requests finds clean slots; a request that touches
+more groups than the cache has makes eviction write.
+
+*The indirect buffer.* The dispatcher is single-threaded and an allocator call
+does not return to it before it is done, so one buffer is enough for all
+mounts. `ufsd_cg_ibuf` is valid inside one allocator call: the contents are
+undefined on entry, are not kept from one request to the next, and are not held
+across a parked request that is resumed later (C.6). `ufsd_cg_get` does not
+touch it, so an allocator may hold the buffer across a group fetch.
+
+*What must be tested* (`TSTUFSCG`, with the cache module): more mounts than
+slots (64 mounts on 1 and on 8 slots) each allocating and freeing, and every
+volume is correct afterwards; a dirty victim goes to its owner, not to the
+caller's volume; a failing owner does not fail another mount's request; detach
+of one mount leaves the groups of the others alone; the storage of the
+allocation is the figure in the table.
+
+*Result* (`tools/mem-budget.py`, address space, each mount with the 912 of
+format 1; the per-mount design is the spike's formula at 17 groups, one
+allocation of fixed part, indirect buffer and two groups):
+
+| Format 2 mounts | One shared cache (8 buffers) | One cache of 2 groups per mount |
+|---|---|---|
+| 1 | 45,968 | 17,296 |
+| 6 | 71,008 | 103,776 |
+| 16 | 121,088 | 276,736 |
+| 64 | 361,472 | 1,106,944 |
+
+With one mount the shared design costs more, because its cache is sized for
+several mounts; from 4 mounts on it costs less, and each further mount adds
+5,008 instead of 17,296.
+
 **One session** (bytes asked for; S)
 
 | Row | Ist | Limit 2.0.0 |
@@ -659,14 +787,18 @@ space of the private region; the script prints this as "Profile"):
 |---|---|---|
 | UFSD load module | 172,944 | 213,904 |
 | Session and file tables | 49,152 | 94,208 |
-| 6 mounts | 5,472 | 79,200 |
+| 6 mounts (format 2: fixed part) | 5,472 | 30,048 |
 | 8 sessions | 2,560 | 2,560 |
 | One write in flight | 49,152 | 65,536 |
-| **Sum** | **279,280** | **455,408** |
+| Block buffer, shared (format 2 only) | 0 | 36,864 |
+| Group cache, shared (format 2 only) | 0 | 40,960 |
+| **Sum** | **279,280** | **484,080** |
 
-CSA, client storage and system storage come on top. The mounts are the large
-step, 79,200 of 455,408 at the limits against 5,472 today; the shared block
-buffer and group cache above would take most of it out.
+CSA, client storage and system storage come on top. The mounts were the large
+step (79,200 at the limits with one cached group each, 103,776 with two);
+with the fixed part alone per mount and the shared block buffer and group
+cache, six format 2 mounts and both shared areas take 107,872 (30,048 +
+36,864 + 40,960) against 5,472 today.
 
 ### What the measurement changes in the starting point
 
@@ -677,9 +809,10 @@ buffer and group cache above would take most of it out.
   the total; a PR of step B or C states the growth of the module against its
   step's share, and a step that stays below its share does not hand the rest
   to the next one without a new decision here.
-- **Format 2 mount at most 12 KB with one cached group** stands, as one
-  allocation (above), and the default of two cached groups costs 16 KB: the
-  cache is a pool for all mounts, or the default is one group.
+- **Format 2 mount at most 12 KB with one cached group** is replaced (board,
+  2026-12-22): the group cache is one pool for all mounts and the limit of a
+  mount is its fixed part, 4,088 bytes in one allocation (4,096 taken). Two
+  cached groups per mount would have made 16 KB and 1 MB at 64 mounts.
 - **No growth per session and per open file** holds apart from 72 bytes of
   identity per session (and per request in CSA, which C.8 had not counted) and
   8 bytes per global file entry.
@@ -769,14 +902,12 @@ Step D starts when a Unix layer that will use it is ready to.
 | Mount limit | 64 in 2.0.0 |
 | Version | Step A: 1.7.0. Steps B and C: 2.0.0 |
 | Storage | The limits of "Memory budget"; every PR of steps B and C quotes `tools/mem-budget.py --peaks --check` |
+| Group cache and indirect block buffer of format 2 | One for all mounts, a start parameter `CGBUF(n)` (1 to 64, default 8), no group reserved for a mount; a mount's own limit is its fixed part (board, 2026-12-22) |
 
 ## Open questions
 
 - The results of the spike (B.1): record size against fragment size, the
   defaults for fragment and cylinder group size, where the code page goes.
-- The group cache of format 2: per mount (default 2 groups, 16,384 bytes per
-  mount, 1 MB at 64 mounts) or one pool for all mounts, and one block buffer for
-  all mounts instead of one each (Memory budget).
 - `UFSFILE` takes 12,288 bytes of address space per open file, 4,096 more than
   a size of 8,184 bytes would, and `ufs_diropen` reads a whole directory into
   the client's heap (112 bytes per entry): whether libufs changes is not decided

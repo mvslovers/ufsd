@@ -108,6 +108,12 @@ LIMITS = {
     "request.peak.max":  8 * 4160,             # eight block buffers
     "bc.default.vm":     9 * 4096,             # 8 buffers: nine pages, one allocation
     "bc.max.vm":         65 * 4096,            # 64 buffers: 65 pages
+    # Format 2: the fixed part of one mount, and the one cache of all mounts
+    "f2.fixed.req":      4088,                 # one allocation, one page
+    "f2.fixed.vm":       4096,
+    "cgc.default.vm":    10 * 4096,            # 8 group buffers + indirect buffer
+    "cgc.max.vm":        66 * 4096,            # 64 group buffers + indirect buffer
+    "f2.mounts64.vm":    64 * (4096 + 912) + 10 * 4096,   # nothing grows per mount
     "frame.max":         4096,                 # no stack frame above 4 KB
     "data.max":          4096,                 # no static data area above 4 KB
 }
@@ -586,6 +592,12 @@ def figures(mod, sz):
         f["bc.%s.req" % tag] = heap(req)
         f["bc.%s.vm" % tag] = vsize(req)
 
+    # Format 2: the fixed part of a mount (worst case: 128 groups, 2 GB) and the
+    # one cache of all mounts
+    f["f2.fixed.req"], f["f2.fixed.vm"] = fmt2_fixed(128)
+    for tag, n in (("default", CG_DEFBUF), ("max", CG_MAXBUF)):
+        f["cgc.%s.req" % tag], f["cgc.%s.vm" % tag] = cg_cache(n)
+
     # One mounted filesystem, format 1
     f[K_DISK] = heap(sz["UFSD_DISK"])
     f[K_DCB] = heap(sz["DCB"])
@@ -595,6 +607,7 @@ def figures(mod, sz):
     # allocation, on top of the above.  No cylinder group data is held.
     f["mount.f2"] = heap(sz["UFSD_F2"])
     f["mount.total.f2"] = f[K_MTOTAL] + f["mount.f2"]
+    f["f2.mounts64.vm"] = 64 * (f["f2.fixed.vm"] + f[K_MTOTAL]) + f["cgc.default.vm"]
     # the start-up read of UFSDPRM: a stack local of ufsd_ufs_init
     f["start.config.now"] = sz["UFSD_CONFIG"]
     f["start.config.at64"] = (sz["UFSD_CONFIG"]
@@ -619,12 +632,33 @@ def figures(mod, sz):
     return f
 
 
-# Spike (internals/spike-ufs1/RESULT.md, part 3): the storage of one mounted
-# format 2 filesystem, 4096-byte blocks, 1024-byte fragments, 16 MB groups.
-# Not measured on production code: there is none yet.
-def fmt2_mount(groups, cached, bsize=4096, fsize=1024):
-    cssize = -(-16 * groups // fsize) * fsize        # 16 bytes per group
-    req = 1416 + bsize + cssize + cached * (3072 + 12)
+# Format 2 (internals/spike-ufs1/q3-size/RESULT.md, section 5): the in-core
+# state of one mounted filesystem is struct ffs without its group buffers and
+# indirect buffer, 1,416 bytes (the in-core superblock is 1,380 of them), plus
+# 16 bytes per cylinder group, rounded up to a fragment.  The group buffers and
+# the one indirect buffer are not per mount: they live in the cache of all
+# mounts (plan-2.0.md, "The group cache").  Not measured on production code,
+# which does not exist yet; when include/ufsdcg.h does, take the sizes from the
+# probe as "bc.*" does.
+F2_STATE = 1416
+CG_HEADER = 48           # eye catcher, counters, pointers
+CG_SLOT = 16             # owner, group number, use time, dirty
+CG_DATA = 4096           # one group buffer = one block (fs_cgsize <= fs_bsize)
+CG_DEFBUF = 8            # default of CGBUF()
+CG_MAXBUF = 64           # hard bound of CGBUF()
+
+
+def fmt2_fixed(groups, fsize=1024):
+    """The fixed part of one format 2 mount: (asked for, address space)."""
+    cssize = -(-16 * groups // fsize) * fsize
+    req = F2_STATE + cssize
+    return req, vsize(req)
+
+
+def cg_cache(n):
+    """The group cache of all mounts, one allocation: header, n slots, n group
+    buffers and the one indirect buffer.  (asked for, address space)"""
+    req = CG_HEADER + n * (CG_SLOT + CG_DATA) + CG_DATA + 8
     return req, vsize(req)
 
 
@@ -638,16 +672,18 @@ def profile(f, mounts=6, sessions=8):
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (6 block buffers)": 6 * vsize(4096),
         "block buffer, shared (format 2 only)": 0,
+        "group cache, shared (format 2 only)": 0,
     }
     lim = {
         "UFSD load module": LIMITS[K_UFSD],
         "session and file tables": vsize(64 * 628) + vsize(256 * 40)
                                    + vsize(4080) + vsize(36856),
-        "%d mounts (format 2, 1 cached group)" % mounts:
-            mounts * (fmt2_mount(17, 1)[1] + f[K_MTOTAL]),
+        "%d mounts (format 2, fixed part)" % mounts:
+            mounts * (f["f2.fixed.vm"] + f[K_MTOTAL]),
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (8 block buffers)": 8 * vsize(4096),
         "block buffer, shared (format 2 only)": f["bc.default.vm"],
+        "group cache, shared (format 2 only)": f["cgc.default.vm"],
     }
     return now, lim
 
@@ -678,11 +714,29 @@ def report(mod, sz, f, frames, data, sites):
     for k in sorted(f):
         p("  %-24s %8d" % (k, f[k]))
     p("")
-    p("== Format 2 mount, spike formula (requested bytes, one allocation) ==")
-    p("  groups cached  requested  address space")
-    for g, c in ((17, 1), (17, 2), (17, 4), (33, 1), (96, 1), (96, 2)):
-        req, vm = fmt2_mount(g, c)
-        p("  %3d volume groups, %d cached: %6d  %6d" % (g, c, req, vm))
+    p("== Format 2 mount, fixed part (one allocation; no group buffer, no indirect buffer) ==")
+    p("  volume groups   asked for   address space")
+    for g in (17, 33, 96, 128):
+        req, vm = fmt2_fixed(g)
+        p("  %6d          %6d        %6d" % (g, req, vm))
+    p("")
+    p("== Group cache of all mounts (one allocation, CGBUF(n); %d + n x %d + %d + 8) =="
+      % (CG_HEADER, CG_SLOT + CG_DATA, CG_DATA))
+    p("  group buffers   asked for   address space")
+    for n in (1, 2, 4, CG_DEFBUF, 16, CG_MAXBUF):
+        req, vm = cg_cache(n)
+        p("  %6d%s         %7d       %7d" % (n, "*" if n == CG_DEFBUF else " ", req, vm))
+    p("  * the default")
+    p("")
+    p("== Format 2 mounts, fixed part + format 1 part + the one cache (address space) ==")
+    p("  mounts   shared cache   (one cache of 2 groups per mount, before 2026-12-22)")
+    for m in (1, 6, 16, 64):
+        shared = m * (f["f2.fixed.vm"] + f[K_MTOTAL]) + f["cgc.default.vm"]
+        # the per-mount design: the spike's formula at 17 groups, the 4,096-byte
+        # indirect buffer and 2 cached groups of 3,084 in one allocation
+        old = m * (vsize(F2_STATE + 4096 + 1024 + 2 * (3072 + 12))
+                   + f[K_MTOTAL])
+        p("  %6d   %12d   %12d" % (m, shared, old))
     p("")
     p("== Free block scan bitmap on format 1 (calloc, one bit per block) ==")
     for name, blocks in (("3350, 260 MB", 16650 * 4), ("3380, 518 MB", 13275 * 10),
