@@ -1,0 +1,15 @@
+date 2026-12-22T09:42:02Z
+loadavg 5.02 6.52 6.54 5/519 297928
+cpus 4
+cpushares 4096
+cckd stats:
+reads....    639359 Kbytes...   8342227
+writes...    257690 Kbytes...   3450560
+readaheads   219891 misses...      9011
+switches.    810479 l2 reads.        73 strs wrt.    170854
+cachehits    377256 misses...    433223
+l2 hits..    595462 misses...       118
+waits............   i/o......       142 cache....         0
+garbage collector   moves....         0 Kbytes...         0
+Dasd Hardener....   passes...       278 hardens..       681
+filesyncs........                     0

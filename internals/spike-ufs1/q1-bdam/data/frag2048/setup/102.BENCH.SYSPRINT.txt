@@ -1,0 +1,17 @@
+I BDAMBNCH start tod_us=303214152
+I > PROBE DD=PRBB RECSZ=4096 TRKS=5
+I PROBE dd=PRBB recsz=4096 tracks=5 records=20 per_track=4 rem=0 write_us=29841
+I > PROBE DD=PRBA RECSZ=2048 TRKS=5
+I PROBE dd=PRBA recsz=2048 tracks=5 records=40 per_track=8 rem=0 write_us=54892
+I > FILL DD=DISKB RECSZ=4096 BLOCKS=20000 FRAG=2048
+I FILL dd=DISKB recsz=4096 blocks=20000 per_track=4 blocks_per_track=4 tracks=5000 records=20000 us=14358810
+I > FILL DD=DISKA RECSZ=2048 BLOCKS=20000 FRAG=2048
+I FILL dd=DISKA recsz=2048 blocks=20000 per_track=8 blocks_per_track=4 tracks=5000 records=40000 us=24804104
+I > VERIFY DD=DISKB RECSZ=4096 BLOCKS=20000 FRAG=2048
+I VERIFY dd=DISKB via=B blocks=20000 bad=0 us=12556404
+I VERIFY dd=DISKB via=BX blocks=20000 bad=0 us=7464511
+I > VERIFY DD=DISKA RECSZ=2048 BLOCKS=20000 FRAG=2048
+I VERIFY dd=DISKA via=A1 blocks=20000 bad=0 us=23778766
+I VERIFY dd=DISKA via=A2 blocks=20000 bad=0 us=28551367
+I VERIFY dd=DISKA via=AX blocks=20000 bad=0 us=14791128
+I BDAMBNCH end rc=0 tod_us=429658531

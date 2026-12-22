@@ -1,0 +1,12 @@
+I BDAMBNCH start tod_us=285927966
+I > PROBE DD=P512 RECSZ=512 TRKS=5
+I PROBE dd=P512 recsz=512 tracks=5 records=245 per_track=49 rem=0 write_us=303830
+I > PROBE DD=P1024 RECSZ=1024 TRKS=5
+I PROBE dd=P1024 recsz=1024 tracks=5 records=165 per_track=33 rem=0 write_us=152829
+I > PROBE DD=P2048 RECSZ=2048 TRKS=5
+I PROBE dd=P2048 recsz=2048 tracks=5 records=105 per_track=21 rem=0 write_us=92214
+I > PROBE DD=P4096 RECSZ=4096 TRKS=5
+I PROBE dd=P4096 recsz=4096 tracks=5 records=60 per_track=12 rem=0 write_us=75077
+I > PROBE DD=P8192 RECSZ=8192 TRKS=5
+I PROBE dd=P8192 recsz=8192 tracks=5 records=30 per_track=6 rem=0 write_us=40563
+I BDAMBNCH end rc=0 tod_us=286651542
