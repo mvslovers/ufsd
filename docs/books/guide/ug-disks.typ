@@ -55,7 +55,8 @@ This is the planning table from the job, for the block size 4096 and
 ]
 
 A root disk holds only the directories that serve as mount points, so 256
-blocks are enough. The largest file is 4.06 MB (@ug-intro-limits). UFSFMT
+blocks are enough. The size of a file is limited by the block size and by the disk
+(@ug-intro-limits). UFSFMT
 refuses an extent of 1048576 blocks or more (4 GB at the block size 4096).
 
 == Allocating the Data Set <ug-disks-alloc>

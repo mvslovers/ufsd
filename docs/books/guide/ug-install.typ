@@ -543,6 +543,23 @@ _UFSD Reference_.
 Files that already share a block, which releases before 1.5.2 could cause,
 stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
 
+=== After the Upgrade to 1.7.0: Large Files and Large Directories <ug-install-large>
+
+#idx("upgrade")
+#idx("file size")
+Release 1.7.0 follows the double indirect block of an inode. A file can then
+grow past the 4.06 MB that releases up to 1.6 allowed at the block size 4096, and
+a directory past its 16 direct blocks (@ug-intro-limits). The format of the disk
+does not change, and nothing is left to do after the upgrade: no #cmd("UFSFMT"),
+and no #cmd("F UFSD,REBUILD").
+
+Going back is another matter. Once a file or a directory uses the double
+indirect block, a release before 1.7.0 reads the file only up to 4.06 MB (block
+size 4096) and the directory only through its 16 direct blocks, and its scan of
+the free blocks can give the blocks behind the double indirect block to other
+files (the chapter "Limits and Disk Format" of the _UFSD Reference_). Before you
+run an earlier release again, remove such files and directories.
+
 === From 1.5.1 <ug-install-from151>
 
 An upgrade from the release just before is the steps in @ug-install-upload

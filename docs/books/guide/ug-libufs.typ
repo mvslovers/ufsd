@@ -725,10 +725,14 @@ ones a program meets, with what was measured on the test system:
       have 235 characters, that of #cmd("ufs_statfs") 255.],
     [Links of a file: 65535], [#cmd("ufs_link") of a file that has 65535 names
       gets 88 (MLINK).],
-    [Entries in a directory: 1024], [At the block size of 4096, the entries
-      #cmd(".") and #cmd("..") included. The next #cmd("ufs_fopen") that
-      creates a file or #cmd("ufs_mkdir") gets 44 (NOSPACE), also when the disk
-      is empty (the chapter "Limits and Disk Format" of the _UFSD Reference_).],
+    [Entries in a directory: no fixed number], [A directory grows by one
+      block when no entry is free, as a file does, and the entries
+      #cmd(".") and #cmd("..") are included. #cmd("ufs_fopen") that creates a
+      file and #cmd("ufs_mkdir") get 44 (NOSPACE) when the disk has no free block
+      for the directory (the chapter "Limits and Disk Format" of the _UFSD
+      Reference_). UFSD 1.6 and earlier held 16 blocks at most, 1024 entries
+      at the block size of 4096, and gave 44 for the 1025th, also when the disk
+      was empty.],
     [Memory of the program], [A handle of an open file takes about 8 KB of the
       heap of the program: the buffers for reading and for writing. In a batch
       step with the default region of the test system only 37 files could be
@@ -736,9 +740,11 @@ ones a program meets, with what was measured on the test system:
       code 52 (IO). With #cmd("REGION=8M") the limit was the 64 files of the
       session. Close files you no longer use, and give the step a region for
       the number of files that it holds.],
-    [Size of a file: 4 259 840 bytes], [On a disk with 4096-byte blocks.
+    [Size of a file: 4 GB − 1 bytes], [A disk with 4096-byte blocks is smaller
+      than that\; with 512-byte blocks the limit is 8 462 336 bytes.
       #cmd("ufs_fwrite") stops at the limit, and #cmd("ufs_ferror") gives 44
-      (NOSPACE), also when the disk is not full.],
+      (NOSPACE), also when the disk is not full. UFSD 1.6 and earlier stopped at
+      4 259 840 bytes on a disk with 4096-byte blocks.],
     [Inodes], [A file system holds the number of files and directories that it was
       formatted for. The next #cmd("ufs_fopen") or #cmd("ufs_mkdir") gets 48
       (NOINODES). On the file system of the test system, 125 files were
@@ -947,8 +953,8 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       the program is exhausted (@ug-libufs-limits).],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],
       [The inodes are used up (@ug-libufs-limits).],
-    [#cmd("ufs_ferror") gives 44], [The file reached 4 259 840 bytes, or the
-      disk is full.],
+    [#cmd("ufs_ferror") gives 44], [The file reached its largest size, or the
+      disk is full (@ug-libufs-limits).],
     [A file holds only the last write, or text in the wrong order], [The mode
       #cmd("\"a\"") empties the file, and the text of #cmd("ufs_fputs") is sent
       after #cmd("ufs_fwrite") (@ug-libufs-stdio).],

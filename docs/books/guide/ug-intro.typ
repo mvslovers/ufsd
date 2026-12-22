@@ -75,9 +75,14 @@ FTP server with a few users. It does not suit a heavy parallel load.
   first (@ug-config-access).
 - *Two writers of one file are not serialised.* The programs that use the
   same file must agree among themselves who writes when.
-- *A file has at most 4.06 MB.* A file holds 16 direct blocks and one
-  indirect block. At the block size 4096 these are 16 blocks of 4096 bytes
-  and 1024 blocks of 4096 bytes. Double indirect blocks do not exist.
+- *A file has at most 4 GB − 1 bytes.* A file holds 16 direct blocks, one
+  single indirect block and one double indirect block. At the block size 4096
+  the three kinds hold 16, 1024 and 1048576 blocks of 4096 bytes. The size of
+  a file is a 32-bit number, which ends a file at 4 294 967 295 bytes, and a
+  disk of 4096-byte blocks is smaller than that. At the block size 512 the
+  largest file is 8.07 MB (the chapter "Limits and Disk Format" of the _UFSD
+  Reference_ has the table). UFSD 1.6 and earlier did not follow the double
+  indirect block, so a file ended at 4.06 MB at the block size 4096.
 - *A file system has a fixed number of inodes.* It is set when the disk is
   formatted (@ug-disks-space). A directory takes an inode, too.
 - *The sizes of the tables are fixed* when UFSD is built:

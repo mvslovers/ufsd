@@ -59,10 +59,16 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Links of a file], [65535], [The link count is 16 bits. #cmd("ufs_link") of
       a file with 65535 links gets the return code 84 (MLINK). Release 1.7.0 and
       later.],
-    [Entries in a directory], [_b_/64 × 16], [A directory has direct blocks
-      only: 16 blocks of _b_/64 entries, the entries "." and ".." included.
-      At 4096 this is 1024 entries. More gets the return code 44 (no space),
-      also when the disk is empty.],
+    [Entries in a directory], [limited as a file is], [A directory is held in
+      blocks as a file is (@ref-lim-file) and grows by one block when no entry
+      is free. A block holds _b_/64 entries, the entries "." and ".." included.
+      At 4096 the 16 direct blocks and the single indirect block, 1040 blocks
+      together, hold 66 560 entries, and the double indirect block adds more. A
+      name is searched from the first block on, so the time to find a name grows
+      with the size of the directory. When the disk has no free block for the
+      next one, the creation gets the return code 44 (no space). UFSD 1.6 and
+      earlier held the 16 direct blocks only: 1024 entries at 4096, and the
+      1025th got the return code 44, also when the disk was empty.],
     [Inodes in a file system], [fixed at format], [Set by #cmd("INODES") of
       #cmd("UFSFMT"). A directory takes an inode, too.],
     [Blocks in a file system], [not fixed], [#cmd("UFSFMT") refuses an extent of 1048576 blocks or more
@@ -71,8 +77,9 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       from the data set label at the mount; a data set whose label differs from
       the block size of the disk fails the mount with #cmd("UFSD062E") and
       #cmd("UFSD124E").],
-    [Size of a file], [(16 + _b_/4) × _b_], [_b_ is the block size. At 4096 this
-      is 4.06 MB. See @ref-lim-file.],
+    [Size of a file], [(16 + _b_/4 + (_b_/4)²) × _b_, at most 4 GB − 1], [_b_ is
+      the block size. At 4096 the limit of 4 294 967 295 bytes applies. See
+      @ref-lim-file.],
   )
 ]
 
@@ -94,22 +101,54 @@ needed and the table is full.
 === The Size of a File <ref-lim-file>
 
 #idx("file size")
-A file is held in 16 direct blocks and one single indirect block. The indirect
-block is a block of block numbers, four bytes each, so it points to _b_/4
-data blocks. The largest file therefore has (16 + _b_/4) blocks, and a write
-beyond that gets the return code 44 (no space), also when the disk is not
-full. There are no double or triple indirect blocks.
+A file is held in 16 direct blocks, one single indirect block and one double
+indirect block (release 1.7.0 and later). An indirect block is a block of block
+numbers, four bytes each, so it points to _b_/4 blocks. The single indirect
+block points to _b_/4 data blocks. The double indirect block points to _b_/4
+single indirect blocks, and each of these points to _b_/4 data blocks. The
+largest file therefore has (16 + _b_/4 + (_b_/4)²) blocks. The size of a file
+is a 32-bit number in the inode, so a file also ends at 4 294 967 295 bytes
+(4 GB − 1). The triple indirect block is not used.
 
 #tab(caption: [The largest file for each block size])[
-  #table(columns: (1in, 1fr),
-    [Block size], [Largest file],
-    [512], [73 728 bytes (72 KB)],
-    [1024], [278 528 bytes (272 KB)],
-    [2048], [1 081 344 bytes (1.03 MB)],
-    [4096], [4 259 840 bytes (4.06 MB)],
-    [8192], [16 908 288 bytes (16.1 MB)],
+  #table(columns: (1in, 1.6fr, 1fr),
+    [Block size], [Largest file], [UFSD 1.6 and earlier],
+    [512], [8 462 336 bytes (8.07 MB)], [73 728 bytes (72 KB)],
+    [1024], [67 387 392 bytes (64.3 MB)], [278 528 bytes (272 KB)],
+    [2048], [537 952 256 bytes (513 MB)], [1 081 344 bytes (1.03 MB)],
+    [4096], [4 294 967 295 bytes (4 GB − 1)], [4 259 840 bytes (4.06 MB)],
+    [8192], [4 294 967 295 bytes (4 GB − 1)], [16 908 288 bytes (16.1 MB)],
   )
 ]
+
+A write that would pass the largest size of the file gets the return code 44
+(no space), also when the disk is not full. A write goes to UFSD in pieces
+of up to 4096 bytes. A piece that would pass 4 294 967 295 bytes is refused as
+a whole and nothing of it is written, so such a file ends up to 4095 bytes
+short of the limit. A disk of 4096-byte blocks is smaller than 4 GB, because
+#cmd("UFSFMT") refuses an extent of 1048576 blocks or more
+(@ref-lim-limits).
+
+A block that cannot be read is an error, not the end of the file: when UFSD
+cannot read an indirect block of a file, #cmd("ufs_fread") and #cmd("ufs_fwrite") end
+with the return code 52 (IO). UFSD 1.6 and earlier ended such a read short,
+without an error.
+
+UFSD gives the blocks of the double indirect block back when a file is removed
+and when an existing file is opened for writing, which empties it, and
+#cmd("ufs_rmdir") does the same for a directory. The scan of the free blocks and
+#cmd("F UFSD,REBUILD") (@ref-cmd-rebuild) count the double indirect block, each
+single indirect block that it lists, and every block listed in those as used.
+
+#note[*An earlier release and a file past the single indirect block.* The disk
+format does not change (@ref-lim-format), but UFSD 1.6 and earlier do not follow
+the double indirect block. They read a file only up to the end of the range of
+the single indirect block (4.06 MB at the block size 4096), as if it had a hole
+there, and a directory only through its 16 direct blocks. Their scan of the free
+blocks (#cmd("F UFSD,REBUILD"), and the write that finds the list empty) does
+not mark the blocks behind the double indirect block as used, so it can give them
+to other files. Do not mount a file system that holds such a file or directory
+with an earlier release. Remove the file or the directory first.]
 
 == Free Space <ref-lim-free>
 
@@ -247,8 +286,9 @@ in the boot block.
     [020], [9], [The owner, with a terminating zero.],
     [029], [9], [The group, with a terminating zero.],
     [032], [2], [The code page, 0 for the default.],
-    [034], [76], [Nineteen block numbers: sixteen direct blocks and the single
-      indirect block. The last two are not used.],
+    [034], [76], [Nineteen block numbers: sixteen direct blocks, the single
+      indirect block and the double indirect block. The last one, for a triple
+      indirect block, is not used.],
   )
 ]
 
@@ -301,9 +341,11 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 1.7.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
     [44], [002C], [NOSPACE], [No free block, or the file reached its largest size
-      (@ref-lim-file).],
+      (@ref-lim-file). A write that would pass 4 GB − 1 is refused as a
+      whole.],
     [48], [0030], [NOINODES], [No free inode.],
-    [52], [0034], [IO], [An input/output error.],
+    [52], [0034], [IO], [An input/output error. An indirect block of a file that
+      cannot be read gives it as well (@ref-lim-file).],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than 59 characters. From release 1.7.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Up to release 1.6.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
