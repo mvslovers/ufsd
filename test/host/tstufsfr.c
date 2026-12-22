@@ -65,6 +65,7 @@ t_free(void *p)
 #define free(p)   t_free(p)
 
 #include "../../src/ufsd#fil.c"
+#include "namstub.h"
 
 #undef malloc
 #undef free
@@ -112,10 +113,6 @@ int  ufsd_dir_remove(UFSD_DISK *d, unsigned i, const char *n)
 { (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 int  ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)
 { (void)a; (void)i; return UFSD_RC_IO; }
-/* ufsd#nam.c, linked for real, reaches these two */
-unsigned ufsd_dir_lookup(UFSD_DISK *d, unsigned i, const char *n)
-{ (void)d; (void)i; (void)n; return 0; }
-void wtof(const char *text, ...) { (void)text; }
 void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i)
 { (void)a; (void)i; }
 int  ufsd_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)

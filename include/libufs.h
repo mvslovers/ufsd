@@ -164,7 +164,7 @@ struct libufs_statfs {
     unsigned files;         /* inodes the filesystem can hold        */
     unsigned ffree;         /* free inodes                           */
     unsigned namemax;       /* longest file name                     */
-    unsigned flags;         /* UFS_STFS_*                            */
+    unsigned flags;         /* mount flags: the bits above           */
 };
 
 /* ============================================================

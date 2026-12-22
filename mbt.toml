@@ -148,7 +148,7 @@ sources = ["test/host/tstlibuf.c", "client/libufs.c"]
 [test.TSTUFSFR]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsfr.c", "src/ufsd#sym.c", "src/ufsd#nam.c"]
+sources = ["test/host/tstufsfr.c", "src/ufsd#sym.c"]
 
 # TSTUFSFW — request lengths are checked against what the request carries (#150):
 # the FWRITE count against the bytes the request carries, and the path of every
@@ -158,7 +158,7 @@ sources = ["test/host/tstufsfr.c", "src/ufsd#sym.c", "src/ufsd#nam.c"]
 [test.TSTUFSFW]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsfw.c", "src/ufsd#sym.c", "src/ufsd#nam.c"]
+sources = ["test/host/tstufsfw.c", "src/ufsd#sym.c"]
 
 # TSTUFSIN — a removed or rolled-back inode is cleared on disk and found again
 # by the cache refill and MODIFY REBUILD (#130). Includes src/ufsd#fil.c whole

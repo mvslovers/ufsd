@@ -37,6 +37,7 @@
 #include "libufs.h"
 #include "ufsd.h"
 #include "ufsfmt.h"
+#include "../common/nmutil.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
@@ -47,25 +48,31 @@
 #define NBLK1     800U
 
 /* ============================================================
-** Volumes: block device stand-ins
+** Volumes: two RAM images behind the block device calls
 ** ============================================================ */
 
 typedef struct vol {
     unsigned char *img;
     unsigned       nblk;
-    unsigned       blk;
+    unsigned       blk;                 /* block size                  */
 } VOL;
 
-static VOL      g_vol[2];
+static VOL       g_vol[2];
 static UFSD_DISK g_disk[2];
-static unsigned g_writes;           /* block writes since arm_crash()    */
-static unsigned g_fail_at;          /* this write and every later one fail */
-static unsigned g_reclaimed;        /* UFSD160I messages                 */
+static unsigned  g_writes;              /* block writes since arm_crash()    */
+static unsigned  g_fail_at;             /* this write and every later one fail */
+static unsigned  g_reclaimed;           /* UFSD160I messages                 */
+
+static const VOL *
+vol_of(const UFSD_DISK *disk)
+{
+    return (const VOL *)disk->dcb;
+}
 
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    VOL *v = (VOL *)disk->dcb;
+    const VOL *v = vol_of(disk);
 
     if (v == NULL || sector >= v->nblk) return UFSD_RC_IO;
     memcpy(buf, v->img + (size_t)sector * v->blk, v->blk);
@@ -75,7 +82,7 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    VOL *v = (VOL *)disk->dcb;
+    const VOL *v = vol_of(disk);
 
     if (v == NULL || sector >= v->nblk) return UFSD_RC_IO;
     g_writes++;
@@ -90,35 +97,36 @@ wtof(const char *text, ...)
     if (strncmp(text, "UFSD160I", 8) == 0) g_reclaimed++;
 }
 
+/* Stand-ins for what the file layer asks of the time library and of the
+** global file table; the real table enters supervisor state to start. */
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
 void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 void __64_add_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 
-/* The real ufsd#gft.c enters supervisor state for its init; these two are
-** its plain table walk. */
 int
 ufsd_gft_alloc(UFSD_ANCHOR *anchor, unsigned *out_idx)
 {
-    unsigned i;
+    unsigned i = 0;
 
-    for (i = 0; i < anchor->max_gfiles; i++) {
-        if (!(anchor->gfiles[i].flags & UFSD_GF_USED)) {
-            memset(&anchor->gfiles[i], 0, sizeof(UFSD_GFILE));
-            anchor->gfiles[i].flags = UFSD_GF_USED;
-            *out_idx = i;
-            return UFSD_RC_OK;
-        }
-    }
-    return UFSD_RC_NOREQ;
+    while (i < anchor->max_gfiles && (anchor->gfiles[i].flags & UFSD_GF_USED))
+        i++;
+    if (i == anchor->max_gfiles) return UFSD_RC_NOREQ;
+
+    memset(&anchor->gfiles[i], 0, sizeof anchor->gfiles[i]);
+    anchor->gfiles[i].flags = UFSD_GF_USED;
+    *out_idx = i;
+    return UFSD_RC_OK;
 }
 
 void
 ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)
 {
-    memset(&anchor->gfiles[idx], 0, sizeof(UFSD_GFILE));
+    memset(&anchor->gfiles[idx], 0, sizeof anchor->gfiles[idx]);
 }
 
+/* From the nth block write on, every write fails, as if the server had
+** stopped there; 0 lets them all through. */
 static void
 arm_crash(unsigned n)
 {
@@ -142,76 +150,89 @@ sector(int v, unsigned s)
     return g_vol[v].img + (size_t)s * g_vol[v].blk;
 }
 
-/* A volume formatted as UFSFMT does it, without the V7 chain (every refill
-** of the free list is the scan). */
+/* The superblock of a volume of this geometry. */
+static void
+make_super(UFSD_SB *sb, const UFSFMT_GEOM *g)
+{
+    memset(sb, 0, sizeof *sb);
+    sb->datablock_start  = g->datablock_start;
+    sb->volume_size      = g->total_blocks;
+    sb->total_freeblock  = g->total_freeblock;
+    sb->total_freeinode  = g->total_freeinode;
+    sb->nfreeblock       = g->nfreeblock;
+    sb->nfreeinode       = g->nfreeinode;
+    sb->inodes_per_block = g->inodes_per_block;
+    sb->blksize_shift    = g->blksize_shift;
+    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
+    memcpy(sb->freeblock, g->freeblock, sizeof sb->freeblock);
+    memcpy(sb->freeinode, g->freeinode, sizeof sb->freeinode);
+}
+
+/* The root directory: inode 2 and its block with "." and "..". */
+static void
+make_root(int v, const UFSFMT_GEOM *g)
+{
+    UFSD_DINODE root;
+    UFSD_DIRENT ent[2];
+
+    memset(&root, 0, sizeof root);
+    root.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
+    root.nlink    = 2;
+    root.filesize = 2U * UFSFMT_DIRENT_SIZE;
+    root.addr[0]  = g->root_block;
+    memcpy(sector(v, UFSFMT_ILIST_SECTOR) + UFSFMT_INODE_SIZE, &root,
+           sizeof root);
+
+    memset(ent, 0, sizeof ent);
+    ent[0].ino = UFSFMT_ROOT_INO;
+    strcpy(ent[0].name, ".");
+    ent[1].ino = UFSFMT_ROOT_INO;
+    strcpy(ent[1].name, "..");
+    memcpy(sector(v, g->root_block), ent, sizeof ent);
+}
+
+/* A volume formatted as UFSFMT does it, without the V7 chain: every refill of
+** the free list is the scan. */
 static void
 format_vol(int v, unsigned blksize, unsigned nblk, const char *mountpath)
 {
-    UFSFMT_GEOM  g;
-    UFSD_DINODE *root;
-    UFSD_DIRENT *de;
-    UFSD_SB     *sb;
-    unsigned     i;
-    int          rc;
+    UFSFMT_GEOM g;
+    UFSD_SB     sb;
+    UFSD_DISK  *d = &g_disk[v];
 
     free(g_vol[v].img);
     g_vol[v].blk  = blksize;
-    g_vol[v].img  = (unsigned char *)calloc(nblk, blksize);
     g_vol[v].nblk = nblk;
+    g_vol[v].img  = (unsigned char *)calloc(nblk, blksize);
 
-    rc = ufsfmt_geometry(&g, nblk, blksize, 20.0);
-    CHECK_EQ(rc, UFSFMT_GEOM_OK, "geometry of the test volume");
-
+    CHECK_EQ(ufsfmt_geometry(&g, nblk, blksize, 20.0), UFSFMT_GEOM_OK,
+             "geometry of the test volume");
     memset(sector(v, UFSFMT_ILIST_SECTOR), 0xFF, 2U * UFSFMT_INODE_SIZE);
+    make_root(v, &g);
+    make_super(&sb, &g);
+    memcpy(sector(v, 1U), &sb, sizeof sb);
 
-    root = (UFSD_DINODE *)(sector(v, UFSFMT_ILIST_SECTOR) + UFSFMT_INODE_SIZE);
-    memset(root, 0, sizeof *root);
-    root->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    root->nlink    = 2;
-    root->filesize = 2U * UFSFMT_DIRENT_SIZE;
-    root->addr[0]  = g.root_block;
-    de = (UFSD_DIRENT *)sector(v, g.root_block);
-    de[0].ino = UFSFMT_ROOT_INO;  strcpy(de[0].name, ".");
-    de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
-
-    sb = (UFSD_SB *)sector(v, 1U);
-    sb->datablock_start  = g.datablock_start;
-    sb->volume_size      = g.total_blocks;
-    sb->total_freeblock  = g.total_freeblock;
-    sb->total_freeinode  = g.total_freeinode;
-    sb->nfreeblock       = g.nfreeblock;
-    sb->nfreeinode       = g.nfreeinode;
-    sb->inodes_per_block = g.inodes_per_block;
-    sb->blksize_shift    = g.blksize_shift;
-    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
-    for (i = 0; i < UFSFMT_MAX_FREEBLOCK; i++) sb->freeblock[i] = g.freeblock[i];
-    for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g.freeinode[i];
-
-    memset(&g_disk[v], 0, sizeof g_disk[v]);
-    g_disk[v].dcb        = &g_vol[v];
-    g_disk[v].blksize    = (unsigned short)blksize;
-    g_disk[v].flags      = UFSD_DISK_OPEN | (v == 0 ? UFSD_DISK_ROOT : 0U);
-    g_disk[v].mount_mode = UFSD_MOUNT_RW;
-    strcpy(g_disk[v].dsn, v == 0 ? "TEST.ROOT" : "TEST.MOUNT");
-    strcpy(g_disk[v].mountpath, mountpath);
-    memcpy(&g_disk[v].sb, sb, sizeof *sb);
+    memset(d, 0, sizeof *d);
+    d->dcb        = &g_vol[v];
+    d->blksize    = (unsigned short)blksize;
+    d->flags      = UFSD_DISK_OPEN | (v == 0 ? UFSD_DISK_ROOT : 0U);
+    d->mount_mode = UFSD_MOUNT_RW;
+    strcpy(d->dsn, v == 0 ? "TEST.ROOT" : "TEST.MOUNT");
+    strcpy(d->mountpath, mountpath);
+    d->sb = sb;
 }
 
-/* A session on a fresh root filesystem; with `mount`, a second filesystem
-** (other block size) mounted on the directory /m. */
-static UFS *
-start(int mount)
+/* The server state a session needs: one disk, an empty file table, a cwd. */
+static void
+reset_server(void)
 {
-    UFS     *ufs;
-    UFSDLIST st;
     unsigned i;
-
-    format_vol(0, BLK0, NBLK0, "/");
 
     memset(&g_stc, 0, sizeof g_stc);
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk[0];
-    for (i = 0; i < UFSD_MAX_DISKS; i++) g_stc.mountpt[i].pdisk = UFSD_MNT_NOPARENT;
+    for (i = 0; i < UFSD_MAX_DISKS; i++)
+        g_stc.mountpt[i].pdisk = UFSD_MNT_NOPARENT;
 
     memset(g_gfiles, 0, sizeof g_gfiles);
     memset(&g_anchor, 0, sizeof g_anchor);
@@ -221,8 +242,7 @@ start(int mount)
 
     memset(&g_ufs, 0, sizeof g_ufs);
     strcpy(g_ufs.cwd, "/");
-    g_ufs.cwd_ino  = UFSD_ROOT_INO;
-    g_ufs.disk_idx = 0;
+    g_ufs.cwd_ino = UFSD_ROOT_INO;
 
     memset(&g_sess, 0, sizeof g_sess);
     memcpy(g_sess.eye, "UFSDSESS", 8);
@@ -234,29 +254,94 @@ start(int mount)
 
     g_fail_at   = 0;
     g_reclaimed = 0;
+}
+
+/* Mount the second filesystem on directory /m of the first. */
+static int
+mount_second(UFS *ufs)
+{
+    UFSDLIST st;
+
+    if (ufs_mkdir(ufs, "/m") != UFSD_RC_OK
+        || ufs_stat(ufs, "/m", &st) != UFSD_RC_OK)
+        return 0;
+
+    format_vol(1, BLK1, NBLK1, "/m");
+    g_stc.disks[1]         = &g_disk[1];
+    g_stc.ndisks           = 2;
+    g_stc.mountpt[1].pdisk = 0;
+    g_stc.mountpt[1].ino   = st.inode_number;
+    g_stc.mountpt[1].pino  = UFSD_ROOT_INO;
+    return 1;
+}
+
+/* A session on a fresh root filesystem; with `mount`, the second one is
+** mounted on /m. */
+static UFS *
+start(int mount)
+{
+    UFS *ufs;
+
+    format_vol(0, BLK0, NBLK0, "/");
+    reset_server();
 
     ufs = ufsnew();
-    if (ufs == NULL) return NULL;
-
-    if (mount) {
-        if (ufs_mkdir(ufs, "/m") != UFSD_RC_OK
-            || ufs_stat(ufs, "/m", &st) != UFSD_RC_OK) {
-            ufsfree(&ufs);
-            return NULL;
-        }
-        format_vol(1, BLK1, NBLK1, "/m");
-        g_stc.disks[1]         = &g_disk[1];
-        g_stc.ndisks           = 2;
-        g_stc.mountpt[1].pdisk = 0;
-        g_stc.mountpt[1].ino   = st.inode_number;
-        g_stc.mountpt[1].pino  = UFSD_ROOT_INO;
+    if (ufs != NULL && mount && !mount_second(ufs)) {
+        ufsfree(&ufs);
+        return NULL;
     }
     return ufs;
 }
 
 /* ============================================================
-** The SSI router stand-in
+** The SSI router stand-in: what the router and ufsd_dispatch do with a
+** request, minus the key-0 window and the cross-address-space post.
 ** ============================================================ */
+
+static UFSREQ *
+request_from(const UFSSSOB *u)
+{
+    UFSREQ *req = (UFSREQ *)calloc(1, sizeof *req);
+
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = u->func;
+    req->session_token = u->token;
+    req->data_len      = u->data_len;
+    memcpy(req->data, u->data, sizeof req->data);
+
+    /* a 4K transfer travels in a pool buffer on both sides */
+    if ((u->func == UFSREQ_FWRITE && u->buf_ptr != NULL)
+        || (u->func == UFSREQ_FREAD && u->data_len >= 8U
+            && *(const unsigned *)(u->data + 4) > UFSREQ_MAX_INLINE - 4U)) {
+        req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
+        if (u->func == UFSREQ_FWRITE)
+            memcpy(req->buf->data, u->buf_ptr, u->buf_len);
+    }
+    return req;
+}
+
+/* The answer: the response data, and for a 4K FREAD the bytes that the
+** server staged on the heap. */
+static void
+answer_to(UFSSSOB *u, int rc, const char *resp, unsigned rlen)
+{
+    u->rc       = rc;
+    u->data_len = 0;
+
+    if (u->func == UFSREQ_FREAD && rc == UFSD_RC_OK && rlen == 4U) {
+        unsigned    got = *(const unsigned *)resp;
+        char       *stg = *(char * const *)(resp + 4);
+
+        memcpy(u->data, resp, 4U);
+        u->data_len = 4U;
+        if (stg != NULL && got > 0 && u->buf_ptr != NULL)
+            memcpy(u->buf_ptr, stg, got);
+        free(stg);
+    } else if (rlen > 0) {
+        u->data_len = rlen;
+        memcpy(u->data, resp, rlen);
+    }
+}
 
 static int
 serve(UFSSSOB *u)
@@ -267,7 +352,7 @@ serve(UFSSSOB *u)
     int      rc;
 
     if (u->func == UFSREQ_SESS_OPEN) {
-        *(unsigned *)u->data = TOKEN;
+        memcpy(u->data, &(unsigned){ TOKEN }, sizeof(unsigned));
         u->data_len = (unsigned)sizeof(unsigned);
         u->rc       = UFSD_RC_OK;
         return SSRTOK;
@@ -278,50 +363,10 @@ serve(UFSSSOB *u)
         return SSRTOK;
     }
 
-    req = (UFSREQ *)calloc(1, sizeof *req);
-    memcpy(req->eye, "UFSREQ__", 8);
-    req->func          = u->func;
-    req->session_token = u->token;
-    req->data_len      = u->data_len;
-    memcpy(req->data, u->data, sizeof req->data);
-
-    if (u->func == UFSREQ_FWRITE && u->buf_ptr != NULL) {
-        req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
-        memcpy(req->buf->data, u->buf_ptr, u->buf_len);
-    }
-    if (u->func == UFSREQ_FREAD && u->data_len >= 8U
-        && *(unsigned *)(u->data + 4) > UFSREQ_MAX_INLINE - 4U)
-        req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
-
+    req = request_from(u);
     memset(resp, 0, sizeof resp);
-    rc = UFSD_RC_NOTIMPL;
-    switch (u->func) {
-    case UFSREQ_RENAME:
-    case UFSREQ_LINK:
-    case UFSREQ_UTIME:
-    case UFSREQ_STATFS:
-        /* ufsd_dispatch routes these by function code; ufsd_fil_dispatch
-        ** hands them on. */
-    default:
-        rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
-        break;
-    }
-
-    u->rc       = rc;
-    u->data_len = 0;
-    if (u->func == UFSREQ_FREAD && rc == UFSD_RC_OK && rlen == 4U) {
-        unsigned bread = *(unsigned *)resp;
-        char    *stg   = *(char **)(resp + 4);
-
-        memcpy(u->data, resp, 4U);
-        u->data_len = 4U;
-        if (stg != NULL && bread > 0 && u->buf_ptr != NULL)
-            memcpy(u->buf_ptr, stg, bread);
-        free(stg);
-    } else if (rlen > 0) {
-        u->data_len = rlen;
-        memcpy(u->data, resp, rlen);
-    }
+    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+    answer_to(u, rc, resp, rlen);
 
     free(req->buf);
     free(req);
@@ -335,109 +380,14 @@ iefssreq(SSOB *ssob)
 }
 
 /* ============================================================
-** Content and small helpers
+** Reading what is on a volume
 ** ============================================================ */
 
-static void
-fill(unsigned char *p, unsigned len, int seed)
-{
-    unsigned x = (unsigned)(seed * 7919 + 1);
-    unsigned k;
-
-    for (k = 0; k < len; k++) {
-        x = x * 1103515245U + 12345U;
-        p[k] = (unsigned char)(x >> 16);
-    }
-}
-
-/* Writes nbytes of the stream `seed` to path; 1 when all of it was written. */
-static int
-put_file(UFS *ufs, const char *path, unsigned nbytes, int seed)
-{
-    UFSFILE       *fp = ufs_fopen(ufs, path, "w");
-    unsigned char *buf = (unsigned char *)malloc(nbytes ? nbytes : 1U);
-    int            ok;
-
-    if (fp == NULL) { free(buf); return 0; }
-    fill(buf, nbytes, seed);
-    ok = ufs_fwrite(buf, 1, nbytes, fp) == nbytes;
-    ufs_fclose(&fp);
-    free(buf);
-    return ok;
-}
-
-/* Reads `nbytes` from an open handle and compares them with the stream. */
-static int
-read_matches(UFSFILE *fp, unsigned nbytes, int seed)
-{
-    unsigned char *got  = (unsigned char *)malloc(nbytes ? nbytes : 1U);
-    unsigned char *want = (unsigned char *)malloc(nbytes ? nbytes : 1U);
-    unsigned       n    = ufs_fread(got, 1, nbytes, fp);
-    int            same;
-
-    fill(want, nbytes, seed);
-    same = n == nbytes && memcmp(got, want, nbytes) == 0;
-    free(got);
-    free(want);
-    return same;
-}
-
-static int
-file_is(UFS *ufs, const char *path, unsigned nbytes, int seed)
-{
-    UFSFILE *fp = ufs_fopen(ufs, path, "r");
-    int      same;
-
-    if (fp == NULL) return 0;
-    same = read_matches(fp, nbytes, seed);
-    ufs_fclose(&fp);
-    return same;
-}
-
-static unsigned
-ino_of(UFS *ufs, const char *path)
-{
-    UFSDLIST st;
-
-    return ufs_stat(ufs, path, &st) == UFSD_RC_OK ? st.inode_number : 0U;
-}
-
-static int
-nlink_of(UFS *ufs, const char *path)
-{
-    UFSDLIST st;
-
-    return ufs_stat(ufs, path, &st) == UFSD_RC_OK ? (int)st.nlink : -1;
-}
-
-static int
-exists(UFS *ufs, const char *path)
-{
-    UFSDLIST st;
-
-    return ufs_stat(ufs, path, &st) == UFSD_RC_OK;
-}
-
-/* The inode as it is on the volume now. */
+/* The inode as it is on volume v now. */
 static int
 dino_of(int v, unsigned ino, UFSD_DINODE *d)
 {
     return ufsd_ino_read(&g_disk[v], ino, d);
-}
-
-/* inode number of the ".." entry of directory `dir` */
-static unsigned
-dotdot_of(UFS *ufs, const char *dir)
-{
-    UFSDDESC *dd = ufs_diropen(ufs, dir, "*");
-    UFSDLIST *e;
-    unsigned  r = 0;
-
-    if (dd == NULL) return 0;
-    while ((e = ufs_dirread(dd)) != NULL)
-        if (strcmp(e->name, "..") == 0) r = e->inode_number;
-    ufs_dirclose(&dd);
-    return r;
 }
 
 /* ============================================================
@@ -600,26 +550,12 @@ free_blocks(int v)
 ** UTIME
 ** ============================================================ */
 
-/* Eight bytes that are a valid millisecond time on both a big-endian and a
-** little-endian host: the second word is above 1,000,000, so the inode reads
-** as format v2. */
-static mtime64_t
-stamp(unsigned char tag)
-{
-    static const unsigned char proto[8] = { 0, 0, 1, 0x23, 0x9A, 0xBC, 0xDE, 0xF0 };
-    mtime64_t t;
-
-    memcpy(&t, proto, 8);
-    ((unsigned char *)&t)[1] = tag;
-    return t;
-}
-
 static void
 test_utime(void)
 {
     UFS        *ufs = start(1);
     UFSD_DINODE d;
-    mtime64_t   a1 = stamp(1), m1 = stamp(2), m2 = stamp(3), now;
+    mtime64_t   a1 = nm_stamp(1), m1 = nm_stamp(2), m2 = nm_stamp(3), now;
     UFSDLIST    st;
     unsigned    ino;
 
@@ -628,45 +564,45 @@ test_utime(void)
     if (!ufs) return;
     memset(&now, 0, sizeof now);        /* mtime64() answers zero here */
 
-    CHECK(put_file(ufs, "/f", 100U, 1), "utime: /f written");
-    ino = ino_of(ufs, "/f");
+    CHECK(nm_put_file(ufs, "/f", 100U, 1), "utime: /f written");
+    ino = nm_ino_of(ufs, "/f");
 
     CHECK_EQ(ufs_utime(ufs, "/f", &a1, &m1), UFSD_RC_OK, "utime: both times set");
     CHECK_EQ(dino_of(0, ino, &d), UFSD_RC_OK, "utime: inode read");
-    CHECK(memcmp(&d.atime, &a1, 8) == 0, "utime: access time is the one given");
-    CHECK(memcmp(&d.mtime, &m1, 8) == 0, "utime: modification time is the one given");
+    CHECK(nm_same8(&d.atime, &a1), "utime: access time is the one given");
+    CHECK(nm_same8(&d.mtime, &m1), "utime: modification time is the one given");
     CHECK_EQ(ufs_stat(ufs, "/f", &st), UFSD_RC_OK, "utime: stat");
-    CHECK(memcmp(&st.mtime, &m1, 8) == 0, "utime: stat reports the modification time");
+    CHECK(nm_same8(&st.mtime, &m1), "utime: stat reports the modification time");
     CHECK_EQ(st.filesize, 100U, "utime: size untouched");
 
     CHECK_EQ(ufs_utime(ufs, "/f", NULL, &m2), UFSD_RC_OK, "utime: access time left to now");
     dino_of(0, ino, &d);
-    CHECK(memcmp(&d.atime, &now, 8) == 0, "utime: a missing access time is the current time");
-    CHECK(memcmp(&d.mtime, &m2, 8) == 0, "utime: modification time as given");
+    CHECK(nm_same8(&d.atime, &now), "utime: a missing access time is the current time");
+    CHECK(nm_same8(&d.mtime, &m2), "utime: modification time as given");
 
     ufs_utime(ufs, "/f", &a1, &m1);
     CHECK_EQ(ufs_utime(ufs, "/f", &a1, NULL), UFSD_RC_OK, "utime: modification time left to now");
     dino_of(0, ino, &d);
-    CHECK(memcmp(&d.atime, &a1, 8) == 0, "utime: access time as given");
-    CHECK(memcmp(&d.mtime, &now, 8) == 0, "utime: a missing modification time is the current time");
+    CHECK(nm_same8(&d.atime, &a1), "utime: access time as given");
+    CHECK(nm_same8(&d.mtime, &now), "utime: a missing modification time is the current time");
 
     ufs_utime(ufs, "/f", &a1, &m1);
     CHECK_EQ(ufs_utime(ufs, "/f", NULL, NULL), UFSD_RC_OK, "utime: both left to now");
     dino_of(0, ino, &d);
-    CHECK(memcmp(&d.atime, &now, 8) == 0 && memcmp(&d.mtime, &now, 8) == 0,
+    CHECK(nm_same8(&d.atime, &now) && nm_same8(&d.mtime, &now),
           "utime: both are the current time");
 
     CHECK_EQ(ufs_utime(ufs, "/m", &a1, &m1), UFSD_RC_OK, "utime: a directory");
     CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "utime: /d");
     CHECK_EQ(ufs_utime(ufs, "/d", &a1, &m1), UFSD_RC_OK, "utime: a directory on the root filesystem");
-    dino_of(0, ino_of(ufs, "/d"), &d);
-    CHECK(memcmp(&d.mtime, &m1, 8) == 0, "utime: the directory's time is set");
+    dino_of(0, nm_ino_of(ufs, "/d"), &d);
+    CHECK(nm_same8(&d.mtime, &m1), "utime: the directory's time is set");
 
     /* A file on the mounted filesystem: that volume's inode changes. */
-    CHECK(put_file(ufs, "/m/g", 10U, 2), "utime: /m/g written");
+    CHECK(nm_put_file(ufs, "/m/g", 10U, 2), "utime: /m/g written");
     CHECK_EQ(ufs_utime(ufs, "/m/g", &a1, &m2), UFSD_RC_OK, "utime: file on the mounted filesystem");
-    dino_of(1, ino_of(ufs, "/m/g"), &d);
-    CHECK(memcmp(&d.mtime, &m2, 8) == 0, "utime: the mounted filesystem's inode is changed");
+    dino_of(1, nm_ino_of(ufs, "/m/g"), &d);
+    CHECK(nm_same8(&d.mtime, &m2), "utime: the mounted filesystem's inode is changed");
 
     /* Errors */
     CHECK_EQ(ufs_utime(ufs, "/nofile", &a1, &m1), UFSD_RC_NOFILE, "utime: ENOENT");
@@ -725,7 +661,7 @@ test_statfs(void)
     CHECK_EQ(s1.files, nino1, "statfs: inodes of the mounted filesystem");
     CHECK_EQ(s1.bfree, g_disk[1].sb.total_freeblock, "statfs: its free blocks");
 
-    CHECK(put_file(ufs, "/m/g", 3U * BLK1, 1), "statfs: a file on /m");
+    CHECK(nm_put_file(ufs, "/m/g", 3U * BLK1, 1), "statfs: a file on /m");
     CHECK_EQ(ufs_statfs(ufs, "/m/g", &s2), UFSD_RC_OK, "statfs: a file on /m answers for /m");
     CHECK_EQ(s2.bsize, BLK1, "statfs: the file's filesystem is /m's");
     CHECK_EQ(s2.bfree, s1.bfree - 3U, "statfs: three blocks used");
@@ -823,7 +759,7 @@ crash_run(const CRASH_CASE *cc)
 static void
 build_one_file(UFS *ufs)
 {
-    put_file(ufs, "/f", 100U, 1);
+    nm_put_file(ufs, "/f", 100U, 1);
     ufs_mkdir(ufs, "/d");
 }
 
@@ -847,25 +783,25 @@ test_link(void)
     CHECK(ufs != NULL, "link: session and /m");
     if (!ufs) return;
 
-    CHECK(put_file(ufs, "/f", 1300U, 7), "link: /f written");
+    CHECK(nm_put_file(ufs, "/f", 1300U, 7), "link: /f written");
     CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "link: /d");
-    ino   = ino_of(ufs, "/f");
+    ino   = nm_ino_of(ufs, "/f");
     free0 = free_blocks(0);
 
     CHECK_EQ(ufs_link(ufs, "/f", "/g"), UFSD_RC_OK, "link: /f to /g");
-    CHECK_EQ(ino_of(ufs, "/g"), ino, "link: both names are the same inode");
-    CHECK_EQ(nlink_of(ufs, "/f"), 2, "link: two links");
-    CHECK_EQ(nlink_of(ufs, "/g"), 2, "link: two links, seen through the new name");
-    CHECK(file_is(ufs, "/g", 1300U, 7), "link: the new name reads the content");
+    CHECK_EQ(nm_ino_of(ufs, "/g"), ino, "link: both names are the same inode");
+    CHECK_EQ(nm_nlink_of(ufs, "/f"), 2, "link: two links");
+    CHECK_EQ(nm_nlink_of(ufs, "/g"), 2, "link: two links, seen through the new name");
+    CHECK(nm_file_is(ufs, "/g", 1300U, 7), "link: the new name reads the content");
     CHECK_EQ(free_blocks(0), free0, "link: no block is used");
     check_clean(0, "link");
 
     CHECK_EQ(ufs_link(ufs, "/f", "/d/h"), UFSD_RC_OK, "link: into another directory");
-    CHECK_EQ(nlink_of(ufs, "/d/h"), 3, "link: three links");
+    CHECK_EQ(nm_nlink_of(ufs, "/d/h"), 3, "link: three links");
 
     CHECK_EQ(ufs_remove(ufs, "/f"), UFSD_RC_OK, "link: first name removed");
-    CHECK_EQ(nlink_of(ufs, "/g"), 2, "link: two links remain");
-    CHECK(file_is(ufs, "/g", 1300U, 7), "link: the content survives");
+    CHECK_EQ(nm_nlink_of(ufs, "/g"), 2, "link: two links remain");
+    CHECK(nm_file_is(ufs, "/g", 1300U, 7), "link: the content survives");
     CHECK_EQ(free_blocks(0), free0, "link: still no block freed");
     CHECK_EQ(ufs_remove(ufs, "/g"), UFSD_RC_OK, "link: second name removed");
     CHECK_EQ(ufs_remove(ufs, "/d/h"), UFSD_RC_OK, "link: last name removed");
@@ -875,8 +811,8 @@ test_link(void)
     check_clean(0, "link: after the last remove");
 
     /* Errors */
-    CHECK(put_file(ufs, "/f", 10U, 1), "link: /f again");
-    CHECK(put_file(ufs, "/e", 10U, 2), "link: /e");
+    CHECK(nm_put_file(ufs, "/f", 10U, 1), "link: /f again");
+    CHECK(nm_put_file(ufs, "/e", 10U, 2), "link: /e");
     CHECK_EQ(ufs_link(ufs, "/nofile", "/x"), UFSD_RC_NOFILE, "link: ENOENT, old name");
     CHECK_EQ(ufs_link(ufs, "/nodir/f", "/x"), UFSD_RC_NOFILE, "link: ENOENT, old directory");
     CHECK_EQ(ufs_link(ufs, "/f", "/e"), UFSD_RC_EXIST, "link: EEXIST");
@@ -887,21 +823,21 @@ test_link(void)
     CHECK_EQ(ufs_link(ufs, "/d", "/dd"), UFSD_RC_PERM, "link: EPERM, a directory");
     CHECK_EQ(ufs_link(ufs, "/d", "/d"), UFSD_RC_EXIST, "link: EEXIST before EPERM");
     CHECK_EQ(ufs_link(ufs, "/f", "/m/f"), UFSD_RC_XDEV, "link: EXDEV, into the mount");
-    CHECK(put_file(ufs, "/m/p", 10U, 3), "link: /m/p");
+    CHECK(nm_put_file(ufs, "/m/p", 10U, 3), "link: /m/p");
     CHECK_EQ(ufs_link(ufs, "/m/p", "/p"), UFSD_RC_XDEV, "link: EXDEV, out of the mount");
     CHECK_EQ(ufs_link(ufs, "/m/p", "/m/q"), UFSD_RC_OK, "link: inside the mount");
-    CHECK_EQ(nlink_of(ufs, "/m/q"), 2, "link: two links on the mounted filesystem");
+    CHECK_EQ(nm_nlink_of(ufs, "/m/q"), 2, "link: two links on the mounted filesystem");
     CHECK_EQ(ufs_link(ufs, "", "/x"), UFSD_RC_INVALID, "link: empty old path");
     CHECK_EQ(ufs_link(ufs, "/f", ""), UFSD_RC_INVALID, "link: empty new path");
-    CHECK_EQ(nlink_of(ufs, "/f"), 1, "link: the refused requests changed nothing");
+    CHECK_EQ(nm_nlink_of(ufs, "/f"), 1, "link: the refused requests changed nothing");
 
     /* link count at its limit */
-    ino = ino_of(ufs, "/f");
+    ino = nm_ino_of(ufs, "/f");
     dino_of(0, ino, &d);
     d.nlink = 0xFFFFU;
     ufsd_ino_write(&g_disk[0], ino, &d);
     CHECK_EQ(ufs_link(ufs, "/f", "/more"), UFSD_RC_MLINK, "link: EMLINK at 65535 links");
-    CHECK(!exists(ufs, "/more"), "link: and no name was made");
+    CHECK(!nm_exists(ufs, "/more"), "link: and no name was made");
     d.nlink = 1;
     ufsd_ino_write(&g_disk[0], ino, &d);
 
@@ -913,7 +849,7 @@ test_link(void)
     strcpy(g_sess.owner, "USER");
     CHECK_EQ(ufs_link(ufs, "/m/p", "/m/r"), UFSD_RC_EACCES, "link: mount of another owner");
     g_disk[1].mount_owner[0] = '\0';
-    CHECK(!exists(ufs, "/m/r"), "link: nothing made on the refused mount");
+    CHECK(!nm_exists(ufs, "/m/r"), "link: nothing made on the refused mount");
 
     /* a name of 59 characters fits, one of 60 does not */
     {
@@ -956,16 +892,16 @@ test_open_survives(void)
     if (!ufs) return;
 
     free_before = free_blocks(0);
-    CHECK(put_file(ufs, "/f", BIG, 11), "open: /f written");
+    CHECK(nm_put_file(ufs, "/f", BIG, 11), "open: /f written");
     free_with = free_blocks(0);
     used      = free_before - free_with;
     CHECK(used >= 40U, "open: the file takes its blocks (and an indirect block)");
-    ino = ino_of(ufs, "/f");
+    ino = nm_ino_of(ufs, "/f");
 
     r = ufs_fopen(ufs, "/f", "r");
     CHECK(r != NULL, "open: opened for reading");
     CHECK_EQ(ufs_remove(ufs, "/f"), UFSD_RC_OK, "open: removed while open");
-    CHECK(!exists(ufs, "/f"), "open: the name is gone");
+    CHECK(!nm_exists(ufs, "/f"), "open: the name is gone");
     CHECK_EQ(free_blocks(0), free_with, "open: the blocks are still the file's");
     CHECK_EQ(dino_of(0, ino, &d), UFSD_RC_OK, "open: inode read");
     CHECK(d.mode != 0 && d.nlink == 0, "open: the inode stays, with no link");
@@ -975,12 +911,12 @@ test_open_survives(void)
 
     /* The name is free again: a new file under it must not reuse the inode
     ** or a block of the open file. */
-    CHECK(put_file(ufs, "/f", 3U * BLK0, 12), "open: /f written anew");
-    CHECK(ino_of(ufs, "/f") != ino, "open: the new file has another inode");
-    CHECK(file_is(ufs, "/f", 3U * BLK0, 12), "open: the new file reads as written");
+    CHECK(nm_put_file(ufs, "/f", 3U * BLK0, 12), "open: /f written anew");
+    CHECK(nm_ino_of(ufs, "/f") != ino, "open: the new file has another inode");
+    CHECK(nm_file_is(ufs, "/f", 3U * BLK0, 12), "open: the new file reads as written");
     audit(0, &a);
     CHECK_EQ(a.shared, 0, "open: no block shared with the open file");
-    CHECK(read_matches(r, BIG, 11), "open: the open file still reads all it had");
+    CHECK(nm_read_matches(r, BIG, 11), "open: the open file still reads all it had");
 
     ufs_fclose(&r);
     audit(0, &a);
@@ -999,7 +935,7 @@ test_open_survives(void)
     CHECK_EQ(free_blocks(0), free_before, "open: the scan agrees");
 
     /* two readers: the first close keeps the blocks */
-    CHECK(put_file(ufs, "/f", BIG, 13), "open: /f for two readers");
+    CHECK(nm_put_file(ufs, "/f", BIG, 13), "open: /f for two readers");
     free_with = free_blocks(0);
     r  = ufs_fopen(ufs, "/f", "r");
     r2 = ufs_fopen(ufs, "/f", "r");
@@ -1007,7 +943,7 @@ test_open_survives(void)
     ufs_remove(ufs, "/f");
     ufs_fclose(&r);
     CHECK_EQ(free_blocks(0), free_with, "open: the first close frees nothing");
-    CHECK(read_matches(r2, BIG, 13), "open: the other reader reads on");
+    CHECK(nm_read_matches(r2, BIG, 13), "open: the other reader reads on");
     ufs_fclose(&r2);
     CHECK_EQ(free_blocks(0), free_before, "open: the last close frees everything");
     check_clean(0, "open: two readers");
@@ -1017,7 +953,7 @@ test_open_survives(void)
     CHECK(w != NULL, "open: a writer");
     {
         unsigned char *buf = (unsigned char *)malloc(BIG);
-        fill(buf, BIG, 14);
+        nm_fill(buf, BIG, 14);
         CHECK_EQ(ufs_fwrite(buf, 1, BIG / 2U, w), BIG / 2U, "open: first half written");
         ufs_fsync(w);
         CHECK_EQ(ufs_remove(ufs, "/f"), UFSD_RC_OK, "open: removed under the writer");
@@ -1030,13 +966,13 @@ test_open_survives(void)
     check_clean(0, "open: after the writer closed");
 
     /* a hard link keeps the file whatever is open */
-    CHECK(put_file(ufs, "/f", BIG, 15), "open: /f with a second name");
+    CHECK(nm_put_file(ufs, "/f", BIG, 15), "open: /f with a second name");
     ufs_link(ufs, "/f", "/g");
     r = ufs_fopen(ufs, "/f", "r");
     ufs_remove(ufs, "/f");
     audit(0, &a);
     CHECK_EQ(a.open_unnamed, 0, "open: a file with a name left is not held open");
-    CHECK_EQ(nlink_of(ufs, "/g"), 1, "open: one link left");
+    CHECK_EQ(nm_nlink_of(ufs, "/g"), 1, "open: one link left");
     ufs_remove(ufs, "/g");
     audit(0, &a);
     CHECK_EQ(a.open_unnamed, 1, "open: the second remove keeps it for the reader");
@@ -1046,7 +982,7 @@ test_open_survives(void)
 
     /* a directory handle is not an open file */
     CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "open: /d");
-    CHECK(put_file(ufs, "/d/x", 10U, 1), "open: /d/x");
+    CHECK(nm_put_file(ufs, "/d/x", 10U, 1), "open: /d/x");
     {
         UFSDDESC *dd = ufs_diropen(ufs, "/d", "*");
         CHECK(dd != NULL, "open: directory handle");
@@ -1076,12 +1012,12 @@ test_orphans_reclaimed(void)
     for (i = 0; i < 3U; i++) {
         char path[16];
         snprintf(path, sizeof path, "/f%u", i);
-        CHECK(put_file(ufs, path, BIG, 20 + (int)i), "reclaim: file written");
+        CHECK(nm_put_file(ufs, path, BIG, 20 + (int)i), "reclaim: file written");
         r = ufs_fopen(ufs, path, "r");
         ufs_remove(ufs, path);
         (void)r;                                /* never closed */
     }
-    CHECK(put_file(ufs, "/keep", 3U * BLK0, 30), "reclaim: a file that stays");
+    CHECK(nm_put_file(ufs, "/keep", 3U * BLK0, 30), "reclaim: a file that stays");
     audit(0, &a);
     CHECK_EQ(a.open_unnamed, 3, "reclaim: three unnamed inodes are held");
 
@@ -1092,8 +1028,8 @@ test_orphans_reclaimed(void)
     CHECK_EQ(a.open_unnamed, 0, "reclaim: no unnamed inode is left");
     CHECK_EQ(g_reclaimed, 1, "reclaim: one message");
     CHECK_EQ(free_blocks(0), free_before - 3U, "reclaim: every block but the kept file's is free");
-    CHECK(file_is(ufs, "/keep", 3U * BLK0, 30), "reclaim: the file with a name is untouched");
-    dino_of(0, ino_of(ufs, "/keep"), &d);
+    CHECK(nm_file_is(ufs, "/keep", 3U * BLK0, 30), "reclaim: the file with a name is untouched");
+    dino_of(0, nm_ino_of(ufs, "/keep"), &d);
     CHECK_EQ(d.nlink, 1, "reclaim: and keeps its link");
     check_clean(0, "reclaim");
 
@@ -1116,7 +1052,7 @@ test_orphans_reclaimed(void)
 static void
 build_rename_file(UFS *ufs)
 {
-    put_file(ufs, "/f", 100U, 1);
+    nm_put_file(ufs, "/f", 100U, 1);
     ufs_mkdir(ufs, "/d");
 }
 
@@ -1135,8 +1071,8 @@ op_rename_other_dir(UFS *ufs)
 static void
 build_rename_over_file(UFS *ufs)
 {
-    put_file(ufs, "/f", 100U, 1);
-    put_file(ufs, "/g", 700U, 2);
+    nm_put_file(ufs, "/f", 100U, 1);
+    nm_put_file(ufs, "/g", 700U, 2);
 }
 
 static int
@@ -1151,7 +1087,7 @@ build_rename_dir(UFS *ufs)
     ufs_mkdir(ufs, "/a");
     ufs_mkdir(ufs, "/b");
     ufs_mkdir(ufs, "/a/s");
-    put_file(ufs, "/a/s/x", 100U, 1);
+    nm_put_file(ufs, "/a/s/x", 100U, 1);
 }
 
 static int
@@ -1167,7 +1103,7 @@ build_rename_dir_over(UFS *ufs)
     ufs_mkdir(ufs, "/b");
     ufs_mkdir(ufs, "/a/s");
     ufs_mkdir(ufs, "/b/t");
-    put_file(ufs, "/a/s/x", 100U, 1);
+    nm_put_file(ufs, "/a/s/x", 100U, 1);
 }
 
 static void
@@ -1194,46 +1130,46 @@ test_rename(void)
     if (!ufs) return;
 
     /* A file */
-    CHECK(put_file(ufs, "/f", 1300U, 7), "rename: /f written");
+    CHECK(nm_put_file(ufs, "/f", 1300U, 7), "rename: /f written");
     CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "rename: /d");
-    ino   = ino_of(ufs, "/f");
+    ino   = nm_ino_of(ufs, "/f");
     free0 = free_blocks(0);
 
     CHECK_EQ(ufs_rename(ufs, "/f", "/g"), UFSD_RC_OK, "rename: file, same directory");
-    CHECK(!exists(ufs, "/f"), "rename: the old name is gone");
-    CHECK_EQ(ino_of(ufs, "/g"), ino, "rename: the new name has the same inode");
-    CHECK_EQ(nlink_of(ufs, "/g"), 1, "rename: one link");
-    CHECK(file_is(ufs, "/g", 1300U, 7), "rename: content kept");
+    CHECK(!nm_exists(ufs, "/f"), "rename: the old name is gone");
+    CHECK_EQ(nm_ino_of(ufs, "/g"), ino, "rename: the new name has the same inode");
+    CHECK_EQ(nm_nlink_of(ufs, "/g"), 1, "rename: one link");
+    CHECK(nm_file_is(ufs, "/g", 1300U, 7), "rename: content kept");
     CHECK_EQ(free_blocks(0), free0, "rename: no block moved");
     check_clean(0, "rename file");
 
     CHECK_EQ(ufs_rename(ufs, "/g", "/d/h"), UFSD_RC_OK, "rename: file to another directory");
-    CHECK(!exists(ufs, "/g"), "rename: gone from the old directory");
-    CHECK_EQ(ino_of(ufs, "/d/h"), ino, "rename: same inode in the new one");
-    CHECK(file_is(ufs, "/d/h", 1300U, 7), "rename: content kept in the new directory");
+    CHECK(!nm_exists(ufs, "/g"), "rename: gone from the old directory");
+    CHECK_EQ(nm_ino_of(ufs, "/d/h"), ino, "rename: same inode in the new one");
+    CHECK(nm_file_is(ufs, "/d/h", 1300U, 7), "rename: content kept in the new directory");
     check_clean(0, "rename file to another directory");
 
     CHECK_EQ(ufs_rename(ufs, "/d/h", "d/i"), UFSD_RC_OK, "rename: relative new path");
     CHECK_EQ(ufs_rename(ufs, "/d/i", "/d/i"), UFSD_RC_OK, "rename: onto itself does nothing");
-    CHECK_EQ(ino_of(ufs, "/d/i"), ino, "rename: onto itself leaves the file");
-    CHECK_EQ(nlink_of(ufs, "/d/i"), 1, "rename: onto itself leaves one link");
+    CHECK_EQ(nm_ino_of(ufs, "/d/i"), ino, "rename: onto itself leaves the file");
+    CHECK_EQ(nm_nlink_of(ufs, "/d/i"), 1, "rename: onto itself leaves one link");
 
     /* two names of one inode: renaming one onto the other does nothing */
     CHECK_EQ(ufs_link(ufs, "/d/i", "/d/j"), UFSD_RC_OK, "rename: second name");
     CHECK_EQ(ufs_rename(ufs, "/d/i", "/d/j"), UFSD_RC_OK, "rename: one name onto the other");
-    CHECK(exists(ufs, "/d/i") && exists(ufs, "/d/j"), "rename: both names stay");
-    CHECK_EQ(nlink_of(ufs, "/d/i"), 2, "rename: two links stay");
+    CHECK(nm_exists(ufs, "/d/i") && nm_exists(ufs, "/d/j"), "rename: both names stay");
+    CHECK_EQ(nm_nlink_of(ufs, "/d/i"), 2, "rename: two links stay");
     ufs_remove(ufs, "/d/j");
     ufs_remove(ufs, "/d/i");
 
     /* Replacing a file */
-    CHECK(put_file(ufs, "/f", 100U, 1), "rename: /f");
-    CHECK(put_file(ufs, "/g", 5U * BLK0, 2), "rename: /g, to be replaced");
-    ino_g = ino_of(ufs, "/g");
+    CHECK(nm_put_file(ufs, "/f", 100U, 1), "rename: /f");
+    CHECK(nm_put_file(ufs, "/g", 5U * BLK0, 2), "rename: /g, to be replaced");
+    ino_g = nm_ino_of(ufs, "/g");
     free1 = free_blocks(0);
     CHECK_EQ(ufs_rename(ufs, "/f", "/g"), UFSD_RC_OK, "rename: over an existing file");
-    CHECK(file_is(ufs, "/g", 100U, 1), "rename: the new name has the moved content");
-    CHECK(!exists(ufs, "/f"), "rename: old name gone");
+    CHECK(nm_file_is(ufs, "/g", 100U, 1), "rename: the new name has the moved content");
+    CHECK(!nm_exists(ufs, "/f"), "rename: old name gone");
     CHECK(free_blocks(0) > free1, "rename: the replaced file's blocks are free");
     dino_of(0, ino_g, &d);
     CHECK_EQ(d.mode, 0, "rename: and its inode");
@@ -1241,16 +1177,16 @@ test_rename(void)
     ufs_remove(ufs, "/g");
 
     /* Replacing a file that is open: it lives until the close */
-    CHECK(put_file(ufs, "/f", 100U, 1), "rename: /f");
-    CHECK(put_file(ufs, "/g", BIG, 3), "rename: /g, open while replaced");
+    CHECK(nm_put_file(ufs, "/f", 100U, 1), "rename: /f");
+    CHECK(nm_put_file(ufs, "/g", BIG, 3), "rename: /g, open while replaced");
     free1 = free_blocks(0);
     r = ufs_fopen(ufs, "/g", "r");
     CHECK_EQ(ufs_rename(ufs, "/f", "/g"), UFSD_RC_OK, "rename: over an open file");
     CHECK_EQ(free_blocks(0), free1, "rename: the open file keeps its blocks");
-    CHECK(read_matches(r, BIG, 3), "rename: the open file reads on");
+    CHECK(nm_read_matches(r, BIG, 3), "rename: the open file reads on");
     ufs_fclose(&r);
     CHECK(free_blocks(0) > free1, "rename: the close frees them");
-    CHECK(file_is(ufs, "/g", 100U, 1), "rename: the name holds the moved file");
+    CHECK(nm_file_is(ufs, "/g", 100U, 1), "rename: the name holds the moved file");
     check_clean(0, "rename over an open file");
     ufs_remove(ufs, "/g");
 
@@ -1258,53 +1194,53 @@ test_rename(void)
     CHECK_EQ(ufs_mkdir(ufs, "/a"), UFSD_RC_OK, "rename: /a");
     CHECK_EQ(ufs_mkdir(ufs, "/b"), UFSD_RC_OK, "rename: /b");
     CHECK_EQ(ufs_mkdir(ufs, "/a/s"), UFSD_RC_OK, "rename: /a/s");
-    CHECK(put_file(ufs, "/a/s/x", 100U, 1), "rename: /a/s/x");
-    a_ino = ino_of(ufs, "/a");
-    b_ino = ino_of(ufs, "/b");
-    ino   = ino_of(ufs, "/a/s");
-    CHECK_EQ(nlink_of(ufs, "/a"), 3, "rename: /a counts its subdirectory");
-    CHECK_EQ(nlink_of(ufs, "/b"), 2, "rename: /b counts none");
+    CHECK(nm_put_file(ufs, "/a/s/x", 100U, 1), "rename: /a/s/x");
+    a_ino = nm_ino_of(ufs, "/a");
+    b_ino = nm_ino_of(ufs, "/b");
+    ino   = nm_ino_of(ufs, "/a/s");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 3, "rename: /a counts its subdirectory");
+    CHECK_EQ(nm_nlink_of(ufs, "/b"), 2, "rename: /b counts none");
     check_clean(0, "rename: before the directory moves");
 
     CHECK_EQ(ufs_rename(ufs, "/a/s", "/a/u"), UFSD_RC_OK, "rename: directory, same parent");
-    CHECK_EQ(ino_of(ufs, "/a/u"), ino, "rename: same inode");
-    CHECK_EQ(dotdot_of(ufs, "/a/u"), a_ino, "rename: .. still names /a");
-    CHECK_EQ(nlink_of(ufs, "/a"), 3, "rename: /a still counts it");
-    CHECK(file_is(ufs, "/a/u/x", 100U, 1), "rename: contents reachable");
+    CHECK_EQ(nm_ino_of(ufs, "/a/u"), ino, "rename: same inode");
+    CHECK_EQ(nm_dotdot_of(ufs, "/a/u"), a_ino, "rename: .. still names /a");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 3, "rename: /a still counts it");
+    CHECK(nm_file_is(ufs, "/a/u/x", 100U, 1), "rename: contents reachable");
     check_clean(0, "rename directory, same parent");
 
     /* A directory to another parent */
     CHECK_EQ(ufs_rename(ufs, "/a/u", "/b/t"), UFSD_RC_OK, "rename: directory to another parent");
-    CHECK(!exists(ufs, "/a/u"), "rename: gone from /a");
-    CHECK_EQ(ino_of(ufs, "/b/t"), ino, "rename: same inode under /b");
-    CHECK_EQ(dotdot_of(ufs, "/b/t"), b_ino, "rename: .. now names /b");
-    CHECK_EQ(nlink_of(ufs, "/a"), 2, "rename: /a lost a subdirectory");
-    CHECK_EQ(nlink_of(ufs, "/b"), 3, "rename: /b gained one");
-    CHECK_EQ(nlink_of(ufs, "/b/t"), 2, "rename: the moved directory keeps its count");
-    CHECK(file_is(ufs, "/b/t/x", 100U, 1), "rename: contents reachable at the new place");
+    CHECK(!nm_exists(ufs, "/a/u"), "rename: gone from /a");
+    CHECK_EQ(nm_ino_of(ufs, "/b/t"), ino, "rename: same inode under /b");
+    CHECK_EQ(nm_dotdot_of(ufs, "/b/t"), b_ino, "rename: .. now names /b");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 2, "rename: /a lost a subdirectory");
+    CHECK_EQ(nm_nlink_of(ufs, "/b"), 3, "rename: /b gained one");
+    CHECK_EQ(nm_nlink_of(ufs, "/b/t"), 2, "rename: the moved directory keeps its count");
+    CHECK(nm_file_is(ufs, "/b/t/x", 100U, 1), "rename: contents reachable at the new place");
     check_clean(0, "rename directory to another parent");
 
     /* Over directories */
     CHECK_EQ(ufs_mkdir(ufs, "/c"), UFSD_RC_OK, "rename: /c, empty");
     CHECK_EQ(ufs_mkdir(ufs, "/e"), UFSD_RC_OK, "rename: /e");
-    CHECK(put_file(ufs, "/e/y", 10U, 1), "rename: /e/y");
+    CHECK(nm_put_file(ufs, "/e/y", 10U, 1), "rename: /e/y");
     CHECK_EQ(ufs_rename(ufs, "/b/t", "/e"), UFSD_RC_NOTEMPTY, "rename: ENOTEMPTY, target holds a name");
     CHECK_EQ(ufs_rename(ufs, "/c", "/e"), UFSD_RC_NOTEMPTY, "rename: ENOTEMPTY, an empty directory over it");
-    CHECK(exists(ufs, "/e/y") && exists(ufs, "/b/t/x"), "rename: ENOTEMPTY changed nothing");
+    CHECK(nm_exists(ufs, "/e/y") && nm_exists(ufs, "/b/t/x"), "rename: ENOTEMPTY changed nothing");
     ufs_remove(ufs, "/e/y");
     ufs_rmdir(ufs, "/e");
     ufs_remove(ufs, "/b/t/x");
     free0 = free_blocks(0);
     CHECK_EQ(ufs_rename(ufs, "/b/t", "/c"), UFSD_RC_OK, "rename: directory over an empty directory");
-    CHECK(!exists(ufs, "/b/t"), "rename: source gone");
-    CHECK_EQ(ino_of(ufs, "/c"), ino, "rename: the moved directory holds the name");
-    CHECK_EQ(dotdot_of(ufs, "/c"), UFSD_ROOT_INO, "rename: .. is the root");
-    CHECK_EQ(nlink_of(ufs, "/b"), 2, "rename: /b lost its subdirectory");
+    CHECK(!nm_exists(ufs, "/b/t"), "rename: source gone");
+    CHECK_EQ(nm_ino_of(ufs, "/c"), ino, "rename: the moved directory holds the name");
+    CHECK_EQ(nm_dotdot_of(ufs, "/c"), UFSD_ROOT_INO, "rename: .. is the root");
+    CHECK_EQ(nm_nlink_of(ufs, "/b"), 2, "rename: /b lost its subdirectory");
     CHECK(free_blocks(0) > free0, "rename: the replaced directory's block is free");
     check_clean(0, "rename over an empty directory");
 
     /* File vs directory */
-    CHECK(put_file(ufs, "/f", 10U, 1), "rename: /f");
+    CHECK(nm_put_file(ufs, "/f", 10U, 1), "rename: /f");
     CHECK_EQ(ufs_rename(ufs, "/f", "/c"), UFSD_RC_ISDIR, "rename: EISDIR, a file over a directory");
     CHECK_EQ(ufs_rename(ufs, "/c", "/f"), UFSD_RC_NOTDIR, "rename: ENOTDIR, a directory over a file");
     CHECK_EQ(ufs_rename(ufs, "/f", "/f/x"), UFSD_RC_NOTDIR, "rename: ENOTDIR, new parent is a file");
@@ -1331,24 +1267,24 @@ test_rename(void)
     CHECK_EQ(ufs_rename(ufs, "/f", "/c/."), UFSD_RC_INVALID, "rename: EINVAL, onto .");
     CHECK_EQ(ufs_rename(ufs, "", "/x"), UFSD_RC_INVALID, "rename: empty old path");
     CHECK_EQ(ufs_rename(ufs, "/f", ""), UFSD_RC_INVALID, "rename: empty new path");
-    CHECK(exists(ufs, "/f"), "rename: the refused requests changed nothing");
+    CHECK(nm_exists(ufs, "/f"), "rename: the refused requests changed nothing");
 
     /* Across mounts */
-    CHECK(put_file(ufs, "/m/p", 10U, 3), "rename: /m/p");
+    CHECK(nm_put_file(ufs, "/m/p", 10U, 3), "rename: /m/p");
     CHECK_EQ(ufs_rename(ufs, "/f", "/m/f"), UFSD_RC_XDEV, "rename: EXDEV, into the mount");
     CHECK_EQ(ufs_rename(ufs, "/m/p", "/p"), UFSD_RC_XDEV, "rename: EXDEV, out of the mount");
     CHECK_EQ(ufs_mkdir(ufs, "/m/dd"), UFSD_RC_OK, "rename: /m/dd");
     CHECK_EQ(ufs_rename(ufs, "/c", "/m/c"), UFSD_RC_XDEV, "rename: EXDEV, a directory");
     CHECK_EQ(ufs_rename(ufs, "/m/p", "/m/q"), UFSD_RC_OK, "rename: inside the mount");
-    CHECK(file_is(ufs, "/m/q", 10U, 3), "rename: content in the mount");
+    CHECK(nm_file_is(ufs, "/m/q", 10U, 3), "rename: content in the mount");
     CHECK_EQ(ufs_rename(ufs, "/m/dd", "/m/ee"), UFSD_RC_OK, "rename: directory inside the mount");
-    CHECK(exists(ufs, "/f"), "rename: nothing lost across the mount refusals");
+    CHECK(nm_exists(ufs, "/f"), "rename: nothing lost across the mount refusals");
     check_clean(1, "rename: the mounted filesystem");
 
     /* A mount point is not renamed or replaced */
     CHECK_EQ(ufs_rename(ufs, "m", "mm"), UFSD_RC_BUSY, "rename: EBUSY, a mount point");
     CHECK_EQ(ufs_rename(ufs, "/c", "m"), UFSD_RC_BUSY, "rename: EBUSY, onto a mount point");
-    CHECK(exists(ufs, "/m/q"), "rename: the mounted filesystem is still reachable");
+    CHECK(nm_exists(ufs, "/m/q"), "rename: the mounted filesystem is still reachable");
 
     /* Read-only and owner */
     g_disk[1].mount_mode = UFSD_MOUNT_RO;
@@ -1359,7 +1295,7 @@ test_rename(void)
     strcpy(g_sess.owner, "USER");
     CHECK_EQ(ufs_rename(ufs, "/m/q", "/m/r"), UFSD_RC_EACCES, "rename: mount of another owner");
     g_disk[1].mount_owner[0] = '\0';
-    CHECK(exists(ufs, "/m/q") && !exists(ufs, "/m/r"), "rename: refused, nothing moved");
+    CHECK(nm_exists(ufs, "/m/q") && !nm_exists(ufs, "/m/r"), "rename: refused, nothing moved");
 
     CHECK_EQ(ufs_stat(ufs, "/f", &st), UFSD_RC_OK, "rename: stat");
     ufsfree(&ufs);
@@ -1384,32 +1320,32 @@ test_dir_link_counts(void)
     CHECK(ufs != NULL, "dircount: session");
     if (!ufs) return;
 
-    CHECK_EQ(nlink_of(ufs, "/"), 2, "dircount: a new root");
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 2, "dircount: a new root");
     ufs_mkdir(ufs, "/a");
     ufs_mkdir(ufs, "/b");
     ufs_mkdir(ufs, "/a/s");
-    CHECK_EQ(nlink_of(ufs, "/"), 4, "dircount: root counts two subdirectories");
-    CHECK_EQ(nlink_of(ufs, "/a"), 3, "dircount: /a counts one");
-    CHECK_EQ(nlink_of(ufs, "/a/s"), 2, "dircount: /a/s counts none");
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 4, "dircount: root counts two subdirectories");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 3, "dircount: /a counts one");
+    CHECK_EQ(nm_nlink_of(ufs, "/a/s"), 2, "dircount: /a/s counts none");
     check_clean(0, "dircount: after mkdir");
     CHECK_EQ(ufs_rmdir(ufs, "/a/s"), UFSD_RC_OK, "dircount: rmdir");
-    CHECK_EQ(nlink_of(ufs, "/a"), 2, "dircount: /a lost one");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 2, "dircount: /a lost one");
     CHECK_EQ(ufs_rmdir(ufs, "/b"), UFSD_RC_OK, "dircount: rmdir /b");
-    CHECK_EQ(nlink_of(ufs, "/"), 3, "dircount: root lost one");
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 3, "dircount: root lost one");
     check_clean(0, "dircount: after rmdir");
 
     /* A directory made before this release does not count its children:
     ** removing one must not take the count below 2. */
     {
         UFSD_DINODE d;
-        unsigned    ino = ino_of(ufs, "/a");
+        unsigned    ino = nm_ino_of(ufs, "/a");
 
         ufs_mkdir(ufs, "/a/t");
         dino_of(0, ino, &d);
         d.nlink = 2;                    /* as an older UFSD left it */
         ufsd_ino_write(&g_disk[0], ino, &d);
         CHECK_EQ(ufs_rmdir(ufs, "/a/t"), UFSD_RC_OK, "dircount: rmdir under an old parent");
-        CHECK_EQ(nlink_of(ufs, "/a"), 2, "dircount: never below 2");
+        CHECK_EQ(nm_nlink_of(ufs, "/a"), 2, "dircount: never below 2");
     }
     ufsfree(&ufs);
 }
@@ -1448,7 +1384,7 @@ test_malformed(void)
     printf("\n--- requests that are not what libufs sends ---\n");
     CHECK(ufs != NULL, "malformed: session");
     if (!ufs) return;
-    CHECK(put_file(ufs, "/f", 10U, 1), "malformed: /f");
+    CHECK(nm_put_file(ufs, "/f", 10U, 1), "malformed: /f");
 
     /* RENAME and LINK: two strings, both ending inside the request */
     memcpy(two, "/f\0/g\0", 6);
@@ -1468,7 +1404,7 @@ test_malformed(void)
     CHECK_EQ(raw_request(UFSREQ_RENAME, two, 4U), UFSD_RC_INVALID, "malformed: RENAME, empty new path");
     memcpy(two, "/f\0/g\0", 6);
     CHECK_EQ(raw_request(UFSREQ_RENAME, two, 6U), UFSD_RC_OK, "malformed: the well-formed one works");
-    CHECK(exists(ufs, "/g") && !exists(ufs, "/f"), "malformed: and moved the file");
+    CHECK(nm_exists(ufs, "/g") && !nm_exists(ufs, "/f"), "malformed: and moved the file");
 
     /* UTIME: the flags and the times come first */
     memset(ut, 0, sizeof ut);

@@ -891,9 +891,9 @@ int  ufsd_fil_free_blocks(UFSD_DISK *disk, UFSD_DINODE *dino)        asm("UFSD@F
 ** ufsd_nam_dir_nlink  one subdirectory more (delta > 0) or less in a
 **                     directory's link count */
 int  ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc,
-                       UFSD_SESSION *sess, UFSREQ *req,
+                       UFSD_SESSION *sess, const UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@NMD");
-unsigned ufsd_nam_open_count(UFSD_ANCHOR *anchor, int disk_idx,
+unsigned ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx,
                              unsigned ino)                            asm("UFSD@NMO");
 int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                      unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
