@@ -122,7 +122,7 @@ bmap_read(struct env *e, const struct dinode *ip, u32 lbn)
 {
     const struct fs *fs = &e->f.fs;
     u32 ni = (u32)fs->fs_nindir, l, nb, idx[3], k, lv;
-    i32 *ib = (i32 *)malloc((u32)fs->fs_bsize);
+    i32 *ib = (i32 *)calloc(1, (u32)fs->fs_bsize);
 
     if (lbn < NDADDR) {
         free(ib);
@@ -172,7 +172,7 @@ mark_tree(struct env *e, u8 *used, u32 nfrags, u32 root, int level)
 {
     const struct fs *fs = &e->f.fs;
     u32 ni = (u32)fs->fs_nindir, i;
-    i32 *ib = (i32 *)malloc((u32)fs->fs_bsize);
+    i32 *ib = (i32 *)calloc(1, (u32)fs->fs_bsize);
 
     mark(used, nfrags, root, (u32)fs->fs_frag, "indirect");
     md_read(&e->md, fsbtodb(fs, root), ib, (u32)fs->fs_bsize);
@@ -197,7 +197,7 @@ verify_file(struct env *e, u32 ino)
     const struct fs *fs = &e->f.fs;
     struct dinode *ip = &g_ino[ino].di;
     u32 size = ip->di_size_lo, lbn, nb, off, n, bs = (u32)fs->fs_bsize, i;
-    u8 *buf = (u8 *)malloc(bs);
+    u8 *buf = (u8 *)calloc(1, bs);
 
     for (lbn = 0; lbn * bs < size; lbn++) {
         nb = bmap_read(e, ip, lbn);
@@ -750,7 +750,7 @@ scen_big(const char *name, const struct ffs_mkparm *p)
     lbns[6] = NDADDR + ni + ni * ni;        /* first triple */
     lbns[7] = NDADDR + ni + ni * ni + 3 * ni * ni + 5 * ni + 7;
     for (i = 0; i < 8; i++) {
-        u8 *blk = (u8 *)malloc(bs);
+        u8 *blk = (u8 *)calloc(1, bs);
         u32 j;
 
         if (lbns[i] >= (1U << 22) && bs > 2048) {
@@ -773,7 +773,7 @@ scen_big(const char *name, const struct ffs_mkparm *p)
             continue;
         nb = bmap_read(&e, ip, lbns[i]);
         CHECK(nb != 0);
-        blk = (u8 *)malloc(bs);
+        blk = (u8 *)calloc(1, bs);
         md_read(&e.md, fsbtodb(fs, nb), blk, bs);
         for (j = 0; j < bs; j++)
             if (blk[j] != (u8)(lbns[i] + j)) {

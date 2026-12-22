@@ -99,7 +99,7 @@ after `mkfs`.
 **MVS control** (cc370 build, `mbt test --mvs`, own throwaway MVS/CE
 container, since `down`; no other stand touched): the `FFS_SMALL` + `FFS_TINY`
 suite, 44,573 checks. Batch and TSO step both ended CC 0 (job
-`MBTTEST` JOB00035: batch 45.26 s CPU, TSO 50.25 s). The lines of its output
+`MBTTEST` JOB00035: batch 30.97 s CPU, TSO 35.44 s). The lines of its output
 (`raw/tiny-mvs.txt`) are **identical** to the host build's
 (`raw/tiny-host.txt`, `diff` empty): the code cc370 generates does what the
 host build does, including `unsigned` shifts, divisions and the structure
@@ -204,12 +204,12 @@ section as ld370 laid it out; section totals equal the ld370 map's lengths
 
 | entry | stack bytes | chain |
 |---|---:|---|
-| `ffs_alloc` | 704 | ffs_alloc > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
-| `ffs_realloccg` | 744 | ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
+| `ffs_alloc` | 704 | ffs_alloc > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
+| `ffs_realloccg` | 744 | ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
 | `ffs_blkfree` | 360 | ffs_blkfree > ffs_cgget > flush_slot |
 | `ffs_valloc` | 584 | ffs_valloc > ffs_hashalloc > ffs_nodealloccg > ffs_cgget > flush_slot |
 | `ffs_vfree` | 360 | ffs_vfree > ffs_cgget > flush_slot |
-| `ffs_balloc` | 1104 | ffs_balloc > grow_direct > ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
+| `ffs_balloc` | 1104 | ffs_balloc > grow_direct > ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
 | `ffs_free_all` | 616 | ffs_free_all > free_tree > ffs_blkfree > ffs_cgget > flush_slot |
 | `ffs_mount` | 200 | ffs_mount > ffs_unmount > FREE |
 | `ffs_sync` | 208 | ffs_sync > flush_slot |

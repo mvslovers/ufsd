@@ -84,12 +84,12 @@
 
 | entry | stack bytes | chain |
 |---|---:|---|
-| `ffs_alloc` | 704 | ffs_alloc > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
-| `ffs_realloccg` | 744 | ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
+| `ffs_alloc` | 704 | ffs_alloc > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
+| `ffs_realloccg` | 744 | ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
 | `ffs_blkfree` | 360 | ffs_blkfree > ffs_cgget > flush_slot |
 | `ffs_valloc` | 584 | ffs_valloc > ffs_hashalloc > ffs_nodealloccg > ffs_cgget > flush_slot |
 | `ffs_vfree` | 360 | ffs_vfree > ffs_cgget > flush_slot |
-| `ffs_balloc` | 1104 | ffs_balloc > grow_direct > ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > runmask |
+| `ffs_balloc` | 1104 | ffs_balloc > grow_direct > ffs_realloccg > ffs_hashalloc > ffs_alloccg > ffs_alloccgblk > ffs_mapsearch > blkbits |
 | `ffs_free_all` | 616 | ffs_free_all > free_tree > ffs_blkfree > ffs_cgget > flush_slot |
 | `ffs_mount` | 200 | ffs_mount > ffs_unmount > FREE |
 | `ffs_sync` | 208 | ffs_sync > flush_slot |
