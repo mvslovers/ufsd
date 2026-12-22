@@ -454,14 +454,14 @@ requirement of this plan. This section fixes what 2.0.0 may cost, in bytes,
 next to what UFSD costs today. **Every PR of step B and C quotes the output of
 `tools/mem-budget.py --peaks --check` against it, and QA checks the quote.**
 
-**Ist** is `main` at `b6cce583a2bf03e548fccf689ea061333ff0df5f` (`BASE_COMMIT` in
-`tools/mem-budget.py`): all of step A except `FTRUNCATE` (#214), and none of
-step B or C. 2.0.0 ships A, B and C together, so no tag stands for the Ist; this
-commit is the last one before the work that the budget limits (#230 on). The
-script's `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured
-on it (172,944 and 25,000 bytes); the code limits are written as a delta to
-them. If the base moves, for instance to the commit that merges `FTRUNCATE`,
-measure the new commit the same way and replace the Ist column, the SHA here and
+**Ist** is `main` at `7755f3eb388dd30fd77901db43a560279ea6be93` (`BASE_COMMIT` in
+`tools/mem-budget.py`): all of step A, `FTRUNCATE` (#214) included, and the
+first code of step B (reading format 2, #233, and the shared group cache, #254).
+2.0.0 ships A, B and C together, so no tag stands for the Ist. What is in this
+commit counts in the Ist; the limits below are a delta over it for the rest of
+the work (#230 on). The script's `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured
+on it (199,048 and 26,816 bytes); the code limits are written as a delta to
+them. If the base moves, measure the new commit the same way and replace the Ist column, the SHA here and
 the three lines in the script together.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
@@ -546,10 +546,10 @@ that follow from it, and the script's `vsize()`:
 
 | Row | Ist | Limit 2.0.0 | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 172,944 (own objects 79,292, libc370 93,284) | `BASE_UFSD` + 69,632 | below |
+| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | `BASE_UFSD` + 69,632 | below |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
-| libufs, in every client program | 25,000 (own 13,824) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
+| libufs, in every client program | 26,816 (own 15,520) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
 
 How the first limit of 40,960 for the UFSD module compared with what was known (bytes; the limit is 69,632 since 2026-12-23, below):
 
@@ -879,7 +879,7 @@ space of the private region; the script prints this as "Profile"):
 
 | | As built | At the limits (format 2) |
 |---|---|---|
-| UFSD load module | 172,944 | 242,576 |
+| UFSD load module | 199,048 | 242,576 |
 | Session and file tables | 49,152 | 94,208 |
 | 6 mounts (format 2: fixed part) | 5,472 | 30,048 |
 | 8 sessions | 2,560 | 2,560 |

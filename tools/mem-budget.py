@@ -79,16 +79,16 @@ H_LIBUFS = "libufs.h"
 H_OSIO = "mvs/osio.h"
 
 
-# What the plan measured Ist against: one fixed commit of main, with step A in
-# (all of it but FTRUNCATE, #214) and before the work of steps B and C changed
-# the server.  UFSD 2.0.0 ships steps A, B and C together (ufsd#258), so no
+# What the plan measured Ist against: one fixed commit of main, the one that
+# completes step A (FTRUNCATE, #214, is in) and carries the first code of step
+# B (reading format 2, #233).  UFSD 2.0.0 ships steps A, B and C together (ufsd#258), so no
 # release tag stands for it.  BASE_UFSD and BASE_LIBUFS are the module lengths
 # of this commit, measured on it with this script's own link step
 # (ld370 --map), not carried over.  To move the base, build the new commit,
 # measure it the same way and change all three lines; the limits below follow.
-BASE_COMMIT = "b6cce583a2bf03e548fccf689ea061333ff0df5f"
-BASE_UFSD = 172944
-BASE_LIBUFS = 25000
+BASE_COMMIT = "7755f3eb388dd30fd77901db43a560279ea6be93"
+BASE_UFSD = 199048
+BASE_LIBUFS = 26816
 
 # The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
 # not exceed its value.  The figure names are the keys of figures().
