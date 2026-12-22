@@ -1,0 +1,15 @@
+    1     //UFS1WRD  JOB (ACCT),'UFS1 WORDS',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),   JOB   45
+          //         NOTIFY=$MVSMF,USER=IBMUSER,PASSWORD=   BY MVSMF
+          ***
+          *** Spike ufsd#209 q2, question (d): the same image with the value 37 planted in
+          *** bytes 120-123 of every inode (scripts/spare-words.py) is read from MVS; the
+          *** inode dump shows where the words are, and the file still reads.
+          ***
+    2     //READ     EXEC PGM=UFS1RD,REGION=2048K
+    3     //STEPLIB  DD  DISP=SHR,DSN=UFS1RD.DEV.LINKLIB
+    4     //SYSPRINT DD  SYSOUT=*
+    5     //SYSTERM  DD  SYSOUT=*
+    6     //SYSUDUMP DD  SYSOUT=*
+    7     //IMAGE    DD  DISP=SHR,DSN=IBMUSER.UFS1.MODREV
+    8     //SYSIN    DD  *
+          //

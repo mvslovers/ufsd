@@ -1,0 +1,33 @@
+    1     //UFSD     JOB MSGLEVEL=1                                               STC   43
+    2     //STARTING EXEC UFSD,M=UFSDPRMB
+    3     XXUFSD     PROC M=UFSDPRM0,
+          XX            D='SYS2.PARMLIB'
+          ***
+          *** UFSD - Filesystem Server STC Procedure
+          ***
+          *** Installation:
+          ***   Copy to SYS2.PROCLIB(UFSD)
+          ***   Copy config member to SYS2.PARMLIB(UFSDPRM0)
+          ***
+          *** UFSD runs from MVSLOVER.LOAD via STEPLIB (never from a LNKLST
+          *** library -- modules copied into one after IPL abend S0C4 at
+          *** fetch once the library takes a new extent).
+          ***
+          *** Starting:    /S UFSD
+          ***              /S UFSD,M=UFSDPRM1       (alternate config member)
+          ***              /S UFSD,D='MY.PARMLIB'   (alternate parmlib dataset)
+          *** Commands:    /F UFSD,STATS
+          ***              /F UFSD,MOUNT LIST
+          ***              /F UFSD,HELP
+          ***              /F UFSD,SHUTDOWN
+          *** Stopping:    /P UFSD
+          ***
+          *** Recovery:    If UFSD abends (/C or S0Cx), the SSCT and CSA may
+          ***              remain allocated.  Run UFSDCLNP before restarting:
+          ***                /S UFSDCLNP     (if installed as STC proc)
+          ***              or submit the UFSDCLNP batch JCL from SAMPLIB.
+          ***
+    4     XXUFSD     EXEC PGM=UFSD,REGION=4M,TIME=1440
+    5     XXSTEPLIB  DD  DISP=SHR,DSN=MVSLOVER.UFSD.LOADLIB
+    6     XXUFSDPRM  DD  DISP=SHR,DSN=&D(&M),FREE=CLOSE
+    7     XXSYSUDUMP DD  SYSOUT=*

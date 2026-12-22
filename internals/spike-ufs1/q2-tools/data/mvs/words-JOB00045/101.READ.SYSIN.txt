@@ -1,0 +1,4 @@
+INO 2
+INO 4
+SUM /dir1/big.bin
+PATTERN /dir1/big.bin 13 5 253

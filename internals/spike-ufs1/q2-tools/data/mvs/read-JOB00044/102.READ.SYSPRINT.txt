@@ -1,0 +1,99 @@
+U UFS1RD: DD IMAGE open, BLKSIZE=4096 LRECL=4096 RECFM=C0
+U > IMGSUM 512
+U IMGSUM 512 records, 2097152 bytes, crc32=AC346F12
+U > RAW 0
+U BDAM record 0 (first 64 of 4096 bytes)
+U 00000000: 00000000 00000000 00000000 00000000
+U 00000010: 00000000 00000000 00000000 00000000
+U 00000020: 00000000 00000000 00000000 00000000
+U 00000030: 00000000 00000000 00000000 00000000
+U > RAW 2
+U BDAM record 2 (first 64 of 4096 bytes)
+U 00002000: 00000000 00000000 00000010 00000018
+U 00002010: 0000001C 00000020 00000000 FFFFFFFF
+U 00002020: 6553F100 00000800 000007DF 00000001
+U 00002030: 00001000 00000400 00000004 00000005
+U > SB
+U boot area, bytes 0-15 (UFS1 leaves it unused; UFSD format 1 keeps its boot block here):
+U 00000000: 00000000 00000000 00000000 00000000
+U super block starts at byte 8192 (record 2); first 64 bytes:
+U 00002000: 00000000 00000000 00000010 00000018
+U 00002010: 0000001C 00000020 00000000 FFFFFFFF
+U 00002020: 6553F100 00000800 000007DF 00000001
+U 00002030: 00001000 00000400 00000004 00000005
+U fs_magic at super block + 1372 (byte 9564), 16 bytes:
+U 00002558: 00000000 00011954 00000000 00000000
+U fs_magic     = 0x00011954   (UFS1 magic 0x00011954, read as a big-endian word)
+U fs_bsize     = 4096
+U fs_fsize     = 1024
+U fs_frag      = 4
+U fs_sblkno    = 16 (fragments)
+U fs_cblkno    = 24
+U fs_iblkno    = 28
+U fs_dblkno    = 32
+U fs_ncg       = 1
+U fs_ipg       = 32
+U fs_fpg       = 2048
+U fs_nindir    = 1024
+U fs_inopb     = 32
+U fs_sbsize    = 2048
+U fs_cgsize    = 1024
+U fs_size      = 2048 fragments
+U fs_dsize     = 2015 fragments
+U fs_clean     = 1, fs_fmod = 0
+U fs_old_inodefmt = 2 (2 = 4.4BSD inodes)
+U > INO 2
+U inode 2 at byte 28928:
+U 00000000: 41FD0003 00000000 00000000 00000200
+U 00000010: 6553F100 00000000 6553F100 00000000
+U 00000020: 6553F100 00000000 00000021 00000000
+U 00000030: 00000000 00000000 00000000 00000000
+U 00000040: 00000000 00000000 00000000 00000000
+U 00000050: 00000000 00000000 00000000 00000000
+U 00000060: 00000000 00000000 00000002 00000000
+U 00000070: 000003E8 000003E8 00000000 00000000
+U   mode 040775 nlink 3 size 512 uid 1000 gid 1000 blocks 2
+U   di_oldids[4..7] = 00000000   words[120..127] = 00000000 00000000
+U > LS /
+U directory / = inode 2, 512 bytes
+U   ino  2 reclen  12 type 4 namlen  1  2E  as ASCII "."  as EBCDIC "."  mode 040775 size 512
+U   ino  2 reclen  12 type 4 namlen  2  2E2E  as ASCII ".."  as EBCDIC ".."  mode 040775 size 512
+U   ino  3 reclen  16 type 4 namlen  4  64697231  as ASCII "dir1"  as EBCDIC "ÀÑÊ."  mode 040775 size 512
+U   ino  4 reclen  20 type 8 namlen  9  68656C6C6F2E747874  as ASCII "hello.txt"  as EBCDIC "ÇÁ%%?.ÈÌÈ"  mode 100664 size 28
+U   ino  5 reclen 452 type 8 namlen  9  C8C5D3D3D64BE3E7E3  as ASCII ".....K..."  as EBCDIC "HELLO.TXT"  mode 100664 size 18
+U > LS /dir1
+U directory /dir1 = inode 3, 512 bytes
+U   ino  3 reclen  12 type 4 namlen  1  2E  as ASCII "."  as EBCDIC "."  mode 040775 size 512
+U   ino  2 reclen  12 type 4 namlen  2  2E2E  as ASCII ".."  as EBCDIC ".."  mode 040775 size 512
+U   ino  6 reclen  20 type 8 namlen  8  6E6F74652E747874  as ASCII "note.txt"  as EBCDIC ">?ÈÁ.ÈÌÈ"  mode 100664 size 12
+U   ino  7 reclen  20 type 8 namlen 11  7061747465726E2E62696E  as ASCII "pattern.bin"  as EBCDIC "ø/ÈÈÁÊ>.ÂÑ>"  mode 100664 size 20
+000
+U   ino  8 reclen 448 type 8 namlen  7  6269672E62696E  as ASCII "big.bin"  as EBCDIC "ÂÑÅ.ÂÑ>"  mode 100664 size 70000
+U > CAT /hello.txt
+U file /hello.txt = inode 4, 28 bytes, content translated to EBCDIC:
+U | Hello from UFS1 big-endian.
+U |
+U > CAT /dir1/note.txt
+U file /dir1/note.txt = inode 6, 12 bytes, content translated to EBCDIC:
+U | second file
+U |
+U > SUM /hello.txt
+U file /hello.txt = inode 4, 28 bytes, db[0..11]=34 0 0 0 0 0 0 0 0 0 0 0 ib[0..2]=0 0 0
+U SUM /hello.txt size=28 crc32=962D0C17
+U > SUM /dir1/note.txt
+U file /dir1/note.txt = inode 6, 12 bytes, db[0..11]=37 0 0 0 0 0 0 0 0 0 0 0 ib[0..2]=0 0 0
+U SUM /dir1/note.txt size=12 crc32=E472FF82
+U > SUM /dir1/pattern.bin
+U file /dir1/pattern.bin = inode 7, 20000 bytes, db[0..11]=40 44 48 52 56 0 0 0 0 0 0 0 ib[0..2]=0 0 0
+U SUM /dir1/pattern.bin size=20000 crc32=AB846D26
+U > PATTERN /dir1/pattern.bin 7 3 251
+U PATTERN /dir1/pattern.bin size=20000 byte[i]=(i*7+3)%251 mismatches=0 OK
+U > SUM /dir1/big.bin
+U file /dir1/big.bin = inode 8, 70000 bytes, db[0..11]=60 64 68 72 76 80 84 88 92 96 100 104 ib[0..2]=108 0 0
+U SUM /dir1/big.bin size=70000 crc32=C36CD3C4
+U   logical block 12 comes from the single indirect block at fragment 108: fragment 112
+U > PATTERN /dir1/big.bin 13 5 253
+U PATTERN /dir1/big.bin size=70000 byte[i]=(i*13+5)%253 mismatches=0 OK
+U > SUM /nothere
+U SUM /nothere: not found
+U UFS1RD end rc=4

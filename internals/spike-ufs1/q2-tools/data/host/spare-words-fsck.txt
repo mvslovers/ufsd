@@ -1,0 +1,33 @@
+== -y -f on modrev image (clean fs)
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)
+ino  2 mode 040775 nlink 3 oldids[4..7]=00000000 words[120..127]=0000002500000000
+ino  3 mode 040775 nlink 2 oldids[4..7]=00000000 words[120..127]=0000002500000000
+ino  4 mode 100664 nlink 1 oldids[4..7]=00000000 words[120..127]=0000002500000000
+== -y -f -c 2 on oldids image
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)
+ino  2 mode 040775 nlink 3 oldids[4..7]=00000025 words[120..127]=0000000000000000
+ino  3 mode 040775 nlink 2 oldids[4..7]=00000025 words[120..127]=0000000000000000
+ino  4 mode 100664 nlink 1 oldids[4..7]=00000025 words[120..127]=0000000000000000
+== damaged: root nlink 2->5 and a size change in modrev image, then -y -f
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+LINK COUNT DIR I=3  OWNER=1000 MODE=40775
+SIZE=512 MTIME=Nov 14 22:13 2023   COUNT 7 SHOULD BE 2
+ADJUST? yes
+
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)
+
+***** FILE SYSTEM WAS MODIFIED *****
+ino  2 mode 040775 nlink 3 oldids[4..7]=00000000 words[120..127]=0000002500000000
+ino  3 mode 040775 nlink 2 oldids[4..7]=00000000 words[120..127]=0000002500000000
+ino  4 mode 100664 nlink 1 oldids[4..7]=00000000 words[120..127]=0000002500000000
+ino  5 mode 100664 nlink 1 oldids[4..7]=00000000 words[120..127]=0000002500000000
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+7 files, 101 used, 1914 free (2 frags, 478 blocks, 0.1% fragmentation)

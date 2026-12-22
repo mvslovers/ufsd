@@ -1,0 +1,35 @@
+IEF236I ALLOC. FOR UFS1SUM READ
+IEF237I 251  ALLOCATED TO STEPLIB
+IEF237I JES2 ALLOCATED TO SYSPRINT
+IEF237I JES2 ALLOCATED TO SYSTERM
+IEF237I JES2 ALLOCATED TO SYSUDUMP
+IEF237I 252  ALLOCATED TO IMAGE
+IEF237I 180  ALLOCATED TO SYS00014
+IEF237I JES2 ALLOCATED TO SYSIN
+IEF142I UFS1SUM READ - STEP WAS EXECUTED - COND CODE 0000
+IEF285I   UFS1RD.DEV.LINKLIB                           KEPT          *--------0
+IEF285I   VOL SER NOS= WORK00.
+IEF285I   JES2.JOB00042.SO0102                         SYSOUT
+IEF285I   JES2.JOB00042.SO0103                         SYSOUT
+IEF285I   JES2.JOB00042.SO0104                         SYSOUT
+IEF285I   IBMUSER.UFS1.IMAGE                           KEPT          *------514
+IEF285I   VOL SER NOS= WORK01.
+IEF285I   UCPUB000                                     KEPT          *--------0
+IEF285I   VOL SER NOS= PUB000.
+IEF285I   JES2.JOB00042.SI0101                         SYSIN
+IEF373I STEP /READ    / START 26356.0608
+IEF374I STEP /READ    / STOP  26356.0608 CPU    0MIN 00.67SEC SRB    0MIN 00.03SEC VIRT   412K SYS   192K
+**** JOB NAME: UFS1SUM  JOBCARD READ 2026/356 06:08:07 370/148 VS2 R03.8 MVSC ******************************************************
+*                                                                                                                                  *
+*  STEP NUMBER:          1  USER CORE:        412K  START TIME:   06:08:07     CPU TIME:    00:00:00.70  ACTIVE TIME:  00:00:00.89 *
+*  STEP NAME:     READ      SYSTEM CORE:      192K  STOP TIME:    06:08:08     SRB TIME:    00:00:00.03  ALLOC TIME:   06:08:07    *
+*  PROGRAM NAME:  UFS1RD    REGION SIZE:     2048K  ELAPSED TIME: 00:00:00.92  TCB TIME:    00:00:00.67  PROGRAM LOAD: 06:08:07    *
+*  CONDITION CODE:   00000  PERFORMANCE GROUP: 004                                                                                 *
+*                           JES2 CARDS:          0       SERVICE UNITS  PAGES IN/OUT  # SWAPS  PAGES SWAP IN/OUT  VIO PAGES IN/OUT *
+*                                                                2,971      0 /    0        0           0 /    0          0 /    0 *
+*                                                                                                                                  *
+*   ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT  ADDR/UNIT I/O COUNT   *
+*   251/D3350         0  252/D3350       514  180/D3380         0                                                                  *
+************************************************************************************************************************************
+IEF375I  JOB /UFS1SUM / START 26356.0608
+IEF376I  JOB /UFS1SUM / STOP  26356.0608 CPU    0MIN 00.67SEC SRB    0MIN 00.03SEC

@@ -1,0 +1,3 @@
+/* spike q2: the UFS1 data set as the root file system */
+ROOT     DSN(IBMUSER.UFS1.IMAGE)
+MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)    MODE(RW)

@@ -1,0 +1,4 @@
+/* spike q2: the UFS1 data set as a read/write mount */
+ROOT     DSN(UFSD.ROOT)
+MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)    MODE(RW)
+MOUNT    DSN(IBMUSER.UFS1.IMAGE) PATH(/ufs1)   MODE(RW)

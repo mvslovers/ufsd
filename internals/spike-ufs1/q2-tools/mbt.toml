@@ -1,0 +1,16 @@
+schema = 3
+
+[project]
+name = "ufs1rd"
+version = "0.0.1"
+kind = "application"
+
+[toolchain]
+cc370 = "1.6.1"
+libc370 = "2.24.1"
+mbt = "3.0"
+
+[module.UFS1RD]
+rent = false
+reus = false
+sources = ["src/ufs1rd.c"]

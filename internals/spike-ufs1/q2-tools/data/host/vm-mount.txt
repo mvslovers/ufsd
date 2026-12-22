@@ -1,0 +1,115 @@
+SeaBIOS (version 1.16.3-debian-1.16.3-2)
+
+
+iPXE (https://ipxe.org) 00:03.0 CA00 PCI2.10 PnP PMM+1EFC6C40+1EF06C40 CA00
+Press Ctrl-B to configure iPXE (PCI 00:03.0)...                                                                               
+
+
+Booting from ROM...
+VM: Linux 6.12.122+deb13-amd64
+=== /dev/vda
+== mount -t ufs -o ro,ufstype=44bsd /dev/vda /mnt
+/dev/vda /mnt ufs ro,relatime,ufstype=44bsd,onerror=lock 0 0
+/mnt:
+total 4
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 .
+drwx------    9 0        0              200 Dec 22 11:11 ..
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 dir1
+-rw-rw-r--    1 1000     1000            28 Nov 14  2023 hello.txt
+-rw-rw-r--    1 1000     1000            18 Nov 14  2023 ?????K???
+
+/mnt/dir1:
+total 99
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 .
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 ..
+-rw-rw-r--    1 1000     1000         70000 Nov 14  2023 big.bin
+-rw-rw-r--    1 1000     1000            12 Nov 14  2023 note.txt
+-rw-rw-r--    1 1000     1000         20000 Nov 14  2023 pattern.bin
+== size and sha256 of the files
+28 08c5388a11ef2241491e7a0e4f452e8fb4c33db7322e2d5c6a0960c01ffd0217  /mnt/hello.txt
+12 f957b19529906961933c5c30f8713c500a9bb5d9d0695c40d48c97a26a3594ec  /mnt/dir1/note.txt
+20000 4fe4653c6da90440cf2b0942329f979584f3f49568bfd87045f5a50a523ae266  /mnt/dir1/pattern.bin
+70000 11c9e327e6d9ace66394348d4baf1163cde0e41ef58d83c766f492bdc565f37b  /mnt/dir1/big.bin
+== names as bytes
+   /   m   n   t   /   h   e   l   l   o   .   t   x   t  \0   /
+   m   n   t   / 310 305 323 323 326   K 343 347 343  \0
+Hello from UFS1 big-endian.
+== mount -t ufs -o ro,ufstype=ufs1 /dev/vda /mnt
+[    5.830099] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    5.831464] ufs: wrong mount options
+mount: mounting /dev/vda on /mnt failed: Invalid argument
+== mount failed (ufstype=ufs1)
+=== /dev/vdb
+== mount -t ufs -o ro,ufstype=44bsd /dev/vdb /mnt
+/dev/vdb /mnt ufs ro,relatime,ufstype=44bsd,onerror=lock 0 0
+/mnt:
+total 4
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 .
+drwx------    9 0        0              200 Dec 22 11:11 ..
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 dir1
+-rw-rw-r--    1 1000     1000            28 Nov 14  2023 hello.txt
+-rw-rw-r--    1 1000     1000            18 Nov 14  2023 ?????K???
+
+/mnt/dir1:
+total 99
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 .
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 ..
+-rw-rw-r--    1 1000     1000         70000 Nov 14  2023 big.bin
+-rw-rw-r--    1 1000     1000            12 Nov 14  2023 note.txt
+-rw-rw-r--    1 1000     1000         20000 Nov 14  2023 pattern.bin
+== size and sha256 of the files
+28 08c5388a11ef2241491e7a0e4f452e8fb4c33db7322e2d5c6a0960c01ffd0217  /mnt/hello.txt
+12 f957b19529906961933c5c30f8713c500a9bb5d9d0695c40d48c97a26a3594ec  /mnt/dir1/note.txt
+20000 4fe4653c6da90440cf2b0942329f979584f3f49568bfd87045f5a50a523ae266  /mnt/dir1/pattern.bin
+70000 11c9e327e6d9ace66394348d4baf1163cde0e41ef58d83c766f492bdc565f37b  /mnt/dir1/big.bin
+== names as bytes
+   /   m   n   t   /   h   e   l   l   o   .   t   x   t  \0   /
+   m   n   t   / 310 305 323 323 326   K 343 347 343  \0
+Hello from UFS1 big-endian.
+== mount -t ufs -o ro,ufstype=ufs1 /dev/vdb /mnt
+[    5.946993] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    5.947487] ufs: wrong mount options
+mount: mounting /dev/vdb on /mnt failed: Invalid argument
+== mount failed (ufstype=ufs1)
+=== /dev/vdc
+== mount -t ufs -o ro,ufstype=44bsd /dev/vdc /mnt
+/dev/vdc /mnt ufs ro,relatime,ufstype=44bsd,onerror=lock 0 0
+/mnt:
+total 4
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 .
+drwx------    9 0        0              200 Dec 22 11:11 ..
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 dir1
+-rw-rw-r--    1 1000     1000            28 Nov 14  2023 hello.txt
+-rw-rw-r--    1 1000     1000            18 Nov 14  2023 ?????K???
+
+/mnt/dir1:
+total 99
+drwxrwxr-x    2 1000     1000           512 Nov 14  2023 .
+drwxrwxr-x    3 1000     1000           512 Nov 14  2023 ..
+-rw-rw-r--    1 1000     1000         70000 Nov 14  2023 big.bin
+-rw-rw-r--    1 1000     1000            12 Nov 14  2023 note.txt
+-rw-rw-r--    1 1000     1000         20000 Nov 14  2023 pattern.bin
+== size and sha256 of the files
+28 08c5388a11ef2241491e7a0e4f452e8fb4c33db7322e2d5c6a0960c01ffd0217  /mnt/hello.txt
+12 f957b19529906961933c5c30f8713c500a9bb5d9d0695c40d48c97a26a3594ec  /mnt/dir1/note.txt
+20000 4fe4653c6da90440cf2b0942329f979584f3f49568bfd87045f5a50a523ae266  /mnt/dir1/pattern.bin
+70000 11c9e327e6d9ace66394348d4baf1163cde0e41ef58d83c766f492bdc565f37b  /mnt/dir1/big.bin
+== names as bytes
+   /   m   n   t   /   h   e   l   l   o   .   t   x   t  \0   /
+   m   n   t   / 310 305 323 323 326   K 343 347 343  \0
+Hello from UFS1 big-endian.
+== mount -t ufs -o ro,ufstype=ufs1 /dev/vdc /mnt
+[    6.076614] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    6.076882] ufs: wrong mount options
+mount: mounting /dev/vdc on /mnt failed: Invalid argument
+== mount failed (ufstype=ufs1)
+[    4.521920] virtio_blk virtio0: [vda] 4096 512-byte logical blocks (2.10 MB/2.00 MiB)
+[    4.553068] virtio_blk virtio1: [vdb] 4096 512-byte logical blocks (2.10 MB/2.00 MiB)
+[    4.559063] virtio_blk virtio2: [vdc] 4096 512-byte logical blocks (2.10 MB/2.00 MiB)
+[    5.830099] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    5.831464] ufs: wrong mount options
+[    5.946993] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    5.947487] ufs: wrong mount options
+[    6.076614] ufs: Invalid option: "ufstype=ufs1" or missing value
+[    6.076882] ufs: wrong mount options
+[    6.133321] reboot: Power down
