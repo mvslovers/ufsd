@@ -92,14 +92,24 @@ struct ufsd_fsstat {
 ** Functions that are not a forward (ufsd#fs.c)
 ** ============================================================ */
 
+/* What ufsd_fs_detect found, for the message of a refusal.  boot_read and
+** magic_read say whether the read worked; the words are 0 when it did not. */
+typedef struct ufsd_fmt_found {
+    unsigned boot_type;     /* first halfword of record 0                   */
+    unsigned boot_check;    /* second halfword (the complement of a type 2) */
+    unsigned magic_word;    /* the 4 bytes at byte 9564                     */
+    unsigned char boot_read;
+    unsigned char magic_read;
+} UFSD_FMT_FOUND;
+
 /* Which format does the data set hold?  Reads the boot block, and the word
 ** where a UFS1 superblock keeps its magic number (byte 9564 of the data set,
 ** whatever the block size), never anything else.  Returns UFSD_FMT_1 when the
 ** boot block is format 1's, then UFSD_FMT_2 when the magic is there, else
-** UFSD_FMT_NONE; *boot_type is the first halfword of sector 0 for the message
-** of a refusal.  Needs disk->dcb and disk->blksize.  A read error is
-** UFSD_FMT_NONE too. */
-int  ufsd_fs_detect(UFSD_DISK *disk, unsigned *boot_type)            asm("UFSD@FDT");
+** UFSD_FMT_NONE; *found says what was read, for the message of a refusal (the
+** word at 9564 is read only when the boot block is not format 1's).  Needs
+** disk->dcb and disk->blksize.  A read error is UFSD_FMT_NONE too. */
+int  ufsd_fs_detect(UFSD_DISK *disk, UFSD_FMT_FOUND *found)          asm("UFSD@FDT");
 
 /* ---- Format 2, ufsd#u1.c: read-only, big-endian UFS1 ------------------ */
 

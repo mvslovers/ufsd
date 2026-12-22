@@ -187,11 +187,37 @@ group 0, at `fs_sblkno` 16 x 1024. That copy repeats the magic; detection
 reads only byte 9564.
 
 UFSD 2.0.0 checks for the format 1 boot block first, then for the UFS1 magic
-at byte 9564. The spike measured that UFSD 1.x refuses a UFS1 data set
-cleanly (`UFSD044E`, `TYPE=0000`, no abend). That refusal rests on the
-all-zero boot area, not on a check for the magic: only a first word `0002
-FFFD` is taken for format 1. UFSFMT leaves the boot area of a format 2 disk at
-zero. A boot block written there by a BSD tool was not tried.
+at byte 9564 (`ufsd_fs_detect`). A disk that is neither is refused with
+`UFSD044E`, and the message says what was found: the first two halfwords of
+the boot block and the word at bytes 9564 to 9567, for example
+`UFSD044E ddname: NOT A VALID UFS DISK (TYPE=0000 CHECK=0000, NO UFS1 MAGIC:
+BYTES 9564-9567=00000000)`; a block that cannot be read says so instead.
+
+**UFSD 1.7.0 refuses format 2, measured.** 1.x takes a disk for format 1 only
+when its first word is `0002 FFFD`; it does not know the UFS1 magic. The
+refusal was measured on a build of the 1.7.0 line (`main` at `4c25c92`, before
+the storage layer, banner `UFSD 1.6.0-DEV (4C25C92)`) in a throwaway container,
+with the spike's makefs image (2 MiB, 512 records of 4096 bytes) as three data
+sets and 64 KiB of zeros as a fourth, each mounted read-only and read/write by `F UFSD,MOUNT` and started as
+the root file system:
+
+| boot area of the image | what 1.7.0 does |
+|---|---|
+| all zero, as UFSFMT leaves it and `makefs` writes it | `UFSD044E ... (TYPE=0000)`; as root `UFSD061E`, UFSD ends itself |
+| 8192 bytes of data (a boot area in use) | `UFSD044E ... (TYPE=BDFD)`; the same |
+| first word `0002 FFFD`, the worst case: the boot block of format 1 | taken for format 1, then the superblock check refuses it (`UFSD062E`, `UFSD124E`); as root `UFSD061E` |
+| 64 KiB of zeros, no format at all | `UFSD044E ... (TYPE=0000)`; the same |
+
+In every case UFSD went on with its other disks (mount) or ended without an
+abend (root), nothing abended, and the data set read back byte-identical (the
+SHA-256 of the data set equals the one of the image). The spike's measurement
+on 1.6 held. The third row is the only one that rests on something other
+than the boot word: the superblock of format 1 is looked for in record 1,
+which a UFS1 boot area leaves at zero. No UFSFMT change is needed: UFSFMT
+leaves the boot area of a format 2 disk at zero, which 1.7.0 refuses, and a
+boot block that a BSD tool writes would have to begin with `0002 FFFD` *and*
+leave a valid format 1 superblock in record 1 to be misread. `test/stc/refuse.sh`
+repeats the measurement on any build.
 
 ### B.4 Names and code pages
 

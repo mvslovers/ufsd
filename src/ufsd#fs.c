@@ -30,6 +30,7 @@
 ** the superblock, which starts at byte 8192 (plan-2.0 B.3).  The number is
 ** 0x00011954, big-endian. */
 #define FS_UFS1_MAGIC_AT    9564U
+#define FS_UFS1_MAGIC       0x00011954U
 
 /* Boot block of format 1: type 2, then its complement (ufsdisk-spec.md). */
 #define FS_BOOT_TYPE_UFS    2U
@@ -41,11 +42,11 @@
 ** other, and a format 1 disk has no UFS1 magic where a UFS1 disk has it.
 ** The magic is read by byte offset, 4 bytes at 9564: with a block size that
 ** is a power of two (>= 512) the word never straddles two blocks.  The
-** reads say nothing when they fail (io_error is set while they run): a data
-** set that is neither is refused with the boot type anyway, as before.
+** reads say nothing when they fail (io_error is set while they run); *found
+** records what could be read, and the refusal names it.
 ** ============================================================ */
 int
-ufsd_fs_detect(UFSD_DISK *disk, unsigned *boot_type)
+ufsd_fs_detect(UFSD_DISK *disk, UFSD_FMT_FOUND *found)
 {
     unsigned char *buf;
     unsigned       bsz;
@@ -56,7 +57,7 @@ ufsd_fs_detect(UFSD_DISK *disk, unsigned *boot_type)
     unsigned short saved;
     int            fmt;
 
-    *boot_type = 0;
+    memset(found, 0, sizeof *found);
     bsz = (unsigned)disk->blksize;
     if (bsz < 4U) return (int)UFSD_FMT_NONE;
 
@@ -70,7 +71,9 @@ ufsd_fs_detect(UFSD_DISK *disk, unsigned *boot_type)
     if (ufsd_blk_read(disk, 0U, buf) == UFSD_RC_OK) {
         type  = ((unsigned)buf[0] << 8) | buf[1];
         check = ((unsigned)buf[2] << 8) | buf[3];
-        *boot_type = type;
+        found->boot_read  = 1;
+        found->boot_type  = type;
+        found->boot_check = check;
         if (type == FS_BOOT_TYPE_UFS && type + check == 0xFFFFU) {
             fmt = (int)UFSD_FMT_1;
         } else {
@@ -78,10 +81,15 @@ ufsd_fs_detect(UFSD_DISK *disk, unsigned *boot_type)
             off = FS_UFS1_MAGIC_AT % bsz;
             if (off + 4U <= bsz
                 && (rec == 0U
-                    || ufsd_blk_read(disk, rec, buf) == UFSD_RC_OK)
-                && buf[off] == 0x00 && buf[off + 1U] == 0x01
-                && buf[off + 2U] == 0x19 && buf[off + 3U] == 0x54)
-                fmt = (int)UFSD_FMT_2;
+                    || ufsd_blk_read(disk, rec, buf) == UFSD_RC_OK)) {
+                found->magic_read = 1;
+                found->magic_word = ((unsigned)buf[off] << 24)
+                                  | ((unsigned)buf[off + 1U] << 16)
+                                  | ((unsigned)buf[off + 2U] << 8)
+                                  | buf[off + 3U];
+                if (found->magic_word == FS_UFS1_MAGIC)
+                    fmt = (int)UFSD_FMT_2;
+            }
         }
     }
 
