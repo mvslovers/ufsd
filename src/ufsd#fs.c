@@ -15,6 +15,9 @@
 ** ufsd_fs_stat           sizes and free counts (UFSD@FST)
 ** ufsd_fs_orphans        inodes in use that have no link (UFSD@FOR)
 **
+** Format 2 is read only (ufsd#u1.c): what these functions do not forward to
+** it, they refuse with UFSD_RC_ROFS, or answer for an empty disk.
+**
 ** Every buffer is one block, taken and freed inside the call.  No writable
 ** static: this is part of the AC(1) module UFSD.
 */
@@ -99,6 +102,7 @@ ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
     unsigned     new_blk;
     int          rc;
 
+    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
     if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK)
         return UFSD_RC_NOSPACE;
 
@@ -133,6 +137,25 @@ ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
 /* ============================================================
 ** ufsd_fs_dir_isempty
 ** ============================================================ */
+
+/* Format 2: walk the entries until one that is not "." or "..". */
+static int
+f2_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
+{
+    UFSD_DINODE  dino;
+    UFSD_DIRITEM item;
+    unsigned     pos;
+    int          rc;
+
+    if (ufsd_f2_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
+    pos = 0;
+    while ((rc = ufsd_f2_dir_next(disk, &dino, &pos, &item)) == UFSD_RC_OK) {
+        if (strcmp(item.name, ".") != 0 && strcmp(item.name, "..") != 0)
+            return 0;
+    }
+    return rc == UFSD_FS_END;
+}
+
 int
 ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
 {
@@ -147,6 +170,7 @@ ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
     unsigned     phys;
     int          empty;
 
+    if (UFSD_IS_F2(disk)) return f2_dir_isempty(disk, dir_ino);
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
 
     nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
@@ -207,6 +231,8 @@ ufsd_fs_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     unsigned     j;
     int          found;
 
+    if (UFSD_IS_F2(disk)) return ufsd_f2_dir_next(disk, dir, pos, out);
+
     blk_size = (unsigned)disk->blksize;
     nde      = blk_size / UFSD_DIRENT_SIZE;
     n_blocks = (dir->filesize + blk_size - 1U) / blk_size;
@@ -263,6 +289,7 @@ ufsd_fs_dir_reparent(UFSD_DISK *disk, unsigned dir_ino, unsigned parent)
     unsigned     j;
     int          rc;
 
+    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
     if (ufsd_ino_read(disk, dir_ino, &d) != UFSD_RC_OK) return UFSD_RC_IO;
     if (d.addr[0] == 0) return UFSD_RC_IO;
 
@@ -301,6 +328,8 @@ ufsd_fs_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
     char     *blk;
     unsigned  size;
     int       rc;
+
+    if (UFSD_IS_F2(disk)) return ufsd_f2_link_read(disk, dino, buf, bufsz, len);
 
     size = dino->filesize;
     if (size == 0U) return UFSD_RC_NOFILE;
@@ -341,6 +370,7 @@ ufsd_fs_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
     unsigned  new_blk;
     int       rc;
 
+    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
     if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK)
         return UFSD_RC_NOSPACE;
 
@@ -371,6 +401,11 @@ void
 ufsd_fs_stat(const UFSD_DISK *disk, UFSD_FSSTAT *out)
 {
     unsigned ipb;
+
+    if (UFSD_IS_F2(disk)) {
+        ufsd_f2_stat(disk, out);
+        return;
+    }
 
     ipb = disk->sb.inodes_per_block;
     if (ipb == 0) ipb = (unsigned)disk->blksize / UFSD_INODE_SIZE;
@@ -418,6 +453,11 @@ ufsd_fs_orphans(UFSD_DISK *disk, unsigned *cursor, unsigned *cand,
     int       rc;
 
     *n = 0;
+    if (UFSD_IS_F2(disk)) {
+        /* A disk that is never changed has no inode that lost its name. */
+        *cursor = UFSD_FS_SCAN_END;
+        return UFSD_RC_OK;
+    }
     ipb = disk->sb.inodes_per_block;
     if (ipb == 0) ipb = (unsigned)disk->blksize / UFSD_INODE_SIZE;
     if (ipb > cap) return UFSD_RC_CORRUPT;

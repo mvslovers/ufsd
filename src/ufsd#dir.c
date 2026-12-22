@@ -245,7 +245,7 @@ done:
 **   path          - NUL-terminated path (absolute or relative)
 **   out_parent_ino- if not NULL, receives the parent dir inode
 **   out_name      - if not NULL, receives the last component name
-**                   (buffer must be at least UFSD_NAME_MAX+1 bytes)
+**                   (buffer must be at least UFSD_NAME_MAX_ANY+1 bytes)
 **
 ** For absolute paths beginning with '/', start_ino is overridden
 ** to UFSD_ROOT_INO.  For "/", returns UFSD_ROOT_INO with
@@ -259,7 +259,7 @@ ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
                  unsigned *out_parent_ino,
                  char *out_name)
 {
-    char         comp[UFSD_NAME_MAX + 1];
+    char         comp[UFSD_NAME_MAX_ANY + 1];
     const char  *p;
     const char  *end;
     unsigned     cur_ino;
@@ -301,12 +301,12 @@ ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
         n = (int)(end - p);
 
         if (n == 0) break;
-        if (n > (int)UFSD_NAME_MAX) {
+        if (n > (int)ufsd_fs_name_max(disk)) {
             /* Name too long: record parent and name prefix, return not-found */
             if (out_parent_ino) *out_parent_ino = cur_ino;
             if (out_name) {
-                memcpy(out_name, p, (unsigned)UFSD_NAME_MAX);
-                out_name[UFSD_NAME_MAX] = '\0';
+                memcpy(out_name, p, ufsd_fs_name_max(disk));
+                out_name[ufsd_fs_name_max(disk)] = '\0';
             }
             return 0;
         }
@@ -325,7 +325,7 @@ ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
         if (*p == '/') p++;
 
         /* Lookup this component in cur_ino */
-        found = ufsd_dir_lookup(disk, cur_ino, comp);
+        found = ufsd_fs_dir_lookup(disk, cur_ino, comp);
 
         if (*p == '\0') {
             /* Last component: return whether it exists */

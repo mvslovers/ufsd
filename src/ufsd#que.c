@@ -194,6 +194,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_DIROPEN:  /* AP-1f */
     case UFSREQ_DIRREAD:  /* AP-1f */
     case UFSREQ_DIRCLOSE: /* AP-1f */
+    case UFSREQ_DIRNAME:
     case UFSREQ_STAT:
     case UFSREQ_LSTAT:
     case UFSREQ_SYMLINK:

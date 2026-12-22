@@ -31,6 +31,8 @@
 **           rsp: [0..3]=dir_fd(int)
 **   DIRREAD req: [0..3]=dir_fd(int)
 **           rsp: see UFSD_DIRREAD_RLEN (98 bytes), ino=0 means end
+**   DIRNAME req: [0..3]=dir_fd(int), [4..7]=position
+**           rsp: the whole name of a long entry (see ufsd.h)
 **   DIRCLOSE req: [0..3]=dir_fd(int)
 **
 **   LSTAT   as STAT, but a symbolic link in the last component is not followed
@@ -419,6 +421,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_RESOLVED r;
     const char  *path;
     const char  *file_name;
+    char         pbuf[UFSREQ_MAX_INLINE];
     unsigned     mode;
     unsigned     parent_ino;
     unsigned     file_ino;
@@ -433,9 +436,23 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     ufs = (UFSD_UFS *)sess->ufs;
     if (!ufs) return UFSD_RC_BADSESS;
 
-    if (req->data_len < 5U || !ufsd_req_string_ok(req, 4U)) return UFSD_RC_INVALID;
-    mode = *(unsigned *)req->data;
-    path = req->data + 4;
+    /* The request is the mode as a word and the path with its NUL.  A path of
+    ** 252 to 255 characters (names of format 2) leaves no room for that, so
+    ** then the mode is one byte with the top bit set and the path follows with
+    ** no NUL, as long as data_len says. */
+    if (req->data_len >= 2U && req->data_len <= UFSREQ_MAX_INLINE
+        && ((unsigned char)req->data[0] & 0x80U) != 0U) {
+        mode = (unsigned char)req->data[0] & 0x7FU;
+        memcpy(pbuf, req->data + 1, req->data_len - 1U);
+        pbuf[req->data_len - 1U] = '\0';
+        if (strlen(pbuf) != req->data_len - 1U) return UFSD_RC_INVALID;
+        path = pbuf;
+    } else {
+        if (req->data_len < 5U || !ufsd_req_string_ok(req, 4U))
+            return UFSD_RC_INVALID;
+        mode = *(unsigned *)req->data;
+        path = req->data + 4;
+    }
 
     /* A link in the last component is followed; one that leads nowhere
     ** leaves the name it points at to be created, as open(2) does. */
@@ -958,7 +975,10 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     int          fd;
     unsigned     gidx;
     unsigned     found_ino;
+    unsigned     at;
     int          rc;
+
+    memset(&item, 0, sizeof item);
 
     if (req->data_len < 4U) return UFSD_RC_INVALID;
     fd = (int)*(unsigned *)req->data;
@@ -977,6 +997,7 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (ufsd_fs_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
 
+    at = gfile->position;
     rc = ufsd_fs_dir_next(disk, &dino, &gfile->position, &item);
     if (rc != UFSD_RC_OK && rc != UFSD_FS_END) return rc;
 
@@ -1048,15 +1069,69 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         }
         memcpy(resp_data + 12, item.name, UFSD_NAME_MAX);
         resp_data[12 + UFSD_NAME_MAX] = '\0';
+        if (strlen(item.name) > UFSD_NAME_MAX)
+            memcpy(resp_data + UFSD_DIRREAD_RLEN, &at, sizeof at);
     }
 
     if (found_ino == 0) {
         *(unsigned *)resp_data = 0U;
         *resp_data_len         = 4U;
     } else {
-        *resp_data_len = UFSD_DIRREAD_RLEN;
+        *resp_data_len = (strlen(item.name) > UFSD_NAME_MAX)
+                         ? UFSD_DIRREAD_RLEN_LONG : UFSD_DIRREAD_RLEN;
     }
 
+    return UFSD_RC_OK;
+}
+
+/* ============================================================
+** do_dirname
+**
+** The whole name of an entry DIRREAD cut: the entry that starts at or after
+** the position DIRREAD named.  Reads nothing a second DIRREAD would not, and
+** does not move the handle.
+**
+** Response: the name and its NUL.
+** ============================================================ */
+static int
+do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
+           UFSREQ *req, char *resp_data, unsigned *resp_data_len)
+{
+    UFSD_DISK   *disk;
+    UFSD_GFILE  *gfile;
+    UFSD_DINODE  dino;
+    UFSD_DIRITEM item;
+    int          fd;
+    unsigned     gidx;
+    unsigned     pos;
+    int          rc;
+
+    memset(&item, 0, sizeof item);
+
+    if (req->data_len < 8U) return UFSD_RC_INVALID;
+    fd  = (int)*(unsigned *)req->data;
+    pos = *(unsigned *)(req->data + 4);
+
+    if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;
+    if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
+
+    gidx  = sess->fd_table[fd].gfile_idx;
+    gfile = &anchor->gfiles[gidx];
+    if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
+    if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+
+    disk = stc->disks[gfile->disk_idx];
+    if (!disk) return UFSD_RC_IO;
+
+    if (ufsd_fs_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+
+    rc = ufsd_fs_dir_next(disk, &dino, &pos, &item);
+    if (rc == UFSD_FS_END) return UFSD_RC_NOFILE;
+    if (rc != UFSD_RC_OK) return rc;
+
+    *resp_data_len = (unsigned)strlen(item.name) + 1U;
+    memcpy(resp_data, item.name, *resp_data_len);
     return UFSD_RC_OK;
 }
 
@@ -1175,6 +1250,12 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     memcpy(resp_data + 89, dino.group, 9);
 
     *resp_data_len = UFSD_DIRREAD_RLEN;
+    if (strlen(r.name) > UFSD_NAME_MAX) {
+        unsigned notoken = UFSD_STAT_NOTOKEN;
+
+        memcpy(resp_data + UFSD_DIRREAD_RLEN, &notoken, sizeof notoken);
+        *resp_data_len = UFSD_DIRREAD_RLEN_LONG;
+    }
     return UFSD_RC_OK;
 }
 
@@ -1226,6 +1307,9 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     case UFSREQ_DIRREAD:
         return do_dirread(stc, anchor, sess, req, resp_data, resp_data_len);
+
+    case UFSREQ_DIRNAME:
+        return do_dirname(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_DIRCLOSE:
         return do_dirclose(anchor, sess, req, resp_data, resp_data_len);

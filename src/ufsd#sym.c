@@ -202,7 +202,7 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
              unsigned flags, UFSD_RESOLVED *out)
 {
     WALK         w;
-    char         comp[UFSD_NAME_MAX + 1];
+    char         comp[UFSD_NAME_MAX_ANY + 1];
     UFSD_DINODE  dino;
     const char  *end;
     const char  *rest;
@@ -250,7 +250,7 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         end = w.p;
         while (*end != '\0' && *end != '/') end++;
         n = (unsigned)(end - w.p);
-        if (n > UFSD_NAME_MAX) return UFSD_RC_NAMETOOLONG;
+        if (n > ufsd_fs_name_max(w.disk)) return UFSD_RC_NAMETOOLONG;
         memcpy(comp, w.p, n);
         comp[n] = '\0';
 

@@ -600,26 +600,32 @@ ufs_statfs(UFS *ufs, const char *path, UFSSTATFS *out)
 
 /* ============================================================
 ** Directory listing (AP-1f)
+**
+** ufs_diropen reads the whole directory and keeps it sorted.  What it keeps
+** of an entry is LIBUFS_DIRCENT (libufs.h), 44 bytes (a UFSDLIST would be 312 now that a name
+** may have 255 characters), and the names go one after another into one
+** buffer, so a directory of short names costs less than it did with 112
+** bytes an entry.  ufs_dirread builds the UFSDLIST of the entry it hands out.
 ** ============================================================ */
 
 /* strcmp-style comparator for qsort: sort by name, "." and ".." first */
 static int
 dirlist_cmp(const void *a, const void *b)
 {
-    const UFSDLIST *ea = (const UFSDLIST *)a;
-    const UFSDLIST *eb = (const UFSDLIST *)b;
+    const char *na = ((const LIBUFS_DIRCENT *)a)->name.ptr;
+    const char *nb = ((const LIBUFS_DIRCENT *)b)->name.ptr;
     int da;
     int db;
 
     /* "." and ".." always sort first */
-    da = (ea->name[0] == '.' && (ea->name[1] == '\0' ||
-          (ea->name[1] == '.' && ea->name[2] == '\0')));
-    db = (eb->name[0] == '.' && (eb->name[1] == '\0' ||
-          (eb->name[1] == '.' && eb->name[2] == '\0')));
+    da = (na[0] == '.' && (na[1] == '\0' ||
+          (na[1] == '.' && na[2] == '\0')));
+    db = (nb[0] == '.' && (nb[1] == '\0' ||
+          (nb[1] == '.' && nb[2] == '\0')));
     if (da != db) return db - da;  /* dot entries first */
 
     /* Among the dot entries, strcmp puts "." before "..". */
-    return strcmp(ea->name, eb->name);
+    return strcmp(na, nb);
 }
 
 /* ============================================================
@@ -631,13 +637,15 @@ dirlist_cmp(const void *a, const void *b)
 ** it at the value of some earlier call would name the wrong error.
 **
 ** Always returns NULL so callers can "return diropen_fail(...)".
-** ddesc and entries may be NULL.
+** ddesc, entries and names may be NULL.
 ** ============================================================ */
 static UFSDDESC *
-diropen_fail(UFS *ufs, UFSDDESC *ddesc, UFSDLIST *entries, unsigned fd)
+diropen_fail(UFS *ufs, UFSDDESC *ddesc, void *entries, char *names,
+             unsigned fd)
 {
     release_req(UFSREQ_DIRCLOSE, ufs->token, fd, 4U);
     if (entries) free(entries);
+    if (names)   free(names);
     if (ddesc)   free(ddesc);
     ufs->last_rc = UFSD_RC_IO;
     return NULL;
@@ -665,13 +673,38 @@ mode_attr(unsigned short mode, char *attr)
     attr[10] = '\0';
 }
 
-/* Read one raw DIRREAD entry from the server, populate a UFSDLIST */
+/* The whole name of the entry DIRREAD cut: a second request with the
+** position DIRREAD gave.  name is UFS_FNAME_MAX + 1 bytes. */
 static int
-dirread_one(UFSDDESC *ddesc, UFSDLIST *out)
+dirname_long(UFSDDESC *ddesc, unsigned pos, char *name)
+{
+    UFSSSOB ufsssob;
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func                   = UFSREQ_DIRNAME;
+    ufsssob.token                  = ddesc->token;
+    *(unsigned *)ufsssob.data      = ddesc->rec;
+    *(unsigned *)(ufsssob.data + 4) = pos;
+    ufsssob.data_len               = 8U;
+
+    if (libufs_issue(&ufsssob) != SSRTOK)    return -1;
+    if (ufsssob.rc != UFSD_RC_OK)            return -1;
+    if (ufsssob.data_len < 2U || ufsssob.data_len > UFS_FNAME_MAX + 1U
+        || ufsssob.data[ufsssob.data_len - 1U] != '\0')
+        return -1;
+    memcpy(name, ufsssob.data, ufsssob.data_len);
+    return 0;
+}
+
+/* Read one raw DIRREAD entry from the server into *out and its name into
+** name (UFS_FNAME_MAX + 1 bytes).  0: end of directory, 1: an entry, -1: the
+** read failed. */
+static int
+dirread_one(UFSDDESC *ddesc, LIBUFS_DIRCENT *out, char *name)
 {
     UFSSSOB        ufsssob;
     unsigned       ino;
-    unsigned short mode;
 
     memset(&ufsssob, 0, sizeof(ufsssob));
     memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
@@ -690,22 +723,29 @@ dirread_one(UFSDDESC *ddesc, UFSDLIST *out)
     memset(out, 0, sizeof(*out));
     out->inode_number = ino;
     out->filesize     = *(unsigned *)(ufsssob.data + 4);
+    out->mode         = *(unsigned short *)(ufsssob.data + 8);
 
-    mode = *(unsigned short *)(ufsssob.data + 8);
-    mode_attr(mode, out->attr);
-
-    memcpy(out->name, ufsssob.data + 12, 59);
-    out->name[59] = '\0';
+    memcpy(name, ufsssob.data + 12, 59);
+    name[59] = '\0';
 
     if (ufsssob.data_len >= 80U) {
         out->nlink = *(unsigned short *)(ufsssob.data + 10);
         memcpy(&out->mtime, ufsssob.data + 72, 8);
     }
-    if (ufsssob.data_len >= 98U) {
+    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN) {
         memcpy(out->owner, ufsssob.data + 80, 9);
         out->owner[8] = '\0';
         memcpy(out->group, ufsssob.data + 89, 9);
         out->group[8] = '\0';
+    }
+    /* A name over 59 characters came cut; the position tells where to ask
+    ** for the rest.  If that fails the entry is not shown cut: the listing
+    ** fails (the caller sees NULL), as for any other failed read. */
+    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+        unsigned pos;
+
+        memcpy(&pos, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof pos);
+        if (dirname_long(ddesc, pos, name) != 0) return -1;
     }
 
     return 1;  /* got an entry */
@@ -716,11 +756,16 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
 {
     UFSSSOB   ufsssob;
     UFSDDESC *ddesc;
-    UFSDLIST *entries;
-    UFSDLIST  entry;
+    LIBUFS_DIRCENT  *entries;
+    char     *names;
+    char      name[UFS_FNAME_MAX + 1];
+    LIBUFS_DIRCENT   entry;
     unsigned  pathlen;
     unsigned  cap;
     unsigned  n;
+    unsigned  ncap;
+    unsigned  nlen;
+    unsigned  used;
     int       fd;
     int       rc;
 
@@ -747,7 +792,7 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
 
     ddesc = (UFSDDESC *)calloc(1, sizeof(UFSDDESC));
     if (!ddesc)
-        return diropen_fail(ufs, NULL, NULL, (unsigned)fd);
+        return diropen_fail(ufs, NULL, NULL, NULL, (unsigned)fd);
 
     memcpy(ddesc->eye, "LIBUFSDD", 8);
     ddesc->token = ufs->token;
@@ -756,33 +801,58 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
     /* Read all entries and sort them */
     cap     = 32;
     n       = 0;
-    entries = (UFSDLIST *)malloc(cap * sizeof(UFSDLIST));
-    if (!entries)
-        return diropen_fail(ufs, ddesc, NULL, (unsigned)fd);
+    ncap    = 512;
+    used    = 0;
+    entries = (LIBUFS_DIRCENT *)malloc(cap * sizeof(LIBUFS_DIRCENT));
+    names   = (char *)malloc(ncap);
+    if (!entries || !names)
+        return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
 
     for (;;) {
         /* dirread_one separates the two: 0 is end of directory, a
         ** negative rc is a failed read.  Stopping on both would hand
         ** back a partial directory that looks complete. */
-        rc = dirread_one(ddesc, &entry);
+        rc = dirread_one(ddesc, &entry, name);
         if (rc == 0) break;
         if (rc < 0)
-            return diropen_fail(ufs, ddesc, entries, (unsigned)fd);
+            return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
 
         if (n >= cap) {
-            UFSDLIST *tmp;
+            LIBUFS_DIRCENT *tmp;
             cap *= 2;
-            tmp = (UFSDLIST *)realloc(entries, cap * sizeof(UFSDLIST));
+            tmp = (LIBUFS_DIRCENT *)realloc(entries, cap * sizeof(LIBUFS_DIRCENT));
             if (!tmp)
-                return diropen_fail(ufs, ddesc, entries, (unsigned)fd);
+                return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
             entries = tmp;
         }
+        /* The name is NUL-terminated inside name[]; count it by hand so
+        ** that the copy below is visibly bounded by UFS_FNAME_MAX + 1. */
+        for (nlen = 0; nlen <= (unsigned)UFS_FNAME_MAX; nlen++)
+            if (name[nlen] == '\0') break;
+        if (nlen > (unsigned)UFS_FNAME_MAX)
+            return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
+        nlen++;
+        if (used + nlen > ncap) {
+            char *tmp;
+            while (used + nlen > ncap) ncap *= 2;
+            tmp = (char *)realloc(names, ncap);
+            if (!tmp)
+                return diropen_fail(ufs, ddesc, entries, names, (unsigned)fd);
+            names = tmp;
+        }
+        memcpy(names + used, name, nlen);
+        entry.name.off = used;
+        used += nlen;
         entries[n++] = entry;
     }
 
-    if (n > 0) qsort(entries, n, sizeof(UFSDLIST), dirlist_cmp);
+    /* The pool does not move any more: offsets become pointers. */
+    for (cap = 0; cap < n; cap++)
+        entries[cap].name.ptr = names + entries[cap].name.off;
+    if (n > 0) qsort(entries, n, sizeof(LIBUFS_DIRCENT), dirlist_cmp);
 
     ddesc->entries  = entries;
+    ddesc->names    = names;
     ddesc->nentries = n;
     ddesc->cur      = 0;
 
@@ -792,12 +862,25 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
 UFSDLIST *
 ufs_dirread(UFSDDESC *ddesc)
 {
+    const LIBUFS_DIRCENT *e;
+    UFSDLIST      *r;
+
     if (!ddesc) return NULL;
     if (memcmp(ddesc->eye, "LIBUFSDD", 8) != 0) return NULL;
     if (!ddesc->entries || ddesc->cur >= ddesc->nentries) return NULL;
 
-    ddesc->result = ddesc->entries[ddesc->cur++];
-    return &ddesc->result;
+    e = (const LIBUFS_DIRCENT *)ddesc->entries + ddesc->cur++;
+    r = &ddesc->result;
+    memset(r, 0, sizeof *r);
+    r->inode_number = e->inode_number;
+    r->filesize     = e->filesize;
+    strcpy(r->name, e->name.ptr);
+    mode_attr(e->mode, r->attr);
+    memcpy(r->owner, e->owner, sizeof r->owner);
+    memcpy(r->group, e->group, sizeof r->group);
+    r->nlink = e->nlink;
+    r->mtime = e->mtime;
+    return r;
 }
 
 void
@@ -821,6 +904,7 @@ ufs_dirclose(UFSDDESC **pddesc)
     libufs_issue(&ufsssob);  /* best-effort */
 
     if (ddesc->entries) free(ddesc->entries);
+    if (ddesc->names)   free(ddesc->names);
     free(ddesc);
     *pddesc = NULL;
 }
@@ -828,6 +912,26 @@ ufs_dirclose(UFSDDESC **pddesc)
 /* ============================================================
 ** Stat (metadata lookup without open)
 ** ============================================================ */
+
+/* The server cut the name of the entry a STAT answered for: it is a name of
+** a format 2 directory, over 59 characters.  It is the last component of the
+** path that was asked for (a link followed on the way is not looked at: the
+** name of what the link names is the one case this gets wrong). */
+static void
+stat_longname(const char *path, char *name)
+{
+    const char *base = path;
+    const char *p;
+    unsigned    n;
+
+    for (p = path; *p; p++)
+        if (*p == '/' && p[1] != '\0' && p[1] != '/') base = p + 1;
+    n = 0;
+    while (base[n] && base[n] != '/') n++;
+    if (n > UFS_FNAME_MAX) n = UFS_FNAME_MAX;
+    memcpy(name, base, n);
+    name[n] = '\0';
+}
 
 /* STAT and LSTAT differ only in the function code. */
 static int
@@ -874,6 +978,12 @@ stat_req(unsigned func, UFS *ufs, const char *path, UFSDLIST *out)
 
     memcpy(out->name, ufsssob.data + 12, 59);
     out->name[59] = '\0';
+    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+        unsigned token;
+
+        memcpy(&token, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof token);
+        if (token == UFSD_STAT_NOTOKEN) stat_longname(path, out->name);
+    }
 
     memcpy(&out->mtime, ufsssob.data + 72, 8);
 
@@ -1019,16 +1129,24 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
         mode = UFSD_OPEN_WRITE;
 
     pathlen = strlen(path);
-    /* 4 bytes mode + path + NUL must fit in data[] */
-    if (4U + pathlen + 1U > (unsigned)UFSREQ_MAX_INLINE) return NULL;
+    if (pathlen > (unsigned)UFSREQ_MAX_INLINE - 1U) return NULL;
 
     memset(&ufsssob, 0, sizeof(ufsssob));
     memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
     ufsssob.func             = UFSREQ_FOPEN;
     ufsssob.token            = ufs->token;
-    *(unsigned *)ufsssob.data = mode;
-    memcpy(ufsssob.data + 4, path, pathlen + 1U);
-    ufsssob.data_len         = 4U + pathlen + 1U;
+    if (4U + pathlen + 1U <= (unsigned)UFSREQ_MAX_INLINE) {
+        /* 4 bytes mode + path + NUL */
+        *(unsigned *)ufsssob.data = mode;
+        memcpy(ufsssob.data + 4, path, pathlen + 1U);
+        ufsssob.data_len         = 4U + pathlen + 1U;
+    } else {
+        /* A path of 252 to 255 characters: one byte of mode with the top
+        ** bit set, then the path without its NUL (ufsd#fil.c, do_fopen). */
+        ufsssob.data[0]          = (char)(0x80U | mode);
+        memcpy(ufsssob.data + 1, path, pathlen);
+        ufsssob.data_len         = 1U + pathlen;
+    }
 
     if (libufs_issue(&ufsssob) != SSRTOK) {
         ufs->last_rc = -1;

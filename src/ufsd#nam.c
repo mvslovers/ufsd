@@ -366,7 +366,7 @@ do_statfs(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     v[2] = st.bfree;
     v[3] = st.inodes;
     v[4] = st.ifree;
-    v[5] = UFSD_NAME_MAX;
+    v[5] = ufsd_fs_name_max(disk);
     v[6] = 0;
     if (disk->mount_mode == UFSD_MOUNT_RO || (disk->flags & UFSD_DISK_RDONLY))
         v[6] |= UFSD_STFS_RDONLY;
@@ -392,8 +392,8 @@ struct nam_pair {
     unsigned   opar;                        /* its directory (0: a root)   */
     unsigned   nino;                        /* inode of the new name or 0  */
     unsigned   npar;                        /* directory the new name is in */
-    char       oname[UFSD_NAME_MAX + 1];
-    char       nname[UFSD_NAME_MAX + 1];
+    char       oname[UFSD_NAME_MAX_ANY + 1];
+    char       nname[UFSD_NAME_MAX_ANY + 1];
 };
 
 /* Request [0..]: old path, NUL, new path, NUL, both ending inside the

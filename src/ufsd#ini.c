@@ -201,8 +201,8 @@ open_disk(const char *ddname)
     /* Which format is this?  Format 1 is looked for first, then the UFS1
     ** magic (ufsdfs.h).  Without the buffer the check cannot run, so refuse
     ** the mount: returning the handle anyway would mount an unverified
-    ** dataset and then write UFS metadata into it.  A UFS1 data set is
-    ** refused like any other until this UFSD mounts that format. */
+    ** dataset and then write UFS metadata into it.  A data set that is
+    ** neither is refused. */
     fmt = ufsd_fs_detect(disk, &boot_type);
     if (fmt < 0) {
         wtof("UFSD049E %s: NO STORAGE FOR BOOT BLOCK (%u BYTES)",
@@ -210,7 +210,7 @@ open_disk(const char *ddname)
         close_disk(disk);
         return NULL;
     }
-    if (fmt != (int)UFSD_FMT_1) {
+    if (fmt != (int)UFSD_FMT_1 && fmt != (int)UFSD_FMT_2) {
         wtof("UFSD044E %s: NOT A VALID UFS DISK (TYPE=%04X)",
              disk->ddname, boot_type);
         close_disk(disk);
@@ -240,6 +240,7 @@ close_disk(UFSD_DISK *disk)
         disk->dcb = NULL;
     }
     disk->flags = 0;
+    if (disk->f2) ufsd_f2_umount(disk);
     free(disk);
 }
 
@@ -426,6 +427,14 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         return 8;
     }
 
+    /* A format 2 disk is read only in this release, whatever was asked for.
+    ** The allocation stays as it is (DISP=OLD keeps other jobs off the data
+    ** set); the layer refuses every write (ufsdfs.h). */
+    if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO) {
+        wtof("UFSD164I %s: FORMAT 2 DISK MOUNTED READ-ONLY", disk->dsn);
+        mode = UFSD_MOUNT_RO;
+    }
+
     /* Store mount metadata */
     pathlen = strlen(mountpath);
     if (pathlen >= sizeof(disk->mountpath))
@@ -480,7 +489,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
             const char *rel     = disk->mountpath;
             unsigned    mp_ino;
             unsigned    mp_pino = 0U;
-            char        leaf[UFSD_NAME_MAX + 1];
+            char        leaf[UFSD_NAME_MAX_ANY + 1];
 
             /* Strip the parent's own mount prefix: a nested mount
             ** point is looked up on the parent disk, whose root is
