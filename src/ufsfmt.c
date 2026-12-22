@@ -1777,6 +1777,16 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
     return 0;
 }
 
+/* UFSD mounts a format 2 disk read-only (UFSD164I when it is asked for
+** read/write), so the parmlib line UFSFMT suggests asks for what it gets. */
+static void
+f2_mode_ro(char *stmt)
+{
+    char *m = strstr(stmt, "MODE(RW)");
+
+    if (m) m[6] = 'O';
+}
+
 /* ============================================================
 ** report_f2
 **
@@ -1816,5 +1826,6 @@ report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g, const char *dsn)
     printf(" \n");
     printf("UFSFMT90I Add to your UFSD parmlib member:\n");
     ufsfmt_mount_stmt(stmt, sizeof(stmt), dsn, "");
+    f2_mode_ro(stmt);
     printf("UFSFMT91I   %s\n", stmt);
 }

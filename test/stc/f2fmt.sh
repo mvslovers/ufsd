@@ -158,6 +158,8 @@ check "default: return code" 0000 "$(cc c1)"
 sysprint c1 | grep -a -E "UFSFMT(18|26|83|84|85|86|87|88|89)I" | sed 's/^/   /'
 check "default: the listing says format 2" 1 "$(sysprint c1 | grep -a -c -F 'UFSFMT87I   Format  . . . . . 2 (4.4BSD UFS1)')"
 check "default: the block and fragment size" 1 "$(sysprint c1 | grep -a -c -E 'UFSFMT18I Format 2 .*block size 4096, fragment size 1024, group size 16 MB')"
+check "default: the parmlib line asks for MODE(RO), which is what UFSD mounts" 1 \
+    "$(sysprint c1 | grep -a -c -F 'UFSFMT91I   MOUNT    DSN('"$ds1"') PATH(/your/mount/point) MODE(RO)')"
 getds "$ds1" "$tmp/i1.img"
 check "default: the superblock magic is at byte 9564" 72020 "$(be32 "$tmp/i1.img" 9564)"
 check "default: the boot area is zero" 0 "$(head -c 8192 "$tmp/i1.img" | tr -d '\0' | wc -c)"
