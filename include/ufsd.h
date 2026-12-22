@@ -183,6 +183,7 @@ struct ufsd_disk {
     UFSD_SB        sb;              /* superblock (read at open)     */
     char           mountpath[128];  /* mount point path              */
     char           mount_owner[9];  /* owner userid (or empty)       */
+    unsigned char  format;          /* UFSD_FMT_1 / UFSD_FMT_2; 0 = 1   */
     unsigned       mount_mode;      /* UFSD_MOUNT_RO / UFSD_MOUNT_RW */
 };
 
@@ -925,5 +926,8 @@ int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
 int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
 int  ufsd_nam_reclaim(UFSD_DISK *disk)                                asm("UFSD@NMR");
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
+
+/* The storage layer interface: everything above the disk goes through it. */
+#include "ufsdfs.h"
 
 #endif /* UFSD_H */

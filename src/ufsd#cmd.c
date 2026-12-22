@@ -109,21 +109,22 @@ cmd_stats(UFSD_STC *ufsd)
     }
 
     for (i = 0; i < ufsd->ndisks; i++) {
-        UFSD_DISK *d = ufsd->disks[i];
+        UFSD_DISK  *d = ufsd->disks[i];
+        UFSD_FSSTAT st;
+
         if (!d) continue;
+        ufsd_fs_stat(d, &st);
         if (d->mount_mode == UFSD_MOUNT_RW && d->mount_owner[0])
             wtof("UFSD018I MOUNT %-12s DSN=%-20s RW(%.8s) "
                  "FREEBLK=%u/%u FREEINODE=%u/%u",
                  d->mountpath, d->dsn, d->mount_owner,
-                 d->sb.nfreeblock, d->sb.total_freeblock,
-                 d->sb.nfreeinode, d->sb.total_freeinode);
+                 st.bcached, st.bfree, st.icached, st.ifree);
         else
             wtof("UFSD018I MOUNT %-12s DSN=%-20s %-2s "
                  "FREEBLK=%u/%u FREEINODE=%u/%u",
                  d->mountpath, d->dsn,
                  d->mount_mode == UFSD_MOUNT_RW ? "RW" : "RO",
-                 d->sb.nfreeblock, d->sb.total_freeblock,
-                 d->sb.nfreeinode, d->sb.total_freeinode);
+                 st.bcached, st.bfree, st.icached, st.ifree);
     }
 }
 
@@ -346,11 +347,14 @@ cmd_rebuild(UFSD_STC *ufsd)
             continue;
         }
         wtof("UFSD073I REBUILD: SCANNING %.8s ...", d->ddname);
-        rc = ufsd_sb_rebuild_free(d);
-        if (rc == UFSD_RC_OK)
+        rc = ufsd_fs_rebuild(d);
+        if (rc == UFSD_RC_OK) {
+            UFSD_FSSTAT st;
+
+            ufsd_fs_stat(d, &st);
             wtof("UFSD074I REBUILD: %.8s DONE, FREEBLK=%u FREEINODE=%u",
-                 d->ddname, d->sb.nfreeblock, d->sb.nfreeinode);
-        else
+                 d->ddname, st.bcached, st.icached);
+        } else
             wtof("UFSD075E REBUILD: %.8s FAILED RC=%d",
                  d->ddname, rc);
     }

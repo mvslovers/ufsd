@@ -23,17 +23,6 @@
 #include <mvs/dd.h>
 #include <mvs/dynalloc.h>
 
-/* Boot block header (8 bytes at sector 0 offset 0).
-** Matches struct ufs_boot in ufs370/include/ufs/disk.h. */
-typedef struct ufsboot_hdr UFSBOOT_HDR;
-struct ufsboot_hdr {
-    unsigned short  type;       /* 00 UFS_DISK_TYPE_UFS = 2             */
-    unsigned short  check;      /* 02 ~type: type+check must == 0xFFFF  */
-    unsigned short  blksize;    /* 04 physical block size               */
-    unsigned short  pad;        /* 06 reserved                          */
-};                              /* 08                                   */
-#define UFSD_DISK_TYPE_UFS  2
-
 /* The DD name sequence counter lives in UFSD_STC (stc->ddn_seq), not in a
 ** C static: with AC(1) from an APF-authorized library the module is fetched
 ** into key-0 storage, where a key-8 store abends S0C4 (#64). */
@@ -138,8 +127,8 @@ bad_setup:
 ** open_disk
 **
 ** Allocate a UFSD_DISK handle, open the BDAM dataset, read the
-** DSN and disposition from the JFCB, then read and validate the
-** boot block to confirm it is a formatted UFS disk.
+** DSN and disposition from the JFCB, then find out which format the
+** data set holds and refuse what this UFSD cannot mount.
 ** Returns a pointer on success, NULL on failure.
 ** ============================================================ */
 static UFSD_DISK *
@@ -148,9 +137,8 @@ open_disk(const char *ddname)
     UFSD_DISK    *disk;
     DCB          *dcb;
     JFCB          jfcb;
-    char         *buf;
-    UFSBOOT_HDR  *boot;
-    DECB          decb;
+    unsigned      boot_type;
+    int           fmt;
     int           i;
 
     disk = (UFSD_DISK *)calloc(1, sizeof(UFSD_DISK));
@@ -210,32 +198,25 @@ open_disk(const char *ddname)
     if (disk->blksize == 0)
         disk->blksize = 4096;       /* safe fallback */
 
-    /* Read and validate boot block (sector 0).
-    ** Without the buffer the magic check cannot run, so refuse the mount:
-    ** returning the handle anyway would mount an unverified dataset and
-    ** then write UFS metadata into it. */
-    buf = (char *)calloc(1, (unsigned)disk->blksize);
-    if (!buf) {
+    /* Which format is this?  Format 1 is looked for first, then the UFS1
+    ** magic (ufsdfs.h).  Without the buffer the check cannot run, so refuse
+    ** the mount: returning the handle anyway would mount an unverified
+    ** dataset and then write UFS metadata into it.  A UFS1 data set is
+    ** refused like any other until this UFSD mounts that format. */
+    fmt = ufsd_fs_detect(disk, &boot_type);
+    if (fmt < 0) {
         wtof("UFSD049E %s: NO STORAGE FOR BOOT BLOCK (%u BYTES)",
              disk->ddname, (unsigned)disk->blksize);
         close_disk(disk);
         return NULL;
     }
-
-    memset(&decb, 0, sizeof(decb));
-    osdread(&decb, dcb, buf, (int)disk->blksize, 0);
-    oscheck(&decb);
-
-    boot = (UFSBOOT_HDR *)buf;
-    if (boot->type != (unsigned short)UFSD_DISK_TYPE_UFS ||
-        (unsigned)(boot->type + boot->check) != 0xFFFFU) {
+    if (fmt != (int)UFSD_FMT_1) {
         wtof("UFSD044E %s: NOT A VALID UFS DISK (TYPE=%04X)",
-             disk->ddname, (unsigned)boot->type);
-        free(buf);
+             disk->ddname, boot_type);
         close_disk(disk);
         return NULL;
     }
-    free(buf);
+    disk->format = (unsigned char)fmt;
 
     return disk;
 }
@@ -282,12 +263,9 @@ mkdir_p(UFSD_DISK *disk, const char *path)
     unsigned     cur_ino;
     unsigned     found;
     unsigned     new_ino;
-    unsigned     new_blk;
     int          n;
     int          rc;
     UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
-    char        *blk;
 
     if (!path || path[0] != '/') return UFSD_RC_INVALID;
 
@@ -316,7 +294,7 @@ mkdir_p(UFSD_DISK *disk, const char *path)
         strcat(partial, comp);
 
         /* Check if this component exists */
-        found = ufsd_dir_lookup(disk, cur_ino, comp);
+        found = ufsd_fs_dir_lookup(disk, cur_ino, comp);
         if (found != 0) {
             /* Existing directory: left exactly as it is.  An earlier
             ** version stamped UFSD/SYS1 and fresh timestamps onto any
@@ -335,49 +313,24 @@ mkdir_p(UFSD_DISK *disk, const char *path)
         ** Read into dino, which the create path below overwrites. */
         pown[0] = '\0';
         pgrp[0] = '\0';
-        if (ufsd_ino_read(disk, cur_ino, &dino) == UFSD_RC_OK) {
+        if (ufsd_fs_ino_read(disk, cur_ino, &dino) == UFSD_RC_OK) {
             memcpy(pown, dino.owner, sizeof(dino.owner));
             memcpy(pgrp, dino.group, sizeof(dino.group));
         }
 
         /* Create the directory */
-        if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
+        if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
             return UFSD_RC_NOINODES;
-        if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK) {
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_NOSPACE;
-        }
-
-        blk = (char *)calloc(1U, disk->blksize);
-        if (!blk) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
-
-        de       = (UFSD_DIRENT *)blk;
-        de->ino  = new_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, ".", 2);
-
-        de++;
-        de->ino  = cur_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, "..", 3);
-
-        rc = ufsd_blk_write(disk, new_blk, blk);
-        free(blk);
-        if (rc != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
 
         memset(&dino, 0, sizeof(dino));
+        rc = ufsd_fs_dir_make(disk, new_ino, cur_ino, &dino);
+        if (rc != UFSD_RC_OK) {
+            ufsd_fs_ino_free(disk, new_ino);
+            return rc;
+        }
+
         dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
         dino.nlink    = 2;
-        dino.filesize = 2U * UFSD_DIRENT_SIZE;
-        dino.addr[0]  = new_blk;
         {
             mtime64_t now;
             mtime64(&now);
@@ -388,20 +341,20 @@ mkdir_p(UFSD_DISK *disk, const char *path)
         memcpy(dino.owner, pown, sizeof(dino.owner));
         memcpy(dino.group, pgrp, sizeof(dino.group));
 
-        if (ufsd_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
+        if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
+            (void)ufsd_fs_bmap_free_all(disk, &dino);
+            ufsd_fs_ino_free(disk, new_ino);
             return UFSD_RC_IO;
         }
 
-        rc = ufsd_dir_add(disk, cur_ino, comp, new_ino);
+        rc = ufsd_fs_dir_add(disk, cur_ino, comp, new_ino);
         if (rc != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
+            (void)ufsd_fs_bmap_free_all(disk, &dino);
+            ufsd_fs_ino_free(disk, new_ino);
             return rc;
         }
 
-        if (ufsd_sb_write(disk) != UFSD_RC_OK)
+        if (ufsd_fs_sync(disk) != UFSD_RC_OK)
             return UFSD_RC_IO;
 
         cur_ino = new_ino;
@@ -465,7 +418,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     }
 
     /* Read and validate superblock */
-    if (ufsd_sb_read(disk) != UFSD_RC_OK) {
+    if (ufsd_fs_mount(disk) != UFSD_RC_OK) {
         wtof("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=%s",
              disk->dsn);
         close_disk(disk);
@@ -495,7 +448,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     ** said so on the console (UFSD159W) and left the volume as it was; the
     ** disk mounts either way and its next allocation scans again, so the
     ** code is not needed here. */
-    (void)ufsd_sb_mount_check(disk);
+    (void)ufsd_fs_mount_check(disk);
 
     /* Inodes that lost their last name while a file was open on them, and
     ** the server stopped before the last close, are freed now (#213).  Says
@@ -536,7 +489,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
                 rel = disk->mountpath + strlen(ppdisk->mountpath);
 
             mp_ino = rel[0]
-                   ? ufsd_path_lookup(ppdisk, UFSD_ROOT_INO, rel,
+                   ? ufsd_fs_path_lookup(ppdisk, UFSD_ROOT_INO, rel,
                                       &mp_pino, leaf)
                    : 0U;
 
@@ -560,7 +513,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     if (disk->mount_owner[0]) {
         UFSD_DINODE rdino;
 
-        if (ufsd_ino_read(disk, UFSD_ROOT_INO, &rdino) == UFSD_RC_OK
+        if (ufsd_fs_ino_read(disk, UFSD_ROOT_INO, &rdino) == UFSD_RC_OK
             && rdino.owner[0]
             && strncmp(rdino.owner, disk->mount_owner, 8) != 0)
             wtof("UFSD125W %s ROOT OWNER=%.8s, MOUNTED OWNER=%.8s",
@@ -759,7 +712,7 @@ ufsd_ufs_term(UFSD_STC *stc)
         /* Write superblock back to disk for RW filesystems */
         if ((d->flags & UFSD_DISK_OPEN) &&
             !(d->flags & UFSD_DISK_RDONLY)) {
-            if (ufsd_sb_write(d))
+            if (ufsd_fs_sync(d))
                 wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
                      d->dsn);
             else
@@ -817,7 +770,7 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     /* Write superblock back to disk for RW filesystems */
     if ((disk->flags & UFSD_DISK_OPEN) &&
         !(disk->flags & UFSD_DISK_RDONLY)) {
-        if (ufsd_sb_write(disk))
+        if (ufsd_fs_sync(disk))
             wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
                  disk->dsn);
         else
