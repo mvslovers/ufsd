@@ -195,6 +195,9 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_DIRREAD:  /* AP-1f */
     case UFSREQ_DIRCLOSE: /* AP-1f */
     case UFSREQ_STAT:
+    case UFSREQ_LSTAT:
+    case UFSREQ_SYMLINK:
+    case UFSREQ_READLINK:
         sess = ufsd_sess_find(anchor, req->session_token);
         if (!sess) {
             rc = UFSD_RC_BADSESS;

@@ -1538,6 +1538,144 @@ test_dirlist_order(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** Symbolic links: ufs_symlink, ufs_readlink, ufs_lstat
+** ============================================================ */
+
+static void
+test_symlinks(void)
+{
+    UFS      *ufs;
+    UFSDLIST  st;
+    char      buf[16];
+    char      big[UFSREQ_MAX_INLINE + 8];
+    STEP     *s;
+
+    printf("\n--- symbolic links ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    /* SYMLINK: target and path, each with its NUL, in that order */
+    begin();
+    s_resp(0U);
+    CHECK_EQ(ufs_symlink(ufs, "/d/f", "/l"), UFSD_RC_OK, "symlink: ok");
+    EXPECT_CALLS(1, "symlink");
+    CHECK_EQ(g_seen[0].func, UFSREQ_SYMLINK, "symlink: function");
+    CHECK_EQ(g_seen[0].token, TOKEN, "symlink: token");
+    CHECK_EQ(g_seen[0].data_len, 8U, "symlink: both strings and their NULs");
+    CHECK(memcmp(g_seen[0].data, "/d/f\0/l\0", 8) == 0, "symlink: target, then path");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_OK, "symlink: last_rc");
+
+    begin();
+    s_rc(UFSD_RC_EXIST);
+    CHECK_EQ(ufs_symlink(ufs, "x", "/l"), UFSD_RC_EXIST, "symlink: rc passed through");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_EXIST, "symlink: last_rc after a refusal");
+
+    begin();
+    s_transport(SSRTLERR);
+    CHECK_EQ(ufs_symlink(ufs, "x", "/l"), -1, "symlink: transport failure is -1");
+
+    /* Refused before a request is built */
+    begin();
+    CHECK_EQ(ufs_symlink(ufs, "", "/l"), UFSD_RC_INVALID, "symlink: empty target");
+    CHECK_EQ(ufs_symlink(ufs, "x", ""), UFSD_RC_INVALID, "symlink: empty path");
+    CHECK_EQ(ufs_symlink(ufs, NULL, "/l"), UFSD_RC_INVALID, "symlink: no target");
+    CHECK_EQ(ufs_symlink(ufs, "x", NULL), UFSD_RC_INVALID, "symlink: no path");
+    CHECK_EQ(ufs_symlink(NULL, "x", "/l"), -1, "symlink: no handle");
+    memset(big, 't', 253);
+    big[253] = '\0';
+    CHECK_EQ(ufs_symlink(ufs, big, "/l"), UFSD_RC_INVALID,
+             "symlink: 253 + 2 + NULs does not fit 256 bytes");
+    CHECK_EQ(g_ncall, 0, "symlink: none of them reached the server");
+    memset(big, 't', 252);
+    big[252] = '\0';
+    begin();
+    s_resp(0U);
+    CHECK_EQ(ufs_symlink(ufs, big, "/l"), UFSD_RC_OK, "symlink: exactly 256 bytes is sent");
+    CHECK_EQ(g_seen[0].data_len, 256U, "symlink: 256 bytes on the wire");
+
+    /* READLINK: the target and its NUL come back */
+    begin();
+    s = s_resp(5U);
+    memcpy(s->data, "/d/f", 5);
+    memset(buf, 'Z', sizeof buf);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, sizeof buf), UFSD_RC_OK, "readlink: ok");
+    EXPECT_CALLS(1, "readlink");
+    CHECK_EQ(g_seen[0].func, UFSREQ_READLINK, "readlink: function");
+    CHECK_EQ(g_seen[0].data_len, 3U, "readlink: the path and its NUL");
+    CHECK(memcmp(g_seen[0].data, "/l", 3) == 0, "readlink: path");
+    CHECK(strcmp(buf, "/d/f") == 0, "readlink: target copied");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_OK, "readlink: last_rc");
+
+    begin();
+    s = s_resp(5U);
+    memcpy(s->data, "/d/f", 5);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, 5U), UFSD_RC_OK, "readlink: buffer of exactly the size");
+
+    begin();
+    s = s_resp(5U);
+    memcpy(s->data, "/d/f", 5);
+    memset(buf, 'Z', sizeof buf);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, 4U), UFSD_RC_NAMETOOLONG,
+             "readlink: a buffer one byte short");
+    CHECK_EQ(buf[0], 'Z', "readlink: nothing written to a buffer that is too small");
+
+    begin();
+    s_rc(UFSD_RC_INVALID);
+    CHECK_EQ(ufs_readlink(ufs, "/f", buf, sizeof buf), UFSD_RC_INVALID,
+             "readlink: rc passed through (not a link)");
+
+    begin();
+    s = s_resp(4U);
+    memcpy(s->data, "/d/f", 4);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, sizeof buf), UFSD_RC_INVALID,
+             "readlink: an answer without its NUL");
+    begin();
+    s_resp(0U);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, sizeof buf), UFSD_RC_INVALID,
+             "readlink: an empty answer");
+
+    begin();
+    s_transport(SSRTLERR);
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, sizeof buf), -1, "readlink: transport failure");
+
+    begin();
+    CHECK_EQ(ufs_readlink(ufs, "/l", NULL, 8U), UFSD_RC_INVALID, "readlink: no buffer");
+    CHECK_EQ(ufs_readlink(ufs, "/l", buf, 0U), UFSD_RC_INVALID, "readlink: size 0");
+    CHECK_EQ(ufs_readlink(ufs, "", buf, sizeof buf), UFSD_RC_INVALID, "readlink: empty path");
+    memset(big, 'c', 256);
+    big[256] = '\0';
+    CHECK_EQ(ufs_readlink(ufs, big, buf, sizeof buf), UFSD_RC_INVALID, "readlink: path of 256");
+    CHECK_EQ(g_ncall, 0, "readlink: none of them reached the server");
+
+    /* LSTAT: STAT's answer, asked with another function code */
+    begin();
+    s_dirent(77U, 4U, (unsigned short)(0xA000U | 0777U), "l");
+    memset(&st, 0, sizeof st);
+    CHECK_EQ(ufs_lstat(ufs, "/l", &st), UFSD_RC_OK, "lstat: ok");
+    EXPECT_CALLS(1, "lstat");
+    CHECK_EQ(g_seen[0].func, UFSREQ_LSTAT, "lstat: function");
+    CHECK_EQ(st.inode_number, 77U, "lstat: inode");
+    CHECK_EQ(st.filesize, 4U, "lstat: size");
+    CHECK(strcmp(st.attr, "lrwxrwxrwx") == 0, "lstat: a link shows as l");
+
+    begin();
+    s_dirent(5U, 0U, (unsigned short)(0x4000U | 0755U), "d");
+    CHECK_EQ(ufs_stat(ufs, "/d", &st), UFSD_RC_OK, "stat: ok");
+    CHECK_EQ(g_seen[0].func, UFSREQ_STAT, "stat: still STAT");
+    CHECK(strcmp(st.attr, "drwxr-xr-x") == 0, "stat: a directory shows as d");
+
+    begin();
+    s_rc(UFSD_RC_LOOP);
+    CHECK_EQ(ufs_lstat(ufs, "/a/b", &st), UFSD_RC_LOOP, "lstat: ELOOP passed through");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_LOOP, "lstat: last_rc");
+    CHECK_EQ(ufs_lstat(ufs, "", &st), UFSD_RC_INVALID, "lstat: empty path");
+    CHECK_EQ(ufs_lstat(ufs, "/a", NULL), UFSD_RC_INVALID, "lstat: no output");
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -1556,6 +1694,7 @@ main(void)
     test_read_pool_empty();
     test_path_limit_others();
     test_dirlist_order();
+    test_symlinks();
 
     CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
 

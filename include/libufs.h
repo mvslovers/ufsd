@@ -138,7 +138,7 @@ struct libufs_dirlist {
     unsigned       inode_number;
     unsigned       filesize;
     char           name[60];      /* filename + NUL                */
-    char           attr[11];      /* "drwxrwxrwx" + NUL            */
+    char           attr[11];      /* "drwxrwxrwx" + NUL; 'l' for a link */
     char           owner[9];      /* owner name + NUL              */
     char           group[9];      /* group name + NUL              */
     unsigned short nlink;         /* hard link count               */
@@ -236,6 +236,16 @@ INT32    ufs_fgetc(UFSFILE *file)                               asm("UFS#FGTC");
 
 /* Stat (metadata lookup without open) */
 int      ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)          asm("UFS#STAT");
+
+/* Symbolic links.  A path that crosses a link follows it (at most 8 links
+** per path, then UFSD_RC_LOOP); ufs_stat, ufs_fopen, ufs_chgdir and
+** ufs_diropen follow a link in the last component too, ufs_lstat,
+** ufs_readlink, ufs_remove and ufs_symlink do not. */
+int      ufs_symlink(UFS *ufs, const char *target,
+                     const char *path)                          asm("UFS#SYML");
+int      ufs_readlink(UFS *ufs, const char *path, char *buf,
+                      unsigned size)                            asm("UFS#RDLK");
+int      ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out)   asm("UFS#LSTA");
 
 /* Seek / status */
 INT32    ufs_fseek(UFSFILE *fp, INT32 offset, INT32 whence)     asm("UFS#FSEE");

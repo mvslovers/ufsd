@@ -27,7 +27,7 @@
 static unsigned char g_img[NSECT][BLKSIZE];
 static unsigned g_nblkwrite;            /* ufsd_blk_write calls                */
 static unsigned g_ninowrite;            /* ufsd_ino_write calls                */
-static unsigned g_nlookup;              /* ufsd_path_lookup calls              */
+static unsigned g_nlookup;              /* ufsd_dir_lookup calls               */
 static unsigned g_maxblkwrite;          /* ufsd_blk_write fails after this many */
 static unsigned g_nalloc;               /* blocks handed out                   */
 static unsigned g_filesize_written;     /* filesize of the last ino_write      */
@@ -87,10 +87,9 @@ ufsd_sb_alloc_block_for(UFSD_DISK *d, const UFSD_DINODE *inflight, unsigned *s)
 }
 
 unsigned
-ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
-                 unsigned *pi, char *o)
+ufsd_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
 {
-    (void)d; (void)s; (void)p; (void)pi; (void)o;
+    (void)d; (void)dir; (void)name;
     g_nlookup++;
     return 0;
 }
@@ -306,13 +305,18 @@ do_path(unsigned func, unsigned off, unsigned data_len, int terminated)
     UFSREQ   req;
     RESULT   r;
     unsigned mode = UFSD_OPEN_READ;
+    unsigned i;
 
     memset(&req, 'a', sizeof req);
     req.func     = func;
     req.buf      = NULL;
     req.data_len = data_len;
     if (off == 4U) memcpy(req.data, &mode, 4);
-    req.data[off] = '/';                /* absolute: no cwd involved           */
+    /* "/a/a/a/...": absolute, so no cwd is involved, and made of short
+    ** components, so the walk reaches its first lookup (one name over 59
+    ** characters is refused before any). */
+    for (i = off; i < sizeof req.data; i++)
+        req.data[i] = ((i - off) & 1U) ? 'a' : '/';
     if (terminated)
         req.data[data_len - 1U] = '\0';
     else if (data_len < UFSREQ_MAX_INLINE)

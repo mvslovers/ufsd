@@ -387,6 +387,7 @@ ufs_clearerr(fp);
 | 64 | `UFSD_RC_NAMETOOLONG` | Filename exceeds 59 characters |
 | 68 | `UFSD_RC_ROFS` | Read-only filesystem |
 | 72 | `UFSD_RC_EACCES` | Permission denied (owner check) |
+| 76 | `UFSD_RC_LOOP` | More than 8 symbolic links in one path (ELOOP) |
 
 **Rc 44 is not only "disk full".** `blk_alloc_at()` returns `UFSD_RC_NOSPACE`
 just as readily when a write crosses the single-indirect ceiling:

@@ -122,17 +122,11 @@ name_find(const char *name)
 }
 
 unsigned
-ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
-                 unsigned *pi, char *o)
+ufsd_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
 {
-    const char *base = p[0] == '/' ? p + 1 : p;
-    int         i;
+    int i = name_find(name);
 
-    (void)d; (void)s;
-    /* Like the real function, both outputs are optional. */
-    if (pi) *pi = UFSD_ROOT_INO;
-    if (o)  strcpy(o, base);
-    i = name_find(base);
+    (void)d; (void)dir;
     return i < 0 ? 0U : g_names[i].ino;
 }
 

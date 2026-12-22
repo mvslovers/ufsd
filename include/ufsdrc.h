@@ -26,5 +26,6 @@
 #define UFSD_RC_NAMETOOLONG 64   /* filename exceeds max length      */
 #define UFSD_RC_ROFS        68   /* read-only filesystem             */
 #define UFSD_RC_EACCES      72   /* permission denied (owner check)  */
+#define UFSD_RC_LOOP        76   /* too many symbolic links (ELOOP)  */
 
 #endif /* UFSDRC_H */
