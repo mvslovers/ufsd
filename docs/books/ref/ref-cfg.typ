@@ -88,7 +88,7 @@ are the same for all keys:
 
 #idx("ROOT")
 #screen(```
-ROOT  DSN(dsn)  [BLKBUF(n)]
+ROOT  DSN(dsn)  [BLKBUF(n)]  [CGBUF(n)]
 ```)
 
 #tab(caption: [The parameters of ROOT])[
@@ -97,6 +97,7 @@ ROOT  DSN(dsn)  [BLKBUF(n)]
     [#cmd("DSN")], [44 characters], [Required. The data set that holds the root file system. It must exist and have been formatted with UFSFMT.],
     [#cmd("BLKSIZE")], [], [Accepted and ignored. UFSD reads the block size from the file system. The value is converted (a #cmd("K") or #cmd("M") after the digits is understood) but is not used for anything.],
     [#cmd("BLKBUF")], [1 to 64], [Release 2.0.0 and later. The number of block buffers that UFSD keeps for file systems of format 2. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD162W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("BLKBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-blkbuf.],
+    [#cmd("CGBUF")], [1 to 64], [Release 2.0.0 and later. The number of group buffers that UFSD keeps for file systems of format 2. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD164W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("CGBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-cgbuf.],
   )
 ]
 
@@ -146,6 +147,65 @@ At an unmount and at the stop of UFSD, UFSD writes back
 what the buffers of that file system still hold, after the superblock
 (#cmd("UFSD131I") or #cmd("UFSD130W")). If a block cannot be written,
 UFSD says #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
+unmount or the stop goes on, and the changes that were not written are lost.
+Check the file system before you use it again.
+
+#idx("CGBUF")
+#idx("group cache")
+#idx("group buffer")
+=== The Group Cache <ref-cfg-cgbuf>
+
+The parameter #cmd("CGBUF") of release 2.0.0 and later sets how many group
+buffers UFSD keeps for the file systems of format 2. A file system of format 1
+does not use them. As long as no file system of format 2 is mounted, the
+parameter has no effect and UFSD takes no storage for the group cache.
+
+A file system of format 2 has cylinder groups. The block of a group holds the
+tables of its free inodes and free blocks and the counts. UFSD reads the block
+of a group when it needs it and keeps it in a group buffer. A group buffer
+holds one such block (4096 bytes). The buffers are shared: one group buffer
+belongs to whichever file system and group used it last, and when UFSD needs a
+buffer for another group, it takes the empty one or else the one that was
+used longest ago. It writes a changed group block to its disk before it takes
+the buffer. No buffer is reserved for a file system, and the number of
+buffers does not depend on the number of mounted file systems. One buffer is
+enough for every file system to work.
+
+There is one group cache for all mounted file systems, and it is one
+allocation. UFSD takes it when the first file system of format 2 is mounted
+and gives it back when the last one is unmounted. It does not grow with the
+number of file systems, of sessions or of open files. It holds, besides the
+group buffers, one buffer of 4096 bytes in which UFSD reads indirect blocks,
+a table for the file systems that use the cache (at most 64) and 16 bytes of
+bookkeeping for each group buffer. The allocation is rounded up to whole pages
+of 4096 bytes, so n group buffers take n + 2 pages:
+
+#tab(caption: [The storage of the group cache])[
+  #table(columns: (1.6in, 1fr),
+    [#cmd("CGBUF")], [Storage taken],
+    [1 (the smallest)], [12,288 bytes (3 pages)],
+    [8 (the default)], [40,960 bytes (10 pages)],
+    [64 (the largest)], [270,336 bytes (66 pages)],
+  )
+]
+
+The storage of the group cache and that of the block buffers
+(@ref-cfg-blkbuf) are two allocations. A site that mounts file systems of
+format 2 pays both.
+
+If a changed group block cannot be written when UFSD needs its buffer for
+another group, UFSD tries the other buffers first. Only if none can be freed
+(with #cmd("CGBUF(1)") this is the case at once), UFSD drops the oldest of
+the unwritable group blocks. From then on the group cache refuses every
+request for a group of the file system it belonged to, until that file system
+is unmounted, because its groups on disk no longer match what UFSD did. Other
+file systems are not affected.
+
+At an unmount and at the stop of UFSD, UFSD writes back what the group buffers
+of that file system still hold, after the block buffers
+(#cmd("UFSD163W") says if that failed). If a group block cannot be written,
+or one was dropped as described above,
+UFSD says #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The
 unmount or the stop goes on, and the changes that were not written are lost.
 Check the file system before you use it again.
 
@@ -253,6 +313,7 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [A #cmd("MOUNT") without #cmd("DSN()") or without #cmd("PATH()")], [#cmd("UFSD102W") or #cmd("UFSD103W"). The statement is skipped.],
     [More than 16 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 16th.],
     [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
+    [#cmd("CGBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
     [Another file system cannot be mounted], [The message of the cause, then #cmd("UFSD123W"). The start goes on.],
   )

@@ -78,7 +78,8 @@ The line #cmd("UFSD131I") appears once for each file system that is written back
 superblock cannot be written, there is #cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in its place. Treat that as a damaged file system and
 check it before the next start. From release 2.0.0, a failure to write what the
 block buffers still hold gives #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")
-after that line, with the same advice.
+after that line, with the same advice. In the same way, a failure to write what
+the group buffers still hold gives #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...").
 
 A clean stop frees all common storage. If clients were still at work when the
 time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with

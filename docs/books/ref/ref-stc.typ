@@ -257,6 +257,10 @@ wait for the clients, free the storage.
       that uses block buffers. What the buffers still held for a file system
       could not be written. One message for each such file system, after its
       #cmd("UFSD131I") or #cmd("UFSD130W").],
+    [#cmd("UFSD165W")], [Release 2.0.0 and later, and only for a file system
+      that uses group buffers. What the group buffers still held for a file
+      system could not be written. One message for each such file system,
+      after its #cmd("UFSD163W") if there is one.],
     [#cmd("UFSD098W")], [Only if clients were still in the router after about 10
       seconds. The common storage is kept, and the next step is #cmd("UFSD099I").],
     [#cmd("UFSD095I")], [The subsystem is deregistered.],

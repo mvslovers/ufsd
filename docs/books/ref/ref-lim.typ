@@ -31,6 +31,9 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Block buffers], [64], [Release 2.0.0 and later, for file systems of format 2.
       The default is 8. The limit is the parameter #cmd("BLKBUF") of #cmd("ROOT")
       (@ref-cfg-blkbuf); a larger value is cut to 64 with #cmd("UFSD162W").],
+    [Group buffers], [64], [Release 2.0.0 and later, for file systems of format 2.
+      The default is 8. The limit is the parameter #cmd("CGBUF") of #cmd("ROOT")
+      (@ref-cfg-cgbuf); a larger value is cut to 64 with #cmd("UFSD164W").],
     [Entries of the trace table], [256], [The oldest entry is overwritten.],
     [Queued console requests], [5], [The start request and four #cmd("MODIFY")
       commands.],
