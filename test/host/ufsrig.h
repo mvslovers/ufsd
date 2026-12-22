@@ -19,6 +19,7 @@
 
 #include "libufs.h"
 #include "ufsd.h"
+#include "ufsfmt.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
@@ -55,6 +56,26 @@ void
 ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)
 {
     memset(&anchor->gfiles[idx], 0, sizeof(UFSD_GFILE));
+}
+
+/* The superblock UFSFMT writes for the geometry g: the counts, the layout and
+** the free block and inode caches. */
+static void
+rig_superblock(UFSD_SB *sb, const UFSFMT_GEOM *g)
+{
+    unsigned i;
+
+    sb->datablock_start  = g->datablock_start;
+    sb->volume_size      = g->total_blocks;
+    sb->total_freeblock  = g->total_freeblock;
+    sb->total_freeinode  = g->total_freeinode;
+    sb->nfreeblock       = g->nfreeblock;
+    sb->nfreeinode       = g->nfreeinode;
+    sb->inodes_per_block = g->inodes_per_block;
+    sb->blksize_shift    = g->blksize_shift;
+    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
+    for (i = 0; i < UFSFMT_MAX_FREEBLOCK; i++) sb->freeblock[i] = g->freeblock[i];
+    for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g->freeinode[i];
 }
 
 /* A client session at the root of disk 0: the file table, the anchor that

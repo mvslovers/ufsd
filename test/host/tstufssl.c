@@ -44,6 +44,7 @@
 #define NBLK      600U
 
 #include "ufsrig.h"
+#include "../lnkutil.h"
 
 typedef struct vol {
     unsigned char *img;
@@ -102,7 +103,7 @@ format(VOL *v, const char *mountpath, unsigned mode)
     UFSD_DIRENT *de;
     UFSD_SB     *sb;
     struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
-    unsigned     b, cs, i;
+    unsigned     b, cs;
     int          rc;
 
     free(v->img);
@@ -135,17 +136,7 @@ format(VOL *v, const char *mountpath, unsigned mode)
     de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
 
     sb = (UFSD_SB *)sector(v, 1U);
-    sb->datablock_start  = g.datablock_start;
-    sb->volume_size      = g.total_blocks;
-    sb->total_freeblock  = g.total_freeblock;
-    sb->total_freeinode  = g.total_freeinode;
-    sb->nfreeblock       = g.nfreeblock;
-    sb->nfreeinode       = g.nfreeinode;
-    sb->inodes_per_block = g.inodes_per_block;
-    sb->blksize_shift    = g.blksize_shift;
-    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
-    for (i = 0; i < UFSFMT_MAX_FREEBLOCK; i++) sb->freeblock[i] = g.freeblock[i];
-    for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g.freeinode[i];
+    rig_superblock(sb, &g);
 
     memset(&v->disk, 0, sizeof v->disk);
     v->disk.blksize    = BLKSIZE;
@@ -198,67 +189,10 @@ start(void)
 
 #define OK  UFSD_RC_OK
 
-/* prefix + a one-digit number: "/c3".  Sized by the caller, no printf. */
-static void
-numbered(char *out, size_t size, const char *prefix, int n)
-{
-    size_t len = strlen(prefix);
-
-    if (len + 2U > size) len = size - 2U;
-    memcpy(out, prefix, len);
-    out[len]      = (char)('0' + n);
-    out[len + 1U] = '\0';
-}
-
-static int
-put(UFS *ufs, const char *path, const char *text)
-{
-    char     copy[64];                  /* ufs_fwrite takes a non-const pointer */
-    UINT32   n  = (UINT32)strlen(text);
-    UFSFILE *fp;
-    int      ok;
-
-    if (n >= sizeof copy) return 0;
-    memcpy(copy, text, n + 1U);
-    fp = ufs_fopen(ufs, path, "w");
-    if (!fp) return 0;
-    ok = ufs_fwrite(copy, 1, n, fp) == n;
-    ufs_fclose(&fp);
-    return ok;
-}
-
-/* The content of the file at path, or "<none>" when it cannot be opened. */
-static const char *
-get(UFS *ufs, const char *path)
-{
-    static char buf[300];
-    UFSFILE    *fp = ufs_fopen(ufs, path, "r");
-    UINT32      n;
-
-    if (!fp) return "<none>";
-    n = ufs_fread(buf, 1, sizeof buf - 1U, fp);
-    buf[n] = '\0';
-    ufs_fclose(&fp);
-    return buf;
-}
-
 static int
 same(const char *a, const char *b)
 {
     return strcmp(a, b) == 0;
-}
-
-/* The name field holds exactly this name and zeros after it. */
-static int
-name_is(const UFSDLIST *e, const char *name)
-{
-    size_t n = strlen(name);
-    size_t i;
-
-    if (memcmp(e->name, name, n + 1U) != 0) return 0;
-    for (i = n + 1U; i < sizeof e->name; i++)
-        if (e->name[i] != '\0') return 0;
-    return 1;
 }
 
 static unsigned

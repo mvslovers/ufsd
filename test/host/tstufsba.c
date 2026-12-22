@@ -108,7 +108,7 @@ format(unsigned blksize, unsigned nblk, int chain)
     UFSD_DIRENT *de;
     UFSD_SB     *sb;
     struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
-    unsigned     b, cs, i;
+    unsigned     b, cs;
     int          rc;
 
     free(g_img);
@@ -145,17 +145,7 @@ format(unsigned blksize, unsigned nblk, int chain)
     de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
 
     sb = (UFSD_SB *)sector(1U);
-    sb->datablock_start  = g.datablock_start;
-    sb->volume_size      = g.total_blocks;
-    sb->total_freeblock  = g.total_freeblock;
-    sb->total_freeinode  = g.total_freeinode;
-    sb->nfreeblock       = g.nfreeblock;
-    sb->nfreeinode       = g.nfreeinode;
-    sb->inodes_per_block = g.inodes_per_block;
-    sb->blksize_shift    = g.blksize_shift;
-    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
-    for (i = 0; i < UFSFMT_MAX_FREEBLOCK; i++) sb->freeblock[i] = g.freeblock[i];
-    for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g.freeinode[i];
+    rig_superblock(sb, &g);
 
     memset(&g_disk, 0, sizeof g_disk);
     g_disk.blksize    = g_blk;
