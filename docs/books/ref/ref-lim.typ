@@ -28,6 +28,9 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       are free.],
     [Buffers of 4096 bytes], [16], [In the common storage. They carry the data of
       reads and writes.],
+    [Block buffers], [64], [Release 2.0.0 and later, for file systems of format 2.
+      The default is 8. The limit is the parameter #cmd("BLKBUF") of #cmd("ROOT")
+      (@ref-cfg-blkbuf); a larger value is cut to 64 with #cmd("UFSD162W").],
     [Entries of the trace table], [256], [The oldest entry is overwritten.],
     [Queued console requests], [5], [The start request and four #cmd("MODIFY")
       commands.],

@@ -195,7 +195,9 @@ begins after it. Otherwise the whole text is the path. The path is upper case
 
 The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
 path"), the superblock of a file system that is not read only is written back
-(#cmd("UFSD131I") or #cmd("UFSD130W")), and the data set is freed. The root
+(#cmd("UFSD131I") or #cmd("UFSD130W")), in release 2.0.0 and later what the
+block buffers still hold for the file system is written (#cmd("UFSD163W") if
+that fails), and the data set is freed. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
 #cmd("UFSD021E UNMOUNT: PATH IS EMPTY"). UFSD does not check whether a client has a file open on the

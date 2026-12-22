@@ -88,7 +88,7 @@ are the same for all keys:
 
 #idx("ROOT")
 #screen(```
-ROOT  DSN(dsn)
+ROOT  DSN(dsn)  [BLKBUF(n)]
 ```)
 
 #tab(caption: [The parameters of ROOT])[
@@ -96,6 +96,7 @@ ROOT  DSN(dsn)
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set that holds the root file system. It must exist and have been formatted with UFSFMT.],
     [#cmd("BLKSIZE")], [], [Accepted and ignored. UFSD reads the block size from the file system. The value is converted (a #cmd("K") or #cmd("M") after the digits is understood) but is not used for anything.],
+    [#cmd("BLKBUF")], [1 to 64], [Release 2.0.0 and later. The number of block buffers that UFSD keeps for file systems of format 2. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD162W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("BLKBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-blkbuf.],
   )
 ]
 
@@ -114,6 +115,39 @@ a root, the start ends:
 UFSD105W PARMLIB: ROOT STATEMENT MISSING
 UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN
 ```)
+
+#idx("BLKBUF")
+#idx("block buffer")
+=== The Block Buffer <ref-cfg-blkbuf>
+
+The parameter #cmd("BLKBUF") of release 2.0.0 and later sets how many block
+buffers UFSD keeps for the file systems of format 2. A file system of format 1
+does not use them. As long as no file system of format 2 is mounted, the
+parameter has no effect and UFSD takes no storage for the buffers.
+
+There is one set of buffers for all mounted file systems, and it is one
+allocation. UFSD takes it when the first file system that uses it is mounted
+and gives it back when the last one is unmounted. It does not grow with the
+number of sessions or of open files. Each buffer holds one block of the file
+system (4096 bytes in format 2) and 16 bytes of bookkeeping. The allocation is
+rounded up to whole pages of 4096 bytes, so n buffers take n + 1 pages:
+
+#tab(caption: [The storage of the block buffers])[
+  #table(columns: (1.6in, 1fr),
+    [#cmd("BLKBUF")], [Storage taken],
+    [8 (the default)], [36,864 bytes (9 pages)],
+    [64 (the largest)], [266,240 bytes (65 pages)],
+  )
+]
+
+A change to part of a block is made in the buffer first. The block goes to
+disk when the buffer is flushed or when its place is needed for another block.
+At an unmount and at the stop of UFSD, UFSD writes back
+what the buffers of that file system still hold, after the superblock
+(#cmd("UFSD131I") or #cmd("UFSD130W")). If a block cannot be written,
+UFSD says #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
+unmount or the stop goes on, and the changes that were not written are lost.
+Check the file system before you use it again.
 
 == MOUNT <ref-cfg-mount>
 
@@ -218,6 +252,7 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [A statement that is neither #cmd("ROOT") nor #cmd("MOUNT")], [#cmd("UFSD104W"). The line is skipped; the start goes on.],
     [A #cmd("MOUNT") without #cmd("DSN()") or without #cmd("PATH()")], [#cmd("UFSD102W") or #cmd("UFSD103W"). The statement is skipped.],
     [More than 16 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 16th.],
+    [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
     [Another file system cannot be mounted], [The message of the cause, then #cmd("UFSD123W"). The start goes on.],
   )
