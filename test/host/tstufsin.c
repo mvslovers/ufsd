@@ -129,8 +129,9 @@ ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
     int         i;
 
     (void)d; (void)s;
-    *pi = UFSD_ROOT_INO;
-    strcpy(o, base);
+    /* Like the real function, both outputs are optional. */
+    if (pi) *pi = UFSD_ROOT_INO;
+    if (o)  strcpy(o, base);
     i = name_find(base);
     return i < 0 ? 0U : g_names[i].ino;
 }

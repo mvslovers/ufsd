@@ -462,8 +462,8 @@ dirlist_cmp(const void *a, const void *b)
     db = (eb->name[0] == '.' && (eb->name[1] == '\0' ||
           (eb->name[1] == '.' && eb->name[2] == '\0')));
     if (da != db) return db - da;  /* dot entries first */
-    if (da && db) return strcmp(ea->name, eb->name);  /* "." before ".." */
 
+    /* Among the dot entries, strcmp puts "." before "..". */
     return strcmp(ea->name, eb->name);
 }
 

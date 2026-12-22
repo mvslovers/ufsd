@@ -1498,6 +1498,46 @@ test_path_limit_others(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** Directory order: "." and ".." first, the rest by strcmp
+** ============================================================ */
+
+static void
+test_dirlist_order(void)
+{
+    static const char *const in[]   = { "a", ".x", "..", "b", ".", "..y" };
+    static const char *const want[] = { ".", "..", "..y", ".x", "a", "b" };
+    UFS            *ufs;
+    UFSDDESC       *dd;
+    const UFSDLIST *e;
+    unsigned        i;
+
+    printf("\n--- directory order ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    begin();
+    s_ok_u32(5U);
+    for (i = 0; i < sizeof(in) / sizeof(in[0]); i++)
+        s_dirent(10U + i, 0U, 0x41EDU, in[i]);
+    s_ok_u32(0U);
+    dd = ufs_diropen(ufs, "/", "*");
+    CHECK(dd != NULL, "dirlist order: handle");
+    if (dd) {
+        for (i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+            e = ufs_dirread(dd);
+            CHECK(e && strcmp(e->name, want[i]) == 0, want[i]);
+        }
+        CHECK(ufs_dirread(dd) == NULL, "dirlist order: end of directory");
+        begin();
+        s_ok_u32(0U);
+        ufs_dirclose(&dd);
+    }
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -1515,6 +1555,7 @@ main(void)
     test_path_limit();
     test_read_pool_empty();
     test_path_limit_others();
+    test_dirlist_order();
 
     CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
 
