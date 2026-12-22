@@ -457,12 +457,23 @@ next to what UFSD costs today. **Every PR of step B and C quotes the output of
 **Ist** is `main` at `7755f3eb388dd30fd77901db43a560279ea6be93` (`BASE_COMMIT` in
 `tools/mem-budget.py`): all of step A, `FTRUNCATE` (#214) included, and the
 first code of step B (reading format 2, #233, and the shared group cache, #254).
-2.0.0 ships A, B and C together, so no tag stands for the Ist. What is in this
-commit counts in the Ist; the limits below are a delta over it for the rest of
-the work (#230 on). The script's `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured
-on it (199,048 and 26,816 bytes); the code limits are written as a delta to
-them. If the base moves, measure the new commit the same way and replace the Ist column, the SHA here and
-the three lines in the script together.
+2.0.0 ships A, B and C together, so no tag stands for the Ist. The script's
+`BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured on it
+(199,048 and 26,816 bytes).
+
+The code limits are absolute, not a delta over this commit: the step B code
+that the commit already holds was inside the allowance of 40,960 and 4,096
+bytes that the plan set when it measured `b6cce58` (172,944 and 25,000), and
+it is not counted twice. Only `FTRUNCATE` moves the limits, by what it added
+(measured the same way at `829b404`, the commit before its merge: 196,424 and
+26,384; UFSD +2,624, libufs +432). That makes 213,904 + 2,624 = **216,528**
+for the UFSD module and 29,096 + 432 = **29,528** for libufs
+(`LIMIT_UFSD`, `LIMIT_LIBUFS` in the script). Of the allowance, step B has
+used 23,480 of its 28,672 in UFSD (199,048 - 172,944 - 2,624), so 5,192 are
+left for it and 12,288 for step C: 17,480 over the base. If the base moves,
+measure the new commit the same way and replace the Ist column, the SHA here
+and the three base lines in the script together; the limits change only with a
+decision recorded here.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
@@ -517,12 +528,12 @@ that follow from it, and the script's `vsize()`:
 
 ### Rules
 
-1. **Code**: the UFSD load module grows by at most 69,632 bytes over
-   `BASE_UFSD`; step B at most 57,344, step C at most 12,288. The board raised
-   step B from 28,672 on 2026-12-23 (see "Step B, writing format 2: as
-   built") and calls the total, 242,576 bytes at this `BASE_UFSD`, the fixed
-   upper bound for 2.0.0: no further rise is planned, and step C has to
-   stay within its 12,288.
+1. **Code**: the UFSD load module is at most 242,576 bytes (`LIMIT_UFSD`), the
+   fixed upper bound the board set for 2.0.0 on 2026-12-23: the 172,944 of
+   `b6cce58` plus step B at most 57,344 plus step C at most 12,288. The limit is
+   a total and does not move with the base commit: step B code that the base
+   already holds (#233, #254, #235) and `FTRUNCATE` (+2,624) are inside it. No
+   further rise is planned, and step C has to stay within its 12,288.
 2. **No static data area and no stack frame above 4,096 bytes** (checked:
    `frame.max`, `data.max`). Today the resident modules have no writable static
    (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
@@ -546,10 +557,10 @@ that follow from it, and the script's `vsize()`:
 
 | Row | Ist | Limit 2.0.0 | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | `BASE_UFSD` + 69,632 | below |
+| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 242,576 (`LIMIT_UFSD`, set by the board) | below |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
-| libufs, in every client program | 26,816 (own 15,520) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
+| libufs, in every client program | 26,816 (own 15,520) | 29,528 (`LIMIT_LIBUFS`: 29,096 + 432 for `FTRUNCATE`) | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
 
 How the first limit of 40,960 for the UFSD module compared with what was known (bytes; the limit is 69,632 since 2026-12-23, below):
 
@@ -886,7 +897,7 @@ space of the private region; the script prints this as "Profile"):
 | One write in flight | 49,152 | 65,536 |
 | Block buffer, shared (format 2 only) | 0 | 36,864 |
 | Group cache, shared (format 2 only) | 0 | 40,960 |
-| **Sum** | **279,280** | **484,080** |
+| **Sum** | **279,280** | **486,704** |
 
 CSA, client storage and system storage come on top. The mounts were the large
 step (79,200 at the limits with one cached group each, 103,776 with two);
@@ -904,7 +915,8 @@ cache, six format 2 mounts and both shared areas take 107,872 (30,048 +
   the total to 69,632 (+40.3 %, 242,576 bytes). The script checks
   the total; a PR of step B or C states the growth of the module against its
   step's share, and a step that stays below its share does not hand the rest
-  to the next one without a new decision here.
+  to the next one without a new decision here. The limit is absolute (216,528, with the
+  2,624 of `FTRUNCATE`; see "Ist" above), not a delta over the base commit.
 - **Format 2 mount at most 12 KB with one cached group** is replaced (board,
   2026-12-22): the group cache is one pool for all mounts and the limit of a
   mount is its fixed part, 4,088 bytes in one allocation (4,096 taken). Two
@@ -924,8 +936,8 @@ holds.
 
 | What | Before | After | Limit |
 |---|---|---|---|
-| UFSD load module | 178,376 | 190,464 (+12,088: `ufsd#u1.o` 7,824, the rest the dispatch in `ufsdfs.h`, `DIRNAME`, longer names) | `BASE_UFSD` + 28,672 for step B in all |
-| libufs, in every client | 25,000 | 26,312 (+1,312) | `BASE_LIBUFS` + 4,096 |
+| UFSD load module | 178,376 | 190,464 (+12,088: `ufsd#u1.o` 7,824, the rest the dispatch in `ufsdfs.h`, `DIRNAME`, longer names) | 28,672 for step B in all (of the 40,960) |
+| libufs, in every client | 25,000 | 26,312 (+1,312) | 29,528 (`LIMIT_LIBUFS`) |
 | One format 1 mount | 912 | 912 (`UFSD_DISK` 732, still 768 as allocated) | 912 |
 | One format 2 mount | not there | 976: the 912 and `UFSD_F2`, 56 bytes (64 as allocated) | 12,288 with one cached group, plus the 912 |
 | One session, one open file (server) | 876; 32 | the same | no growth |

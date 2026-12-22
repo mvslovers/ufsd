@@ -90,11 +90,20 @@ BASE_COMMIT = "7755f3eb388dd30fd77901db43a560279ea6be93"
 BASE_UFSD = 199048
 BASE_LIBUFS = 26816
 
+# The absolute code limits.  UFSD: the board's fixed upper bound for 2.0.0
+# (2026-12-23), 242,576 bytes: the 172,944 of b6cce58 plus step B at most 57,344
+# plus step C at most 12,288.  It is a total, so it does not move with the base
+# commit above.  libufs: the plan's allowance of 25,000 + 4,096 at b6cce58,
+# moved only by what FTRUNCATE (#214, step A) added: the length at 829b404, the
+# commit before its merge, was 26,384, that of BASE_COMMIT is 26,816.
+LIMIT_UFSD = 242576
+LIMIT_LIBUFS = 29096 + (BASE_LIBUFS - 26384)
+
 # The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
 # not exceed its value.  The figure names are the keys of figures().
 LIMITS = {
-    K_UFSD:              BASE_UFSD + 57344 + 12288,  # step B +56 KB (board, 2026-12-23), step C +12 KB
-    "code.libufs":       BASE_LIBUFS + 4096,
+    K_UFSD:              LIMIT_UFSD,           # 242,576
+    "code.libufs":       LIMIT_LIBUFS,         # 29,528
     K_SLOT:              556 + 72,             # identity: uid, gid, 16 groups
     K_UFS:               320,
     "sess.client":       320,
@@ -949,7 +958,8 @@ def check(f, quiet=False):
     say = (lambda *a: None) if quiet else print
     say("")
     say("== Limits (internals/plan-2.0.md, Memory budget) ==")
-    say("  code limits are a delta to the base commit %s" % BASE_COMMIT[:12])
+    say("  base commit %s; code limits: UFSD %d, libufs %d"
+        % (BASE_COMMIT[:12], LIMIT_UFSD, LIMIT_LIBUFS))
     for key in sorted(LIMITS):
         lim = LIMITS[key]
         val = f.get(key)
