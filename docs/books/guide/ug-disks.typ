@@ -626,9 +626,8 @@ differ:
   that asks for #cmd("\"hello.txt\"") does not find it. The same holds for the
   entries #cmd(".") and #cmd(".."). The images in the examples of this book
   were made with their names in EBCDIC. The tool #cmd("ufsd-utils") of release
-  2.0.0 writes the names of a disk of format 2 in EBCDIC too, except the two
-  names #cmd(".") and #cmd("..") of a directory, which it writes in ASCII
-  (@ug-disks-convert).
+  2.0.0 writes the names of a disk of format 2 in EBCDIC too, the two names
+  #cmd(".") and #cmd("..") of every directory included (@ug-disks-convert).
   The two names of the root directory of a disk that #cmd("UFSFMT") formatted are
   written in EBCDIC, so such a disk lists them correctly. A host program that
   reads the data set as ASCII does not see them as dots. UFSD stores the name of
@@ -721,14 +720,18 @@ group #cmd("STAFF").
 A disk made by the tool is mounted read/write without #cmd("UFSD164I"), as the
 disk of @ug-disks-f2-mount that #cmd("UFSFMT") wrote.
 
-#note[*A defect* (ufsd\#275): #cmd("ufsd-utils") writes the names #cmd(".") and
-#cmd("..") of a directory in ASCII, and the other names in EBCDIC. UFSD compares
-a name with the bytes that it holds, which are EBCDIC. So a directory of a disk that
-the tool wrote lists two entries more, with the bytes #cmd("2E") and
-#cmd("2E2E"), and a path that goes through #cmd("..") is not found (the return
-code is 28, NOENT). The other names, the files and their contents are read as they
-are. On the disk of the example, #cmd("/WEB2/web/index.html") is found and
-#cmd("/WEB2/web/../web/index.html") is not.]
+The names #cmd(".") and #cmd("..") of every directory of such a disk are written
+in EBCDIC, as UFSD writes them itself. UFSD lists both, and a path that goes
+through #cmd("..") is found. #cmd("fsck_ffs") looks for them in ASCII, so check
+such a disk as @ug-recover-f2-host says.
+
+#note[An image of format 2 that a build of #cmd("ufsd-utils") from before release
+2.0.0 wrote has #cmd(".") and #cmd("..") in ASCII. UFSD lists them as two
+entries with the bytes #cmd("2E") and #cmd("2E2E"), and a path that goes
+through #cmd("..") is not found (the return code is 28, NOENT). #cmd("ufsd-utils")
+reads both forms, but it has no command that repairs the dots, and a write to
+such an image does not change them. Make the image again, with #cmd("convert")
+from the disk of format 1 or with #cmd("create") and a copy of the files.]
 
 *Going back.* A release before 2.0.0 refuses the new data set with
 #cmd("UFSD044E") (@ug-disks-f2). There is no tool that converts a disk of format 2
