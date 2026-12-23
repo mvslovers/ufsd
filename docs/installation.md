@@ -303,10 +303,10 @@ bottom with an empty library. ISPF 3.4 does it, or submit this:
 
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
-the SMP inventory. Each release deletes **only the one immediately before
-it**, so the owner is cleared as part of the install only when you come from
-that release. The usual cause is skipping a release: a system still on 1.5.2
-(`TUFS152`), 1.5.0 (`TUFS150`), 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
+the SMP inventory. A release deletes **only the FMIDs of its `DELETE` list**
+(for 2.0.0: `TUFS153` to `TUFS150`), so the owner is cleared as part of the
+install only when you come from one of them. The usual cause is skipping a release: a
+system still on 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
 installing 2.0.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
 throwaway id, or ufsd 1.1.x, which was never released but was applied on at
@@ -606,8 +606,8 @@ Failure"; the messages are in the _UFSD Reference_, appendix A.
 
 ## 10. Upgrading from an earlier release
 
-**First ask SMP which FMID owns the modules**, because each release deletes
-only the one immediately before it:
+**First ask SMP which FMID owns the modules**, because a release deletes only
+the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
 
 ```
 //LIST    EXEC SMPAPP
@@ -618,11 +618,10 @@ only the one immediately before it:
 ```
 
 - **`TUFS153`:** an upgrade from 1.5.3. Run `/P UFSD`, the install job, then `/S UFSD`.
-- **`TUFS152`, `TUFS151`:** 1.5.2 and 1.5.1 — this release deletes `TUFS153`
-  only. Install 1.5.3 first (it deletes `TUFS152`), then this release; or use the
-  fallback described for 1.5.0 below.
-- **`TUFS150`:** 1.5.0 — this release deletes `TUFS151` only. See
-  [Coming from 1.5.0](#coming-from-150).
+- **`TUFS152`, `TUFS151`, `TUFS150`:** 1.5.2, 1.5.1 and 1.5.0 — this release
+  deletes them as well, so the upgrade is direct: no 1.5.3 first. Run `/P UFSD`,
+  the install job, then `/S UFSD`. See [Coming from 1.5.0, 1.5.1 or
+  1.5.2](#coming-from-150-151-or-152).
 - **`TUFS140`:** 1.4.0 — likewise not deleted by this release. See
   [Coming from 1.4.0](#coming-from-140).
 - **`TUFS130`:** 1.3.0 — likewise not deleted by this release.
@@ -632,9 +631,10 @@ only the one immediately before it:
   see [Coming from a non-SMP install](#coming-from-a-non-smp-install) for the
   latter. Run the allocation job, then the install job.
 
-Each release has an FMID of its own and deletes only its predecessor's:
-`TUFS153` is 1.5.3, and `TUFS200` (this release) deletes `TUFS153`. An older
-owner of `MOD(UFSD)` is left in place, and then SMP installs nothing.
+Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS153`
+(1.5.3) and the FMIDs of the releases before it in the 1.5.x line: `TUFS152`,
+`TUFS151` and `TUFS150`. An owner of `MOD(UFSD)` that is not in that list (1.4.0
+and older) is left in place, and then SMP installs nothing.
 
 **The first read/write mount of 1.5.3 or 2.0.0 scans the file system, whichever you run first.**
 A free list that an earlier release built by a scan can end on a block that still
@@ -676,8 +676,8 @@ alloc job would fail on `DISP=(NEW,CATLG)` — harmlessly, but it has nothing to
 do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
-deletes the one before it — 2.0.0 is `TUFS200` and its `++VER` reads
-`DELETE(TUFS153)`. SMP deletes the predecessor's load modules from the target
+deletes the ones it replaces — 2.0.0 is `TUFS200` and its `++VER` reads
+`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes the predecessor's load modules from the target
 library and copies the new ones in, and the module entries in its inventory
 become this release's. The removal in
 [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
@@ -755,8 +755,8 @@ releases install into `UFSD.*` instead, so the first upgrade across the rename
 is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
-**Only 1.3.0 deletes `TUFS120`.** Every release deletes the one immediately
-before it and nothing older, so this release (`TUFS200`, `DELETE(TUFS153)`)
+**Only 1.3.0 deletes `TUFS120`.** A release deletes only the FMIDs of its
+`DELETE` list, so this release (`TUFS200`, `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`)
 leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
 module, copies nothing and ends `RC 00`: the trap described under section 5 of this guide.
 Release the inventory by hand first, in step 2.
@@ -809,75 +809,31 @@ window you chose and then close — not as a state you can leave the system in.
 Each step was measured on its own (the `UCLIN`, a fresh install, and 1.3.0's
 move across the rename). The sequence as a whole has not been run from 1.2.x to
 this release. The alternative is to walk the releases in order — 1.3.0, 1.4.0,
-1.5.0, 1.5.1, then this one — each an ordinary upgrade after the first.
+1.5.0, then this one — each an ordinary upgrade after the first.
 
-### Coming from 1.5.0
+### Coming from 1.5.0, 1.5.1 or 1.5.2
 
-1.5.0 (`TUFS150`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes `TUFS153` only,
-and a system that went from 1.5.0 straight to 2.0.0 never had it. `TUFS150`
-still owns `MOD(UFSD)`:
+These releases (`TUFS150`, `TUFS151`, `TUFS152`) install into `UFSD.*` like this
+release, so there is nothing to allocate and no `STEPLIB` to re-point. This
+release deletes all three, and `TUFS153` as well, so the upgrade is the plain one
+described at the start of this section: `/P UFSD`, the install job (steps 3 and 5),
+then `/S UFSD`, and read `UFSD000I` (step 8): it must name the version and commit
+you just installed. The `APPLY` ends with RC 04 (`HMA2461`) as described above, and
+no fallback is needed. 1.5.3 does not have to be installed in between.
 
-```
- LIST CDS  MOD(UFSD) .
-SMPCDS  MODULE ENTRIES
-  NAME
-UFSD      LASTUPD         = TUFS150  TYPE=ADD
-          LIBRARIES       = DISTLIB=AUFSDLOD
-          FMID            = TUFS150
-          RMID            = TUFS150
-          LMOD            = UFSD
-```
+Run `LIST CDS MOD(UFSD)` first, as at the top of this section, and check that the
+`FMID` is one of `TUFS150` to `TUFS153`. SMP does not complain when it is not: it
+prints `NOT SEL` and ends RC 00.
 
-A plain install then does nothing, and says so only in a place that is easy to
-overlook. This is the `APPLY` step of the install job on such a system. It ends
-with return code 00, there is no `HMA2380` and no `HMA2240`, and every module
-reads `NOT SEL`:
-
-```
- APPLY S(TUFS152) DIS(WRITE) .
-HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
-HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS152
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS152
-HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
-HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
-ELEM   ELEMENT   ELEM      CURRENT  CURRENT  MAC/SRC   DISTSRC   ASSEM    LOAD MOD  ---LMOD SYSLIB---  SYSMOD   SYSMOD
-TYPE   NAME      STATUS    FMID     RMID     SYSLIB    LIBRARY   NAMES                                 NAME     STATUS
-MOD    UFSD      NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDCLNP  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDSSIR  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSFMT    NOT SEL                                                                               TUFS152  APPLIED
-```
-
-The server that is started afterwards is still 1.5.0: `UFSD000I` names that
-version. Either install 1.5.1 first and then this release (two ordinary
-upgrades), or release the inventory by hand:
-
-1. `/P UFSD`.
-2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
-   only** -- the `UCLIN` job, which edits the CDS and the ACDS and touches no
-   library. Read its `LIST` as step 4 there says. **Do not run its step 2**
-   (the dummy function empties the libraries) **or its step 5**, which scratches
-   them. If you have already run the plain install once, as above, the fallback
-   also removes the `TUFS152` entries that run left behind.
-3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
-   the version and commit you just installed.
-
-This route was run once, on a throwaway system that had 1.5.0 installed under
-SMP and its server running, after the plain install above had failed in the way
-shown. The fallback ended RC 08 for the ids that system never had (see
-uninstall.md), steps 3 and 5 then ended RC 00 and copied the four modules
-(`HMA2380`, once per module and library), and the server came up as 1.5.2. The
-1.5.0 server was cancelled, not stopped with `/P UFSD` as step 1 says; the
-1.5.2 start then reclaimed the anchor it had left (`UFSD004I`, see chapter 7 of
-the User's Guide). A stop is what you should do.
+This direct upgrade, from each of the three, has not been run against this release
+yet.
 
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes `TUFS153` only,
-and a system that went from 1.4.0 straight to 2.0.0 never had it. `TUFS140`
-still owns `MOD(UFSD)`:
+to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x
+FMIDs (`TUFS150` to `TUFS153`) only, and a system that went from 1.4.0 straight
+to 2.0.0 never had any of them. `TUFS140` still owns `MOD(UFSD)`:
 
 ```
  LIST CDS  MOD(UFSD) .
@@ -911,14 +867,14 @@ MOD    UFSFMT    NOT SEL                                                        
 ```
 
 The server that is started afterwards is still 1.4.0: `UFSD000I` names that
-version. Either install 1.5.0 and 1.5.1 first and then this release (three
+version. Either install 1.5.0 first and then this release (two
 ordinary upgrades), or release the inventory by hand:
 
 1. `/P UFSD`.
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the routes above; do not run its step 2 or its step 5.
    If you have already run the plain install once, as above, the fallback also
-   removes the `TUFS152` entries that run left behind.
+   removes the entries that run left behind.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
 
@@ -932,11 +888,11 @@ library), and the server came up as 1.5.2.
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes `TUFS153` only, so
+1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs only, so
 `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` and ends
 `RC 00` with nothing copied.
 
-Either install 1.4.0, 1.5.0 and 1.5.1 first and then this release (four
+Either install 1.4.0 and 1.5.0 first and then this release (three
 ordinary upgrades), or release the inventory by hand:
 
 1. `/P UFSD`.

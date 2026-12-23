@@ -58,12 +58,16 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS153`** for 1.5.3, deleting `TUFS152`; both are patches, cut on
+Current: **`TUFS153`** for 1.5.3, deleting `TUFS152`, `TUFS151` and `TUFS150`
+(board, 2026-12-23); it is a patch, cut on
 the branch `release-1.5.x`, whose `mbt.toml` sets `fmid` and `delete` explicitly
 (1.5.2: `fmid = "TUFS152"`, `delete = ["TUFS151"]`). `main` carries
 `2.0.0-dev` (there is no 1.6.0 and no 1.7.0, ufsd#258). Its FMID is derived
-(`TUFS200`), its `delete` is explicit: `delete = ["TUFS153"]`, the one place
-that says what 2.0.0 replaces. If a release before 2.0.0 is cut from
+(`TUFS200`), its `delete` is explicit:
+`delete = ["TUFS153", "TUFS152", "TUFS151", "TUFS150"]`, the one place that says
+what 2.0.0 replaces (board, 2026-12-23): every 1.5.x, so that the upgrade is
+direct from any of them. An FMID that is not in the list is not replaced, and
+SMP ends with RC 00 and `NOT SEL`. If a release before 2.0.0 is cut from
 `release-1.5.x`, change that line to its id, and the lists named below
 (`docs/installation.md` section 10, `TUFSDEL` in `docs/uninstall.md`) with it.
 The derivation from `[project] version` and `[smp] prefix` (1.5.0 gave
@@ -78,23 +82,26 @@ mbt 3.0.0-dev 6db906e):
 - **The minor after a patch needs `delete` by hand too.** An `x.y.0` derives
   `DELETE` of the previous minor's id whatever was released in between, so
   2.0.0 would delete `TUFS190`, a level that never existed, while `TUFS153` is
-  the installed owner. 2.0.0 is cut with `delete = ["TUFS153"]` beside the
-  derived `fmid`. A successor that does not delete the installed owner of
+  the installed owner. 2.0.0 is cut with
+  `delete = ["TUFS153", "TUFS152", "TUFS151", "TUFS150"]` beside the derived
+  `fmid`. A successor that does not delete the installed owner of
   `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not
   measured. A prerelease (`2.0.0-dev`) does not package at all unless `fmid` is
   set to a throwaway id as well; to look at the install job of `main`, set one
   in a copy of `mbt.toml`, run `mbt package`, and read `++VER ... DELETE(...)`
-  in `ufsd-<version>-inst.jcl` (it names `TUFS153` when the line above is in).
-- **A release deletes only its immediate predecessor**, so a system that
-  skipped a release still has an older owner of `MOD(UFSD)` and takes the
+  in `ufsd-<version>-inst.jcl` (it names the four FMIDs when the line above is in).
+- **A release deletes only the FMIDs of its `delete` list**: the one before it
+  by derivation, whatever is named otherwise. A system that skipped a release
+  that is not in the list still has an older owner of `MOD(UFSD)` and takes the
   same wall. 1.4.0 met it: `TUFS140` does not delete `TUFS120`, and its
   package README still described 1.3.0's path from 1.2.x (fixed after the
   release; the release page carries the correction). `docs/installation.md`
   section 10 opens with the `LIST CDS/ACDS MOD(UFSD)` check -- keep it, and
-  update its "direct upgrade" owner with every release: with 2.0.0 it is
-  `TUFS153`, and a system on `TUFS152` is covered by the 1.5.3 chain (1.5.3
-  deletes it). The ids of every release go into
+  update its "direct upgrade" owners with every release: with 2.0.0 they are
+  `TUFS153`, `TUFS152`, `TUFS151` and `TUFS150`, all in the 2.0.0 `delete`
+  list. The chain through 1.5.3 does not help SMP: it looks only at the list
+  of the release being installed. The ids of every release go into
   the `++VER` of the dummy function `TUFSDEL` and the lists of
   `docs/uninstall.md`, so add the new id there with each release.
 

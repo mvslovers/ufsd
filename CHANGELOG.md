@@ -9,9 +9,9 @@ Earlier releases are described on their GitHub release pages.
 ## 2.0.0 (not yet released)
 
 There is no release 1.6.0 and no release 1.7.0: what was planned for them
-ships with 2.0.0. A system on release 1.5.3 (`TUFS153`) is the direct upgrade;
-2.0.0 deletes that function and nothing older (see `docs/installation.md`,
-section 10).
+ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
+`TUFS153`) upgrades directly: 2.0.0 deletes these four functions and nothing
+older (see `docs/installation.md`, section 10).
 
 **Already released in 1.5.3.** The fixes of #171 (a rebuilt free list ends
 with an end mark and no longer names a block in use), #201 (the first
