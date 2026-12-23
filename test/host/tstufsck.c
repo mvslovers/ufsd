@@ -1014,6 +1014,35 @@ formatted(const VOL *v)
     g_bsz = BSZ;
 }
 
+/* The work area the statement WORK accepts (src/ufsfsck.c) is the one the
+** checker takes: the help text names it, and a smaller one is refused. */
+static void
+work_range_suite(void)
+{
+    static char src[65536];
+    char        want[64];
+    FILE       *f = fopen("src/ufsfsck.c", "r");
+    size_t      n = f ? fread(src, 1U, sizeof src - 1U, f) : 0U;
+
+    if (f) fclose(f);
+    src[n] = '\0';
+    CHECK(n > 0U && n < sizeof src - 1U, "the source of the job step is read");
+
+    snprintf(want, sizeof want, "\"WORK     %u-%u (KB) ", UFSFSCK_WORK_MIN / 1024U,
+             UFSFSCK_WORK_MAX / 1024U);
+    CHECK(strstr(src, want) != NULL, "the help text names the work area the checker takes");
+    CHECK(strstr(src, "UFSFSC014W") == NULL, "a job without SYSIN issues no warning (none is coded)");
+    CHECK(strstr(src, "MIKEG1") == NULL, "the example job names no personal data set");
+
+    g_nrec = 0U;
+    g_bsz = BSZ;
+    CHECK_EQ(run(0, UFSFSCK_WORK_MIN - 1024U), UFSFSCK_RC_FATAL,
+             "a work area below the least is refused: RC 12");
+    CHECK(said("UFSFSC150E"), "and the report says so");
+    CHECK_EQ(run(0, UFSFSCK_WORK_MAX + 1024U), UFSFSCK_RC_FATAL,
+             "a work area above the most is refused: RC 12");
+}
+
 int
 main(void)
 {
@@ -1040,5 +1069,6 @@ main(void)
     damage_suite("ufs1-wmulti.img.gz", 1);
     cluster_suite();
     geometry_suite();
+    work_range_suite();
     return mbt_test_summary("TSTUFSCK");
 }

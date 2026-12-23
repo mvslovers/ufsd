@@ -33,11 +33,14 @@
 **   011E unknown keyword            021E cannot allocate the BDAM DCB
 **   012E duplicate keyword          022E cannot open the DD for update
 **   013E missing value              023E CHECK and REPAIR together
-**   014W no SYSIN, CHECK applies    024E WORK value invalid
+**   014  not used                  024E WORK value invalid
 **   015E statement errors           025E DDNAME invalid
 **   016I effective parameters       090I storage and I/O
 **   017E SYSIN read error           099I ending with RC
 **   009W PARM= ignored
+**
+** 014W ("no SYSIN, CHECK applies") was dropped: a job without a SYSIN DD gets
+** end of file from stdin, and the help text says SYSIN may be omitted.
 */
 
 #include "ufsfsck.h"
@@ -76,7 +79,7 @@ static const char *help_text[] = {
 "                                       lost files into /lost+found, free",
 "                                       unlinked inodes; mark the file system",
 "                                       clean when nothing is left",
-"WORK     1-1024 (KB)         16        Work area: the used map of some groups",
+"WORK     4-1024 (KB)         16        Work area: the used map of some groups",
 "                                       or the reference counts of some inodes",
 "                                       at a time.  A larger area means fewer",
 "                                       passes over the disk, never more",
@@ -101,7 +104,7 @@ static const char *help_text[] = {
 "Example",
 "//CHECK    EXEC PGM=UFSFSCK",
 "//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB",
-"//DISKFILE DD  DISP=OLD,DSN=MIKEG1.UFSHOME",
+"//DISKFILE DD  DISP=OLD,DSN=IBMUSER.UFSHOME",
 "//SYSPRINT DD  SYSOUT=*",
 "//SYSTERM  DD  SYSOUT=*",
 "//SYSIN    DD  *",
@@ -223,7 +226,7 @@ valid_name(const char *tok, char *out)
     return 1;
 }
 
-/* digits only, at most 1024 (KB): the work area in kilobytes */
+/* digits only, UFSFSCK_WORK_MIN to _MAX in kilobytes (4 to 1024): the work area */
 static int
 valid_kb(const char *tok, unsigned *out)
 {
@@ -234,10 +237,10 @@ valid_kb(const char *tok, unsigned *out)
     for (i = 0; tok[i]; i++) {
         if (!isdigit((unsigned char)tok[i])) return 0;
         v = v * 10U + (unsigned)(tok[i] - '0');
-        if (v > 1024U) return 0;
+        if (v > UFSFSCK_WORK_MAX / 1024U) return 0;
     }
     *out = v;
-    return v >= 1U;
+    return v >= UFSFSCK_WORK_MIN / 1024U;
 }
 
 static int
@@ -245,8 +248,8 @@ apply_value(FSCK_PARMS *p, unsigned kw, const char *tok)
 {
     if (kw == KW_WORK) {
         if (!valid_kb(tok, &p->workkb)) {
-            err("UFSFSC024E WORK VALUE \"%s\" MUST BE 1 TO 1024 (KILOBYTES)\n",
-                tok);
+            err("UFSFSC024E WORK VALUE \"%s\" MUST BE %u TO %u (KILOBYTES)\n",
+                tok, UFSFSCK_WORK_MIN / 1024U, UFSFSCK_WORK_MAX / 1024U);
             return 8;
         }
     } else if (kw == KW_DDNAME) {
@@ -266,10 +269,9 @@ parse_sysin(FSCK_PARMS *p)
     unsigned seen = 0U, pending = KW_NONE, kw;
     int      discard = 0, in_comment = 0, rc = 0;
 
-    if (!stdin) {
-        err("UFSFSC014W NO SYSIN -- CHECK APPLIES\n");
-        return 0;
-    }
+    /* No SYSIN DD: libc370 gives stdin a NULLFILE, so the loop below reads
+    ** end of file and the defaults (CHECK) apply; there is nothing to warn of. */
+    if (!stdin) return 0;
     while (fgets(line, (int)sizeof(line), stdin)) {
         char *nl = strchr(line, '\n');
 
