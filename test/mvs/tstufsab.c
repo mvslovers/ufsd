@@ -26,8 +26,10 @@
 **
 ** Without PARM='KILL' or 'ORPHAN' it does nothing, so a plain `mbt test
 ** --mvs` never takes the server down.  PARM='KILL aaaaaa' names the address (hex) the
-** pointer is set to; the default lies above what UFSD's region and the common
-** areas map in the container the test was written in.
+** pointer is set to.  Without one the program looks for it: the first run of
+** pages above the anchor, 64 KB long, that this unauthorized task cannot even
+** read.  That is storage nobody mapped in the common area, which the server
+** cannot read either (where CSA ends depends on what was loaded before).
 */
 
 #include <mbtcheck.h>
@@ -35,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <mvs/apf.h>
+#include <mvs/recovery.h>
 #include <mvs/subsys.h>
 #include <ibm/mvs/ihascvt.h>
 
@@ -53,6 +56,40 @@ svc_issue(void *plist, unsigned n, unsigned *out)
         :
         : "r"(out), "r"(plist), "r"(n)
         : "0", "1", "6", "15", "memory");
+}
+
+/* try() runs this: a fetch of the byte at *where */
+static unsigned g_where;
+
+static int
+probe(void *unused)
+{
+    volatile const char *p = (volatile const char *)g_where;
+    char                 c = *p;
+
+    (void)unused;
+    (void)c;
+    return 0;
+}
+
+/* The first page above `from` that starts a run of 16 pages, none of which
+** can be read; 0 when there is none below 16 MB. */
+static unsigned
+find_hole(unsigned from)
+{
+    unsigned addr = (from & ~0xFFFU) + 0x1000U;
+    unsigned run  = 0, start = 0;
+
+    for (; addr < 0x00FFF000U; addr += 0x1000U) {
+        g_where = addr;
+        if (try(probe, NULL) == 0x000C4000) {
+            if (run == 0) start = addr;
+            if (++run == 16U) return start;
+        } else {
+            run = 0;
+        }
+    }
+    return 0;
 }
 
 /* ORPHAN: take the slot again, by hand, in a UFSD that was cancelled */
@@ -93,7 +130,7 @@ main(int argc, char **argv)
     UFSD_ANCHOR *a;
     UFSCALL      u;
     unsigned     r15 = 0xDEADBEEFU, token;
-    unsigned     bad = 0x00A00000U;
+    unsigned     bad;
     unsigned char savekey;
     int          rc;
 
@@ -107,14 +144,21 @@ main(int argc, char **argv)
         return mbt_test_summary("TSTUFSAB");
     }
 
-    if (argc > 2)
-        bad = (unsigned)strtoul(argv[2], NULL, 16);
-
     ssct = ssct_find(UFSD_SSNAME);
     a = ssct ? (UFSD_ANCHOR *)ssct->ssctsuse : NULL;
     if (!a || memcmp(a->eye, "UFSDANCR", 8) != 0 || !a->svc_taken) {
         printf("TSTUFSAB: UFSD is not there\n");
         return 8;
+    }
+
+    if (argc > 2) {
+        bad = (unsigned)strtoul(argv[2], NULL, 16);
+    } else {
+        bad = find_hole((unsigned)a);
+        if (bad == 0) {
+            printf("TSTUFSAB: no unmapped storage found above the anchor\n");
+            return 8;
+        }
     }
 
     /* a session, through the SVC, as any client */
