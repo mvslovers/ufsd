@@ -238,7 +238,7 @@ say(CK *c, const char *fmt, ...)
     va_list ap;
 
     va_start(ap, fmt);
-    vsprintf(line, fmt, ap);
+    vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
     c->msg(c->marg, line);
 }
@@ -252,14 +252,14 @@ found(CK *c, unsigned kind, int fixed, const char *fmt, ...)
     va_list ap;
     int     n;
 
-    n = sprintf(line, "UFSFSC%uW ", (unsigned)kind_msg[kind]);
+    n = snprintf(line, sizeof line, "UFSFSC%uW ", (unsigned)kind_msg[kind]);
     va_start(ap, fmt);
-    n += vsprintf(line + n, fmt, ap);
+    n += vsnprintf(line + n, sizeof line - n, fmt, ap);
     va_end(ap);
-    if (c->repair)
-        sprintf(line + n, fixed ? " - REPAIRED" : " - NOT REPAIRED");
-    else
-        sprintf(line + n, " - NOT REPAIRED (CHECK)");
+    if (n < 0 || (size_t)n >= sizeof line) n = (int)sizeof line - 1;
+    snprintf(line + n, sizeof line - n, "%s",
+             !c->repair ? " - NOT REPAIRED (CHECK)"
+             : fixed ? " - REPAIRED" : " - NOT REPAIRED");
     c->msg(c->marg, line);
     c->res->kind[kind]++;
     c->res->found++;
@@ -849,7 +849,7 @@ reconnect(CK *c, unsigned ino, unsigned mode)
 
     if (c->lf_ino == 0U) return 1;
     memset(&a, 0, sizeof a);
-    sprintf(a.name, "#%u", ino);
+    snprintf(a.name, sizeof a.name, "#%u", ino);
     a.namlen = (unsigned)strlen(a.name);
     a.need   = DIRSIZ(a.namlen);
     a.type   = dt_of(mode);
@@ -1316,22 +1316,22 @@ cg_blocks(CK *c, unsigned g, MARKCTX *m)
         bt = g32(c->cgb + CG_BTOTOFF);
         bo = g32(c->cgb + CG_BOFF);
         if (g32(c->cgb + CG_NBFREE) != nbfree)
-            sprintf(why, "FREE BLOCKS %u SHOULD BE %u",
+            snprintf(why, sizeof why, "FREE BLOCKS %u SHOULD BE %u",
                     g32(c->cgb + CG_NBFREE), nbfree);
         else if (g32(c->cgb + CG_NFFREE) != nffree)
-            sprintf(why, "FREE FRAGMENTS %u SHOULD BE %u",
+            snprintf(why, sizeof why, "FREE FRAGMENTS %u SHOULD BE %u",
                     g32(c->cgb + CG_NFFREE), nffree);
         for (k = 1U; why[0] == '\0' && k < c->frag; k++)
             if (g32(c->cgb + CG_FRSUM + 4U * k) != fs[k])
-                sprintf(why, "RUNS OF %u FRAGMENTS %u SHOULD BE %u", k,
+                snprintf(why, sizeof why, "RUNS OF %u FRAGMENTS %u SHOULD BE %u", k,
                         g32(c->cgb + CG_FRSUM + 4U * k), fs[k]);
         for (k = 0U; why[0] == '\0' && !c->wide && k < c->cpg; k++) {
             if (g32(c->cgb + bt + 4U * k) != g32(ebt + 4U * k))
-                sprintf(why, "FREE BLOCKS OF CYLINDER %u: %u SHOULD BE %u", k,
+                snprintf(why, sizeof why, "FREE BLOCKS OF CYLINDER %u: %u SHOULD BE %u", k,
                         g32(c->cgb + bt + 4U * k), g32(ebt + 4U * k));
             else if (c->nrpos == 1U
                      && g16(c->cgb + bo + 2U * k) != g16(eb + 2U * k))
-                sprintf(why, "BLOCKS OF CYLINDER %u: %u SHOULD BE %u", k,
+                snprintf(why, sizeof why, "BLOCKS OF CYLINDER %u: %u SHOULD BE %u", k,
                         g16(c->cgb + bo + 2U * k), g16(eb + 2U * k));
         }
         if (why[0] != '\0') {
@@ -1492,9 +1492,9 @@ fatal(CK *c, const char *fmt, ...)
     va_list ap;
     int     n;
 
-    n = sprintf(line, "UFSFSC150E ");
+    n = snprintf(line, sizeof line, "UFSFSC150E ");
     va_start(ap, fmt);
-    vsprintf(line + n, fmt, ap);
+    vsnprintf(line + n, sizeof line - n, fmt, ap);
     va_end(ap);
     c->msg(c->marg, line);
 }
@@ -1564,6 +1564,7 @@ read_super(CK *c)
         return 1;
     }
     if (c->ncg == 0U || c->ipg == 0U || c->fpg == 0U || c->cpg == 0U
+        || c->cpg > c->bsz / 6U           /* the expected tables: 6 bytes each */
         || c->ipg % c->inopb != 0U || c->ipg > 32767U
         || c->fpg % c->frag != 0U || c->iblkno % c->frag != 0U
         || c->cblkno % c->frag != 0U || c->cgoffset % c->frag != 0U

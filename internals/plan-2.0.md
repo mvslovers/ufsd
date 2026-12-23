@@ -1089,7 +1089,7 @@ most three deep (the indirect blocks).
 
 | What | Figure |
 |---|---|
-| UFSFSCK load module (own load module, AC 0) | 115,384 (own objects 38,312, libc370 76,824) |
+| UFSFSCK load module (own load module, AC 0) | 116,472 (own objects 38,496, libc370 77,728) |
 | UFSD, libufs, one mount, a session, an open file, the group cache | unchanged |
 | Heap, block size 4096, work area 16 KB, 5 groups | 45,144 asked for (the 45,064 of the one allocation take 12 pages, 49,152, and 80 bytes for the summaries); with `WORK 4` 32,856 |
 | Region of the job step (measured) | `VIRT 460K` of 512K with `WORK 16`, 448K with `WORK 4` |

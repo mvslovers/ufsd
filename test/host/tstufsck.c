@@ -887,6 +887,49 @@ damage_suite(const char *img, int multi)
     g_img = g_orig = NULL;
 }
 
+/* a superblock whose geometry cannot be one: refused with RC 12 before any
+** table is sized from it; nothing is written and nothing outside the buffers
+** is touched (run the test under AddressSanitizer to see the second) */
+static void
+geometry_suite(void)
+{
+    static const struct { const char *name; unsigned off, val; } bad[] = {
+        { "fs_cpg 100000",        180U, 100000U },
+        { "fs_cpg 4096",          180U, 4096U },
+        { "fs_cpg 0x7fffffff",    180U, 0x7fffffffU },
+        { "fs_ipg 100000",        184U, 100000U },
+        { "fs_ipg 0xfffffff0",    184U, 0xfffffff0U },
+        { "fs_fpg 0",             188U, 0U },
+        { "fs_fpg 0xfffffff8",    188U, 0xfffffff8U },
+        { "fs_ncg 0",              44U, 0U },
+        { "fs_ncg 100000",         44U, 100000U },
+        { "fs_ncg 0x10000000",     44U, 0x10000000U },
+        { "fs_cgsize 0",          160U, 0U },
+        { "fs_cgsize 100000",     160U, 100000U },
+    };
+    unsigned i;
+    char     what[120];
+
+    printf("  superblock with a geometry that cannot be one\n");
+    CHECK(load_gz("ufs1-wtest.img.gz", &g_img, &g_nrec), "the image loads");
+    read_geo();
+    snapshot();
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        set32(g_img + 8192 + bad[i].off, bad[i].val);
+        snprintf(what, sizeof what, "%s, CHECK: RC 12", bad[i].name);
+        CHECK_EQ(run(0, 0), UFSFSCK_RC_FATAL, what);
+        snprintf(what, sizeof what, "%s, REPAIR: RC 12", bad[i].name);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FATAL, what);
+        snprintf(what, sizeof what, "%s, work area 4096: RC 12", bad[i].name);
+        CHECK_EQ(run(0, UFSFSCK_WORK_MIN), UFSFSCK_RC_FATAL, what);
+        CHECK(g_writes == 0 && said("UFSFSC150E"), "nothing written, reason said");
+        restore();
+    }
+    free(g_img);
+    free(g_orig);
+    g_img = g_orig = NULL;
+}
+
 /* a disk with cluster maps: checked, not repaired */
 static void
 cluster_suite(void)
@@ -996,5 +1039,6 @@ main(void)
     damage_suite("ufs1-wtest.img.gz", 0);
     damage_suite("ufs1-wmulti.img.gz", 1);
     cluster_suite();
+    geometry_suite();
     return mbt_test_summary("TSTUFSCK");
 }
