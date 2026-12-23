@@ -21,7 +21,9 @@ S UFSD,D='SYS1.PARMLIB'
 
 At the start, UFSD checks and sets up its surroundings, and then it reads
 the configuration. A good start looks like this on the console. The example
-is a system with three file systems:
+is a system with three file systems. The hash in #cmd("UFSD000I") is the commit
+of the build the screen was taken from\; your console shows the commit of your
+build:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 

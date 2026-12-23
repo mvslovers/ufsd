@@ -427,8 +427,8 @@ members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 
 **What has been measured, and with what.** These statements, and the two tables
 above, were measured on TK5 test containers with a package of 1.5.3 that was
-built locally from the sources of the release with mbt 3.0.1, the version that
-the release workflow uses (`FMID TUFS153`, `DELETE(TUFS152,TUFS151,TUFS150)`): a
+built from the sources of the release with the toolchain that the release
+workflow pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1; `FMID TUFS153`, `DELETE(TUFS152,TUFS151,TUFS150)`): a
 first install, upgrades from 1.5.0 and from 1.5.2, the accept job after each, a
 second submit, the accept job after a `RESTORE`, and a `RESTORE` before and after
 the accept. The UFSD server of the container was running during the jobs of the
@@ -556,11 +556,13 @@ chapter 3, "The UFSFMT Utility".
 
 A healthy start ends in `UFSD001I … READY`. The set of lines depends on your
 configuration; this is the console of a 1.5.3 system with three filesystems.
-The version, the build stamps and the addresses are those of that system:
+The version, the build stamps and the addresses are those of that system. The
+hash in `UFSD000I` is the commit of the build the screen was taken from; your
+console shows the commit of your build:
 
 ```
-UFSD000I UFSD 1.5.3 (DB098D0) STARTING
-UFSD005I LIBC370 2.29.2 (70E450F)
+UFSD000I UFSD 1.5.3 (C2258C7) STARTING
+UFSD005I LIBC370 2.25.1 (FCDE4E8)
 UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)
 UFSD030I CSA ALLOCATED: ANCHOR=009D6F48
 UFSD031I   REQUEST POOL: 32 BLOCKS, 9K
