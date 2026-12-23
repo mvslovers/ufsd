@@ -404,6 +404,17 @@ Advisory locks on whole files, in the manner of `flock()`:
   the lock is released.
 - Byte-range locks (`fcntl`) are not part of 2.0.0. They come when a client
   needs them.
+- As built (#290): a held lock is two flag bits of the file table entry and the
+  lock table holds only the requests that wait, 16 at most, because each parked
+  request keeps one of the 32 request blocks in common storage and the requests
+  that unlock must still find one (the 17th waiting call is answered
+  `UFSD_RC_NOREQ`). Nothing in the server tells it that a client's address space
+  has ended, so it looks at the owners of the sessions (`ufsd_sess_cleanup`, the
+  test of `SESSIONS PRUNE`) when a lock conflicts, before it refuses or parks,
+  and every 5 seconds while a request is parked. A parked request of a client
+  that has ended is dropped without a post and its request block goes back to the
+  pool. `FLOCK` reads and writes no disk block, so a parked request holds no
+  cylinder group and no indirect buffer.
 
 ### C.7 Mounts
 
@@ -595,7 +606,7 @@ How the first limit of 40,960 for the UFSD module compared with what was known (
 | **Step B, limit** | **28,672**, since 2026-12-23 **57,344** | 7,428 for what the spike left out (cluster maps, truncate to a length, hardening), which it says makes the production allocator larger, without a figure; raised after the measurement of the write step |
 | `/etc/passwd` and `/etc/group` reader, tables (C.4) | 2,588 | measured analogue: the parmlib reader `ufsd#cfg` |
 | Permission check (C.5), identity and `SETUSER` (C.3) | 2,500 | E |
-| `FLOCK` and parked waiters (C.6) | 3,000 | E |
+| `FLOCK` and parked waiters (C.6) | 3,000 | E; built in #290: +3,784 (UFSD 231,584 to 235,368), of which the lock table code 2,540 |
 | **Step C, lower bound** | **8,088** | |
 | **Step C, limit** | **12,288** | 4,200 reserve |
 
@@ -605,8 +616,8 @@ what the address space grows by; V)
 | Row | Ist | Limit 2.0.0 |
 |---|---|---|
 | Session table, 64 slots | 64 x 556 = 35,584 (36,864) | 64 x 628 = 40,192 (40,960): +72 identity per slot |
-| Global file table, 256 entries | 256 x 32 = 8,192 (12,288) | 256 x 40 = 10,240 (12,288): +4 position, +4 lock state |
-| Lock table (C.6) | none | at most 4,080 (4,096) |
+| Global file table, 256 entries | 256 x 32 = 8,192 (12,288) | 256 x 40 = 10,240 (12,288): +4 position, +4 lock state (built in #290: the lock state is two flag bits of the existing word, so +0) |
+| Lock table (C.6) | none | at most 4,080 (4,096); built in #290: 212 (256 by the malloc rule), 16 waiters of 12 bytes and a 20-byte header |
 | User and group tables (C.4) | none | one allocation of at most 36,856 (36,864): 1,024 users x 16, 256 groups x 16, at most 4,094 memberships x 4 |
 | Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 (measured: 16 x 64 = 1,024, `mount.table.all`) |
 | `UFSDPRM` as read at start | stack local, 3,064 | stack local `UFSD_CONFIG` 72 (limit 128); the statements one heap table of at most 63 x 188 = 11,904 (12,288), freed before the first request |
