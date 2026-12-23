@@ -191,7 +191,7 @@ test_bad_pointer(UFSD_ANCHOR *a)
     rc = try(call_in_try, (void *)&u);
     CHECK_EQ(rc, TRY_S0C4, "FREAD buf_ptr in key 0 CSA: S0C4 in the caller's own task");
     say_where("FREAD buf_ptr in key 0 CSA", a);
-    CHECK_EQ((int)u.rc, 0, "FREAD buf_ptr in key 0 CSA: nothing stored into the list");
+    CHECK_EQ(u.rc, 0, "FREAD buf_ptr in key 0 CSA: nothing stored into the list");
     check_pools(a, &was, "FREAD buf_ptr in key 0 CSA");
 }
 
@@ -328,7 +328,8 @@ static int
 peek(unsigned n)
 {
     SVCENTRY *s = slot_of(n);
-    unsigned  w0, w1;
+    unsigned  w0;
+    unsigned  w1;
 
     memcpy(&w0, s, 4);
     memcpy(&w1, (char *)s + 4, 4);
@@ -355,7 +356,8 @@ hammer(unsigned n)
 {
     UFSD_ANCHOR *a;
     UFSCALL      u;
-    unsigned     i, r15 = 0;
+    unsigned     i;
+    unsigned     r15 = 0;
     int          rc = 0;
 
     a = find_anchor();

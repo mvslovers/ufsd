@@ -83,7 +83,6 @@ static char        g_other[16];         /* somebody else's routine           */
 static void
 fixture(void)
 {
-    unsigned i;
     void    *old = (void *)&g_other;    /* what the slot held before */
 
     memset(&g_anchor, 0, sizeof g_anchor);
@@ -99,14 +98,15 @@ fixture(void)
     g_anchor.svc_slot      = &g_slot;
     g_slot.svcepa          = g_routine;               /* ours                */
     memcpy(g_anchor.svc_saved, &old, sizeof old < 8 ? sizeof old : 8);
-    for (i = 0; i < NREQ; i++) {
+    for (unsigned i = 0; i < NREQ; i++) {
         g_reqs[i].client_ascb    = (void *)(size_t)i;
         g_reqs[i].client_ecb_ptr = &g_reqs[i].ecb;
         g_alive[i % 8] = 1;
     }
     g_posts = 0;
     g_sup = 0;
-    g_super_calls = g_prob_calls = 0;
+    g_super_calls = 0;
+    g_prob_calls  = 0;
 }
 
 static void

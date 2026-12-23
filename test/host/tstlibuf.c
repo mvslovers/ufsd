@@ -112,7 +112,8 @@ libufs_transport(UFSCALL *u)
         u->rc        = st->rc;
         u->errno_val = 0;
         u->data_len  = st->data_len;
-        memcpy(u->data, st->data, st->data_len);
+        if (u->data_len > sizeof(u->data)) u->data_len = sizeof(u->data);
+        memcpy(u->data, st->data, u->data_len);
     }
     if (st->buf_n > 0 && u->buf_ptr != NULL)
         memcpy(u->buf_ptr, st->buf,

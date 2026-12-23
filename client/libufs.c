@@ -1397,7 +1397,7 @@ UINT32
 ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 {
     UFSCALL     ufscall;
-    const char *src;
+    char       *src;
     unsigned    total;
     unsigned    done;
     unsigned    want;
@@ -1410,7 +1410,7 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
     total = size * nitems;
     if (total == 0) return 0;
 
-    src  = (const char *)ptr;
+    src  = (char *)ptr;
     done = 0;
     inline_until = 0;
 
@@ -1431,8 +1431,8 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
         *(unsigned *)(ufscall.data + 4) = want;
 
         if (want > LIBUFS_WRITE_INLINE) {
-            /* 4K path: pass client buffer pointer to SSI router */
-            ufscall.buf_ptr  = (void *)(src + done);
+            /* 4K path: pass the client buffer pointer to the SVC routine */
+            ufscall.buf_ptr  = src + done;
             ufscall.buf_len  = want;
             ufscall.data_len = 8U;  /* fd + count only, data via buf */
         } else {

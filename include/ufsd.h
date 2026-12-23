@@ -487,7 +487,7 @@ struct ufsreq {
     UFSBUF         *buf;            /* 4K pool buffer (or NULL)    */
     char            data[UFSREQ_MAX_INLINE]; /* inline parm/result */
     ECB             ecb;            /* the caller's WAIT target (CSA)   */
-    unsigned        state;          /* UFSREQ_S_*                       */
+    unsigned        state;          /* who owns the block while parked  */
 }; /* 320 bytes */
 
 /* ============================================================

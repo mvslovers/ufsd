@@ -83,6 +83,7 @@ K_ANCHOR = "csa.anchor"
 K_REQPOOL = "csa.reqpool"
 K_BUFPOOL = "csa.bufpool"
 K_TRACE = "csa.trace"
+K_SVC = "code.UFSDSVC"
 K_MTOTAL = "mount.total"
 H_UFSD = "ufsd.h"
 H_LIBUFS = "libufs.h"
@@ -135,7 +136,7 @@ LIMITS = {
     # stamped in a request (C2).  The SVC routine replaces the 28,240 bytes of
     # the SSI router (code.UFSDSVC below).
     K_REQPOOL:           heap(32 * (304 + 8 + 8 + 72)),         # 12,608
-    "code.UFSDSVC":      4096,                 # the SVC routine in CSA (C.8)
+    K_SVC:               4096,                 # the SVC routine in CSA (C.8)
     K_BUFPOOL:           65664,
     K_TRACE:             4160,
     "request.peak.max":  8 * 4160,             # eight block buffers
@@ -754,7 +755,7 @@ def figures(mod, sz):
     f[K_UFSD] = mod["UFSD"]["length"]
     f["code.UFSD.own"] = mod["UFSD"]["own"]
     f["code.UFSD.libc"] = mod["UFSD"]["lib"]
-    f["code.UFSDSVC"] = mod["UFSDSVC"]["length"]
+    f[K_SVC] = mod["UFSDSVC"]["length"]
     f["code.UFSDCLNP"] = mod["UFSDCLNP"]["length"]
     f["code.UFSFMT"] = mod["UFSFMT"]["length"]
     f["code.UFSFSCK"] = mod["UFSFSCK"]["length"]
@@ -771,7 +772,7 @@ def figures(mod, sz):
     f[K_BUFPOOL] = heap(16 * sz["UFSBUF"])
     f[K_TRACE] = heap(256 * sz["UFSD_TRACE"])
     f["csa.total"] = (f[K_ANCHOR] + f[K_REQPOOL] + f[K_BUFPOOL]
-                      + f[K_TRACE] + f["code.UFSDSVC"])
+                      + f[K_TRACE] + f[K_SVC])
 
     # The block buffer (ufsdbc.h): one for all mounts, format 2 only.  One
     # allocation: header + slots + 8 bytes of alignment + n records.
