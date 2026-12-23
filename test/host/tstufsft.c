@@ -2,7 +2,7 @@
 **
 ** Host-only.  The fixture is ufsvol.h, the one of TSTUFSBA and TSTUFSDI:
 ** libufs writes through the real file, block map, inode and allocator layers
-** over a RAM volume; only iefssreq() and the block device are stand-ins.
+** over a RAM volume; only libufs_transport() and the block device are stand-ins.
 **
 ** What is under test, with 512-byte blocks unless it says otherwise (128
 ** entries per indirect block: 16 direct blocks, then 128 through the single
@@ -73,7 +73,7 @@ put_handle(UFSFILE *fp, unsigned nbytes, int id)
 static int
 srv_open_mode(const char *path, unsigned mode)
 {
-    UFSSSOB u;
+    UFSCALL u;
 
     memset(&u, 0, sizeof u);
     u.func = UFSREQ_FOPEN;
@@ -89,7 +89,7 @@ srv_open_mode(const char *path, unsigned mode)
 static int
 srv_trunc_raw(int fd, unsigned length, unsigned dlen)
 {
-    UFSSSOB u;
+    UFSCALL u;
 
     memset(&u, 0, sizeof u);
     u.func = UFSREQ_FTRUNCATE;

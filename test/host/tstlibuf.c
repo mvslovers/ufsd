@@ -1,26 +1,27 @@
-/* TSTLIBUF.C - libufs client library, driven through a stubbed SSI
+/* TSTLIBUF.C - libufs client library, driven through a stubbed SVC transport
 **
-** Host-only: builds client/libufs.c unchanged and satisfies its one external
-** MVS call, iefssreq() (SVC 34), with the function below.  Every request
-** libufs issues lands in that stub, which records it and then answers from a
-** script -- so a failure that needs a live subsystem on a live MVS (the
-** transport failing, the router refusing, the server answering short) is a
-** line in a test instead.
+** Host-only: builds client/libufs.c unchanged and satisfies the one MVS
+** step it makes, libufs_transport() (find UFSD, issue the SVC), with the
+** function below.  Every request libufs issues lands in that stub, which
+** records it and then answers from a script -- so a failure that needs a
+** live server on a live MVS (no server, the routine refusing, the server
+** answering short) is a line in a test instead.
 **
 ** The stub can reproduce, per call:
 **
-**   transport failure   iefssreq returns R15 != 0, nothing else is touched
-**   router refusal      R15 = 0, SSOBRETN != 0, the UFSSSOB left exactly as
-**                       the client built it (what ufsd#ssi.c does on its
+**   transport failure   libufs_transport() returns -1, nothing else is touched
+**                       (no SSCT, an anchor of another layout, not active)
+**   routine refusal     R15 != 0 of the SVC routine, the UFSCALL left exactly
+**                       as the client built it (what asm/ufsdsvc.asm does on its
 **                       early returns)
-**   server error        R15 = 0, ufsssob.rc != 0
-**   short / no answer   R15 = 0, rc = 0, data_len smaller than the caller
+**   server error        0, ufscall.rc != 0
+**   short / no answer   0, rc = 0, data_len smaller than the caller
 **                       needs -- or the response area not written at all
 **
 ** The script and the request log are file statics: this is a test, not an
 ** AC(1) module.  libufs.c itself gains none.
 **
-** libufs turns SSOBRETN != 0 with an unwritten response into the router's
+** libufs turns a refusal with an unwritten response into the routine's
 ** code as the request's rc (test_error_propagation).
 **
 ** Add a case: script the answers with the s_*() helpers, call the libufs
@@ -32,9 +33,11 @@
 
 #include "libufs.h"
 #include "ufsd.h"
-#include <ibm/mvs/iefssobh.h>
-#include <ibm/mvs/iefjssib.h>
 #include <mvs/subsys.h>
+
+/* Any non-zero value scripts a transport failure: libufs_transport() returns
+** -1 for all of them, and libufs cannot tell them apart. */
+#define TR_DOWN  1
 
 /* ============================================================
 ** The stub transport
@@ -43,13 +46,13 @@
 #define MAXSTEP 24
 
 typedef struct step {
-    int      r15;                       /* iefssreq return value            */
-    int      retn;                      /* stored in SSOBRETN               */
-    int      answer;                    /* 0: leave the UFSSSOB untouched   */
-    int      rc;                        /* ufsssob.rc                       */
-    unsigned data_len;                  /* ufsssob.data_len                 */
-    char     data[UFSREQ_MAX_INLINE];   /* ufsssob.data                     */
-    unsigned buf_n;                     /* bytes the router stores in buf_ptr */
+    int      r15;                       /* non-zero: no server, return -1   */
+    int      retn;                      /* the routine's R15 (a refusal)    */
+    int      answer;                    /* 0: leave the UFSCALL untouched   */
+    int      rc;                        /* ufscall.rc                       */
+    unsigned data_len;                  /* ufscall.data_len                 */
+    char     data[UFSREQ_MAX_INLINE];   /* ufscall.data                     */
+    unsigned buf_n;                     /* bytes the routine stores in buf_ptr */
     char     buf[LIBUFS_GETC_BUFSZ];
 } STEP;
 
@@ -67,33 +70,24 @@ static unsigned g_nstep;                /* scripted answers                 */
 static SEEN     g_seen[MAXSTEP];
 static unsigned g_ncall;                /* requests libufs issued           */
 static unsigned g_overrun;              /* requests with no scripted answer */
-static unsigned g_badssob;              /* malformed SSOB/SSIB/UFSSSOB      */
+static unsigned g_badcall;              /* malformed UFSCALL                */
 
 int
-iefssreq(SSOB *ssob)
+libufs_transport(UFSCALL *u)
 {
-    UFSSSOB *u;
-    const SSIB *s;
     const STEP *st;
     SEEN    *sn;
     unsigned n;
 
-    if (!ssob || !ssob->SSOBINDV || !ssob->SSOBSSIB) {
-        g_badssob++;
-        return SSRTLERR;
+    if (!u) {
+        g_badcall++;
+        return -1;
     }
-    u = (UFSSSOB *)ssob->SSOBINDV;
-    s = (const SSIB *)ssob->SSOBSSIB;
-
-    if (memcmp(ssob->SSOBID, SSOBID_EYE, 4) != 0
-        || ssob->SSOBLEN != (unsigned short)sizeof(SSOB)
-        || ssob->SSOBFUNC != (unsigned short)UFSD_SSOBFUNC
-        || ssob->SSOBRETN != 0
-        || memcmp(s->SSIBID, "SSIB", 4) != 0
-        || s->SSIBLEN != (unsigned short)sizeof(SSIB)
-        || memcmp(s->SSIBSSNM, UFSD_SSNAME, 4) != 0
-        || memcmp(u->eye, UFSSSOB_EYE, 4) != 0)
-        g_badssob++;
+    /* what the SVC routine checks before it takes the request */
+    if (memcmp(u->eye, UFSCALL_EYE, 4) != 0
+        || u->data_len > UFSREQ_MAX_INLINE
+        || u->buf_len > 4096U)
+        g_badcall++;
 
     n = g_ncall++;
     if (n < MAXSTEP) {
@@ -107,12 +101,12 @@ iefssreq(SSOB *ssob)
     }
     if (n >= g_nstep || n >= MAXSTEP) {
         g_overrun++;
-        return SSRTDIST;
+        return -1;
     }
 
     st = &g_script[n];
-    ssob->SSOBRETN = st->retn;
-    if (st->r15 != SSRTOK) return st->r15;
+    if (st->r15 != 0) return -1;
+    if (st->retn != 0) return st->retn;
 
     if (st->answer) {
         u->rc        = st->rc;
@@ -123,7 +117,7 @@ iefssreq(SSOB *ssob)
     if (st->buf_n > 0 && u->buf_ptr != NULL)
         memcpy(u->buf_ptr, st->buf,
                st->buf_n < u->buf_len ? st->buf_n : u->buf_len);
-    return SSRTOK;
+    return 0;
 }
 
 /* ============================================================
@@ -168,7 +162,7 @@ get_u32(const char *p)
     return v;
 }
 
-/* iefssreq itself fails: R15 != 0 */
+/* No server to reach: libufs_transport() returns -1 */
 static void
 s_transport(int r15)
 {
@@ -176,8 +170,8 @@ s_transport(int r15)
     s->r15 = r15;
 }
 
-/* The router returns normally but reports SSOBRETN != 0 and never fills in
-** the response -- the UFSSSOB stays as the client left it. */
+/* The routine refuses (R15 != 0) and never fills in the response -- the
+** UFSCALL stays as the client left it. */
 static void
 s_refused(int retn)
 {
@@ -199,7 +193,6 @@ s_rc(int rc)
     STEP *s = next_step();
     s->answer = 1;
     s->rc     = rc;
-    s->retn   = rc;
 }
 
 /* rc 0 with data_len bytes of response, all 0xEE. */
@@ -231,7 +224,7 @@ s_read_inline(const char *bytes, unsigned n)
 }
 
 /* rc 0, the FREAD answer on the 4K path: count in data[0..3], the bytes
-** stored through buf_ptr as the router does. */
+** stored through buf_ptr as the routine does. */
 static void
 s_read_buf(const char *bytes, unsigned n)
 {
@@ -322,81 +315,64 @@ close_file(UFSFILE **fp)
 #define SENTINEL_LEN  0x55U
 
 static int
-raw_call(UFSSSOB *u, SSOB *ssob, SSIB *ssib)
+raw_call(UFSCALL *u)
 {
-    static const char ssib_id[4] = { 'S', 'S', 'I', 'B' };
-
-    memset(ssib, 0, sizeof(*ssib));
-    memcpy(ssib->SSIBID, ssib_id, 4);
-    ssib->SSIBLEN = (unsigned short)sizeof(*ssib);
-    memcpy(ssib->SSIBSSNM, UFSD_SSNAME, 4);
-
-    memset(ssob, 0, sizeof(*ssob));
-    memcpy(ssob->SSOBID, SSOBID_EYE, 4);
-    ssob->SSOBLEN  = (unsigned short)sizeof(*ssob);
-    ssob->SSOBFUNC = (unsigned short)UFSD_SSOBFUNC;
-    ssob->SSOBSSIB = ssib;
-    ssob->SSOBINDV = u;
-
     memset(u, 0, sizeof(*u));
-    memcpy(u->eye, UFSSSOB_EYE, 4);
+    memcpy(u->eye, UFSCALL_EYE, 4);
     u->func     = UFSREQ_PING;
     u->rc       = SENTINEL_RC;
     u->data_len = SENTINEL_LEN;
     memset(u->data, 0x5A, sizeof(u->data));
 
-    return iefssreq(ssob);
+    return libufs_transport(u);
 }
 
 static void
 test_stub_conditions(void)
 {
-    UFSSSOB u;
-    SSOB    ssob;
-    SSIB    ssib;
-    int     r15;
+    UFSCALL u;
+    int     r;
 
-    printf("\n--- stub: the four conditions ---\n");
+    printf("\n--- stub: the conditions ---\n");
 
     begin();
-    s_transport(SSRTNOSS);
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK_EQ(r15, SSRTNOSS, "transport failure: R15 is the scripted one");
+    s_transport(TR_DOWN);
+    r = raw_call(&u);
+    CHECK_EQ(r, -1, "transport failure: -1");
     CHECK(u.rc == SENTINEL_RC && u.data_len == SENTINEL_LEN
           && (unsigned char)u.data[0] == 0x5A,
-          "transport failure: UFSSSOB untouched");
+          "transport failure: UFSCALL untouched");
 
     begin();
     s_refused(UFSD_RC_CORRUPT);
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK_EQ(r15, SSRTOK, "router refusal: R15 is 0");
-    CHECK_EQ(ssob.SSOBRETN, UFSD_RC_CORRUPT, "router refusal: SSOBRETN set");
+    r = raw_call(&u);
+    CHECK_EQ(r, UFSD_RC_CORRUPT, "routine refusal: R15 is the code");
     CHECK(u.rc == SENTINEL_RC && u.data_len == SENTINEL_LEN,
-          "router refusal: UFSSSOB untouched");
+          "routine refusal: UFSCALL untouched");
 
     begin();
     s_rc(UFSD_RC_NOFILE);
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK_EQ(r15, SSRTOK, "server error: R15 is 0");
-    CHECK_EQ(u.rc, UFSD_RC_NOFILE, "server error: ufsssob.rc set");
+    r = raw_call(&u);
+    CHECK_EQ(r, 0, "server error: R15 is 0");
+    CHECK_EQ(u.rc, UFSD_RC_NOFILE, "server error: ufscall.rc set");
     CHECK_EQ(u.data_len, 0, "server error: empty response");
 
     begin();
     s_resp(2U);
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK(r15 == SSRTOK && u.rc == 0, "short response: rc 0");
+    r = raw_call(&u);
+    CHECK(r == 0 && u.rc == 0, "short response: rc 0");
     CHECK_EQ(u.data_len, 2, "short response: data_len is what was scripted");
 
     begin();
     s_silent();
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK(r15 == SSRTOK && ssob.SSOBRETN == 0, "no answer: R15 and SSOBRETN 0");
+    r = raw_call(&u);
+    CHECK_EQ(r, 0, "no answer: R15 0");
     CHECK(u.rc == SENTINEL_RC && u.data_len == SENTINEL_LEN,
           "no answer: response area never written");
 
     begin();
-    r15 = raw_call(&u, &ssob, &ssib);
-    CHECK_EQ(r15, SSRTDIST, "unscripted request: R15 is a hard failure");
+    r = raw_call(&u);
+    CHECK_EQ(r, -1, "unscripted request: a hard failure");
     CHECK_EQ(g_overrun, 1, "unscripted request: counted");
     begin();
 }
@@ -496,7 +472,7 @@ test_wire(void)
     EXPECT_CALLS(1, "fread 300");
     CHECK(g_seen[0].buf_ptr == (void *)buf, "fread 4K path: caller's buffer");
     CHECK_EQ(g_seen[0].buf_len, 300, "fread 4K path: buffer length");
-    CHECK(memcmp(buf, src, 300) == 0, "fread 4K path: bytes stored by the router");
+    CHECK(memcmp(buf, src, 300) == 0, "fread 4K path: bytes stored by the routine");
     close_file(&fp);
 
     begin();
@@ -509,7 +485,7 @@ test_wire(void)
 }
 
 /* ============================================================
-** Transport failure: iefssreq returns R15 != 0
+** Transport failure: there is no server to reach
 ** ============================================================ */
 
 static void
@@ -519,61 +495,58 @@ test_transport_failure(void)
     UFSFILE   *fp;
     UFSDLIST   st;
     char       buf[64];
-    static const int r15s[] = { SSRTNSUP, SSRTNTUP, SSRTNOSS, SSRTDIST, SSRTLERR };
 
-    printf("\n--- transport failure (R15 != 0) ---\n");
+    printf("\n--- transport failure (no server) ---\n");
 
-    for (int i = 0; i < 5; i++) {
-        begin();
-        s_transport(r15s[i]);
-        CHECK(ufsnew() == NULL, "ufsnew: NULL for every non-zero R15");
-        EXPECT_CALLS(1, "ufsnew");
-    }
+    begin();
+    s_transport(TR_DOWN);
+    CHECK(ufsnew() == NULL, "ufsnew: NULL when there is no server");
+    EXPECT_CALLS(1, "ufsnew");
 
     ufs = new_session();
     if (!ufs) return;
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_mkdir(ufs, "/a"), -1, "mkdir: -1");
     CHECK_EQ(ufs_last_rc(ufs), -1, "mkdir: last_rc -1");
     EXPECT_CALLS(1, "mkdir");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_rmdir(ufs, "/a"), -1, "rmdir: -1");
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_remove(ufs, "/a"), -1, "remove: -1");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_chgdir(ufs, "/a"), -1, "chgdir: -1");
     CHECK(strcmp(ufs->cwd.path, "/") == 0, "chgdir: cwd not moved");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_setuser(ufs, "IBMUSER", "SYS1"), -1, "setuser: -1");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK(ufs_fopen(ufs, "/f", "r") == NULL, "fopen: NULL");
     CHECK_EQ(ufs_last_rc(ufs), -1, "fopen: last_rc -1");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_stat(ufs, "/f", &st), -1, "stat: -1");
     CHECK_EQ(ufs_last_rc(ufs), -1, "stat: last_rc -1");
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     CHECK(ufs_diropen(ufs, "/", "*") == NULL, "diropen: NULL");
     EXPECT_CALLS(1, "diropen");
 
     fp = open_file(ufs, "r");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fread(buf, 1, 10, fp), 0, "fread: nothing read");
         EXPECT_CALLS(1, "fread");
         CHECK_EQ(ufs_fread(buf, 1, 10, fp), 0, "fread: a failed handle reads nothing");
@@ -584,7 +557,7 @@ test_transport_failure(void)
     fp = open_file(ufs, "w");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fwrite("abc", 1, 3, fp), 0, "fwrite: nothing written");
         EXPECT_CALLS(1, "fwrite");
         CHECK_EQ(ufs_fwrite("abc", 1, 3, fp), 0, "fwrite: a failed handle writes nothing");
@@ -596,7 +569,7 @@ test_transport_failure(void)
     fp = open_file(ufs, "w");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fputs("abc", fp), 3, "fputs: buffered, no request yet");
         CHECK_EQ(g_ncall, 0, "fputs: nothing sent before the flush");
         ufs_fsync(fp);
@@ -609,19 +582,19 @@ test_transport_failure(void)
     {
         UFSFILE *gone = open_file(ufs, "r");
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         ufs_fclose(&gone);
         CHECK(gone == NULL, "fclose: handle freed although FCLOSE failed");
     }
 
     begin();
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     ufsfree(&ufs);
     CHECK(ufs == NULL, "ufsfree: handle freed although SESS_CLOSE failed");
 }
 
 /* ============================================================
-** Router refusal: R15 = 0, SSOBRETN != 0, response never written
+** Routine refusal: R15 != 0, response never written
 ** ============================================================ */
 
 static void
@@ -630,7 +603,7 @@ test_router_refusal(void)
     UFS      *ufs;
     UFSDLIST  st;
 
-    printf("\n--- router refusal (SSOBRETN != 0) ---\n");
+    printf("\n--- routine refusal (R15 != 0) ---\n");
 
     begin();
     s_refused(UFSD_RC_CORRUPT);
@@ -653,7 +626,7 @@ test_router_refusal(void)
 }
 
 /* ============================================================
-** Server error: R15 = 0, ufsssob.rc != 0
+** Server error: R15 = 0, ufscall.rc != 0
 ** ============================================================ */
 
 static void
@@ -803,7 +776,7 @@ test_short_response(void)
 
     begin();
     s_ok_u32(5U);
-    s_transport(SSRTNOSS);
+    s_transport(TR_DOWN);
     s_ok_u32(0U);
     dd = ufs_diropen(ufs, "/", "*");
     CHECK(dd == NULL, "diropen: transport failure on DIRREAD fails the open");
@@ -963,7 +936,7 @@ test_error_propagation(void)
     fp = open_file(ufs, "r");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fread(buf, 1, 10, fp), 0, "transport/fread: nothing read");
         CHECK(ufs_ferror(fp) != 0, "transport/fread: ferror is non-zero");
         ufs_clearerr(fp);
@@ -974,7 +947,7 @@ test_error_propagation(void)
     fp = open_file(ufs, "w");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fwrite("abc", 1, 3, fp), 0, "transport/fwrite: nothing written");
         CHECK(ufs_ferror(fp) != 0, "transport/fwrite: ferror is non-zero");
         close_file(&fp);
@@ -983,37 +956,37 @@ test_error_propagation(void)
     fp = open_file(ufs, "w");
     if (fp) {
         begin();
-        s_transport(SSRTNOSS);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_fputs("abc", fp), 3, "transport/fsync: buffered");
         ufs_fsync(fp);
         CHECK(ufs_ferror(fp) != 0, "transport/fsync: ferror is non-zero");
         close_file(&fp);
     }
 
-    /* The router refused: R15 is 0, SSOBRETN is not, the response was never
-    ** written.  The caller must see the router's code, not a success. */
+    /* The routine refused: R15 is not 0, the response was never
+    ** written.  The caller must see the routine's code, not a success. */
     begin();
     s_refused(UFSD_RC_CORRUPT);
-    CHECK_EQ(ufs_mkdir(ufs, "/a"), UFSD_RC_CORRUPT, "refused/mkdir: router's code");
+    CHECK_EQ(ufs_mkdir(ufs, "/a"), UFSD_RC_CORRUPT, "refused/mkdir: routine's code");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_CORRUPT, "refused/mkdir: last_rc");
 
     begin();
     s_refused(UFSD_RC_NOREQ);
-    CHECK_EQ(ufs_rmdir(ufs, "/a"), UFSD_RC_NOREQ, "refused/rmdir: router's code");
+    CHECK_EQ(ufs_rmdir(ufs, "/a"), UFSD_RC_NOREQ, "refused/rmdir: routine's code");
 
     begin();
     s_refused(UFSD_RC_NOREQ);
-    CHECK_EQ(ufs_remove(ufs, "/a"), UFSD_RC_NOREQ, "refused/remove: router's code");
+    CHECK_EQ(ufs_remove(ufs, "/a"), UFSD_RC_NOREQ, "refused/remove: routine's code");
 
     begin();
     s_refused(UFSD_RC_CORRUPT);
-    CHECK_EQ(ufs_chgdir(ufs, "/work"), UFSD_RC_CORRUPT, "refused/chgdir: router's code");
+    CHECK_EQ(ufs_chgdir(ufs, "/work"), UFSD_RC_CORRUPT, "refused/chgdir: routine's code");
     CHECK(strcmp(ufs->cwd.path, "/") == 0, "refused/chgdir: cwd not moved");
 
     begin();
     s_refused(UFSD_RC_CORRUPT);
     CHECK_EQ(ufs_setuser(ufs, "IBMUSER", "SYS1"), UFSD_RC_CORRUPT,
-             "refused/setuser: router's code");
+             "refused/setuser: routine's code");
 
     begin();
     s_refused(UFSD_RC_CORRUPT);
@@ -1022,7 +995,7 @@ test_error_propagation(void)
 
     begin();
     s_refused(UFSD_RC_NOREQ);
-    CHECK_EQ(ufs_stat(ufs, "/f", &st), UFSD_RC_NOREQ, "refused/stat: router's code");
+    CHECK_EQ(ufs_stat(ufs, "/f", &st), UFSD_RC_NOREQ, "refused/stat: routine's code");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOREQ, "refused/stat: last_rc");
 
     fp = open_file(ufs, "r");
@@ -1030,7 +1003,7 @@ test_error_propagation(void)
         begin();
         s_refused(UFSD_RC_CORRUPT);
         CHECK_EQ(ufs_fread(buf, 1, 10, fp), 0, "refused/fread: nothing read");
-        CHECK_EQ(ufs_ferror(fp), UFSD_RC_CORRUPT, "refused/fread: ferror is the router's code");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_CORRUPT, "refused/fread: ferror is the routine's code");
         CHECK(!ufs_feof(fp), "refused/fread: no EOF");
         close_file(&fp);
     }
@@ -1040,14 +1013,14 @@ test_error_propagation(void)
         begin();
         s_refused(UFSD_RC_CORRUPT);
         CHECK_EQ(ufs_fwrite("abcdefghij", 1, 10, fp), 0, "refused/fwrite inline: nothing written");
-        CHECK_EQ(ufs_ferror(fp), UFSD_RC_CORRUPT, "refused/fwrite inline: ferror is the router's code");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_CORRUPT, "refused/fwrite inline: ferror is the routine's code");
         ufs_clearerr(fp);
 
         begin();
         s_refused(UFSD_RC_NOREQ);
         memset(buf, 'z', sizeof(buf));
         CHECK_EQ(ufs_fwrite(buf, 1, 300, fp), 0, "refused/fwrite 4K: nothing written");
-        CHECK_EQ(ufs_ferror(fp), UFSD_RC_NOREQ, "refused/fwrite 4K: ferror is the router's code");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_NOREQ, "refused/fwrite 4K: ferror is the routine's code");
         close_file(&fp);
     }
 
@@ -1091,9 +1064,9 @@ test_error_propagation(void)
 }
 
 /* ============================================================
-** 4K write while the router's CSA buffer pool is empty (#80)
+** 4K write while the routine's CSA buffer pool is empty (#80)
 **
-** The router has no buffer to copy the client's data into, so the request
+** The routine has no buffer to copy the client's data into, so the request
 ** reaches do_fwrite with data_len 8 and no data: it answers
 ** UFSD_RC_INVALID before it writes anything and answers a byte count of 0
 ** (data_len 4).  That is back-pressure, not a bad request -- the same chunk
@@ -1108,7 +1081,6 @@ s_pool_empty(void)
 
     put_u32(s->data, 0U);
     s->rc   = UFSD_RC_INVALID;
-    s->retn = UFSD_RC_INVALID;
 }
 
 /* The same rejection with no response data at all. */
@@ -1224,7 +1196,6 @@ test_write_pool_empty(void)
         st = s_resp(4U);
         put_u32(st->data, 100U);
         st->rc   = UFSD_RC_INVALID;
-        st->retn = UFSD_RC_INVALID;
         CHECK_EQ(ufs_fwrite(src, 1, 300, fp), 100, "partial then INVALID: the 100 bytes counted");
         CHECK_EQ(ufs_ferror(fp), UFSD_RC_INVALID, "partial then INVALID: ferror is INVALID");
         EXPECT_CALLS(1, "partial then INVALID, no retry");
@@ -1311,7 +1282,7 @@ test_path_limit(void)
 **
 ** A 4K request (want > 252) is answered inline when the server has no CSA
 ** pool buffer to spare or its staging malloc fails: count clamped to 252,
-** data in data[4..], data_len = 4 + count, buf_ptr left alone by the router.
+** data in data[4..], data_len = 4 + count, buf_ptr left alone by the routine.
 ** data_len > 4 is what tells ufs_fread, not buf_ptr.  The position on the
 ** server has advanced by exactly the bytes in the reply, so 252 is a full
 ** chunk and only a shorter reply is EOF.
@@ -1390,7 +1361,7 @@ test_read_pool_empty(void)
         s_read_buf(src, 100U);
         memset(buf, 0x5A, sizeof(buf));
         CHECK_EQ(ufs_fread(buf, 1, 300, fp), 100, "4K answer, short: 100 bytes");
-        CHECK(memcmp(buf, src, 100) == 0, "4K answer, short: stored by the router");
+        CHECK(memcmp(buf, src, 100) == 0, "4K answer, short: stored by the routine");
         CHECK(ufs_feof(fp), "4K answer, short: EOF");
         close_file(&fp);
     }
@@ -1587,7 +1558,7 @@ test_symlinks(void)
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_EXIST, "symlink: last_rc after a refusal");
 
     begin();
-    s_transport(SSRTLERR);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_symlink(ufs, "x", "/l"), -1, "symlink: transport failure is -1");
 
     /* Refused before a request is built */
@@ -1651,7 +1622,7 @@ test_symlinks(void)
              "readlink: an empty answer");
 
     begin();
-    s_transport(SSRTLERR);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_readlink(ufs, "/l", buf, sizeof buf), -1, "readlink: transport failure");
 
     begin();
@@ -1745,15 +1716,15 @@ check_two_path(const char *name, int (*fn)(UFS *, const char *, const char *),
 
     /* transport failure */
     begin();
-    s_transport(SSRTDIST);
+    s_transport(TR_DOWN);
     snprintf(msg, sizeof msg, "%s: transport failure", name);
     CHECK_EQ(fn(ufs, "/a", "/b"), -1, msg);
     CHECK_EQ(ufs_last_rc(ufs), -1, "last_rc -1");
 
-    /* router refusal: SSOBRETN != 0, the UFSSSOB untouched */
+    /* routine refusal: R15 != 0, the UFSCALL untouched */
     begin();
     s_refused(UFSD_RC_NOREQ);
-    snprintf(msg, sizeof msg, "%s: router refusal", name);
+    snprintf(msg, sizeof msg, "%s: routine refusal", name);
     CHECK_EQ(fn(ufs, "/a", "/b"), UFSD_RC_NOREQ, msg);
 
     /* refused before a request is built */
@@ -1845,7 +1816,7 @@ test_names_wire(void)
     CHECK_EQ(ufs_utime(ufs, "/f", &at, &mt), UFSD_RC_ROFS, "utime: server rc");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_ROFS, "utime: last_rc");
     begin();
-    s_transport(SSRTDIST);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_utime(ufs, "/f", &at, &mt), -1, "utime: transport failure");
     begin();
     CHECK_EQ(ufs_utime(ufs, "", &at, &mt), UFSD_RC_INVALID, "utime: empty path");
@@ -1889,7 +1860,7 @@ test_names_wire(void)
     CHECK_EQ(sf.bsize, 0x5A5A5A5AU, "statfs: the result area is left alone");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "statfs: last_rc");
     begin();
-    s_transport(SSRTDIST);
+    s_transport(TR_DOWN);
     CHECK_EQ(ufs_statfs(ufs, "/m", &sf), -1, "statfs: transport failure");
     begin();
     s_resp(UFSD_STATFS_RLEN - 4U);
@@ -2116,11 +2087,11 @@ test_ftruncate_wire(void)
 
         /* the transport fails */
         begin();
-        s_transport(SSRTDIST);
+        s_transport(TR_DOWN);
         CHECK_EQ(ufs_ftruncate(fp, 5U), -1, "ftruncate: transport failure");
         begin();
         s_refused(8);
-        CHECK(ufs_ftruncate(fp, 5U) != UFSD_RC_OK, "ftruncate: router refusal");
+        CHECK(ufs_ftruncate(fp, 5U) != UFSD_RC_OK, "ftruncate: routine refusal");
 
         /* write-behind goes first, in its own request */
         begin();
@@ -2215,7 +2186,7 @@ main(void)
     test_long_names();
     test_ftruncate_wire();
 
-    CHECK_EQ(g_badssob, 0, "every SSOB/SSIB/UFSSSOB libufs built was well formed");
+    CHECK_EQ(g_badcall, 0, "every UFSCALL libufs built was well formed");
 
     return mbt_test_summary("TSTLIBUF");
 }

@@ -2,8 +2,14 @@
 **
 ** AP-1f: Drop-in replacement for ufs370's ufs.h / ufs/sys.h.
 ** Include this header (instead of <ufs/sys.h>) when using the
-** UFSD filesystem server.  All operations are forwarded via
-** IEFSSREQ (SVC 34) to the UFSD STC.
+** UFSD filesystem server.  All operations are forwarded through the UFSD
+** SVC (238 unless the server was started with another number) to the UFSD
+** STC.  The caller need not be authorized: the SVC routine reads and writes
+** the caller's storage in the caller's own storage key.
+**
+** A program linked with libufs of 1.x cannot reach a UFSD 2.x, nor the other
+** way round: ufsnew() fails (returns NULL) and nothing else happens.  Relink
+** with the libufs of the server's release.
 **
 ** Types defined here are intentionally smaller than their ufs370
 ** counterparts: only the fields that libufs.c needs internally
@@ -115,7 +121,7 @@ struct libufs_ufs {
 
 /* Read-ahead buffer size for ufs_fgetc / ufs_fgets.
 ** When the 4K CSA pool path is available, one refill transfers up to 4096
-** bytes in a single SSI round-trip.  Falls back to 252 bytes (inline) if
+** bytes in a single round-trip.  Falls back to 252 bytes (inline) if
 ** the pool is exhausted -- ufs_fread handles the difference transparently. */
 #define LIBUFS_GETC_BUFSZ  4096
 #define LIBUFS_PUTC_BUFSZ 4096

@@ -4,7 +4,7 @@
 ** file layer (src/ufsd#fil.c), the symbolic link layer (src/ufsd#sym.c), the
 ** directory layer (src/ufsd#dir.c), the inode layer (src/ufsd#ino.c), the
 ** superblock/allocator (src/ufsd#sbl.c) and the mount table (src/ufsd#mnt.c).
-** Only the two ends are stand-ins: iefssreq() plays the SSI router and
+** Only the two ends are stand-ins: libufs_transport() plays the SVC routine and
 ** ufsd_dispatch's response copying, and ufsd_blk_read/write keep the two
 ** volumes in RAM images.  The volumes are formatted the way UFSFMT does it,
 ** from ufsfmt_geometry().

@@ -2,7 +2,7 @@
 **
 ** AP-1f: End-to-end test of the libufs client stub library.
 ** Exercises the same operations as UFSDTEST but via the libufs
-** UFS-compatible API instead of raw UFSSSOB calls.
+** UFS-compatible API instead of raw UFSCALL calls.
 **
 ** Test sequence:
 **   1. ufsnew()             -- open UFSD session, get UFS *
@@ -78,12 +78,15 @@ main(int argc, char **argv)
 
     (void)argc;
 
-    /* APF authorization required for IEFSSREQ */
-    rc = clib_apf_setup(argv[0]);
-    if (rc) {
-        wtof("LUFTST09E APF setup failed RC=%d", rc);
+    /* The transport is an SVC: no authority is needed to use it, and this
+    ** test proves it by running without any.  A test that quietly ran
+    ** authorized would prove nothing, so it refuses to. */
+    (void)argv;
+    if (__isauth()) {
+        wtof("LUFTST09E the test runs authorized -- it must not (plan-2.0 C.10)");
         return 8;
     }
+    wtof("LUFTST00I running unauthorized (not APF, problem state, key 8)");
 
     /* ============================================================
     ** Step 1: Open session

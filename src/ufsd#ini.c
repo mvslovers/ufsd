@@ -646,6 +646,7 @@ ufsd_ufs_init(UFSD_STC *stc)
 
     stc->bc_max = cfg.blkbufs;
     stc->cg_max = cfg.cgbufs;
+    stc->svc_no = cfg.svc ? cfg.svc : UFSD_SVC_DEFAULT;
 
     /* Mount root filesystem via DYNALLOC */
     rc = ufsd_disk_mount_dyn(stc, cfg.root_dsname, "/",

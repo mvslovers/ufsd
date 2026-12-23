@@ -3,13 +3,13 @@
 ** Lock-free push/pop on the UFSD_ANCHOR buffer free chain: CDS on the
 ** pool head and its tag (ufsd#pol.c), the same as the request pool.
 **
-** Split out from UFSD#CSA so that UFSDSSIR (the thin SSI router)
-** can link ufsd_buf_free without pulling in the full CSA module.
+** Split out from UFSD#CSA (the SVC routine, which does the same in
+** assembler, once linked this).
 **
 ** IMPORTANT: Both functions must be called from supervisor state
-** (PSW key 0).  They do NOT switch state internally, because both
-** call sites (ufsd_dispatch and ufsdssir) are already inside their
-** own __super/__prob blocks.  Nesting __super/__prob would drop
+** (PSW key 0).  They do NOT switch state internally, because the call
+** sites (ufsd_dispatch, ufsd_complete) are already inside their own
+** __super/__prob blocks.  Nesting __super/__prob would drop
 ** the caller to problem state on return, causing 0C2/0C4 abends
 ** in the subsequent supervisor-state code.
 */

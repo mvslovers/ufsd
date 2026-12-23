@@ -2,8 +2,10 @@
 **
 ** Shared teardown for a UFSD instance that terminated without freeing
 ** its CSA footprint.  After an abend the ESTAE path deliberately frees
-** nothing (see ufsd.c): the SSCT stays chained, the SSI router module
-** and the pools stay in CSA.  Both callers run the same MVS-verified
+** nothing (see ufsd.c): the SSCT stays chained, the SVC routine module
+** and the pools stay in CSA.  (The SVC slot itself is given back by the
+** ESTAE; a server that never got that far -- FORCE -- left it taken, and
+** the reclaim gives it back.)  Both callers run the same MVS-verified
 ** sequence (originally in ufsdclnp.c, moved here):
 **
 **   UFSD startup   main() reclaims BEFORE registering, so after /C a
@@ -32,17 +34,17 @@
 ** server DEAD -- the one that frees CSA under live clients -- would
 ** take an assigned ASVT entry that does not hold its own ASCB.
 **
-** Quiescing (#39): null the SSVT entry and clear UFSD_ANCHOR_ACTIVE,
-** then DRAIN anchor->inflight to zero -- keeping the eye catcher and
-** the router module present -- so a client still parked in UFSDSSIR
-** bails RC_CORRUPT on its next timeout and leaves the module before we
-** free it.  Freeing the router out from under a parked client is an
-** S0C4 in that client's address space (see issue #39); the drain
-** closes that window.  It is best-effort: a count still standing after
-** the ceiling is almost certainly leaked (a client that faulted or
-** whose AS was cancelled while in-flight never runs its decrement), so
-** we warn and free anyway -- the alternative is stranding the CSA
-** until an IPL.
+** Quiescing (#39): clear UFSD_ANCHOR_ACTIVE, wake the callers parked in the
+** SVC routine and DRAIN anchor->inflight to zero -- keeping the eye
+** catcher and the routine module present -- so a caller still parked
+** in UFSDSVC is told the server is gone and leaves the module before we
+** free it.  Freeing the routine out from under a parked caller is an
+** S0C4 in that caller's address space (see issue #39); the drain
+** closes that window.  Only then is the SVC slot given back.  The drain
+** is best-effort: a count still standing after the ceiling is almost
+** certainly leaked (a caller that faulted or whose AS was cancelled
+** while in-flight never runs its decrement), so we warn and free anyway
+** -- the alternative is stranding the CSA until an IPL.
 */
 
 #include "ufsd.h"
@@ -55,10 +57,9 @@
 #include <ibm/mvs/cvt.h>
 #include <ibm/mvs/ihaasvt.h>
 
-/* Drain tuning -- see ufsd.c ufsd_drain().  The ceiling exceeds
-** 2 * UFSD_WAIT_INTERVAL (2 * 5.00 s) so a client genuinely parked in the
-** router gets two wake-and-bail chances before we conclude the count is
-** leaked and free anyway. */
+/* Drain tuning -- see ufsd.c ufsd_drain().  A woken caller leaves the
+** routine at once, so the ceiling is a safety net: a count still standing
+** after it is leaked and the CSA is freed anyway. */
 #define UFSD_RCL_DRAIN_POLL    10U   /* 0.10 s per poll                    */
 #define UFSD_RCL_DRAIN_MAX    120U   /* 120 * 0.10 s = 12.00 s ceiling     */
 #define UFSD_RCL_DRAIN_SETTLE  20U   /* 0.20 s after inflight reaches zero */
@@ -74,14 +75,22 @@ ufsd_rcl_pause(unsigned hsec)
 
 /* Poll anchor->inflight to zero.  Returns 1 if it drained, 0 on ceiling.
 ** Runs in problem state: inflight is in CSA without fetch-protection and
-** another address space decrements it (volatile: reload every poll). */
+** another address space decrements it (volatile: reload every poll).  Each
+** poll wakes the parked callers first, in a key-0 window of its own: a
+** caller that parks after the flag was cleared would be missed by a single
+** wake. */
 static int
 ufsd_rcl_drain(UFSD_ANCHOR *anchor)
 {
     volatile unsigned *inflight = &anchor->inflight;
     unsigned           n;
+    unsigned char      key;
 
     for (n = 0; n < UFSD_RCL_DRAIN_MAX; n++) {
+        if (!__super(PSWKEY0, &key)) {
+            ufsd_svc_wake(anchor);
+            __prob(key, NULL);
+        }
         if (*inflight == 0) {
             ufsd_rcl_pause(UFSD_RCL_DRAIN_SETTLE);
             return (*inflight == 0);      /* re-check: catch a racing exit */
@@ -157,18 +166,18 @@ int
 ufsd_reclaim(int force)
 {
     SSCT           *ssct;
-    SSVT           *ssvt;
     UFSD_ANCHOR    *anchor;
     unsigned char   savekey;
     int             anchor_ok;
+    unsigned        woken = 0;
 
     ssct = ssct_find(UFSD_SSNAME);
     if (!ssct)
         return UFSD_RECLAIM_NONE;
 
-    ssvt      = ssct->ssctssvt;
     anchor    = (UFSD_ANCHOR *)ssct->ssctsuse;
-    anchor_ok = (anchor && memcmp(anchor->eye, "UFSDANCR", 8) == 0);
+    anchor_ok = (anchor && memcmp(anchor->eye, "UFSDANCR", 8) == 0
+                 && anchor->version >= 3U);
 
     /* Liveness gate (#53).  An SSCT whose anchor never carried the eye
     ** catcher cannot be a live server -- reclaim it.  Otherwise the
@@ -197,39 +206,50 @@ ufsd_reclaim(int force)
         }
     }
 
-    /* --- Step 1: close the door and arm the parked-client bail ---
-    ** Null the SSVT entry so no NEW iefssreq call dispatches into UFSDSSIR,
-    ** and clear UFSD_ANCHOR_ACTIVE so a client already parked in the router
-    ** bails RC_CORRUPT on its next timeout.  Keep the eye catcher and the
-    ** router module present: the router decrements inflight ONLY on the
-    ** "eye still valid" bail path, so clearing the eye now would strand the
+    /* --- Step 1: close the door and wake the parked callers ---
+    ** Clear UFSD_ANCHOR_ACTIVE so the routine turns every new caller away,
+    ** and tell the callers already parked there is no answer.  Keep the eye
+    ** catcher and the routine module present: the routine decrements
+    ** inflight on the way out, so clearing the eye now would strand the
     ** counter and defeat the drain in step 2. */
     if (__super(PSWKEY0, &savekey)) {
         wtof("UFSD143E RECLAIM: CANNOT ENTER SUPERVISOR STATE");
         return UFSD_RECLAIM_FAIL;
     }
-    if (ssvt) {
-        ssvt_reset(ssvt, UFSD_SSVT_ROUTER);
-        ssvt_funcmap(ssvt, 0, UFSD_SSOBFUNC);
-        wtof("UFSD144I RECLAIM: SSVT FUNCTION POINTER CLEARED");
-    }
-    if (anchor_ok)
+    if (anchor_ok) {
         anchor->flags &= ~UFSD_ANCHOR_ACTIVE;
+        woken = ufsd_svc_wake(anchor);
+    }
     __prob(savekey, NULL);
+    if (woken)
+        wtof("UFSD171I %u CALLER(S) WAITING FOR AN ANSWER WERE TOLD UFSD "
+             "IS GONE", woken);
 
-    /* --- Step 2: drain in-flight clients out of the router (problem
-    ** state) --- parked clients need up to one UFSD_WAIT_INTERVAL to notice
-    ** the cleared flag and bail, decrementing inflight on the way out.
-    ** Best-effort: a count still standing after the ceiling is treated as
-    ** leaked and freed anyway (see file header). */
+    /* --- Step 2: drain in-flight callers out of the routine (problem
+    ** state) --- a woken caller leaves at once, decrementing inflight on
+    ** the way out.  Best-effort: a count still standing after the ceiling
+    ** is treated as leaked and freed anyway (see file header). */
     if (anchor_ok && anchor->inflight) {
         if (!ufsd_rcl_drain(anchor))
             wtof("UFSD152W RECLAIM: %u CLIENT(S) STILL IN FLIGHT AFTER "
                  "DRAIN -- ASSUMING LEAKED, FREEING", anchor->inflight);
     }
 
-    /* --- Step 3: tear down under key-0 -- deregister the SSCT (frees the
-    ** SSVT), unload the router module, release the pools, then the anchor.
+    /* --- Step 3: give the SVC slot back if the dead server still held it
+    ** (the ESTAE does it for an abend; a FORCE does not run the ESTAE).
+    ** Only the entry that names the routine of this anchor is touched. */
+    if (anchor_ok && anchor->svc_taken) {
+        unsigned n = anchor->svc_no;
+
+        if (ufsd_svc_restore(anchor) > 0)
+            wtof("UFSD144I RECLAIM: SVC %u GIVEN BACK", n);
+        else
+            wtof("UFSD175W RECLAIM: SVC %u NOT GIVEN BACK (THE ENTRY IS "
+                 "NOT THE ROUTINE OF THIS ANCHOR)", n);
+    }
+
+    /* --- Step 4: tear down under key-0 -- deregister the SSCT, unload the
+    ** SVC routine module, release the pools, then the anchor.
     ** Order matters: the module references the pool blocks, so it goes
     ** first; the anchor goes last. */
     if (__super(PSWKEY0, &savekey)) {
@@ -239,15 +259,14 @@ ufsd_reclaim(int force)
 
     ssct_remove(ssct);
     ssct_free(ssct);
-    if (ssvt) ssvt_free(ssvt);
     wtof("UFSD145I RECLAIM: SSCT DEREGISTERED");
 
     if (anchor_ok) {
-        /* Free UFSDSSIR CSA load module */
-        if (anchor->ssir_lpa) {
-            freemain(anchor->ssir_lpa);
-            anchor->ssir_lpa = NULL;
-            wtof("UFSD146I RECLAIM: SSI ROUTER MODULE FREED");
+        /* Free the UFSDSVC CSA load module */
+        if (anchor->svc_lpa) {
+            freemain(anchor->svc_lpa);
+            anchor->svc_lpa = NULL;
+            wtof("UFSD146I RECLAIM: SVC ROUTINE MODULE FREED");
         }
 
         /* Free trace ring buffer */
@@ -255,10 +274,6 @@ ufsd_reclaim(int force)
             freemain(anchor->trace_buf);
             anchor->trace_buf = NULL;
         }
-
-        /* The pool heads (req_pool, buf_pool) are not cleared here: the
-        ** anchor may be a predecessor's of layout version 1, which ends
-        ** before them, and it is freed below anyway. */
 
         /* Free 4K buffer pool (contiguous allocation) */
         if (anchor->buf_pool_base) {

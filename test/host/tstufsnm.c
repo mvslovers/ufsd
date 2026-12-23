@@ -5,7 +5,7 @@
 ** layer (src/ufsd#fil.c), the naming layer (src/ufsd#nam.c), the directory
 ** layer (src/ufsd#dir.c), the inode layer (src/ufsd#ino.c) and the
 ** superblock/allocator (src/ufsd#sbl.c).  Only the two ends are stand-ins:
-** iefssreq() below plays the SSI router and ufsd_dispatch's response copying,
+** libufs_transport() below plays the SVC routine and ufsd_dispatch's response copying,
 ** and ufsd_blk_read/write keep up to two volumes in RAM images, so a second
 ** filesystem can be mounted at /m.  The volumes are formatted the way UFSFMT
 ** does it, from ufsfmt_geometry().
@@ -294,12 +294,12 @@ start(int mount)
 }
 
 /* ============================================================
-** The SSI router stand-in: what the router and ufsd_dispatch do with a
+** The SVC routine stand-in: what the router and ufsd_dispatch do with a
 ** request, minus the key-0 window and the cross-address-space post.
 ** ============================================================ */
 
 static UFSREQ *
-request_from(const UFSSSOB *u)
+request_from(const UFSCALL *u)
 {
     UFSREQ *req = (UFSREQ *)calloc(1, sizeof *req);
 
@@ -323,7 +323,7 @@ request_from(const UFSSSOB *u)
 /* The answer: the response data, and for a 4K FREAD the bytes that the
 ** server staged on the heap. */
 static void
-answer_to(UFSSSOB *u, int rc, const char *resp, unsigned rlen)
+answer_to(UFSCALL *u, int rc, const char *resp, unsigned rlen)
 {
     u->rc       = rc;
     u->data_len = 0;
@@ -344,7 +344,7 @@ answer_to(UFSSSOB *u, int rc, const char *resp, unsigned rlen)
 }
 
 static int
-serve(UFSSSOB *u)
+serve(UFSCALL *u)
 {
     UFSREQ  *req;
     char     resp[UFSREQ_MAX_INLINE];
@@ -355,12 +355,12 @@ serve(UFSSSOB *u)
         memcpy(u->data, &(unsigned){ TOKEN }, sizeof(unsigned));
         u->data_len = (unsigned)sizeof(unsigned);
         u->rc       = UFSD_RC_OK;
-        return SSRTOK;
+        return 0;
     }
     if (u->func == UFSREQ_SESS_CLOSE) {
         u->data_len = 0;
         u->rc       = UFSD_RC_OK;
-        return SSRTOK;
+        return 0;
     }
 
     req = request_from(u);
@@ -370,13 +370,13 @@ serve(UFSSSOB *u)
 
     free(req->buf);
     free(req);
-    return SSRTOK;
+    return 0;
 }
 
 int
-iefssreq(SSOB *ssob)
+libufs_transport(UFSCALL *u)
 {
-    return serve((UFSSSOB *)ssob->SSOBINDV);
+    return serve(u);
 }
 
 /* ============================================================

@@ -31,3 +31,8 @@ jobs:
 
       - name: Check storage layer
         run: python3 tools/check-storage-layer.py
+
+      # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
+      # offset; src/ufsd#svc.c asserts the same numbers at compile time.
+      - name: Check the SVC routine against the C structures
+        run: python3 tools/check-svc-mirror.py

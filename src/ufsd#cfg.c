@@ -4,6 +4,7 @@
 **
 ** Config syntax (comments delimited by slash-star, or a leading '#'):
 **   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096) BLKBUF(8) CGBUF(8)
+**   SVC    NUMBER(238)
 **   MOUNT  DSN(HTTPD.WEBROOT)  PATH(/www) MODE(RO)
 **   MOUNT  DSN(USER.HOME)      PATH(/u/USER) MODE(RW) OWNER(USER)
 **
@@ -188,6 +189,7 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
     int   in_comment;
     int   ioerr;
     int   nostor = 0;
+    int   cfgerr = 0;      /* a statement that cannot be used: refuse to start */
     char  val[256];
     char *p;
 
@@ -248,6 +250,28 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
             /* CGBUF: the bound of the group cache (ufsdcg.h), the same way */
             if (parse_param(p, "CGBUF", val, sizeof(val)))
                 cfg->cgbufs = cgbuf_bound(parse_size(val));
+            continue;
+        }
+
+        /* SVC statement: the SVC number of the transport, 200 to 255
+        ** (default UFSD_SVC_DEFAULT).  A site that uses 238 itself names
+        ** another one; ufsd_svc_take() refuses a slot that is not free. */
+        if (strncmp(p, "SVC", 3) == 0 && isspace((unsigned char)p[3])) {
+            unsigned n;
+
+            if (!parse_param(p, "NUMBER", val, sizeof(val))) {
+                wtof("UFSD174E PARMLIB: SVC MISSING NUMBER()");
+                cfgerr = 1;
+                continue;
+            }
+            n = parse_size(val);
+            if (n < 200U || n > 255U) {
+                wtof("UFSD172E SVC %.8s IS NOT IN 200-255 -- NOT STARTING",
+                     val);
+                cfgerr = 1;
+                continue;
+            }
+            cfg->svc = n;
             continue;
         }
 
@@ -317,6 +341,11 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
 
     if (ioerr) {
         wtof("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE");
+        ufsd_cfg_free(cfg);
+        return 8;
+    }
+
+    if (cfgerr) {
         ufsd_cfg_free(cfg);
         return 8;
     }

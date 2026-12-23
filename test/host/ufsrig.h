@@ -1,7 +1,7 @@
 /* UFSRIG.H - the part of the host rigs that every one of them needs
 **
 ** TSTUFSBA and TSTUFSSL run libufs against the real file layer.  Only the two
-** ends are stand-ins: iefssreq() plays the SSI router and ufsd_dispatch's
+** ends are stand-ins: libufs_transport() plays the SVC routine and ufsd_dispatch's
 ** response copying, and the block device is the includer's own.  What is here
 ** is the rest: the clock and 64-bit stubs, the global file table walk, the
 ** session the requests run in, and the router.
@@ -148,12 +148,12 @@ rig_session(void)
 }
 
 /* ============================================================
-** The SSI router stand-in: what ufsd_dispatch and the router do with a
+** The SVC routine stand-in: what ufsd_dispatch and the router do with a
 ** request, minus the key-0 window and the cross-address-space post.
 ** ============================================================ */
 
 static int
-serve(UFSSSOB *u)
+serve(UFSCALL *u)
 {
     UFSREQ  *req;
     char     resp[UFSREQ_MAX_INLINE];
@@ -164,12 +164,12 @@ serve(UFSSSOB *u)
         *(unsigned *)u->data = TOKEN;
         u->data_len = (unsigned)sizeof(unsigned);
         u->rc       = UFSD_RC_OK;
-        return SSRTOK;
+        return 0;
     }
     if (u->func == UFSREQ_SESS_CLOSE) {
         u->data_len = 0;
         u->rc       = UFSD_RC_OK;
-        return SSRTOK;
+        return 0;
     }
 
     req = (UFSREQ *)calloc(1, sizeof *req);
@@ -210,13 +210,13 @@ serve(UFSSSOB *u)
 
     free(req->buf);
     free(req);
-    return SSRTOK;
+    return 0;
 }
 
 int
-iefssreq(SSOB *ssob)
+libufs_transport(UFSCALL *u)
 {
-    return serve((UFSSSOB *)ssob->SSOBINDV);
+    return serve(u);
 }
 
 #endif /* UFSRIG_H */

@@ -4,4 +4,5 @@
 #define PSWKEY0 0x00
 int __super(unsigned char pswkey, unsigned char *savekey);
 int __prob(unsigned char pswkey, unsigned char *savekey);
+int __issup(void);
 #endif

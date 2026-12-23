@@ -3,7 +3,7 @@
 ** Host-only.  A client writes files through libufs; the request goes to the
 ** real file layer (src/ufsd#fil.c), directory layer (src/ufsd#dir.c), inode
 ** layer (src/ufsd#ino.c) and superblock/allocator (src/ufsd#sbl.c).  Only the
-** two ends are stand-ins: iefssreq() below plays the SSI router and
+** two ends are stand-ins: libufs_transport() below plays the SVC routine and
 ** ufsd_dispatch's response copying, and ufsd_blk_read/write keep the volume
 ** in a RAM image.  The volume is formatted the way UFSFMT does it, from
 ** ufsfmt_geometry().

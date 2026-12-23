@@ -2,7 +2,7 @@
 **
 ** Shared by TSTUFSBA, TSTUFSDI and TSTUFSFT.  libufs writes through the real file,
 ** directory, inode and allocator layers (src/ufsd#fil.c, #dir.c, #bmp.c,
-** #sbl.c, #ino.c); only the two ends are stand-ins: iefssreq() plays the SSI
+** #sbl.c, #ino.c); only the two ends are stand-ins: libufs_transport() plays the SSI
 ** router and ufsd_dispatch's response copying, and ufsd_blk_read/write keep
 ** the volume in a RAM image.  The volume is formatted the way UFSFMT does it,
 ** from ufsfmt_geometry().
@@ -258,7 +258,7 @@ unreferenced_blocks(void)
 static int
 srv_open(const char *path)
 {
-    UFSSSOB u;
+    UFSCALL u;
 
     memset(&u, 0, sizeof u);
     u.func = UFSREQ_FOPEN;
@@ -273,7 +273,7 @@ srv_open(const char *path)
 static void
 srv_close(int fd)
 {
-    UFSSSOB u;
+    UFSCALL u;
 
     memset(&u, 0, sizeof u);
     u.func = UFSREQ_FCLOSE;
