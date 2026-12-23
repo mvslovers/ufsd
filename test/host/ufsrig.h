@@ -134,6 +134,10 @@ rig_session(void)
     g_anchor.gfiles     = g_gfiles;
     g_anchor.max_gfiles = UFSD_MAX_GFILES;
     g_anchor.server_stc = &g_stc;
+#ifdef RIG_SESS_FIND
+    g_anchor.sessions     = &g_sess;
+    g_anchor.max_sessions = 1U;
+#endif
 
     memset(&g_ufs, 0, sizeof g_ufs);
     strcpy(g_ufs.cwd, "/");
@@ -161,6 +165,9 @@ serve(UFSCALL *u)
     char     resp[UFSREQ_MAX_INLINE];
     unsigned rlen = 0;
     int      rc;
+#ifdef RIG_SESS_FIND
+    UFSD_SESSION *sess;
+#endif
 
     if (u->func == UFSREQ_SESS_OPEN) {
         *(unsigned *)u->data = TOKEN;
@@ -192,7 +199,14 @@ serve(UFSCALL *u)
 
     memset(resp, 0, sizeof resp);
     g_stc.busy = 1U;                    /* as the main loop of ufsd.c does */
+#ifdef RIG_SESS_FIND
+    /* The lookup ufsd_dispatch does: the token and the caller's address space. */
+    sess = ufsd_sess_find(&g_anchor, req);
+    rc   = sess != NULL ? ufsd_fil_dispatch(&g_anchor, sess, req, resp, &rlen)
+                        : UFSD_RC_BADSESS;
+#else
     rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+#endif
     g_stc.busy = 0U;
 
     /* A FLOCK that waits: the dispatcher does not answer it.  The request

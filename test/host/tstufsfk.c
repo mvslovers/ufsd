@@ -14,7 +14,27 @@
 ** handles of one session conflict.
 */
 
+/* The requests go through the session lookup of ufsd#ses.c, as in ufsd_dispatch:
+** a token in the slot-and-serial layout, a table of one session. */
+#define TOKEN         0x00010001U
+#define RIG_SESS_FIND 1
+
 #include "ufsvol.h"
+
+/* Stand-ins for what ufsd#ses.c calls and this test does not run. */
+void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
+{ (void)a; (void)f; (void)x; (void)y; }
+int  __super(unsigned char key, unsigned char *save)
+{ (void)key; (void)save; return 0; }
+int  __prob(unsigned char key, unsigned char *save)
+{ (void)key; (void)save; return 0; }
+
+/* ufsd#ses.c keeps an ASCB in an unsigned, as the 31-bit target does; the host
+** has 64-bit pointers, and the paths that do it (the open, the ASVT read) are
+** not run here. */
+#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
+#pragma GCC diagnostic ignored "-Wint-to-pointer-cast"
+#include "../../src/ufsd#ses.c"
 
 static UFSREQ  *g_parked;                /* the request the stand-in rig kept */
 static UFSREQ  *g_post_req[8];
@@ -244,10 +264,10 @@ test_bad_requests(void)
     finish(&ufs);
 }
 
-/* The post goes to req->client_ascb, the liveness test to the owner of the
-** session: a FLOCK from another address space is refused, and nothing of it
-** is parked (the owner of the session lives on, so the waiter would never be
-** dropped and the server would post into an address space that is gone). */
+/* A parked request is answered by a post to the ASCB of the caller, and the
+** server judges the owner of the session.  The lookup (#309) ties the two: a
+** FLOCK from another address space finds no session and is refused before any
+** lock is looked at, so nothing of it is parked. */
 static void
 test_foreign_caller(void)
 {

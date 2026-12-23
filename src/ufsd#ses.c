@@ -227,14 +227,33 @@ ufsd_sess_free(UFSD_ANCHOR *anchor)
     }
 }
 
+/* The active session `token` names, or NULL.  Token layout: high 16 bits =
+** (slot_index + 1), low 16 = serial. */
+static UFSD_SESSION *
+sess_by_token(UFSD_ANCHOR *anchor, unsigned token)
+{
+    unsigned      slot;
+    UFSD_SESSION *sess;
+
+    if (!anchor || !anchor->sessions) return NULL;
+    if (token == 0) return NULL;
+
+    slot = (token >> 16);
+    if (slot == 0 || slot > anchor->max_sessions) return NULL;
+    slot--;                         /* convert to 0-based index */
+
+    sess = &anchor->sessions[slot];
+    if (!(sess->flags & UFSD_SESS_ACTIVE)) return NULL;
+    if (sess->token != token) return NULL;
+    return sess;
+}
+
 /* ============================================================
 ** ufsd_sess_find
 **
 ** Validate the session token in `req` and return the active session slot,
 ** or NULL if the token is invalid, the slot is not active, or the request
 ** does not come from the address space that opened the session.
-**
-** Token layout: high 16 bits = (slot_index + 1), low 16 = serial.
 **
 ** A session belongs to the address space that opened it (#309): the token
 ** alone is not enough.  The ASCB and the ASID the open recorded
@@ -246,21 +265,11 @@ ufsd_sess_free(UFSD_ANCHOR *anchor)
 UFSD_SESSION *
 ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)
 {
-    unsigned      slot;
-    unsigned      token;
     UFSD_SESSION *sess;
 
-    if (!anchor || !anchor->sessions || !req) return NULL;
-    token = req->session_token;
-    if (token == 0) return NULL;
-
-    slot = (token >> 16);
-    if (slot == 0 || slot > anchor->max_sessions) return NULL;
-    slot--;                         /* convert to 0-based index */
-
-    sess = &anchor->sessions[slot];
-    if (!(sess->flags & UFSD_SESS_ACTIVE)) return NULL;
-    if (sess->token != token) return NULL;
+    if (!req) return NULL;
+    sess = sess_by_token(anchor, req->session_token);
+    if (!sess) return NULL;
 
     /* The right token from another address space is no session. */
     if ((unsigned)(size_t)req->client_ascb != sess->who.ascb) return NULL;
@@ -554,7 +563,7 @@ ufsd_sess_alive(UFSD_ANCHOR *anchor, unsigned token)
     UFSD_SESSION *sess;
     UFSD_OWNER    now;
 
-    sess = ufsd_sess_find(anchor, token);
+    sess = sess_by_token(anchor, token);
     if (!sess) return 0;
 
     owner_read(sess->client_asid, &sess->who, &now);

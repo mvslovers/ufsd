@@ -566,7 +566,8 @@ sources = ["test/host/tstufspl.c", "src/ufsd#pol.c"]
 # TSTUFSFK — FLOCK through libufs and the real file layer over a RAM volume
 # (#290): the fd step of the request, a lock that goes with FCLOSE, a parked
 # request answered by the close that frees it, the same file under two names,
-# a directory handle, a table-less server. Host-only (mvs = false).
+# a directory handle, a table-less server, a caller from another address space (through
+# the real session lookup, src/ufsd#ses.c, which the test includes). Host-only (mvs = false).
 [test.TSTUFSFK]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
@@ -574,7 +575,7 @@ sources = ["test/host/tstufsfk.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
            "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c",
            "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
-           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c"]
 
 # TSTUFSFL — the lock table of FLOCK (#290): conflicts, wait and wake in arrival
 # order, conversion, close, a session whose address space ended, the look at the

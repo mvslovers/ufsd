@@ -27,7 +27,9 @@
 #include <mvs/subsys.h>
 
 #define MAXBLK    8192U
+#ifndef TOKEN
 #define TOKEN     1U
+#endif
 
 #include "ufsrig.h"
 
