@@ -29,7 +29,7 @@ in the sample library builds the name from two symbolic parameters:
 ```)
 
 A record is a line. Each line is one of: empty, a comment, a #cmd("ROOT")
-statement or a #cmd("MOUNT") statement. A statement is exactly one line;
+statement, a #cmd("MOUNT") statement or an #cmd("SVC") statement. A statement is exactly one line;
 there are no continuation lines. UFSD reads a line of at most 511 characters. The part of a longer line that is
 beyond that is read as a new line and, as a rule, ends in #cmd("UFSD104W").
 Columns are not special: the statement may begin in any column, and trailing
@@ -58,7 +58,7 @@ If a mount you wrote is missing, look for a #cmd("/*") above it.
 
 == Reading a Statement <ref-cfg-lex>
 
-A statement begins with its word, #cmd("ROOT") or #cmd("MOUNT"), in upper case,
+A statement begins with its word, #cmd("ROOT"), #cmd("MOUNT") or #cmd("SVC"), in upper case,
 and at least one blank after it. The word must be the first word on the line,
 after any blanks. A line that is not empty, not a comment, and begins with
 anything else gets #cmd("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: text") with
@@ -294,6 +294,38 @@ If #cmd("OWNER()") names another user than the owner stored in the root
 directory of the data set, UFSD warns with #cmd("UFSD125W") and uses the
 owner of the statement.
 
+== SVC <ref-cfg-svc>
+
+#idx("SVC")
+#idx("SVC NUMBER")
+#screen(```
+SVC  NUMBER(n)
+```)
+
+#tab(caption: [The parameter of SVC])[
+  #table(columns: (1in, 1.1in, 1fr),
+    [Parameter], [Limit], [Meaning],
+    [#cmd("NUMBER")], [200 to 255], [Required in the statement. The SVC number
+      that UFSD takes for the transport of its clients. Without an #cmd("SVC")
+      statement the number is 238. A value outside the range is
+      #cmd("UFSD172E SVC n IS NOT IN 200-255 -- NOT STARTING"); a statement without
+      #cmd("NUMBER") is #cmd("UFSD174E PARMLIB: SVC MISSING NUMBER()"). The
+      start goes on to read the member, then ends with
+      #cmd("UFSD061E") and return code 8. If the member has more than one #cmd("SVC")
+      statement, the last one counts.],
+  )
+]
+
+Release 2.0.0 and later. UFSD takes the slot as the last step of the start
+(@ref-stc-start), after the file systems are mounted. A slot is taken only if
+its entry point is the one of the unused slots of the system (the address of
+the routine of MVS for an invalid SVC) and it asks for no lock. Otherwise the
+start ends with #cmd("UFSD168E SVC n NOT FREE (EP xxxxxxxx LOCK xx, UNUSED EP xxxxxxxx) -- NOT STARTING")
+and return code 8. UFSD writes the entry as an SVC of type 3 that is not APF
+authorised, so that a program without authority can reach the routine. The
+entries that UFSD found are in #cmd("UFSD167I"), and the stop puts them back
+(#cmd("UFSD169I")).
+
 == A Complete Member <ref-cfg-sample>
 
 This is an abridged copy of the member in the sample library, #cmd("UFSD.SAMPLIB(UFSDPRM0)"). The statements are those of the member; some of its comments are shortened or left out:
@@ -327,6 +359,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [No #cmd("ROOT") with a #cmd("DSN")], [#cmd("UFSD105W"), then #cmd("UFSD061E"), return code 8.],
     [An input/output error while reading], [#cmd("UFSD106E"), then #cmd("UFSD061E"), return code 8. UFSD does not start with the part it has read.],
     [A statement that is neither #cmd("ROOT") nor #cmd("MOUNT")], [#cmd("UFSD104W"). The line is skipped; the start goes on.],
+    [An #cmd("SVC") statement without #cmd("NUMBER()")], [#cmd("UFSD174E"), then, after the member is read, #cmd("UFSD061E"), return code 8.],
+    [An #cmd("SVC") number below 200 or above 255], [#cmd("UFSD172E"), then, after the member is read, #cmd("UFSD061E"), return code 8.],
     [A #cmd("MOUNT") without #cmd("DSN()") or without #cmd("PATH()")], [#cmd("UFSD102W") or #cmd("UFSD103W"). The statement is skipped.],
     [More than 63 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 63rd.],
     [No storage for the #cmd("MOUNT") statements], [#cmd("UFSD107E"), then #cmd("UFSD061E"), return code 8.],

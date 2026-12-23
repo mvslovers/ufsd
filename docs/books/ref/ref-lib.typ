@@ -35,11 +35,12 @@ The declarations are in #cmd("libufs.h"), which includes #cmd("ufsdrc.h"). The
 return codes of UFSD are named #cmd("UFSD_RC_*"); the numbers are in
 @ref-lim-rc. A code that is not 0 is a failure.
 
-Any function that sends a request can also get four codes from the router and
-the session, whatever its entry lists: #cmd("UFSD_RC_NOREQ") (no free request
-block), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing or not
-active), #cmd("UFSD_RC_BADSESS") (UFSD does not know the session) and
-#cmd("UFSD_RC_INVALID") (the request block has no valid eye catcher). The
+Any function that sends a request can also get four codes from the SVC routine
+and the session, whatever its entry lists: #cmd("UFSD_RC_NOREQ") (no free
+request block), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing
+or not active, or UFSD is going away), #cmd("UFSD_RC_BADSESS") (UFSD does not
+know the session) and #cmd("UFSD_RC_INVALID") (the request block has no valid
+eye catcher, or its length or the address of its buffer is not valid). The
 entries below name the codes that belong to the function and do not repeat
 these four. They arrive the same way as the codes of the entry: as the return
 value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror").
@@ -70,8 +71,11 @@ documents as returned data (@ref-lib-types). The library holds no state outside
 the handles. It does not check for concurrent use of one handle by two tasks.
 
 The functions need the C runtime of LIBC/370 (libc370): they allocate with
-#cmd("calloc") and #cmd("malloc"), and call the subsystem interface through
-#cmd("iefssreq"). The calling task must be authorised (@ref-stc-auth).
+#cmd("calloc") and #cmd("malloc"). They find UFSD through the subsystem entry
+#cmd("UFS2") and issue its SVC (@ref-stc-subsys). The calling task need not be
+authorised since release 2.0.0. A program that was linked with the library of an
+earlier release must be linked again (section "Linking Again After an
+Upgrade" of the _UFSD User's Guide_).
 
 === External Names <ref-lib-names>
 
@@ -201,13 +205,16 @@ Opens a session with UFSD and returns its handle. The session starts at the
 root directory, with no user ID, and with the permission value 0755 in the
 handle.
 
-*Return value:* the handle, or NULL. There is no return code. The program
-has to set #cmd("errno = 0") before the call; the rule below holds only then.
-If the task is not authorised, #cmd("errno") is 1 (LIBC/370 2.19.0 and later;
-earlier releases ended the step with the abend S047). If #cmd("errno") is still
-0, UFSD is not running, or it has no free session (the limit is 64, @ref-lim-limits), or
-the library could not allocate the handle; in the last case it closes the
-session again.
+*Return value:* the handle, or NULL. There is no return code, and the library
+of release 2.0.0 does not set #cmd("errno"). NULL means: there is no entry
+#cmd("UFS2") (UFSD is not running, or it is a release before 2.0.0), the anchor
+has another layout, UFSD is not active or has not taken its SVC, UFSD
+answered with an error (for example, it has no free session: the limit is 64,
+@ref-lim-limits), or the library could not allocate the handle; in the last
+case it closes the session again. The causes cannot be told apart by the
+return value. The library of an earlier release set #cmd("errno") to 1 for a
+task that was not authorised (LIBC/370 2.19.0 and later; earlier releases ended
+the step with the abend S047). That does not happen from release 2.0.0.
 
 === ufsfree <ref-lib-ufsfree>
 

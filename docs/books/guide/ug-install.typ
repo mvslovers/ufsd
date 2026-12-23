@@ -51,8 +51,10 @@ five files, without the accept job, and its install job also accepted.)
   )
 ]
 
-The load modules are #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"),
-#cmd("UFSFMT") and #cmd("UFSFSCK"). When the installation is done, they are here:
+The load modules are #cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"),
+#cmd("UFSFMT") and #cmd("UFSFSCK"). (The module #cmd("UFSDSSIR") of the
+releases before 2.0.0 is gone: the SVC routine #cmd("UFSDSVC") takes its place,
+@ug-install-svc.) When the installation is done, they are here:
 
 #deflist(width: 1.6in,
   [#cmd("UFSD.LINKLIB")], [The load modules. The #cmd("STEPLIB") points here.],
@@ -83,7 +85,9 @@ its headers for programs that want to use UFSD (@ug-libufs-get).
 #idx("authorization")
 #idx("APF")
 UFSD enters supervisor state and works in key-0 common storage, so it must
-run authorised. There are two ways to get that.
+run authorised. There are two ways to get that. Only UFSD and UFSDCLNP need
+this. The programs that use UFSD as clients need no authority from release
+2.0.0 (@ug-libufs-auth).
 
 *Through RAKF.* UFSD asks for authority itself at the start. The request is
 the SVC 244, which RAKF supplies. TK4- and TK5 have RAKF, so UFSD needs no
@@ -270,8 +274,10 @@ allocation job, or in ISPF 3.4. The job lists the directory:
 
 #screen(raw(read("../ex/ug-install/members.txt")))
 
-The members #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT")
-and #cmd("UFSFSCK") must all be there. The first number behind each name is the
+The members #cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT")
+and #cmd("UFSFSCK") must all be there. (The screen above was taken from a build
+before the SVC transport and shows #cmd("UFSDSSIR") where release 2.0.0 has
+#cmd("UFSDSVC").) The first number behind each name is the
 place of the member on the volume and differs from library to library.
 
 If the list is empty although the job said success, the #cmd("APPLY") printed
@@ -556,6 +562,44 @@ _UFSD Reference_.
 Files that already share a block, which releases before 1.5.2 could cause,
 stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
 
+=== After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
+
+#idx("upgrade", "SVC")
+#idx("relink")
+Release 2.0.0 changes how a client reaches UFSD (@ug-intro-how). Three things
+follow for an upgrade.
+
+*An SVC number must be free.* UFSD takes the number 238, unless the member
+names another one with #cmd("SVC NUMBER()") (@ug-config-svc). It takes the
+number when it has mounted everything. A number that something else holds
+stops the start with #cmd("UFSD168E"), after the file systems are mounted. Name
+a free number in the member and start again. The number is read by the clients
+from UFSD, so a client needs no change when the number does.
+
+*The router is gone.* The load module #cmd("UFSDSSIR") is not in release 2.0.0.
+The module #cmd("UFSDSVC") takes its place, and UFSD loads it into the common
+storage in the same way. It is 1,592 bytes (message #cmd("UFSD035I")).
+Install #cmd("UFSD"),
+#cmd("UFSDSVC") and #cmd("UFSDCLNP") together, from the same release. The
+install job of the release does that. The subsystem name is now #cmd("UFS2").
+A server of an earlier release that ended without freeing its storage left a
+subsystem entry
+#cmd("UFS1"). Neither the start nor #cmd("UFSDCLNP") of 2.0.0 sees it. Free it
+with the #cmd("UFSDCLNP") of the old release before the upgrade
+(@ug-recover-ssname).
+
+*Every client is linked again.* A program that was linked with the
+library of an earlier release asks for the subsystem #cmd("UFS1") and finds
+nothing, and a program linked with the library of 2.0.0 does the same the other
+way round. A mixed pair does nothing but fail at the first call. Link every
+client again with the library of 2.0.0, and put the new UFSD and the new
+clients into service together (@ug-libufs-relink). No program needs authority
+any more. A program that calls #cmd("clib_apf_setup") can go on doing so.
+
+Plan the stop of the old UFSD with the stop of its clients: stop the clients,
+stop UFSD (#cmd("P UFSD")), install the release, start UFSD, and start the
+relinked clients.
+
 === After the Upgrade to 2.0.0: Large Files and Large Directories <ug-install-large>
 
 #idx("upgrade")
@@ -628,8 +672,9 @@ change, and the SYSMOD removes its predecessor itself.
   buffer pools of the server are changed with a double-word compare-and-swap,
   and the anchor in common storage is 152 bytes long instead of 132 (anchor
   version 2). Release 2.0.0 keeps that layout (the anchor version is still 2) and
-  changes the server and the library; the rule stays all the same. #cmd("UFSDSSIR") and
-  #cmd("UFSDCLNP") use that layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
+  changes the server and the library, and the anchor is version 3 there; the
+  rule stays all the same. The router #cmd("UFSDSSIR") of the releases up to
+  1.5.3 and #cmd("UFSDCLNP") use the layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
   #cmd("UFSDCLNP") must come from the same release. A router of 1.5.0 would
   work on a pool head word that the 1.5.1 server no longer maintains. The request queue is also shared by a new rule:
   the router adds a request to one chain with a compare-and-swap, and the

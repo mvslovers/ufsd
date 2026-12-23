@@ -12,10 +12,12 @@ when the start refuses.
 == How UFSD Ends <ug-recover-ends>
 
 #idx("shutdown", "abnormal")
-UFSD owns storage that does not belong to its address space: the anchor, the
-pools and the SSI router are in the common storage (CSA), and the subsystem
-#cmd("UFS1") is registered. If they stay behind, clients that call the
-router find it gone or half gone. There are three ways to the end:
+UFSD owns things that do not belong to its address space: the anchor, the
+pools and the SVC routine are in the common storage (CSA), the subsystem entry
+#cmd("UFS2") is registered, and UFSD holds an SVC slot of the system
+(@ug-config-svc). If they stay behind, clients that call the routine find it
+gone or half gone, and nobody else can use the SVC number. There are three
+ways to the end:
 
 #tab(caption: [How UFSD ends and what is left behind])[
   #table(columns: (1.6in, 1.4in, 1fr),
@@ -28,23 +30,37 @@ router find it gone or half gone. There are three ways to the end:
   )
 ]
 
-After an abend or a cancel, UFSD does two things before the dump is taken.
-It cuts the subsystem off from new requests and it clears the flag that says
-the server is active, so that clients already waiting in the router give up
-on their next time-out. It frees nothing else. The reason is that another
-address space may still be running inside the router or touching the pools,
-and freeing them at that moment would abend that address space. The storage
-is therefore freed later, when no one can be using it. This is by design and
-not a defect.
+After an abend or a cancel, UFSD does three things before the dump is taken, in
+this order. It clears the flag that says the server is active, so that the SVC
+routine turns away every new caller. It gives the SVC slot back to the system.
+And it tells the clients that already wait for an answer that UFSD is gone, so
+that they leave at once and their call returns #cmd("UFSD_RC_CORRUPT"). It
+frees nothing else. The reason is that another address space may still be
+running inside the SVC routine or touching the pools, and freeing them at that
+moment would abend that address space. The storage is therefore freed later,
+when no one can be using it. This is by design and not a defect.
+
+A client that has looked at the anchor and is just about to issue the SVC when
+UFSD gives the slot back reaches an SVC that is no longer defined. MVS ends the
+task of that client with an abend of its own, and UFSD is not affected. Every SVC
+that is given back while the system runs has this window, and it is a few
+instructions wide. UFSD clears the active flag first, so that a client that
+looks at the anchor afterwards does not issue the SVC.
 
 On the console, an operator #cmd("C UFSD") shows the abend path like this. The
 system completion code of the cancel is S222:
 
 #screen(raw(read("../ex/ug-recover/abend.txt")))
 
-The last message of the abend path says what state the storage is in:
+The last message of the abend path says what state the storage and the SVC are
+in. The message of the screen above says that the SVC was given back. If the
+abend came before UFSD took the SVC, the number is not in the message. If the
+slot could not be given back, the message says that, and it is the one to
+read:
 
 #screen(```
+UFSD097W ABEND SHUTDOWN -- SVC 238 GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START
+UFSD097W ABEND SHUTDOWN -- SVC 238 NOT GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START
 UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
 ```)
 
@@ -92,21 +108,28 @@ messages, between the start banner and the allocation of the new storage:
 
 #screen(raw(read("../ex/ug-recover/reclaim.txt")))
 
-The reclaim reads the anchor of an earlier release as well. The anchor of
-the releases 1.4.0 and 1.5.0 is 132 bytes long, that of the releases 1.5.1 and 1.5.2 is
-152 bytes (@ug-install-from153), and the reclaim handles either. The screen above
-is the start of release 1.5.2 after a cancelled server of release 1.5.0. A
-server of release 1.4.0 was reclaimed by the start of release 1.5.1 in an
-earlier test; its anchor has the same layout as the one of 1.5.0, which was
-checked in the source.
+The screen is the start of a build of release 2.0.0 after a cancel. The reclaim
+finds the old storage by the name of the subsystem entry, #cmd("UFS2"). The
+server of a release before 2.0.0 registered the name #cmd("UFS1"). Neither the start nor #cmd("UFSDCLNP")
+of release 2.0.0 sees such a leftover, so free it with the #cmd("UFSDCLNP") of
+the old release before you install 2.0.0 (@ug-install-upgrade).
 
-If clients were still waiting in the router when the server died, the reclaim
-gives them a short time to leave before it frees the router. The time is
+If clients were still inside the SVC routine when the server died, the reclaim
+tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")) and
+gives the others a short time to leave before it frees the routine. The time is
 about 12 seconds at most. If a count of clients still stands after that, the
 reclaim assumes that they will never leave (an address space that was
 cancelled while it was waiting cannot count itself out), prints
 #cmd("UFSD152W") and frees the storage anyway. The alternative would be to
 leave the storage where it is, and only an IPL could remove it then.
+
+If the dead server still holds the SVC slot, the reclaim gives it back and says
+#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). An abend or a cancel gave it back
+already, as the screen shows, so there is no #cmd("UFSD144I") in it. An end that
+does not run the recovery of UFSD, such as #cmd("FORCE"), leaves the slot
+taken. If the entry no longer names the routine of that server, the reclaim
+leaves it alone and says #cmd("UFSD175W"). This path, the #cmd("FORCE"), was read
+from the source and has not been run.
 
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
@@ -197,9 +220,11 @@ Its messages, in the order they come:
     [#cmd("UFSD141E")], [UFSDCLNP could not get its authority (the
       message gives the return code of the setup). The usual cause is a
       #cmd("STEPLIB") that is not APF-authorised. Return code 8.],
-    [#cmd("UFSD142I UFSDCLNP: SUBSYSTEM UFS1 NOT REGISTERED")], [There is nothing to
+    [#cmd("UFSD142I UFSDCLNP: SUBSYSTEM UFS2 NOT REGISTERED")], [There is nothing to
       free. Return code 0.],
-    [#cmd("UFSD144I") to #cmd("UFSD148I")], [The steps of the reclaim, as above.],
+    [#cmd("UFSD144I"), #cmd("UFSD175W"), #cmd("UFSD145I") to #cmd("UFSD148I")], [The steps of the
+      reclaim, as above. #cmd("UFSD144I") and #cmd("UFSD175W") come only if the
+      dead server still held the SVC slot.],
     [#cmd("UFSD152W"), #cmd("UFSD153W"), #cmd("UFSD154I")], [A client count that
       never reached zero; an anchor whose eye catcher is wrong, which is not
       freed (the subsystem entry is removed); no anchor to free.],
@@ -703,7 +728,11 @@ MVS is as it was until you load the copy back.
   #table(columns: (1.2in, 1fr),
     [Message], [Meaning],
     [#cmd("UFSD097W")], [The abend path is over. The storage is kept and the
-      next start frees it. This is the last message of an abend.],
+      next start frees it. This is the last message of an abend. It says whether
+      the SVC was given back.],
+    [#cmd("UFSD170W")], [A clean stop could not give the SVC slot back (no key 0
+      for the step, or the entry does not read as it was found). The storage is
+      kept, and the next start reclaims it.],
     [#cmd("UFSD097E")], [Supervisor state could not be entered at the end. The
       storage is kept and the active flag stays set. The next start reclaims
       it when the server's address space is gone. If it refuses with
@@ -726,12 +755,17 @@ _UFSD Reference_.
 
 == Changing the Subsystem Name <ug-recover-ssname>
 
-Early versions of UFSD used the subsystem name #cmd("UFSD"). The name was
-changed to #cmd("UFS1") in 1.1.0, and it is compiled into every client. A
-client built for the old name does not find the new server, and a new server
-does not see an old subsystem. On a system that has ever run UFSD 1.0.0, stop
-the server with #cmd("P UFSD"), run #cmd("UFSDCLNP") with the old load
-modules still in place if an orphan is left, then install the new modules
-and every rebuilt client together. Delete a companion procedure
-#cmd("UFSD") in #cmd("SYS1.PROCLIB") if there is one, because it hides the
-procedure in the other library.
+The name of the subsystem entry has changed twice. Early versions of UFSD used
+the name #cmd("UFSD"). The name was changed to #cmd("UFS1") in 1.1.0, and to
+#cmd("UFS2") in 2.0.0, when the SVC took the place of the subsystem interface.
+The name is compiled into every client. A client built for an old name does not
+find the new server, and a new server does not see an old subsystem. A client
+of a release before 2.0.0 asks for #cmd("UFS1"), finds nothing and gets NULL
+from #cmd("ufsnew"). It does not abend, and UFSD is not affected.
+
+On a system that has run an older UFSD, stop the server with #cmd("P UFSD"),
+run #cmd("UFSDCLNP") with the old load modules still in place if an orphan is
+left, then install the new modules and every rebuilt client together
+(@ug-install-upgrade). Delete a companion procedure #cmd("UFSD") in
+#cmd("SYS1.PROCLIB") if there is one, because it hides the procedure in the
+other library.

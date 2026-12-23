@@ -1,1 +1,1 @@
-ufsnew returned NULL, errno=1
+session open

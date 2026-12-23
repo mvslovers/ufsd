@@ -24,10 +24,10 @@ its own.
   [block], [The unit of space of a _file system_. The size is 4096 bytes
     unless the format says otherwise (@ug-disks-space).],
   [CDS], [The SMP data base of the _applied_ SYSMODs. See _ACDS_.],
-  [client], [A program in another address space that uses UFSD through the
-    subsystem interface, such as HTTPD or FTPD (@ug-intro).],
+  [client], [A program in another address space that uses UFSD through its
+    SVC, such as HTTPD or FTPD (@ug-intro).],
   [CSA], [The common service area. The storage that all address spaces can
-    reach. UFSD keeps its _anchor_, its pools and its _SSI router_ there
+    reach. UFSD keeps its _anchor_, its pools and its _SVC routine_ there
     (@ug-intro-how).],
   [file system], [One formatted BDAM data set with a boot block, a
     _superblock_, an inode list and data blocks (@ug-intro-fs).],
@@ -56,14 +56,15 @@ its own.
   [SMP], [The system modification program. It installs UFSD and keeps the
     inventory of what is installed (@ug-install).],
   [SSCT], [The subsystem communication table entry. UFSD registers the
-    subsystem #cmd("UFS1") with it.],
-  [SSI router], [The module #cmd("UFSDSSIR") in the _CSA_. It takes the
-    request of a _client_ from the subsystem interface and queues it for the
-    server (@ug-intro-how).],
+    name #cmd("UFS2") with it. A _client_ finds the _anchor_ and the SVC number
+    through it.],
   [started task], [A program that the operator starts with #cmd("S") and that
     runs without a user. UFSD is one (@ug-ops-start).],
-  [subsystem], [An MVS component that is registered by name. UFSD is the
-    subsystem #cmd("UFS1").],
+  [subsystem], [An MVS component that is registered by name. UFSD registers
+    the name #cmd("UFS2"), only as a directory entry for its clients.],
+  [SVC routine], [The module #cmd("UFSDSVC") in the _CSA_. UFSD points an SVC
+    at it. It takes the request of a _client_ in the client's own task and
+    queues it for the server (@ug-intro-how).],
   [superblock], [The second block of a _file system_. It describes the
     geometry and the free space, and UFSD writes it back at a stop and at an
     unmount (@ug-ops-stop).],

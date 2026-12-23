@@ -21,7 +21,9 @@ S UFSD,D='SYS1.PARMLIB'
 
 At the start, UFSD checks and sets up its surroundings, and then it reads
 the configuration. A good start looks like this on the console. The example
-is a system with three file systems:
+is a system with six file systems; the banner reads 2.0.0-DEV because the
+screens of this section come from the build of the source tree that became
+release 2.0.0:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 
@@ -40,15 +42,22 @@ not appear above appear only in some cases.
       an earlier run and freed it (@ug-recover).],
     [#cmd("UFSD030I") to #cmd("UFSD033I")], [The common storage: the anchor, the
       request pool, the buffer pool and the trace table.],
-    [#cmd("UFSD034I")], [The subsystem #cmd("UFS1") is registered.],
-    [#cmd("UFSD035I")], [The SSI router is loaded into the common storage.],
+    [#cmd("UFSD034I")], [The subsystem entry #cmd("UFS2") is registered.],
+    [#cmd("UFSD035I")], [The SVC routine #cmd("UFSDSVC") is loaded into the
+      common storage.],
     [#cmd("UFSD045I"), #cmd("UFSD047I")], [The session table and the table of
       open files.],
     [#cmd("UFSD060I")], [One line for each file system mounted.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
+    [#cmd("UFSD167I")], [UFSD has taken the SVC (@ug-config-svc). The message
+      says which number, what the slot held and where the routine is.],
     [#cmd("UFSD001I")], [UFSD is ready for clients.],
   )
 ]
+
+UFSD takes the SVC last, when it has mounted the file systems. A client
+cannot reach UFSD before that. If the slot is not free, the start ends with
+#cmd("UFSD168E") (@ug-config-svc).
 
 UFSD is ready only when #cmd("UFSD001I") has appeared. Whatever stops the
 start before it ends the step with return code 8, after a message that says
@@ -66,11 +75,15 @@ new one refuses to start with #cmd("UFSD002E").
 P UFSD
 ```)
 
-#cmd("F UFSD,SHUTDOWN") does the same. UFSD stops accepting requests, waits
-up to about 10 seconds for the requests in progress, and writes the
-superblock of every file system back, except those that are mounted with
+#cmd("F UFSD,SHUTDOWN") does the same. UFSD stops accepting requests and
+tells the clients that wait for an answer that UFSD is stopping. They leave
+at once, and their call returns #cmd("UFSD_RC_CORRUPT") (the console says
+#cmd("UFSD171I") when there were such clients). UFSD writes the superblock
+of every file system back, except those that are mounted with
 #cmd("MODE(RO)"). The root is written, too, although #cmd("MOUNT LIST") shows
-it as #cmd("RO"). On the console this shows as:
+it as #cmd("RO"). Then it waits up to about 10 seconds for the clients that are
+still inside its SVC routine, and gives the SVC back, which it says with
+#cmd("UFSD169I"). On the console this shows as:
 
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
@@ -89,8 +102,7 @@ time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN 
 #cmd("UFSD099I"). The next start frees it.
 
 Stop the programs that use UFSD, such as HTTPD or FTPD, before you stop
-UFSD. A request that is still in progress when the time runs out is not
-completed.
+UFSD. A request that UFSD has not answered when it stops is not completed.
 
 == The Operator Commands <ug-ops-commands>
 
