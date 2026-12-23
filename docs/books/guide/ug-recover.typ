@@ -666,7 +666,8 @@ The check has five steps.
   @ug-disks-f2-load loads one:
 
   #screen(raw(read("../ex/ug-recover/f2-download.txt")))
-+ *Look at the first run.* Names on a disk that UFSD wrote are EBCDIC, and
++ *Look at the first run.* Names on a disk that UFSD or #cmd("ufsd-utils") wrote
+  are EBCDIC, and
   #cmd("fsck_ffs") looks for the ASCII bytes of #cmd(".") and #cmd("..") at the
   start of every directory. Without a change it reports both entries as missing
   in every directory. The example uses #cmd("-n"), which answers every question with no and

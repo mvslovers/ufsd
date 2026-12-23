@@ -393,8 +393,7 @@ mount is read/write (@ref-lim-format2-write). The others are:
       image of format 2 unless it is told #cmd("--format 1"). #cmd("convert") reads
       an image of format 1 and writes a new one of format 2 (_UFSD User's Guide_,
       "Converting a Disk of Format 1"). The tool makes one cylinder of every group.
-      It writes the names #cmd(".") and #cmd("..") of a directory in ASCII
-      (ufsd\#275).],
+      It writes every name, #cmd(".") and #cmd("..") included, in EBCDIC.],
     [#cmd("UFSFSCK")], [On MVS, from release 2.0.0. Checks a disk of format 2 and
       repairs what the inodes decide (@ref-fsck). It is the counterpart of
       #cmd("REBUILD"), which skips a disk of format 2 (@ref-lim-format2-write).],
