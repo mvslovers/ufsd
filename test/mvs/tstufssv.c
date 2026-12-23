@@ -196,7 +196,7 @@ test_bad_pointer(UFSD_ANCHOR *a)
 }
 
 static void
-test_answers(UFSD_ANCHOR *a)
+test_answers(const UFSD_ANCHOR *a)
 {
     POOLS    was;
     UFSCALL  u;
@@ -240,7 +240,7 @@ test_answers(UFSD_ANCHOR *a)
 ** buffer starts in.  The short buffer sits at the end of its pages: a probe
 ** past its last byte would fall outside what the caller offered. */
 static void
-cold_call(UFSD_ANCHOR *a, unsigned func, char *where, unsigned len,
+cold_call(const UFSD_ANCHOR *a, unsigned func, char *where, unsigned len,
           const char *what)
 {
     POOLS    was;
@@ -267,12 +267,11 @@ cold_call(UFSD_ANCHOR *a, unsigned func, char *where, unsigned len,
 #define COLD_SLOT  (16U * 1024U)
 
 static void
-test_cold_buffer(UFSD_ANCHOR *a)
+test_cold_buffer(const UFSD_ANCHOR *a)
 {
     static const unsigned offs[] = { 0x000U, 0x200U, 0x800U, 0xA00U };
     char    *big;
     char    *base;
-    unsigned i;
     unsigned slot = 0;
     char     what[64];
 
@@ -283,13 +282,11 @@ test_cold_buffer(UFSD_ANCHOR *a)
     if (!big) return;
 
     /* a page boundary, and well away from the header malloc touched */
-    base = (char *)(((unsigned)big + 4095U) & ~4095U) + 64U * 1024U;
+    base = big + (4096U - ((size_t)big & 4095U)) % 4096U + 64U * 1024U;
 
     /* each offset in the first page of an 8K pair and in the second */
-    for (i = 0; i < sizeof offs / sizeof offs[0]; i++) {
-        unsigned par;
-
-        for (par = 0; par < 2U; par++) {
+    for (size_t i = 0; i < sizeof offs / sizeof offs[0]; i++) {
+        for (unsigned par = 0; par < 2U; par++) {
             unsigned off = offs[i] + par * 4096U;
 
             snprintf(what, sizeof what, "FREAD 4096 bytes cold at +0x%04X", off);
@@ -309,7 +306,7 @@ test_cold_buffer(UFSD_ANCHOR *a)
 }
 
 static void
-test_refusals(UFSD_ANCHOR *a)
+test_refusals(const UFSD_ANCHOR *a)
 {
     POOLS    was;
     UFSCALL  u;
