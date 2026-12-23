@@ -350,9 +350,10 @@ support of the product. When you report a problem, say that you have it.
 #idx("REBUILD")
 UFSD keeps a cache of free blocks and free inodes for each file system and
 refills it by a scan when it runs empty (#cmd("UFSD070I") and #cmd("UFSD076I")
-during a write). #cmd("REBUILD") scans every read/write file system at once and
-fills the caches. It skips the file systems that are mounted with
-#cmd("MODE(RO)") (#cmd("UFSD072I")). The root is scanned although
+during a write). #cmd("REBUILD") scans every read/write file system of format 1
+at once and fills the caches. It skips the file systems that are mounted with
+#cmd("MODE(RO)") and, in release 2.0.0 and later, those of format 2
+(#cmd("UFSD072I")). The root is scanned although
 #cmd("MOUNT LIST") shows it as #cmd("RO"). Each
 file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
 #cmd("UFSD074I REBUILD: ... DONE, FREEBLK=n FREEINODE=n") or
@@ -361,10 +362,13 @@ until the scan is over. On a large disk that can take some time, so choose a
 quiet moment.
 
 A file system of format 2 has no cache of free blocks and no free list, and
-#cmd("REBUILD") cannot scan it. If it is mounted read/write, the scan starts and
-ends with the code 68 (release 2.0.0 and later). Nothing on the disk is
-changed. A disk of format 2 is checked with #cmd("fsck_ffs")
-(@ug-recover-f2).
+#cmd("REBUILD") does not scan it. If it is mounted read/write, #cmd("REBUILD")
+says #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)") and goes on with the
+next file system (release 2.0.0 and later). Nothing on the disk is changed. It
+is no fault. A disk of format 2 is checked with #cmd("fsck_ffs")
+(@ug-recover-f2). In the example the first disk is a disk of format 2 that is
+mounted read/write, and the second one a disk of format 2 that is mounted read
+only:
 
 #screen(raw(read("../ex/ug-ops/rebuild-f2.txt")))
 

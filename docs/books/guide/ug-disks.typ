@@ -558,12 +558,17 @@ closed properly. #cmd("fsck_ffs") reads it, and so does UFSD.
 - When UFSD mounts the disk read/write, it sets the flag to *not clean* and
   writes the superblock at once. The flag stays so as long as the disk is
   mounted.
-- When UFSD unmounts the disk or stops, it sets the flag to *clean* again, in
-  the superblock that it writes then (the #cmd("UFSD131I") of the unmount and of
-  the stop). A cancel of the server runs the same shutdown, so the flag says
-  clean after it too.
-- If the server ends without running its shutdown, for instance when the system
-  fails while the disk is mounted, the flag stays *not clean*.
+- When UFSD unmounts the disk or stops (#cmd("P UFSD") or
+  #cmd("F UFSD,SHUTDOWN")), it sets the flag to *clean* again, in the superblock
+  that it writes then (the #cmd("UFSD131I") of the unmount and of the stop).
+- An abend of the server, and a cancel, which ends in the abend path, do not set
+  the flag: the disk stays *not clean* (release 2.0.0 and later). The abend path
+  writes a superblock all the same and says #cmd("UFSD131I") for the disk, but
+  for a disk of format 2 that message does not say that the disk is clean. What a
+  request that was in progress had changed only in the caches is not written
+  (@ug-recover-ends).
+- If the server ends without running any shutdown, for instance when the system
+  fails while the disk is mounted, the flag stays *not clean* too.
 - A disk that was not clean at the mount stays not clean: UFSD puts back only
   what it set itself. A disk that was not clean is checked with #cmd("fsck_ffs")
   before it is trusted again (@ug-recover-f2).
@@ -582,9 +587,10 @@ differ:
   symbolic link, and setting a time. A file opened for writing is refused with
   the same code (@ug-libufs-errors). This holds for a disk of mode #cmd("RO") and
   for a disk that got #cmd("UFSD164I"). #cmd("F UFSD,REBUILD") skips such a
-  disk. A disk of format 2 that is mounted read/write has no free list to
-  rebuild: #cmd("REBUILD") says #cmd("UFSD075E") with the code 68 for it and
-  changes nothing. #cmd("fsck_ffs") checks the disk (@ug-recover-f2).
+  disk (#cmd("UFSD072I ... (READ-ONLY)")). A disk of format 2 that is mounted
+  read/write has no free list to rebuild: #cmd("REBUILD") skips it as well, with
+  #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"), and changes nothing.
+  #cmd("fsck_ffs") checks the disk (@ug-recover-f2).
 - *A name has up to 255 characters,* not 59, and a file or a directory with such
   a name can be made. A path still has at most 255 characters, so a file with a
   long name is reached through the directory it is in (@ug-libufs-f2).

@@ -281,7 +281,7 @@ wait for the clients, free the storage.
 
 The task ends with return code 0, also after #cmd("UFSD098W").
 
-=== The Abend Path
+=== The Abend Path <ref-stc-abend>
 
 #idx("ESTAE")
 UFSD has a recovery routine for abends of the task (ESTAE). It runs when the
@@ -295,7 +295,21 @@ UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
 ```)
 
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
-system that is written back. Two other cases exist:
+system that is written back.
+
+*A file system of format 2* is not marked clean on this path (release 2.0.0 and
+later), and #cmd("UFSD131I") does not say that it is. UFSD records in the control
+block of the task whether a request of a client or an operator command is in
+progress. The routine reads it. If one is, the group cache and the block buffer
+of the disk are dropped without a write, and the disk holds what was written
+before. If none is, everything finished is on the disk already, and the routine
+writes what is still in storage. In both cases the superblock keeps the mark
+#cmd("fs_clean") 0 that the mount wrote. The superblock of a file system of
+format 1 is written as it is at a stop. The same holds when the routine could
+not enter supervisor state (#cmd("UFSD097E") below). A stop and #cmd("UNMOUNT")
+write the clean mark as before.
+
+Two other cases exist:
 
 - *#cmd("UFSD096E").* The routine did not find the control block of the task.
   Nothing was quiesced, and the storage is kept. No other message follows.

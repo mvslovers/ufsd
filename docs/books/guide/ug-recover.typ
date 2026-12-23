@@ -51,10 +51,29 @@ UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
 Superblocks: the abend path tries to write the superblock of every
 file system back, except those mounted with #cmd("MODE(RO)") (#cmd("UFSD131I") for each, or
 #cmd("UFSD130W") when one fails). Treat a #cmd("UFSD130W") as a damaged file
-system and check it before you use it again. For a file system of format 2 the
-write includes the mark that says the disk is clean (@ug-disks-f2-clean), so
-the disk is clean after a cancel. The marks of the disks stay not clean only
-when the server ends without this path, for instance when the system fails.
+system and check it before you use it again.
+
+A file system of format 2 is not marked clean on this path (release 2.0.0 and
+later). The superblock keeps the mark that the mount wrote, *not clean*
+(@ug-disks-f2-clean), so the disk is not clean after an abend or a cancel, and
+the #cmd("UFSD131I") of that disk does not say that it is. UFSD also knows
+whether a request of a client or an operator command was in progress when the
+task abended. If one was, the group cache and the block buffer of the disk are
+dropped without a write, because they can hold a change that the request had not
+finished, such as a block taken in the bitmap whose directory entry is not
+written yet. What the request had already written to the disk stays. If none
+was in progress, everything finished is on the disk already, and UFSD writes
+what is still in storage. In both cases the disk is not clean. Check it with
+#cmd("fsck_ffs") (@ug-recover-f2). A stop, #cmd("P UFSD") or
+#cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") are unchanged and mark the disk
+clean. A file system of format 1 has no such mark, and the abend path writes its
+superblock as before.
+
+The example is a cancel while a disk of format 2 is mounted read/write. The
+messages are those of any abend. The superblock of that disk, downloaded after
+the cancel, has the mark #cmd("fs_clean") 0. After a #cmd("P UFSD") it has 1.
+
+#screen(raw(read("../ex/ug-recover/abend-f2.txt")))
 
 == Starting Again <ug-recover-auto>
 
@@ -232,8 +251,9 @@ After a restart that followed an abend you can have the caches of free blocks
 and free inodes of the read/write file systems rebuilt with #cmd("REBUILD")
 (@ug-ops-rebuild). That is a repair of the caches, not of the files, and the
 guide has not measured that it is needed after an abend. A file system of
-format 2 has no such cache and is not rebuilt: #cmd("REBUILD") gives
-#cmd("UFSD075E") for it. Check a disk of format 2 as the next section says.
+format 2 has no such cache and is not rebuilt: #cmd("REBUILD") says
+#cmd("UFSD072I") (#cmd("FORMAT 2")) for it. Check a disk of format 2 as the next
+section says.
 
 == Checking a Disk of Format 2 <ug-recover-f2>
 
@@ -243,8 +263,9 @@ This section is for release 2.0.0 and later. UFSD has no repair for a disk of
 format 2. The tool is #cmd("fsck_ffs") of NetBSD, which runs on a host, on a
 copy of the data set. Check a disk with it
 
-- after a failure that ended the server without its shutdown, while the disk was
-  mounted read/write (the mark of the disk says not clean, @ug-disks-f2-clean),
+- after an end of the server that was not a stop, while the disk was mounted
+  read/write: an abend, a cancel, or a failure of the system (the mark of the
+  disk says not clean, @ug-disks-f2-clean),
 - after #cmd("UFSD130W"), #cmd("UFSD163W") or #cmd("UFSD165W") for the disk,
   which say that something that UFSD held was not written, and
 - when a file was open while its last name was removed and the server ended
