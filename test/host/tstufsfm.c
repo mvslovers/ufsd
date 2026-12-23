@@ -497,6 +497,51 @@ test_geometry(void)
 }
 
 /* ============================================================
+** The number of groups: what UFSD mounts (ufsd#273)
+**
+** ufsd_f2_mount refuses a superblock of more than UFSD_F2_MAXCG groups
+** (UFSD124E); a layout of UFSFMT may not have more either.  The table is the
+** block counts at 4096 bytes a block, fragments of 1024, groups of 16 MB:
+** the group count is the megabytes divided by 16, rounded up.
+** ============================================================ */
+static void
+test_group_limit(void)
+{
+    static const struct { unsigned nrec; unsigned gmb; unsigned ncg; } t[] = {
+        { 983040U, 16U, 240U },     /* 3840 MB: the last that UFSD mounts   */
+        { 983296U, 16U, 241U },     /* 3841 MB: one group more              */
+        { 1048575U, 16U, 256U },    /* the largest extent UFSFMT accepts    */
+        { 61440U,   1U, 240U },     /* GROUPSIZE 1: 240 MB                  */
+        { 61696U,   1U, 241U }
+    };
+    UFSFMT_F2 g;
+    char what[80];
+    unsigned i;
+
+    printf("--- group limit\n");
+    CHECK_EQ(UFSFMT_F2_MAX_GROUPS, UFSD_F2_MAXCG,
+             "UFSFMT and UFSD agree on the most groups");
+    for (i = 0U; i < sizeof t / sizeof t[0]; i++) {
+        int rc = ufsfmt_f2_geometry(&g, t[i].nrec, 4096, 1024, t[i].gmb, 8192);
+
+        snprintf(what, sizeof what, "%u blocks, groups of %u MB: %u groups",
+                 t[i].nrec, t[i].gmb, t[i].ncg);
+        if (t[i].ncg <= UFSD_F2_MAXCG) {
+            CHECK_EQ(rc, UFSFMT_F2_OK, what);
+            CHECK_EQ(g.ncg, t[i].ncg, "and that is what the layout has");
+        } else {
+            CHECK_EQ(rc, UFSFMT_F2_TOOMANY, what);
+            CHECK(g.size == 0U && g.dsize == 0U,
+                  "refused: nothing of the layout is left");
+            CHECK_EQ(g.ncg, t[i].ncg, "and it says how many groups it would be");
+        }
+        /* whatever is accepted, UFSD can mount */
+        CHECK(rc != UFSFMT_F2_OK || g.ncg <= UFSD_F2_MAXCG,
+              "an accepted layout is not above what UFSD mounts");
+    }
+}
+
+/* ============================================================
 ** A failing disk: nothing is called a success
 ** ============================================================ */
 /* the first failing write of 1..total that is not reported as a failed write, or
@@ -578,6 +623,7 @@ main(void)
 
     printf("TSTUFSFM: UFSFMT writes format 2\n");
     test_geometry();
+    test_group_limit();
     for (unsigned i = 0; i < sizeof vols / sizeof vols[0]; i++)
         volume(&vols[i]);
     test_failures();

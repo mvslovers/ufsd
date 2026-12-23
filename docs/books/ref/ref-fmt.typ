@@ -407,7 +407,7 @@ even when the disk is smaller than a group: a disk of 1 MB at the defaults has
 
 The refusals of a layout before the data set is touched are #cmd("UFSFMT01E")
 (block size), #cmd("UFSFMT102E") (fragment size), #cmd("UFSFMT103E") (group
-size) and #cmd("UFSFMT105E"). #cmd("UFSFMT105E") has two texts. One says that
+size) and #cmd("UFSFMT105E"). #cmd("UFSFMT105E") has three texts. One says that
 the group block of the group size, the fragment size and the inode density
 would need more bytes than one block holds: at the defaults a group of 32 MB
 needs 5120 bytes, and so does a fragment size of 512. The other says that one
@@ -418,12 +418,11 @@ to serve fewer bytes than a fragment has: at #cmd("FRAGSIZE 1024"),
 
 UFSD mounts a disk of format 2 only if it has at most 240 groups
 (#cmd("UFSD124E"), @ref-lim-format2). At the defaults that is a disk of 3840 MB. With
-#cmd("GROUPSIZE 1") it is a disk of 240 MB.
-
-#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not check the number of groups.
-A data set that gets more than 240 groups (at the defaults, one of 983 296 blocks
-of 4096 bytes) is formatted with return code 0, and UFSD refuses it at the first
-mount.]
+#cmd("GROUPSIZE 1") it is a disk of 240 MB. The third text of #cmd("UFSFMT105E")
+refuses a layout of more groups: it names the group size, the number of groups
+it would give, and the least group size that brings it down to 240. The
+refusal comes once the size of the data set is known, which #cmd("UFSFMT") learns by
+zeroing it; no superblock is written, so what is left cannot be mounted.
 
 The file system may be smaller than the data set. It is a whole number of
 cylinders (and without a last group that is too small), and the report names the

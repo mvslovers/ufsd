@@ -36,6 +36,12 @@ lists carry the mark and `UFSD158I` does not appear again.
 
 ### Changed
 
+- `UFSFMT` refuses a format 2 layout of more than 240 groups (ufsd#273): UFSD
+  mounts at most 240 (`UFSD124E`), and `UFSFMT` used to format such a disk with
+  return code 0. It ends with `UFSFMT105E GROUPSIZE n GIVES n GROUPS ... GIVE A
+  GROUPSIZE OF AT LEAST n` and return code 8, and writes no superblock. At the
+  defaults the limit is a data set of 983,040 blocks of 4096 bytes (3840 MB); with
+  `GROUPSIZE 1` it is 240 MB. The limit of UFSD is unchanged.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 

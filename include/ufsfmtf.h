@@ -29,6 +29,12 @@
 #define UFSFMT_F2_MIN_GROUP_MB      1U
 #define UFSFMT_F2_MAX_GROUP_MB     64U
 
+/* The most groups of one disk.  UFSD refuses more at the mount (UFSD124E,
+** UFSD_F2_MAXCG in ufsdfs.h): a mount holds 16 bytes of summary for each
+** group in one allocation of 132 + 16 x 240 = 3,972 bytes, which is one page.
+** TSTUFSFM checks that the two agree. */
+#define UFSFMT_F2_MAX_GROUPS      240U
+
 /* One inode for each 8192 bytes of space is the default: 128 / 8192 = 1.5625
 ** percent of the disk, 1.7 percent with the table around it. */
 #define UFSFMT_F2_DEF_NBPI       8192U
@@ -54,6 +60,8 @@
                                       ** inode table that leaves no room
                                       ** for data                          */
 #define UFSFMT_F2_TOOSMALL        7   /* not enough blocks for a file system */
+#define UFSFMT_F2_TOOMANY         8   /* more groups than UFSD mounts: a
+                                      ** larger group size is needed        */
 
 /* ufsfmt_f2_write return codes: 0, or the geometry's first failing record in
 ** UFSFMT_F2.bad_rec */
@@ -110,14 +118,16 @@ struct ufsfmt_f2 {
 ** of fsize bytes, cylinder groups of group_mb megabytes and one inode for
 ** each nbpi bytes.  Nothing is rounded to make a combination fit: a block
 ** size, a fragment size or a group that does not fit is refused with the
-** code that names it, and *g is left zeroed.  The last group takes what is
+** code that names it, and *g is left zeroed (but for what the message names:
+** cgsize for NOFIT, ncg and ncyl for TOOMANY).  The last group takes what is
 ** left; a last group too small to hold its own tables is left out.
 **
 ** Refused with UFSFMT_F2_NOFIT: a group block (its tables are 168 bytes,
 ** 6 bytes a cylinder, 1 bit an inode and 1 bit a fragment) larger than a
 ** block; g->cgsize then holds the bytes it would need.  Refused with
 ** UFSFMT_F2_INODES: more than 32767 inodes in a group, or an inode table that
-** leaves no room for data in it.
+** leaves no room for data in it.  Refused with UFSFMT_F2_TOOMANY: more than
+** UFSFMT_F2_MAX_GROUPS groups; the group size is what to enlarge.
 ** ============================================================ */
 int ufsfmt_f2_geometry(UFSFMT_F2 *g, unsigned nrec, unsigned bsize,
                        unsigned fsize, unsigned group_mb, unsigned nbpi)
