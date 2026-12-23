@@ -162,9 +162,9 @@ ufsd_buf_free(UFSD_ANCHOR *anchor, UFSBUF *buf)
 static UFSD_SESSION g_sess;
 
 UFSD_SESSION *
-ufsd_sess_find(UFSD_ANCHOR *anchor, unsigned token)
+ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)
 {
-    (void)anchor; (void)token;
+    (void)anchor; (void)req;
     return &g_sess;
 }
 

@@ -15,6 +15,21 @@
 **   FREE   opens a session, prints the free block count of /u/ibmuser as
 **          "TSTUFSSO FREE=n", and closes the session properly.
 **
+** The same module is the two jobs of test/stc/sesbind.sh (#309), a session
+** belongs to the address space that opened it:
+**
+**   OWN             opens a session and a file, prints the token and the fd as
+**                   "TSTUFSSO TOKEN=hhhhhhhh FD=n", waits about 100 seconds,
+**                   then uses its session once more (a write to the open file,
+**                   a SETUSER, a STAT) and prints what it finds: the size of
+**                   the file, "TSTUFSSO OWNSIZE=n OWNRC=n", and the owner.
+**   FOREIGN,tok,fd  a job in another address space that holds that token and
+**                   fd: it presents them as its own -- STATFS, SETUSER, a
+**                   write to and a read from the file, FCLOSE of the fd,
+**                   SESS_CLOSE -- and prints the answer of each as
+**                   "TSTUFSSO FOREIGN name=rc".  All sixteen (UFSD_RC_BADSESS)
+**                   on a server that binds a session to its address space.
+**
 ** The file is made in /u/ibmuser, the working area of a standard UFSD.  The
 ** one block count that matters is printed as "TSTUFSSO BFREE=n" at the start
 ** and "TSTUFSSO USED=n" after the file is written: the blocks the file holds.
@@ -32,6 +47,8 @@
 #define FILE_  HOME "/SESPRUNE"
 #define OWNER  "IBMUSER"
 #define SIZE   40000U
+#define BINDFILE HOME "/SESBIND"
+#define OWNMSG   100U        /* what OWN writes at the start, and at the end */
 
 static unsigned
 free_blocks(UFS *ufs)
@@ -76,6 +93,96 @@ leave_file(UFS *ufs)
     return 0;
 }
 
+/* The job that owns a session and waits for another job to try it. */
+static int
+own_session(UFS *ufs)
+{
+    UFSFILE *fp;
+    UFSDLIST st;
+    char     buf[OWNMSG];
+    int      i, rc, wrc = 0;
+
+    (void)ufs_remove(ufs, BINDFILE);
+    fp = ufs_fopen(ufs, BINDFILE, "w");
+    if (!fp) {
+        printf("TSTUFSSO: cannot create %s\n", BINDFILE);
+        return 8;
+    }
+    memset(buf, 'O', sizeof buf);
+    if (ufs_fwrite(buf, 1, sizeof buf, fp) != sizeof buf) wrc = 8;
+    ufs_fsync(fp);
+    printf("TSTUFSSO TOKEN=%08X FD=%d\n", ufs->token, fp->fd);
+    printf("TSTUFSSO: waiting\n");
+    fflush(stdout);
+    for (i = 0; i < 50; i++) sleep(2);
+
+    /* The session as this job left it? */
+    if (ufs_fwrite(buf, 1, sizeof buf, fp) != sizeof buf) wrc = 8;
+    ufs_fsync(fp);
+    if (fp->error) wrc = fp->error;
+    ufs_fclose(&fp);
+    rc = ufs_stat(ufs, BINDFILE, &st);
+    printf("TSTUFSSO OWNSIZE=%u OWNRC=%d OWNER=%s\n",
+           rc == UFSD_RC_OK ? st.filesize : 0xFFFFFFFFU, wrc ? wrc : rc,
+           rc == UFSD_RC_OK ? st.owner : "?");
+    (void)ufs_remove(ufs, BINDFILE);
+    return 0;
+}
+
+/* The job in another address space.  Its own session is open; it presents
+** the other job's token, and fd, in the places where it would present its
+** own. */
+static int
+foreign_session(UFS *ufs, unsigned tok, int fd)
+{
+    UFSSTATFS sf;
+    UFSFILE  *fp;
+    UFS      *other;
+    unsigned  mine = ufs->token;
+    char      buf[50];
+    int       rc;
+
+    ufs->token = tok;
+    rc = ufs_statfs(ufs, HOME, &sf);
+    printf("TSTUFSSO FOREIGN statfs=%d\n", rc);
+    rc = ufs_setuser(ufs, "MALLORY", "SYS1");
+    printf("TSTUFSSO FOREIGN setuser=%d\n", rc);
+
+    fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
+    if (!fp) return 8;
+    memcpy(fp->eye, "LIBUFSFP", 8);
+    fp->token = tok;
+    fp->fd    = fd;
+    memset(buf, 'X', sizeof buf);
+    (void)ufs_fwrite(buf, 1, sizeof buf, fp);
+    ufs_fsync(fp);
+    printf("TSTUFSSO FOREIGN fwrite=%d\n", fp->error);
+    fp->error = 0;
+    fp->flags = 0;
+    (void)ufs_fread(buf, 1, sizeof buf, fp);
+    printf("TSTUFSSO FOREIGN fread=%d\n", fp->error);
+    free(fp);                          /* no fclose: it hides the answer   */
+
+    /* ufs_fclose and ufsfree ignore the answer; what they did shows in the
+    ** other job.  Close the fd and the session with the other token, then
+    ** give back our own session as usual. */
+    fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
+    if (!fp) return 8;
+    memcpy(fp->eye, "LIBUFSFP", 8);
+    fp->token = tok;
+    fp->fd    = fd;
+    ufs_fclose(&fp);
+    other = (UFS *)calloc(1, sizeof(UFS));
+    if (!other) return 8;
+    memcpy(other->eye, "LIBUFSUFS", 8);
+    other->token = tok;
+    ufsfree(&other);                   /* SESS_CLOSE with the other token  */
+    ufs->token = mine;
+    ufsfree(&ufs);
+    printf("TSTUFSSO FOREIGN done\n");
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -100,6 +207,20 @@ main(int argc, char **argv)
         return 8;
     }
     (void)ufs_setuser(ufs, OWNER, "SYS1");
+
+    if (strcmp(mode, "OWN") == 0) {
+        rc = own_session(ufs);
+        ufsfree(&ufs);
+        return rc;
+    }
+
+    if (strncmp(mode, "FOREIGN,", 8) == 0) {
+        char    *end;
+        unsigned tok = (unsigned)strtoul(mode + 8, &end, 16);
+        int      fd  = (*end == ',') ? atoi(end + 1) : -1;
+
+        return foreign_session(ufs, tok, fd);
+    }
 
     if (strcmp(mode, "FREE") == 0) {
         printf("TSTUFSSO FREE=%u\n", free_blocks(ufs));

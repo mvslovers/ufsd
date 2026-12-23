@@ -800,7 +800,7 @@ int           ufsd_sess_open(UFSD_ANCHOR *anchor, UFSREQ *req,
                              unsigned *out_token)                     asm("UFSD@SOP");
 int           ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)      asm("UFSD@SCL");
 void          ufsd_sess_list(UFSD_ANCHOR *anchor)                    asm("UFSD@SLS");
-UFSD_SESSION *ufsd_sess_find(UFSD_ANCHOR *anchor, unsigned token)    asm("UFSD@SFN");
+UFSD_SESSION *ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)  asm("UFSD@SFN");
 int           ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)  asm("UFSD@SSU");
 unsigned      ufsd_sess_cleanup(UFSD_ANCHOR *anchor)               asm("UFSD@SCU");
 

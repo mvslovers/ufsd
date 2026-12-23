@@ -21,7 +21,7 @@
 ** ufsd_sess_open   - allocate slot, generate token, return token
 ** ufsd_sess_close  - validate token, release slot
 ** ufsd_sess_list   - WTO for each active session (SESSIONS cmd)
-** ufsd_sess_find   - validate token, return UFSD_SESSION * or NULL
+** ufsd_sess_find   - validate token and caller, return UFSD_SESSION * or NULL
 ** ufsd_sess_cleanup - release the sessions whose owner is gone (SESSIONS PRUNE)
 **
 ** Who owns a session (#228): the open records the ASCB of the client, and for
@@ -223,18 +223,29 @@ ufsd_sess_free(UFSD_ANCHOR *anchor)
 /* ============================================================
 ** ufsd_sess_find
 **
-** Validate token and return pointer to the active session slot,
-** or NULL if the token is invalid or the slot is not active.
+** Validate the session token in `req` and return the active session slot,
+** or NULL if the token is invalid, the slot is not active, or the request
+** does not come from the address space that opened the session.
 **
 ** Token layout: high 16 bits = (slot_index + 1), low 16 = serial.
+**
+** A session belongs to the address space that opened it (#309): the token
+** alone is not enough.  The ASCB and the ASID the open recorded
+** (who.ascb, client_asid) must be those the request carries; the SSI router
+** (and the SVC routine of #287) stamp them from the caller's own address
+** space, not from anything the caller sends.  Every function that takes a
+** session reaches it through here, so no handler checks the caller itself.
 ** ============================================================ */
 UFSD_SESSION *
-ufsd_sess_find(UFSD_ANCHOR *anchor, unsigned token)
+ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)
 {
     unsigned      slot;
+    unsigned      token;
     UFSD_SESSION *sess;
 
-    if (!anchor || !anchor->sessions || token == 0) return NULL;
+    if (!anchor || !anchor->sessions || !req) return NULL;
+    token = req->session_token;
+    if (token == 0) return NULL;
 
     slot = (token >> 16);
     if (slot == 0 || slot > anchor->max_sessions) return NULL;
@@ -243,6 +254,10 @@ ufsd_sess_find(UFSD_ANCHOR *anchor, unsigned token)
     sess = &anchor->sessions[slot];
     if (!(sess->flags & UFSD_SESS_ACTIVE)) return NULL;
     if (sess->token != token) return NULL;
+
+    /* The right token from another address space is no session. */
+    if ((unsigned)(size_t)req->client_ascb != sess->who.ascb) return NULL;
+    if (req->client_asid != sess->client_asid) return NULL;
 
     return sess;
 }
@@ -367,7 +382,7 @@ ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
 
     if (!anchor || !req) return UFSD_RC_CORRUPT;
 
-    sess = ufsd_sess_find(anchor, req->session_token);
+    sess = ufsd_sess_find(anchor, req);
     if (!sess) return UFSD_RC_BADSESS;
 
     /* Release any still-open file descriptors.  The last close of a file
@@ -408,7 +423,7 @@ ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)
 
     if (!anchor || !req) return UFSD_RC_CORRUPT;
 
-    sess = ufsd_sess_find(anchor, req->session_token);
+    sess = ufsd_sess_find(anchor, req);
     if (!sess) return UFSD_RC_BADSESS;
 
     if (req->data_len != 18U) return UFSD_RC_INVALID;

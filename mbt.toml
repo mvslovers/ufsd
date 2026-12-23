@@ -500,6 +500,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsfq.c"]
 
+# TSTUFSSE — a session belongs to the address space that opened it (#309): the lookup,
+# SESS_CLOSE and SETUSER refuse a right token from another ASCB or ASID. Links the real
+# src/ufsd#ses.c with the test's own stand-ins for what it calls. Host-only (mvs = false):
+# needs the stand-in headers.
+[test.TSTUFSSE]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsse.c", "src/ufsd#own.c"]
+
 # TSTUFSPL — the CSA free pools pop and push with CDS on head and tag (#142).
 # Links src/ufsd#pol.c with a stand-in for the CDS (src/ufsd#cds.c on the
 # target) that lets a second "CPU" run between a pop's snapshot and its swap:
