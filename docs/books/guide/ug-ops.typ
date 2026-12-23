@@ -177,6 +177,15 @@ without closing its session, the session stays in the list. #cmd("SESSIONS PRUNE
 looks for the address spaces that no longer exist and releases their
 sessions, with #cmd("UFSD052I") for each and #cmd("UFSD053I") for the total.
 
+#note[*A defect* (ufsd\#228): A batch job runs in an initiator address space,
+and the initiator keeps its address space after the job has ended. #cmd("SESSIONS PRUNE")
+does not recognise the session of such a job as stale. This holds for a job that
+ended normally without #cmd("ufsfree"), and for a job that was cancelled or
+abended. #cmd("UFSD053I") then reports 0 sessions released, the session stays in
+the list, and so do its open files, with the blocks of a file that was removed
+while it was open. Only a restart of UFSD frees them: the next mount of the file
+system reclaims the file (#cmd("UFSD160I")).]
+
 === Mounting and Unmounting <ug-ops-mount>
 
 #idx("mount", "dynamic")

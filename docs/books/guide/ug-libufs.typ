@@ -189,8 +189,12 @@ two entries. The owner of #cmd("hello.txt") is empty because a file in
 
 The program calls #cmd("ufsfree") also when a step failed. A session that is
 not closed holds one of the 64 sessions of UFSD until the operator releases it
-with #cmd("SESSIONS PRUNE") (@ug-ops-stats). Close files and sessions on every
-path out of the program.
+with #cmd("SESSIONS PRUNE") (@ug-ops-stats) or UFSD is restarted. Close files and
+sessions on every path out of the program.
+
+#note[*A defect* (ufsd\#228): For a batch job, #cmd("SESSIONS PRUNE") releases
+nothing. The session of a batch program that ended without #cmd("ufsfree")
+stays until UFSD is restarted.]
 
 == Symbolic Links <ug-libufs-symlink>
 
@@ -426,8 +430,9 @@ inode, with no link, and its blocks for as long as any session has a file open
 on it. The blocks are freed
 
 - at the last #cmd("ufs_fclose") of the file,
-- when the session ends, with #cmd("ufsfree") or because the program or its
-  address space is gone, and
+- when the session ends, with #cmd("ufsfree"), or when the operator releases
+  the session of an address space that is gone with #cmd("SESSIONS PRUNE") (not
+  for a batch job, see the note below), and
 - if UFSD stops while the file is open, at the next mount of the file system
   (@ug-ops-mount).
 
@@ -435,9 +440,20 @@ A handle that is open on the file goes on reading it, and a handle that is open
 for writing goes on writing to it. No name leads to the file any more, and the
 free blocks of the file system do not count its blocks as free until the last
 close. A program can use this for a temporary file that disappears when it
-ends: open the file, remove its name, use the handle. Earlier releases freed
-the blocks at the removal, also when a file was open, and a read through the
-open handle then read blocks that might belong to another file.
+ends: open the file, remove its name, use the handle, and close the file with
+#cmd("ufs_fclose") and the session with #cmd("ufsfree") at the end. Earlier
+releases freed the blocks at the removal, also when a file was open, and a read
+through the open handle then read blocks that might belong to another file.
+
+#note[*A defect* (ufsd\#228): A batch program that ends without
+#cmd("ufs_fclose") and #cmd("ufsfree"), or a batch job that is cancelled or
+abends, leaves its session behind, and so the file stays open. The blocks of a
+removed file are not freed then. #cmd("SESSIONS PRUNE") does not release the
+session: the initiator keeps its address space, and UFSD takes the session for
+one that is still in use (it answers #cmd("UFSD053I") with 0 sessions released).
+The blocks come back at the next mount of the file system after UFSD has been
+restarted (#cmd("UFSD160I"), @ug-ops-mount). Close every file and the session in
+every path out of a batch program.]
 
 #note[Only open files count, those of all sessions together. An open directory
 (#cmd("ufs_diropen")) does not keep a removed directory.]
