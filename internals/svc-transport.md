@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,568 bytes. No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,592 bytes. No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
@@ -47,7 +47,8 @@ the caller's address space and task.
 
 1. `TPROT` the parameter list for a **store** in the caller's key
    (`TCBPKF`). A range is checked block by block (2K, which is what the storage
-   keys cover here; 4K elsewhere), so a 4096-byte buffer is three probes.
+   keys cover here; 4K elsewhere), so a 4096-byte buffer is up to three probes.
+   A range that reaches 16 MB or wraps is refused as invalid, without a probe.
 2. `MVCK` the four things it decides on into its own SVRB extended save area
    (`RBEXSAVE`): eye catcher, func, data_len, buf_ptr and buf_len. This is the
    one reading of each that the routine trusts: the caller can change the list
@@ -166,11 +167,12 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | Check | Test | Result |
 |---|---|---|
 | An unauthorized program (not `AC(1)`, not APF) opens a session, makes directories, writes and reads files, including the 4K path, and closes | `LIBUFTST` (it refuses to run authorized) | CC 0 in batch and in TSO; the same test against the 1.x server: CC 8, `ufsnew()` NULL |
-| The slot is where the anchor says, type 3 (`C0`), no lock; the routine is under 4 KB | `TSTUFSSV` | 1,568 bytes |
+| The slot is where the anchor says, type 3 (`C0`), no lock; the routine is under 4 KB | `TSTUFSSV` | 1,592 bytes |
 | An answer for PING, SESS_OPEN, SESS_CLOSE | `TSTUFSSV` | R15 0, rc 0 |
 | Eye catcher, `data_len` 257 and 0xFFFFFFFF, `buf_len` 4097 and 0xFFFFFFFF are refused before anything moves | `TSTUFSSV` | R15 = `UFSD_RC_INVALID`, the parameter list untouched, nothing left in flight |
 | A key 8 caller with R1 in key 0 CSA, R1 = 0, and an FREAD destination in key 0 CSA | `TSTUFSSV` (`try()`) | `S0C4` in the caller's own task, PSW inside `UFSDSVC` (the `OI` of TOUCH); UFSD keeps running; `inflight`, free blocks and free buffers as before |
-| A destination or source that was never touched | `TSTUFSSV` | not refused; this failed with the first version of the routine (`TPROT` CC 3) and passes now |
+| A destination or source that was never touched: 4096 bytes at +0x000, +0x200, +0x800, +0xA00 of a page in the first and in the second page of an 8K pair, a short buffer at the end of a page, each in pages nobody has referenced | `TSTUFSSV` | not refused; this failed with the first version of the routine (`TPROT` CC 3) and passes now. A routine that makes only the last page of the range present fails the cases that span two pages; one that makes only the first present does not (touching a page makes the one behind it present here) |
+| A buffer that reaches 16 MB or wraps | `TSTUFSSV` | R15 = `UFSD_RC_INVALID`, the list untouched, no abend |
 | The slot after a clean stop, a cancel, an abend of the server and an orphan that still holds it | `test/stc/svcslot.sh`, `TSTUFSVR` | each time what UFSD found there at start |
 | The caller parked on the request in service when the server abends | `TSTUFSAB` | woken by the ESTAE, R15 = 8, CC 0 |
 | A caller of the 1.x libufs against this UFSD | `LIBUFTST` built from main before this change | `ufsnew()` NULL, CC 8 in batch and TSO, no abend, UFSD unaffected (in flight 0, 32 of 32 blocks free) |
@@ -188,16 +190,17 @@ freeing its buffer during the call (below).
   its buffer between the checks and the copy (the checks come first, so a
   buffer that is bad at entry never gets this far). The count then never reaches
   0, so a later `/P UFSD` waits out its drain and retains the CSA (`UFSD098W`);
-  the next start's reclaim frees it. A caller can do this to itself one block at
-  a time (32 blocks).
+  the next start's reclaim frees it. Any caller can use up the shared pool this
+  way, one block at a time (32 blocks), for every user of UFSD. Follow-up:
+  #307.
 - **A caller cancelled while parked** (a cancelled TSO command, a cancelled
   batch job) never wakes: its block stays PARKED and its count stays, and the
   server posts an ECB that names the purged SVRB when it is done. The 1.x
   router had the same hole with a stale ECB on a stack; the SVC now makes it
   reachable by unauthorized programs. The server does not post a caller whose
   address space is gone, and gives its block back; a caller whose task is gone
-  and whose address space is not (TSO, an initiator) is not detected. A
-  follow-up (as oftpd #36, #52) is open.
+  and whose address space is not (TSO, an initiator) is not detected. This is
+  #307, as oftpd #36, #52, a release blocker for 2.0.0.
 - **The CSA is readable by every program** (subpool 241 is not fetch
   protected, which the transport depends on for the anchor): the request data,
   paths and file contents of other callers are visible to an unauthorized
@@ -218,12 +221,12 @@ numbers of `plan-2.0.md` "Memory budget":
 
 | | `main` before this step | now | limit |
 |---|---|---|---|
-| `code.UFSD` | 231,512 | 235,048 | 242,576 |
-| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,568** | 4,096 |
+| `code.UFSD` | 231,512 | 235,128 | 242,576 |
+| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** | 4,096 |
 | `code.libufs` | 26,816 | 27,040 | 29,528 |
 | `csa.reqpool` (32 blocks, 312 -> 320 bytes) | 10,048 | 10,304 | 12,608 |
 | `csa.anchor` | 192 | 192 | 192 |
-| `csa.total` | 108,616 | 81,888 | 86,720 |
+| `csa.total` | 108,616 | 81,912 | 86,720 |
 
 The 8 bytes a request block gained (`ecb`, `state`) are not in the 304 + 72 of
 the plan's table, nor are the 8 of the JES job id (#228); they are paid for out

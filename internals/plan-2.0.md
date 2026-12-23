@@ -1196,13 +1196,13 @@ reference; what differs from what the plan above says, and why:
 - **The abend path shuts the door in this order:** `ACTIVE` off, the slot back,
   the parked callers told; measured, see the document.
 - **Memory.** `UFSDSSIR` (28,552 bytes of CSA on `main` at this step, 28,240
-  in the table above) is replaced by `UFSDSVC` (1,568). A request block grew
+  in the table above) is replaced by `UFSDSVC` (1,592). A request block grew
   from 304 to 312 bytes with the JES job id of a session open (#228, in `main`
   before this step) and to 320 with `ecb` and `state`; the limit of
   `csa.reqpool` in `tools/mem-budget.py` and the row of the table above are
   32 x (304 + 8 + 8 + 72), the two 8s being the only change to that table, and
-  the CSA total limit follows (86,720). `csa.total` is 81,888 (108,616 on
-  `main` before this step); `code.UFSD` is 235,048 (limit 242,576) and
+  the CSA total limit follows (86,720). `csa.total` is 81,912 (108,616 on
+  `main` before this step); `code.UFSD` is 235,128 (limit 242,576) and
   `code.libufs` 27,040 (limit 29,528).
 - **Done when (C.10), the transport's part:** an unauthorized program opens a
   session and does I/O (`LIBUFTST`, batch and TSO); a key 8 caller pointing

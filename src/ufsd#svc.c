@@ -201,8 +201,10 @@ ufsd_svc_take(UFSD_ANCHOR *anchor, unsigned n)
     anchor->svc_slot  = slot;
     anchor->svc_no    = n;
     anchor->svc_taken = 1;
-    slot->svcepa = anchor->svc_epa;
+    /* the type first, then the entry point: no interrupt sees the new
+    ** entry point under the old type */
     *((unsigned char *)slot + 4) = 0xC0;           /* type 3, APF off */
+    slot->svcepa = anchor->svc_epa;
 
     __prob(savekey, NULL);
     wtof("UFSD167I SVC %u TAKEN, ENTRY WAS %08X %08X, ROUTINE AT %08X",

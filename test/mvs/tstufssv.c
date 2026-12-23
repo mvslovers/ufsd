@@ -231,47 +231,80 @@ test_answers(UFSD_ANCHOR *a)
 ** answers "translation not available" (CC 3) for a page that is not in real
 ** storage; refusing the caller for that would turn a valid FREAD into an error
 ** the first time its buffer is cold.  The routine makes the page present, in
-** the caller's key, before it decides. */
+** the caller's key, before it decides.
+**
+** Every call gets pages of its own that nothing has referenced, and the
+** offsets are chosen so that a 4096-byte buffer spans two blocks (+0x000: one
+** page), three blocks in two pages (+0x200, +0x800, +0xA00), and so that the
+** probes of the routine have to reach the second page whichever 2K block the
+** buffer starts in.  The short buffer sits at the end of its pages: a probe
+** past its last byte would fall outside what the caller offered. */
 static void
-test_cold_buffer(UFSD_ANCHOR *a)
+cold_call(UFSD_ANCHOR *a, unsigned func, char *where, unsigned len,
+          const char *what)
 {
     POOLS    was;
     UFSCALL  u;
-    char    *big;
     unsigned r15;
-
-    printf("\n--- a buffer that was never touched ---\n");
+    char     msg[96];
 
     snap(a, &was);
-    big = (char *)malloc(256U * 1024U);
-    CHECK(big != NULL, "256 KB for the test");
-    if (!big) return;
-
-    /* the page a 4K destination starts in is far from anything malloc
-    ** touched: its header, the first page */
-    fill(&u, UFSREQ_FREAD);
+    fill(&u, func);
     u.token    = 0x7FFF0001U;                   /* no such session: the server says so */
     u.data_len = 8U;
     *(unsigned *)u.data       = 1U;
-    *(unsigned *)(u.data + 4) = 4096U;
-    u.buf_ptr  = big + 128U * 1024U + 40U;
-    u.buf_len  = 4096U;
+    *(unsigned *)(u.data + 4) = len;
+    u.buf_ptr  = where;
+    u.buf_len  = len;
     r15 = svc_call(&u);
-    CHECK_EQ((int)r15, 0, "FREAD, destination never touched: not refused");
-    CHECK_EQ(u.rc, UFSD_RC_BADSESS, "FREAD, destination never touched: the server answers");
+    snprintf(msg, sizeof msg, "%s: not refused", what);
+    CHECK_EQ((int)r15, 0, msg);
+    snprintf(msg, sizeof msg, "%s: the server answers", what);
+    CHECK_EQ(u.rc, UFSD_RC_BADSESS, msg);
+    check_pools(a, &was, what);
+}
 
-    fill(&u, UFSREQ_FWRITE);
-    u.token    = 0x7FFF0001U;
-    u.data_len = 8U;
-    *(unsigned *)u.data       = 1U;
-    *(unsigned *)(u.data + 4) = 4096U;
-    u.buf_ptr  = big + 200U * 1024U + 40U;
-    u.buf_len  = 4096U;
-    r15 = svc_call(&u);
-    CHECK_EQ((int)r15, 0, "FWRITE, source never touched: not refused");
-    CHECK_EQ(u.rc, UFSD_RC_BADSESS, "FWRITE, source never touched: the server answers");
+#define COLD_SLOT  (16U * 1024U)
 
-    check_pools(a, &was, "never touched buffers");
+static void
+test_cold_buffer(UFSD_ANCHOR *a)
+{
+    static const unsigned offs[] = { 0x000U, 0x200U, 0x800U, 0xA00U };
+    char    *big;
+    char    *base;
+    unsigned i;
+    unsigned slot = 0;
+    char     what[64];
+
+    printf("\n--- a buffer that was never touched ---\n");
+
+    big = (char *)malloc(64U * 1024U + 18U * COLD_SLOT + 8192U);
+    CHECK(big != NULL, "memory for the test");
+    if (!big) return;
+
+    /* a page boundary, and well away from the header malloc touched */
+    base = (char *)(((unsigned)big + 4095U) & ~4095U) + 64U * 1024U;
+
+    /* each offset in the first page of an 8K pair and in the second */
+    for (i = 0; i < sizeof offs / sizeof offs[0]; i++) {
+        unsigned par;
+
+        for (par = 0; par < 2U; par++) {
+            unsigned off = offs[i] + par * 4096U;
+
+            snprintf(what, sizeof what, "FREAD 4096 bytes cold at +0x%04X", off);
+            cold_call(a, UFSREQ_FREAD, base + (slot++) * COLD_SLOT + off, 4096U, what);
+            snprintf(what, sizeof what, "FWRITE 4096 bytes cold at +0x%04X", off);
+            cold_call(a, UFSREQ_FWRITE, base + (slot++) * COLD_SLOT + off, 4096U, what);
+        }
+    }
+
+    /* 100 bytes that end where their page ends */
+    cold_call(a, UFSREQ_FREAD, base + (slot++) * COLD_SLOT + 4096U - 100U, 100U,
+              "FREAD 100 bytes cold at the end of a page");
+    cold_call(a, UFSREQ_FWRITE, base + (slot++) * COLD_SLOT + 4096U - 100U, 100U,
+              "FWRITE 100 bytes cold at the end of a page");
+
     free(big);
 }
 
@@ -320,6 +353,24 @@ test_refusals(UFSD_ANCHOR *a)
     u.buf_len  = 0xFFFFFFFFU;
     r15 = svc_call(&u);
     CHECK_EQ((int)r15, UFSD_RC_INVALID, "buf_len 0xFFFFFFFF: INVALID (unsigned compare)");
+
+    /* a range that is no range for 24-bit addressing: refused as invalid,
+    ** with nothing probed and no abend */
+    fill(&u, UFSREQ_FREAD);
+    u.data_len = 8U;
+    u.buf_ptr  = (void *)0x00FFFF80U;               /* ends past 16 MB */
+    u.buf_len  = 256U;
+    u.rc = 0x7777;
+    r15 = svc_call(&u);
+    CHECK_EQ((int)r15, UFSD_RC_INVALID, "buffer that reaches 16 MB: INVALID");
+    CHECK_EQ(u.rc, 0x7777, "buffer that reaches 16 MB: the list is untouched");
+
+    fill(&u, UFSREQ_FREAD);
+    u.data_len = 8U;
+    u.buf_ptr  = (void *)0xFFFFFFF0U;               /* wraps */
+    u.buf_len  = 256U;
+    r15 = svc_call(&u);
+    CHECK_EQ((int)r15, UFSD_RC_INVALID, "buffer that wraps: INVALID");
 
     check_pools(a, &was, "refused calls");
 }

@@ -306,6 +306,8 @@ JOBDONE  BAL   R15,GETRBX
          LA    R4,REQTOKEN(,R7)
          LA    R5,PLTOKEN(,R8)
          MVCK  0(R1,R4),0(R5),R9
+* a list shorter than fd and count leaves zeroes, not the last user's
+         XC    REQDATA(8,R7),REQDATA(R7)
          LA    R4,REQDATA(,R7)
          LA    R5,PLDATA(,R8)
          BAL   R15,MOVIN             R0 = data_len, from above
@@ -601,14 +603,20 @@ MVCPIEC  MVC   0(1,R4),0(R5)
 * in real storage (TPROT says "translation not available" for a page
 * that is not there, which a buffer nobody has referenced yet is) and
 * is present now, so it is asked again.
-*   Out: R1 = 0 accepted, 1 refused for its address. Clobbers R0, R1,
-*   R3, R5, R13.  Link R15.
+*   Out: R1 = 0 accepted, 1 refused.  A range that is no range (it
+*   reaches 16 MB or wraps) is refused without a probe: TOUCH walks at
+*   most 4096 bytes, three 2K blocks.  Clobbers R0, R1, R3, R5, R13.
+*   Link R15.
 CHKRNG   LR    R5,R15
          BAL   R15,TPRNG
          LTR   R1,R1
          BZ    CHKOK
+         CL    R1,=F'2'              2: the range itself is not valid,
+         BE    CHKREF                nothing to probe
          BAL   R15,TOUCH
          BAL   R15,TPRNG
+         B     CHKOK
+CHKREF   LA    R1,1
 CHKOK    LR    R15,R5
          BR    R15
 *---------------------------------------------------------------------*
@@ -618,15 +626,16 @@ CHKOK    LR    R15,R5
 * 2K here (and 4K elsewhere); a range of 4096 bytes spans up to three
 * of them.  A range that reaches 16 MB, or has an address bit above 24,
 * is refused: the machine would wrap it into page 0.
-*   Out: R1 = 0 accepted, 1 refused. Clobbers R0, R1. Link R15.
+*   Out: R1 = 0 accepted, 1 refused by the key or the storage, 2 the
+*   range itself is not valid.  Clobbers R0, R1. Link R15.
 * CC 0: fetch and store permitted. CC 1: fetch only. CC 2: neither.
 * CC 3: translation not available.
 TPRNG    LR    R0,R4
          OR    R0,R11
          N     R0,=X'FF000000'
-         BNZ   TPREF
+         BNZ   TPBAD
          CLR   R4,R11
-         BH    TPREF
+         BH    TPBAD
          LR    R0,R11
          SRL   R0,11
          LR    R1,R4
@@ -646,6 +655,8 @@ TPNEXT   LA    R1,2048(,R1)
          BR    R15
 TPREF    LA    R1,1
          BR    R15
+TPBAD    LA    R1,2
+         BR    R15
 *---------------------------------------------------------------------*
 * TOUCH: do what the caller asked, in the caller's key, to the range
 * that TPRNG refused: a store (OI with a zero mask: the byte does not
@@ -660,9 +671,7 @@ TOUCH    LR    R0,R11
          LR    R1,R4
          SRL   R1,11
          SLR   R0,R1
-         BCTR  R0,0
-         N     R0,=F'3'
-         LA    R0,1(,R0)             1 to 4 probes, whatever the range
+         LA    R0,1(,R0)             one probe per 2K block
          LR    R13,R2
          IPK   0
          LR    R3,R2                 the entry key

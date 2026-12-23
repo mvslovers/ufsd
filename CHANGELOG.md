@@ -64,7 +64,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   so a program can only name storage it may use itself, and a pointer into
   storage it may not use ends the calling task with `S0C4` and not UFSD. The
   load module `UFSDSSIR` (28,240 bytes of common storage) is replaced by
-  `UFSDSVC` (1,568 bytes). The subsystem is now `UFS2`, a name and nothing
+  `UFSDSVC` (1,592 bytes). The subsystem is now `UFS2`, a name and nothing
   else. See "Read this first".
 
 ### Fixed
