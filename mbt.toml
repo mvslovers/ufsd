@@ -399,6 +399,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SSI
 sources = ["test/mvs/tstufsdb.c", "client/libufs.c"]
 
+# TSTUFSBV — no block is handed out twice, against a running server (#178): 260 files of
+# 32 KB are written through libufs to /tmp in rounds of 20 with a delete after each, every
+# block is read back and compared, and each file with a wrong block is named. The MVS
+# counterpart of TSTUFSBA (#169): passes against 1.5.2 and later, fails against 1.4.0 and 1.5.1.
+[test.TSTUFSBV]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false                                        # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufsbv.c", "client/libufs.c"]
+
 # TSTUFSFV — FTRUNCATE against a running server (#214): cuts at every boundary
 # of the block map, holes, refusals, write-behind, an unlinked open file, on the
 # working area of a standard UFSD (/u/ibmuser; /www for the read-only case). The
