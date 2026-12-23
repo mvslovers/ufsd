@@ -189,8 +189,9 @@ set is touched, with a message that says why and what to change:
 - a group block that does not fit in one block, or an inode count that cannot
   be laid out (#cmd("UFSFMT105E"), @ref-fmt-geometry-f2).
 
-A data set that is too small is found only after the fill phase, because the
-size of the extent is not known before (#cmd("UFSFMT27E"), @ref-fmt-fill).
+A data set that is too small, or has more groups than UFSD mounts, is found only
+after the fill phase, because the size of the extent is not known before
+(#cmd("UFSFMT27E"), #cmd("UFSFMT105E"), @ref-fmt-fill).
 
 UFSD mounts a disk of format 2 that UFSFMT wrote read/write when the #cmd("MOUNT")
 statement says #cmd("MODE(RW)"). The cylinder groups that UFSFMT writes have no
@@ -407,7 +408,7 @@ even when the disk is smaller than a group: a disk of 1 MB at the defaults has
 
 The refusals of a layout before the data set is touched are #cmd("UFSFMT01E")
 (block size), #cmd("UFSFMT102E") (fragment size), #cmd("UFSFMT103E") (group
-size) and #cmd("UFSFMT105E"). #cmd("UFSFMT105E") has three texts. One says that
+size) and two of the three texts of #cmd("UFSFMT105E"). One says that
 the group block of the group size, the fragment size and the inode density
 would need more bytes than one block holds: at the defaults a group of 32 MB
 needs 5120 bytes, and so does a fragment size of 512. The other says that one
@@ -420,9 +421,14 @@ UFSD mounts a disk of format 2 only if it has at most 240 groups
 (#cmd("UFSD124E"), @ref-lim-format2). At the defaults that is a disk of 3840 MB. With
 #cmd("GROUPSIZE 1") it is a disk of 240 MB. The third text of #cmd("UFSFMT105E")
 refuses a layout of more groups: it names the group size, the number of groups
-it would give, and the least group size that brings it down to 240. The
-refusal comes once the size of the data set is known, which #cmd("UFSFMT") learns by
-zeroing it; no superblock is written, so what is left cannot be mounted.
+it would give, and the least group size in MB that brings it down to 240. Unlike
+the other two it comes after the fill, because #cmd("UFSFMT") learns the size of
+the data set only by zeroing it. The data set is then zeroed and no superblock
+is written, so what is left cannot be mounted, and the run ends with return code 8
+without #cmd("UFSFMT15E"). At the defaults a group of more than 26 MB is refused by
+the first text (its group block does not fit in a block of 4096), and the fill
+refuses an extent of 1048576 blocks or more (#cmd("UFSFMT24E")). A larger disk
+needs #cmd("FRAGSIZE") or #cmd("INODES") changed as well.
 
 The file system may be smaller than the data set. It is a whole number of
 cylinders (and without a last group that is too small), and the report names the
