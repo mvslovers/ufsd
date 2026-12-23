@@ -44,6 +44,11 @@ entries below name the codes that belong to the function and do not repeat
 these four. They arrive the same way as the codes of the entry: as the return
 value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror").
 
+A session belongs to the address space that opened it. A request that carries
+the token of a session from another address space gets #cmd("UFSD_RC_BADSESS"),
+as for a token that UFSD does not know. A program that uses its own session,
+as every program does that goes through libufs, is not affected.
+
 The library returns a failure in one of the following ways. The entry of each
 function says which one it uses.
 
