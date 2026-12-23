@@ -10,6 +10,13 @@ with an empty root directory. It is the load module #cmd("UFSFMT") of
 to plan and allocate a disk is the subject of the _UFSD User's Guide_. This
 chapter describes the program itself.
 
+UFSFMT writes one of two formats. *Format 1* is the V7 layout that UFSD has
+written since its first release. *Format 2* is the file system UFS of 4.4BSD
+(UFS1). From release 2.0.0 UFSFMT writes format 2 unless the control
+statements say #cmd("FORMAT 1"), and the report says which one it wrote. UFSD
+mounts a disk of format 2 read only for now, so a disk that UFSD must write is
+formatted with #cmd("FORMAT 1") (@ref-fmt-formats).
+
 == Job Control <ref-fmt-jcl>
 
 #tab(caption: [The DD statements of UFSFMT])[
@@ -34,12 +41,17 @@ chapter describes the program itself.
 //SYSPRINT DD  SYSOUT=*
 //SYSTERM  DD  SYSOUT=*
 //SYSIN    DD  *
+   FORMAT   1
    BLKSIZE  4096
    INODES   10.0
    OWNER    IBMUSER
    GROUP    USER
 /*
 ```)
+
+The example formats a disk of format 1, which UFSD can write. A job that omits
+#cmd("FORMAT") formats format 2, and with #cmd("OWNER") or #cmd("GROUP")
+in it, it ends with #cmd("UFSFMT104E") (@ref-fmt-formats).
 
 #cmd("PARM=") is not supported. A parameter on the #cmd("EXEC") statement gets
 #cmd("UFSFMT09W") on #cmd("SYSTERM") and is otherwise ignored. The control
@@ -77,20 +89,36 @@ keywords may share a line. Four rules govern the text:
   skipped, so that it is not reported as a second error.
 
 #tab(caption: [The keywords of UFSFMT])[
-  #table(columns: (0.9in, 1.7in, 0.8in, 1fr),
+  #table(columns: (1in, 1.7in, 0.9in, 1fr),
     [Keyword], [Value], [Default], [Meaning],
-    [#cmd("BLKSIZE")], [Digits only. A power of two, 512 to 8192], [4096],
+    [#cmd("FORMAT")], [1 or 2], [2],
+      [The format to write (@ref-fmt-formats).],
+    [#cmd("BLKSIZE")], [Digits only. A power of two, 512 to 8192. Format 2: 4096
+      or 8192], [4096],
       [The block size in bytes. It should equal the #cmd("BLKSIZE") of the
       allocation.],
     [#cmd("DDNAME")], [1 to 8 characters (A to Z, 0 to 9, @, #sym.hash, \$), not
       starting with a digit], [#cmd("DISKFILE")],
       [The DD statement of the data set to format.],
-    [#cmd("INODES")], [Digits with at most one decimal point. 1.0 to 50.0], [10.0],
-      [The percentage of inode blocks (@ref-fmt-geometry).],
+    [#cmd("INODES")], [Digits with at most one decimal point. 1.0 to 50.0],
+      [Format 1: 10.0. Format 2: one inode for each 8192 bytes (1.5625)],
+      [Format 1: a percentage of the blocks that would be needed to give every
+      block an inode. Format 2: the percentage of the space that the inodes
+      take (@ref-fmt-geometry). The same number gives a very different disk on
+      the two formats.],
     [#cmd("OWNER")], [The same rule as DDNAME], [none],
-      [The owner stored in the root directory.],
+      [Format 1 only. The owner stored in the root directory.],
     [#cmd("GROUP")], [The same rule as DDNAME], [none],
-      [The group stored in the root directory.],
+      [Format 1 only. The group stored in the root directory.],
+    [#cmd("UID")], [Digits only. 0 to 4294967294], [0],
+      [Format 2 only. The number of the owner of the root directory.],
+    [#cmd("GID")], [Digits only. 0 to 4294967294], [0],
+      [Format 2 only. The number of the group of the root directory.],
+    [#cmd("FRAGSIZE")], [Digits only. A power of two from 512, at most
+      #cmd("BLKSIZE"), at most 8 fragments to a block], [1024],
+      [Format 2 only. The size of a fragment in bytes.],
+    [#cmd("GROUPSIZE")], [Digits only. 1 to 64], [16],
+      [Format 2 only. The size of a cylinder group in megabytes.],
     [#cmd("FORCE")], [], [off], [Format over an existing file system.],
     [#cmd("QUIET")], [], [off],
       [Suppress the messages and the report of #cmd("SYSPRINT").],
@@ -100,20 +128,77 @@ keywords may share a line. Four rules govern the text:
   )
 ]
 
-The statements #cmd("OWNER") and #cmd("GROUP") are metadata of the root
-directory. They do not decide who may write to the file system. That is
-decided by the #cmd("OWNER()") parameter of the #cmd("MOUNT") statement of
-the configuration (@ref-cfg-access). Without them the root directory is
-unowned, and the report shows #cmd("(none)").
+The statements #cmd("OWNER") and #cmd("GROUP") of format 1 and #cmd("UID") and
+#cmd("GID") of format 2 are metadata of the root directory. They do not decide
+who may write to the file system. That is decided by the #cmd("OWNER()")
+parameter of the #cmd("MOUNT") statement of the configuration
+(@ref-cfg-access). Without #cmd("OWNER") and #cmd("GROUP") the root directory
+of a disk of format 1 is unowned, and the report shows #cmd("(none)"). A disk
+of format 2 has numbers and no names: without #cmd("UID") and #cmd("GID") its
+root directory belongs to 0 and 0.
 
 A value that is not valid gets the error that belongs to its keyword
-(#cmd("UFSFMT01E") to #cmd("UFSFMT04E")). UFSFMT goes on reading, reports every
+(#cmd("UFSFMT01E") to #cmd("UFSFMT04E") and #cmd("UFSFMT100E") to
+#cmd("UFSFMT103E")). UFSFMT goes on reading, reports every
 error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT
 FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
 keyword with nothing after it at the end of #cmd("SYSIN") is
 #cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E"). A
 missing #cmd("SYSIN") DD (not a #cmd("DUMMY") one) gives #cmd("UFSFMT14W") and
 the defaults.
+
+=== Format 1 and Format 2 <ref-fmt-formats>
+
+#idx("format 1")
+#idx("format 2")
+#idx("FORMAT", "UFSFMT")
+What a statement means depends on the format, so UFSFMT reads the whole of
+#cmd("SYSIN") before it decides. The format is 2 unless #cmd("FORMAT 1") is
+given.
+
+#tab(caption: [The statements of each format])[
+  #table(columns: (1.4in, 1fr),
+    [Format], [Statements that apply],
+    [1], [#cmd("BLKSIZE"), #cmd("INODES"), #cmd("OWNER"), #cmd("GROUP")],
+    [2], [#cmd("BLKSIZE") (4096 or 8192), #cmd("INODES"), #cmd("UID"),
+      #cmd("GID"), #cmd("FRAGSIZE"), #cmd("GROUPSIZE")],
+  )
+]
+
+#cmd("DDNAME"), #cmd("FORCE"), #cmd("QUIET"), #cmd("VERBOSE") and #cmd("HELP")
+apply to both. A statement of the other format is an error and not something
+that is ignored: #cmd("UFSFMT104E") names each such statement, then
+#cmd("UFSFMT15E") ends the scan and the return code is 8. Nothing is written.
+(If a value of #cmd("SYSIN") is already wrong in itself, only that error is
+reported, and the check of the formats does not run.) A job
+that was written for format 1 and meets the default says so before it formats
+anything.
+
+#note[*Jobs of earlier releases.* Before release 2.0.0 UFSFMT wrote format 1
+only. A job without #cmd("FORMAT") now formats format 2. A job with
+#cmd("OWNER") or #cmd("GROUP") and without #cmd("FORMAT") ends with return code
+8 and #cmd("UFSFMT104E"), and a job without them formats a disk that UFSD
+mounts read only (#cmd("UFSD164I")). Put #cmd("FORMAT 1") in front of the
+statements to get the old result.]
+
+A layout that cannot be written is refused in the same place, before the data
+set is touched, with a message that says why and what to change:
+
+- a block size other than 4096 or 8192 on format 2 (#cmd("UFSFMT01E"));
+- a fragment size that is not a power of two from 512, is larger than the block
+  or makes more than 8 fragments to a block (#cmd("UFSFMT102E"));
+- a group size outside 1 to 64 (#cmd("UFSFMT103E"));
+- a group block that does not fit in one block, or an inode count that cannot
+  be laid out (#cmd("UFSFMT105E"), @ref-fmt-geometry-f2).
+
+A data set that is too small is found only after the fill phase, because the
+size of the extent is not known before (#cmd("UFSFMT27E"), @ref-fmt-fill).
+
+UFSD mounts a disk of format 2 read only until its write side is built. A
+#cmd("MOUNT") statement that asks for #cmd("MODE(RW)") gets
+#cmd("UFSD164I") and a read only mount (_UFSD User's Guide_, "Disks of Format
+2"). The #cmd("MOUNT") line of the report of a disk of format 2 therefore
+says #cmd("MODE(RO)") (@ref-fmt-report).
 
 === HELP <ref-fmt-help>
 
@@ -137,26 +222,36 @@ when a phase fails.
     [Parse], [Reads #cmd("SYSIN"). Prints the banner #cmd("UFSFMT10I"). The banner
       appears also when #cmd("HELP") or a parameter error ends the run.
       #cmd("QUIET") suppresses it.],
-    [Probe], [Reads block 0. If the data set holds a UFSD file system, the
-      program stops with #cmd("UFSFMT05E") unless #cmd("FORCE") is given, in
-      which case it prints #cmd("UFSFMT05W") and goes on (@ref-fmt-protect).],
+    [Check], [Applies the rules of the format that was asked for to the
+      statements and refuses a layout that cannot be written
+      (@ref-fmt-formats). Prints the format in #cmd("UFSFMT18I").],
+    [Probe], [Reads block 0, and if that is not a boot block the block at byte
+      8192. If the data set holds a UFSD file system, the program stops with #cmd("UFSFMT05E")
+      unless #cmd("FORCE") is given, in which case it prints #cmd("UFSFMT05W") and
+      goes on (@ref-fmt-protect).],
     [Fill], [Opens the data set for output and writes zero blocks into the primary
       extent until the extent is full. The number of blocks written is the
       size of the file system (#cmd("UFSFMT26I")).],
     [Geometry], [Computes the layout from the block count, the block size and
-      #cmd("INODES") (@ref-fmt-geometry).],
-    [Format], [Writes the inode list and the chain of free blocks.],
-    [Root], [Writes the root inode and the root directory block.],
-    [Super], [Writes the superblock.],
-    [Boot], [Writes block 0, the boot block, last.],
+      #cmd("INODES") (@ref-fmt-geometry). On format 2 also from
+      #cmd("FRAGSIZE") and #cmd("GROUPSIZE") (@ref-fmt-geometry-f2).],
+    [Format], [Format 1: writes the inode list and the chain of free blocks.],
+    [Root], [Format 1: writes the root inode and the root directory block.],
+    [Super], [Format 1: writes the superblock.],
+    [Boot], [Format 1: writes block 0, the boot block, last.],
+    [Write], [Format 2: writes the group block and a copy of the superblock of
+      every group, the summary area of the groups, the root directory, and last
+      the superblock at byte 8192.],
     [Report], [Prints the summary and the #cmd("MOUNT") statement.],
   )
 ]
 
-The boot block is written last on purpose. It is the only block that marks the
-data set as a UFSD file system, so a run that is interrupted before it leaves
-a data set that UFSD refuses to mount (#cmd("UFSD044E")) and that UFSFMT treats
-as unformatted.
+The last block written is the one that marks the data set as a UFSD file system:
+on format 1 the boot block (block 0), on format 2 the superblock at byte 8192.
+That is on purpose. A run that is interrupted before it leaves a data set that
+UFSD refuses to mount (#cmd("UFSD044E")) and that UFSFMT treats as unformatted.
+The boot area of a disk of format 2 (bytes 0 to 8191) and the inode table,
+apart from the root inode, stay zero.
 
 === The Fill Phase <ref-fmt-fill>
 
@@ -171,45 +266,64 @@ practice it means that an extent of 1048576 blocks or more (4 GB at the block
 size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO
 BLOCKS COULD BE WRITTEN").
 
-A data set that is too small is refused with #cmd("UFSFMT27E"). That is a
-data set of fewer than 8 blocks, or one in which the boot block, the
+A data set that is too small is refused with #cmd("UFSFMT27E"). On format 1
+that is a data set of fewer than 8 blocks, or one in which the boot block, the
 superblock, the inode list of at least two blocks and one data block for the
-root directory do not fit. The check follows the fill phase, so the extent
-has already been zeroed when the message appears.
+root directory do not fit. On format 2 it is a data set that does not hold one
+whole cylinder of 1 MB and its tables, which is at the least 256 blocks of
+4096 bytes. The check follows the fill phase, so the extent has already been
+zeroed when the message appears.
 
 === Reformat Protection <ref-fmt-protect>
 
 #idx("FORCE")
-The probe reads block 0 of the data set and not the catalog. Three cases
-exist:
+The probe reads the data set and not the catalog. It reads block 0 and looks
+for the boot block of format 1. If that is not there, it reads the block at byte
+8192 and looks for the magic number of UFS1 (hex 00011954) at byte 9564, where
+the superblock of format 2 keeps it. Format 2 is therefore found too, and a
+disk of format 2 is as safe from an accidental reformat as one of format 1.
+The cases are:
 
 #tab(caption: [What the probe finds])[
   #table(columns: (2in, 1fr),
     [Finding], [Result],
-    [A UFSD file system, and no #cmd("FORCE")], [#cmd("UFSFMT05E"), then
+    [A UFSD file system, and no #cmd("FORCE")], [#cmd("UFSFMT05E"), which ends
+      with the format found (#cmd("OF FORMAT 1") or #cmd("OF FORMAT 2")), then
       #cmd("UFSFMT06I") (size) and #cmd("UFSFMT07I") (creation time) when
       they are known, then #cmd("UFSFMT08I SPECIFY FORCE TO OVERWRITE"). Return
       code 8. Nothing was written.],
-    [A UFSD file system, and #cmd("FORCE")], [#cmd("UFSFMT05W"), #cmd("UFSFMT06I")
-      and #cmd("UFSFMT07I"), and the format goes on.],
+    [A UFSD file system, and #cmd("FORCE")], [#cmd("UFSFMT05W"), which ends with
+      the format found, #cmd("UFSFMT06I") and #cmd("UFSFMT07I"), and the format
+      goes on. The format that is written is the one asked for, whatever was
+      there.],
     [No file system, or block 0 cannot be read], [The format goes on. A data
       set that was never written cannot be read, and there is nothing to
       protect.],
     [The block size of the data set is outside 512 to 8192], [The probe is
       skipped and the format goes on, also over an existing file system, and
       also without #cmd("FORCE").],
+    [The block size of the data set is under 4096], [Format 2 is not looked for.
+      A disk of format 1 is found as before.],
   )
 ]
 
 Because the probe reads the tracks and not the catalog, a new data set that
 reuses the tracks of a deleted file system is found as a file system too.
 Specify #cmd("FORCE") in that case. The messages #cmd("UFSFMT06I") and
-#cmd("UFSFMT07I") are in mixed case.
+#cmd("UFSFMT07I") are in mixed case. A disk of format 2 has no creation time in
+a place that UFSFMT reads, so #cmd("UFSFMT07I") is issued for a disk of format 1
+only. For format 2, #cmd("UFSFMT06I") gives the size of the file system found,
+which may be smaller than the data set (@ref-fmt-geometry-f2).
 
 == Geometry <ref-fmt-geometry>
 
 #idx("geometry")
 #idx("inode")
+The geometry of a disk follows from the size of the data set that the fill
+phase found and from the statements. The rules of the two formats differ.
+
+=== Format 1 <ref-fmt-geometry-f1>
+
 The layout follows from three numbers: the block count _n_ that the fill
 phase found, the block size _b_, and the percentage _p_ of #cmd("INODES").
 
@@ -243,6 +357,69 @@ data set that is too small to hold the inode list and one data block. Any other
 failure of the arithmetic is #cmd("UFSFMT48E"), which cannot be caused by a
 statement that was accepted.
 
+=== Format 2 <ref-fmt-geometry-f2>
+
+#idx("cylinder group")
+#idx("fragment")
+A disk of format 2 is cut into blocks of #cmd("BLKSIZE") bytes (4096 or 8192).
+A block is cut into fragments of #cmd("FRAGSIZE") bytes, 1024 unless given. The
+file system is a whole number of _cylinders_ of 1 MB, grouped into _cylinder
+groups_ of #cmd("GROUPSIZE") cylinders, 16 unless given. Each group has its own
+inodes, its own table of free fragments and a copy of the superblock.
+
+#tab(caption: [How UFSFMT computes the layout of format 2])[
+  #table(columns: (1.8in, 1fr),
+    [Value], [Rule],
+    [Cylinders], [The size of the data set in bytes divided by 1 MB, rounded
+      down.],
+    [Groups], [The cylinders divided by #cmd("GROUPSIZE"), rounded up. The last
+      group takes what is left. If it cannot hold its inode table, its tables
+      and two blocks of data, it is not made, and its cylinders are not
+      used.],
+    [Bytes for an inode], [8192, when #cmd("INODES") is not given. Else 12800
+      divided by the percentage _p_, rounded to the nearest integer. An inode
+      is 128 bytes. The result is at least #cmd("FRAGSIZE"); with less than
+      that the layout is refused.],
+    [Inodes in a group], [The bytes of a group divided by the bytes for an
+      inode, rounded up to a whole number of inode blocks (_b_ / 128 inodes in
+      a block). Every group, the last one too, has this number. At most
+      32767.],
+    [Inodes], [The groups times the inodes in a group. Three of them are not
+      free: inodes 0 and 1, which are reserved, and inode 2, the root.],
+    [Group block], [168 bytes, plus 6 bytes for each cylinder of the group,
+      plus 1 bit for each inode and 1 bit for each fragment of the group,
+      rounded up to a whole fragment. It must fit in one block of
+      #cmd("BLKSIZE").],
+    [Data blocks], [What is left of the file system after its tables: the boot
+      area, the superblock and its copies, the group block and the inode table
+      of every group, and the summary area (16 bytes for each group). The root
+      directory takes one fragment.],
+  )
+]
+
+On format 2 #cmd("INODES") is the percentage of the space that the inodes take.
+An inode is 128 bytes, so one inode for each 8192 bytes is 128 / 8192 = 1.5625
+percent, which is the default. The percentage does not count the group blocks
+and the other tables. The inode table of a group is made for the whole group
+even when the disk is smaller than a group: a disk of 1 MB at the defaults has
+2048 inodes and 184 data blocks of 4096 bytes.
+
+The refusals of a layout before the data set is touched are #cmd("UFSFMT01E")
+(block size), #cmd("UFSFMT102E") (fragment size), #cmd("UFSFMT103E") (group
+size) and #cmd("UFSFMT105E"). #cmd("UFSFMT105E") has two texts. One says that
+the group block of the group size, the fragment size and the inode density
+would need more bytes than one block holds: at the defaults a group of 32 MB
+needs 5120 bytes, and so does a fragment size of 512. The other says that one
+inode for each so many bytes gives a group more than 32767 inodes, or an inode
+table that leaves no room for data. It is also given when one inode would have
+to serve fewer bytes than a fragment has: at #cmd("FRAGSIZE 1024"),
+#cmd("INODES") above 12.5.
+
+The file system may be smaller than the data set. It is a whole number of
+cylinders (and without a last group that is too small), and the report names the
+blocks that are left at the end in #cmd("UFSFMT92I"). #cmd("UFSFMT83I") is
+the size of the file system and not of the data set.
+
 == Messages and Streams <ref-fmt-streams>
 
 #idx("SYSTERM")
@@ -253,10 +430,11 @@ which:
 #tab(caption: [Where the messages of UFSFMT go])[
   #table(columns: (0.9in, 1.1in, 1fr),
     [File], [Case], [Messages],
-    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I"); #cmd("UFSFMT26I"),
-      #cmd("UFSFMT51I"), #cmd("UFSFMT52I"), #cmd("UFSFMT71I"); the report
-      #cmd("UFSFMT80I") to #cmd("UFSFMT86I"); #cmd("UFSFMT90I") and
-      #cmd("UFSFMT91I"). #cmd("QUIET") suppresses all of them. The messages
+    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I"); #cmd("UFSFMT18I"),
+      #cmd("UFSFMT26I"), #cmd("UFSFMT51I"), #cmd("UFSFMT52I"),
+      #cmd("UFSFMT71I"); the report #cmd("UFSFMT80I") to #cmd("UFSFMT89I") and
+      #cmd("UFSFMT92I"); #cmd("UFSFMT90I") and #cmd("UFSFMT91I"). #cmd("QUIET")
+      suppresses all of them. The messages
       of #cmd("VERBOSE") (#cmd("UFSFMT16I"), #cmd("UFSFMT19I"),
       #cmd("UFSFMT20I"), #cmd("UFSFMT39I"), #cmd("UFSFMT40I"),
       #cmd("UFSFMT59I"), #cmd("UFSFMT60I"), #cmd("UFSFMT65I"),
@@ -276,40 +454,92 @@ The complete list with the exact texts is in @apx-messages-fmt.
 
 #idx("report")
 At the end of a successful run the program prints the report and, last, the
-statement that mounts the new disk. The following run formatted a data set
-of 256 blocks. It was recorded with release 1.5.0. Releases 1.5.1 and 1.5.2 print the
-same report with their own version in the first line, because UFSFMT did not
-change between the three releases.
+statement that mounts the new disk. The first run below formatted a data set of
+16 MB (4096 blocks) as format 2, with #cmd("UID 1000"), #cmd("GID 100"),
+#cmd("FRAGSIZE 2048") and #cmd("GROUPSIZE 8"). It was recorded with a build of
+the source tree that became release 2.0.0 and whose banner still reads
+1.6.0-dev. The release prints its own version in the first line.
 
 #screen(```
-UFSFMT10I UFSFMT 1.5.0 -- UFS370 disk format utility
+UFSFMT10I UFSFMT 1.6.0-dev -- UFS370 disk format utility
+UFSFMT18I Format 2 (4.4BSD UFS1): block size 4096, fragment size 2048, group size 8 MB
+UFSFMT26I Initialized 4096 blocks (16.00 MB)
+UFSFMT71I Root directory created, uid=1000, gid=100, mode=0755
+ 
+UFSFMT80I Format summary
+UFSFMT81I   Dataset . . . . . IBMUSER.DOC.OPT
+UFSFMT87I   Format  . . . . . 2 (4.4BSD UFS1)
+UFSFMT82I   Block size  . . . 4096
+UFSFMT88I   Fragment size . . 2048
+UFSFMT83I   Total blocks  . . 4096          (16.00 MB)
+UFSFMT89I   Groups  . . . . . 2             (8 MB each, 1024 inodes each)
+UFSFMT84I   Inodes  . . . . . 2048          (2045 free)
+UFSFMT85I   Data blocks . . . 4021          (4021 free blocks and 0 free fragments)
+UFSFMT86I   Root owner  . . . uid 1000, gid 100
+ 
+UFSFMT90I Add to your UFSD parmlib member:
+UFSFMT91I   MOUNT    DSN(IBMUSER.DOC.OPT) PATH(/your/mount/point) MODE(RO)
+```)
+
+The report of format 2 has two lines that format 1 does not have:
+#cmd("UFSFMT88I") with the fragment size and #cmd("UFSFMT89I") with the number
+of groups, their size, and the inodes in each. The line #cmd("UFSFMT84I")
+counts the inodes of all groups, and #cmd("UFSFMT85I") the data blocks of the
+file system, counted in blocks and, apart from them, in fragments. The root
+owner is a pair of numbers. #cmd("UFSFMT83I") is the size of the file system,
+which is a whole number of cylinders of 1 MB. When the data set is larger, the
+line #cmd("UFSFMT92I") follows the root owner and names the blocks at the end
+that the file system does not use:
+
+#screen(```
+UFSFMT83I   Total blocks  . . 1024          (4.00 MB)
+UFSFMT92I   Not used  . . . . 4 blocks at the end of the dataset, less than one 1 MB cylinder
+```)
+
+(A data set of 1028 blocks. The text of the message says that the unused blocks
+are fewer than one cylinder. That holds, except when the last group is left out
+because it is too small for its tables (@ref-fmt-geometry-f2). Then all of its
+cylinders are not used, and the line reports them.)
+
+The second run formatted a data set of 256 blocks as format 1, with
+#cmd("FORMAT 1"), #cmd("OWNER HERC01") and #cmd("GROUP ADMIN"). Format 1 has two
+lines more than before release 2.0.0: #cmd("UFSFMT18I") after the banner, which
+says that format 1 was asked for, and #cmd("UFSFMT87I") in the summary.
+
+#screen(```
+UFSFMT10I UFSFMT 1.6.0-dev -- UFS370 disk format utility
+UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is format 2
 UFSFMT26I Initialized 256 blocks (1.00 MB)
 UFSFMT51I Formatted 2 index blocks, 64 inode slots
 UFSFMT52I Formatted 252 data blocks
-UFSFMT71I Root directory created, owner=HERC01, group=(none), mode=0755
-
+UFSFMT71I Root directory created, owner=HERC01, group=ADMIN, mode=0755
+ 
 UFSFMT80I Format summary
-UFSFMT81I   Dataset . . . . . HERC01.UFSHOME
+UFSFMT81I   Dataset . . . . . IBMUSER.DOC.F1
+UFSFMT87I   Format  . . . . . 1 (V7)
 UFSFMT82I   Block size  . . . 4096
 UFSFMT83I   Total blocks  . . 256           (1.00 MB)
 UFSFMT84I   Inode blocks  . . 2             (64 slots, 62 free)
 UFSFMT85I   Data blocks . . . 252           (251 free)
-UFSFMT86I   Root owner  . . . HERC01/(none)
-
+UFSFMT86I   Root owner  . . . HERC01/ADMIN
+ 
 UFSFMT90I Add to your UFSD parmlib member:
-UFSFMT91I   MOUNT    DSN(HERC01.UFSHOME) PATH(/your/mount/point) MODE(RW) OWNER(HERC01)
+UFSFMT91I   MOUNT    DSN(IBMUSER.DOC.F1) PATH(/your/mount/point) MODE(RW) OWNER(HERC01)
 ```)
 
-The root directory gets the mode 0755 (#cmd("drwxr-xr-x")). The block size of the
-example is 4096, so a block holds 32 inodes, and #cmd("INODES 10.0") of 256
+The root directory gets the mode 0755 (#cmd("drwxr-xr-x")). The block size of
+the format 1 example is 4096, so a block holds 32 inodes, and #cmd("INODES 10.0") of 256
 blocks rounds to one inode block, which the minimum raises to two.
 
 The line #cmd("UFSFMT91I") is a model for the configuration member. The path is
-a placeholder that you replace. The line carries #cmd("OWNER()") only when the
-disk was formatted with #cmd("OWNER"), because an empty #cmd("OWNER()") would
-be a syntax error to the parser of the configuration, and a mount without an
-owner means that any user can write to it (@ref-cfg-access). If the data
-set name is not known, the line shows #cmd("your.dataset.name").
+a placeholder that you replace. On format 1 the line carries #cmd("OWNER()")
+only when the disk was formatted with #cmd("OWNER"), because an empty
+#cmd("OWNER()") would be a syntax error to the parser of the configuration,
+and a mount without an owner means that any user can write to it
+(@ref-cfg-access). On format 2 the line has #cmd("MODE(RO)") and no
+#cmd("OWNER()"): UFSD mounts the disk read only, and who may write to a disk is
+the business of the mount and not of the numbers in its root. If the data set
+name is not known, the line shows #cmd("your.dataset.name").
 
 == Return Codes <ref-fmt-rc>
 
@@ -320,13 +550,18 @@ set name is not known, the line shows #cmd("your.dataset.name").
     [0], [The data set was formatted. The report was printed, unless
       #cmd("QUIET") was given.],
     [4], [#cmd("HELP") was given. Nothing was written.],
-    [8], [The run failed: a parameter error (#cmd("UFSFMT15E")), an existing
+    [8], [The run failed: a parameter error (#cmd("UFSFMT15E")), among them a
+      statement of the other format (#cmd("UFSFMT104E")) and a layout that
+      cannot be written (#cmd("UFSFMT105E")), an existing
       file system without #cmd("FORCE") (#cmd("UFSFMT05E")), a DD that cannot be
       allocated or opened, a data set that is too small, or a failed write.
       Read #cmd("SYSTERM") for the message.],
   )
 ]
 
+A parameter error, a layout that is refused and an existing file system without
+#cmd("FORCE") end the run before the fill phase: nothing was written.
+
 A return code of 8 after the fill phase may leave the data set zeroed and
-without a boot block. Such a data set is not a file system, and UFSD does not
-mount it. Format it again.
+without a boot block (format 1) or a superblock (format 2). Such a data set is
+not a file system, and UFSD does not mount it. Format it again.

@@ -15,8 +15,8 @@ page only says where to look; the manuals are kept next to the code in
 ## Disks made on a host
 
 A disk that should arrive with files on it can be built on a host with
-[ufsd-utils](https://github.com/mvslovers/ufsd-utils). It writes the same
-format as `UFSFMT`, fills the image with files, and uploads it as a data set.
+[ufsd-utils](https://github.com/mvslovers/ufsd-utils). It writes format 1, the
+format that `UFSFMT` writes with `FORMAT 1`, fills the image with files, and uploads it as a data set.
 `ufsd-utils help` lists the commands of the build you have.
 
 ```
@@ -53,7 +53,7 @@ Done.
 | `--inodes` | 10 | Inodes as a percentage of the blocks, 1 to 50. A value outside that range is replaced by 10 without a message. |
 | `--owner`, `--group` | none | Owner and group of the root directory. The file system is unowned if you give none. |
 
-The inode list is never shorter than two blocks, as with `UFSFMT`. For the
+The inode list is never shorter than two blocks, as with `UFSFMT` on format 1. For the
 sizes in the planning table of the _UFSD User's Guide_, chapter 3, "Creating
 Disks", `ufsd-utils create` produces the same number of inode blocks.
 
