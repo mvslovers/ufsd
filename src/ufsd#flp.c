@@ -18,11 +18,12 @@
 ** ufsd_flk_post
 **
 ** Answer a FLOCK request that was parked (UFSD_FLKPOST, ufsdflk.h): the
-** result goes into the request block and the client's ECB is posted, as at
-** the end of ufsd_dispatch.  UFSD_FLK_ABANDON: the client's address space has
-** ended.  Nobody is posted; the router that owned the request block never
-** ran its exit, so the block goes back to the pool here and the in-flight
-** count the router took is given back.
+** result goes into the request block and the client is posted, as at the
+** end of ufsd_dispatch (ufsd_complete).  The block is in the state PARKED
+** like any request in service, so a stop that has already told the caller
+** wins the CS and nothing is posted here.  UFSD_FLK_ABANDON: the client's
+** address space has ended; nobody is posted and the block goes back to the
+** pool (ufsd_abandon).
 ** ============================================================ */
 void
 ufsd_flk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)
@@ -35,16 +36,13 @@ ufsd_flk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)
 
     if (__super(PSWKEY0, &savekey)) return;
     if (rc == UFSD_FLK_ABANDON) {
-        ufsd_pool_push(&anchor->req_pool, req,
-                       (unsigned)offsetof(UFSREQ, next));
-        __uinc(&anchor->free_count);
-        __udec(&anchor->inflight);
+        ufsd_abandon(anchor, req);
     } else {
         req->rc        = rc;
         req->errno_val = 0;
         req->data_len  = 0;
         anchor->stat_requests++;
-        __xmpost(req->client_ascb, req->client_ecb_ptr, 0);
+        ufsd_complete(anchor, req);
     }
     __prob(savekey, NULL);
 

@@ -571,7 +571,7 @@ main(int argc, char **argv)
         wtof("UFSD180E CANNOT ALLOCATE LOCK TABLE");
         ufsd_gft_free(anchor);
         ufsd_sess_free(anchor);
-        ufsd_ssi_unload(anchor);
+        ufsd_svc_unload(anchor);
         ufsd_ssct_free(anchor);
         ufsd_csa_free(anchor);
         ufsd_anchor_free(anchor);

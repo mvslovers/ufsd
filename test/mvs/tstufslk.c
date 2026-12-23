@@ -1,6 +1,6 @@
 /* TSTUFSLK.C - whole-file advisory locks against a running server (#290)
 **
-** MVS-only: drives UFSD through libufs and the SSI router.
+** MVS-only: drives UFSD through libufs and the SVC routine.
 **
 ** Without a parameter (what `mbt test --mvs` runs) it tests what one job can
 ** do alone, with two sessions of its own: a conflict between two handles, a

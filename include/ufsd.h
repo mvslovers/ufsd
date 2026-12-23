@@ -856,6 +856,8 @@ int     ufsd_rq_cs(UFSREQ **word, UFSREQ **expect, UFSREQ *new_val)  asm("UFSD@R
 /* ufsd#que.c (AP-1c) */
 UFSREQ *ufsd_dequeue(UFSD_ANCHOR *anchor)                            asm("UFSD@DEQ");
 void    ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@DSP");
+void    ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@CMP");
+void    ufsd_abandon(UFSD_ANCHOR *anchor, UFSREQ *req)               asm("UFSD@ABN");
 void    ufsd_flk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)      asm("UFSD@FKP");
 void    ufsd_server_ecb_reset(UFSD_ANCHOR *anchor)                   asm("UFSD@ECR");
 

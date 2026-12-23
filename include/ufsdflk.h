@@ -20,9 +20,9 @@
 **     take the places of the others.
 **
 ** Parking: the dispatcher takes a request off the queue and, for a FLOCK that
-** must wait, does not post the client.  The client sits in its router on its
-** own ECB until the lock is granted (or its file is closed from another
-** thread, UFSD_RC_BADFD).  A parked request holds no cylinder group and no
+** must wait, does not post the client.  The client sits in the SVC routine
+** on the ECB of its request block until the lock is granted (or its file is
+** closed from another thread, UFSD_RC_BADFD).  A parked request holds no cylinder group and no
 ** indirect buffer: FLOCK reads and writes no disk block.
 **
 ** A lock ends with:

@@ -284,7 +284,7 @@ w0=$(count "UFSD098W")
 console "/P UFSD" 1 >/dev/null
 wait_for "UFSD099I UFSD SHUTDOWN COMPLETE" $((n + 1)) 90 || die "UFSD did not stop with a request parked"
 check "no client still in flight at the end (no UFSD098W)" 0 "$(( $(count "UFSD098W") - w0 ))"
-wait_output "$wjob" "$wid" 90 || die "FLKWAIT did not leave the router"
+wait_output "$wjob" "$wid" 90 || die "FLKWAIT did not leave the SVC routine"
 fetch "$wjob" "$wid"
 check "the parked call returned an error, not a lock" 1 "$([ "$(out_value "$tmp/FLKWAIT.out" WAIT)" != 0 ] && echo 1 || echo 0)"
 c1=$(count "IEF450I FLKHOLD")

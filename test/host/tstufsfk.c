@@ -57,7 +57,7 @@ finish(UFS **ufs)
 static int
 srv_flock_raw(int fd, unsigned op, unsigned dlen)
 {
-    UFSSSOB u;
+    UFSCALL u;
 
     memset(&u, 0, sizeof u);
     u.func = UFSREQ_FLOCK;
