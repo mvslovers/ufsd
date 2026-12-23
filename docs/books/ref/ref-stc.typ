@@ -18,9 +18,11 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSSIR")], [1], [The router for the subsystem interface. It is
-      not a job step. UFSD loads it into the common storage (CSA) at the start
-      and frees it at the end. Clients reach it through #cmd("IEFSSREQ").],
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,592 bytes of assembler, loaded
+      as type 3 into the common storage (CSA) with no C runtime. It is not a job
+      step. UFSD loads it at the start, points an SVC at it, and frees it at the
+      end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
+      of the releases before 2.0.0.],
     [#cmd("UFSDCLNP")], [1], [The cleanup utility (@ref-stc-clnp).],
     [#cmd("UFSFMT")], [0], [The format utility (@ref-fmt).],
     [#cmd("UFSFSCK")], [0], [The consistency check and repair of a disk of
@@ -35,22 +37,47 @@ programs that use UFSD and is described in @ref-lib.
 == The Subsystem <ref-stc-subsys>
 
 #idx("subsystem")
-#idx("UFS1")
-UFSD registers the subsystem #cmd("UFS1"). The name is compiled into UFSD
-and into every client. The registration is done at the start (#cmd("UFSD034I"))
-and removed at a clean end (#cmd("UFSD095I")). Clients call the subsystem
-through #cmd("IEFSSREQ"); the router in the common storage puts their
-requests into a queue that the server works off one at a time.
+#idx("UFS2")
+#idx("SVC", "transport")
+UFSD registers an entry of the subsystem #cmd("UFS2"). The name is compiled into
+UFSD and into every client. The registration is done at the start
+(#cmd("UFSD034I")) and removed at a clean end (#cmd("UFSD095I")). The entry is a
+directory and nothing else: it has no vector table, and no request goes through
+it. A client finds the anchor of UFSD through it, and with the anchor the number
+of the SVC (@ref-cfg-svc).
 
-Only one UFSD can run at a time, because only one subsystem of the name can
+A client issues that SVC. The routine #cmd("UFSDSVC") runs in the address space
+and under the task of the client, in supervisor state. It checks the parameter list
+of the client in the storage key of the client, copies the request into a block
+of the common storage, queues it, wakes UFSD and waits there for the answer. UFSD
+takes the requests off the queue one at a time and posts the client. The
+routine copies the answer back in the key of the client. It copies at most 256
+bytes of parameter and at most 4096 bytes of data. A parameter list or a buffer
+that the key of the client may not store to (or fetch from) is touched in that key,
+so the client gets the system abend S0C4 in its own task, and UFSD does not
+store anything for it. A range that reaches 16 MB or wraps is refused as
+#cmd("UFSD_RC_INVALID") without a probe.
+
+Only one UFSD can run at a time, because only one entry of the name can
 be registered. A second start is refused (@ref-stc-start).
+
+The SVC routine answers a call without bothering UFSD in these cases, and the
+client's call returns the code as its result: #cmd("UFSD_RC_CORRUPT") when
+there is no server or it is going away, #cmd("UFSD_RC_NOREQ") when all 32
+request blocks are in use, and #cmd("UFSD_RC_INVALID") when the eye catcher,
+a length or a range is wrong. Releases before 2.0.0 reached UFSD through the
+subsystem interface of MVS (#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and
+needed an authorised caller. A program of such a release does not find #cmd("UFS2")
+(section "Linking Again After an Upgrade" of the _UFSD User's Guide_).
 
 == Authority <ref-stc-auth>
 
 #idx("authorization")
 #idx("APF")
 UFSD and UFSDCLNP work in supervisor state and in storage of key 0, so they
-must run authorised. There are two ways:
+must run authorised. A client of UFSD needs no authority from release 2.0.0 (the
+SVC routine takes the call in supervisor state and copies in the key of the
+caller). There are two ways:
 
 #tab(caption: [The two ways to authority])[
   #table(columns: (1.4in, 1.6in, 1fr),
@@ -164,16 +191,17 @@ points where an error is listed, and the task is not usable then.
       code 8.],
     [#cmd("UFSD030I") to #cmd("UFSD033I")], [The common storage: the anchor and the
       request pool, the buffer pool and the trace table.],
-    [#cmd("UFSD034I")], [The subsystem is registered. A failure is one of
-      #cmd("UFSD091E") (the second message of this number), #cmd("UFSD093E"),
-      #cmd("UFSD094E") or #cmd("UFSD025E"). Return code 8.],
-    [#cmd("UFSD035I")], [The router is loaded. A failure is #cmd("UFSD026E") or
+    [#cmd("UFSD034I")], [The subsystem entry is registered. A failure is one of
+      #cmd("UFSD091E") (the second message of this number), #cmd("UFSD094E") or
+      #cmd("UFSD025E"). Return code 8.],
+    [#cmd("UFSD035I")], [The SVC routine is loaded. A failure is #cmd("UFSD026E") or
       #cmd("UFSD027E"). Return code 8.],
     [#cmd("UFSD045I"), #cmd("UFSD047I")], [The session table and the table of open
       files. A failure is #cmd("UFSD045E") to #cmd("UFSD048E"). Return code 8.],
-    [#cmd("UFSD100W") to #cmd("UFSD106E"), #cmd("UFSD061E")], [The configuration
-      cannot be read or has no root (@ref-cfg-errors). Return code 8, after the
-      end procedure below.],
+    [#cmd("UFSD100W") to #cmd("UFSD107E"), #cmd("UFSD172E"), #cmd("UFSD174E"),
+      #cmd("UFSD061E")], [The configuration cannot be read, has no root, has no
+      storage for its statements, or has an #cmd("SVC") statement that cannot be
+      used (@ref-cfg-errors). Return code 8, after the end procedure below.],
     [#cmd("UFSD060I"), #cmd("UFSD122W"), #cmd("UFSD123W"), #cmd("UFSD125W"),
       #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount). Before
       the #cmd("UFSD060I") of a read/write file system whose list of free blocks
@@ -186,6 +214,12 @@ points where an error is listed, and the task is not usable then.
       format 2 that the member asked for read/write and that UFSD cannot
       write.],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
+    [#cmd("UFSD167I")], [The SVC slot is taken, last of all. The text names the
+      number, the entry that was in the slot, and the address of the routine. A
+      slot that is not free, or a number outside 200 to 255, ends the start with
+      #cmd("UFSD168E") or #cmd("UFSD172E"), and #cmd("UFSD173E") if UFSD
+      cannot enter supervisor state for it (@ref-cfg-svc). Return code 8, after the
+      end procedure below.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of
       the session table and the table of open files.],
@@ -205,15 +239,19 @@ The result depends on the state of the anchor and on whether the address space
 that owned it still exists. The steps and the table of decisions are in the
 chapter on recovery of the _UFSD User's Guide_. In short:
 
-- an anchor whose server is gone is freed (#cmd("UFSD144I") to
-  #cmd("UFSD148I")), and #cmd("UFSD004I") follows;
+- an anchor whose server is gone is freed (#cmd("UFSD145I") to
+  #cmd("UFSD148I")), and #cmd("UFSD004I") follows. If the dead server still holds
+  the SVC slot, #cmd("UFSD144I") comes first and says it is given back
+  (#cmd("UFSD175W") says that the entry is not that of the routine of the
+  anchor and was left alone). The callers that wait for an answer are told that
+  UFSD is gone (#cmd("UFSD171I"));
 - an anchor of a running server is not touched, and the start ends with
   #cmd("UFSD155W") and #cmd("UFSD002E");
 - an anchor that cannot be checked is not touched by the start either
   (#cmd("UFSD156W"), #cmd("UFSD002E")). #cmd("UFSDCLNP") frees it
   (@ref-stc-clnp);
-- if clients are still inside the router, the reclaim waits for them for about
-  12 seconds, then prints #cmd("UFSD152W") and goes on.
+- if clients are still inside the SVC routine, the reclaim waits for them for
+  about 12 seconds, then prints #cmd("UFSD152W") and goes on.
 
 === Unlinked Inodes at the Mount <ref-stc-unlinked>
 
@@ -248,15 +286,16 @@ start the end procedure. The stop command gives no message of its own.
 === The Normal End
 
 The order of the steps is: announce, close the door, close the file systems,
-wait for the clients, free the storage.
+wait for the clients, give the SVC back, free the storage.
 
 #tab(caption: [The steps of a normal end])[
   #table(columns: (1.6in, 1fr),
     [Messages], [Step],
     [#cmd("UFSD098I")], [The end procedure starts.],
-    [], [The subsystem entry is cut off, and the active flag in the anchor is
-      cleared. New requests are refused, and clients that wait in the router
-      leave at their next time-out. There is no message.],
+    [#cmd("UFSD171I")], [The active flag in the anchor is cleared. The SVC
+      routine refuses new requests (#cmd("UFSD_RC_CORRUPT")), and the clients
+      that wait for an answer are told that UFSD is stopping and leave at once.
+      The message comes only if there were such clients, and tells their number.],
     [#cmd("UFSD131I") or #cmd("UFSD130W")], [The superblock of each file system
       that is not mounted with #cmd("MODE(RO)") is written back, the root included and the data sets are closed. One message
       for each file system. For a file system of format 2 the write includes
@@ -270,10 +309,16 @@ wait for the clients, free the storage.
       that uses group buffers. What the group buffers still held for a file
       system could not be written. One message for each such file system,
       after its #cmd("UFSD163W") if there is one.],
-    [#cmd("UFSD098W")], [Only if clients were still in the router after about 10
-      seconds. The common storage is kept, and the next step is #cmd("UFSD099I").],
-    [#cmd("UFSD095I")], [The subsystem is deregistered.],
-    [#cmd("UFSD036I")], [The router is unloaded.],
+    [#cmd("UFSD169I")], [The SVC slot is given back: the entry was written back
+      and read again, and it reads as it did when UFSD took the slot. The server
+      gives the slot back also when the wait for the clients ran out. If it
+      cannot, #cmd("UFSD170W") says so and keeps the common storage; the next
+      step is #cmd("UFSD099I").],
+    [#cmd("UFSD098W")], [Only if clients were still in the SVC routine after about
+      10 seconds. The common storage is kept, and the next step is
+      #cmd("UFSD099I").],
+    [#cmd("UFSD095I")], [The subsystem entry is deregistered.],
+    [#cmd("UFSD036I")], [The SVC routine is unloaded.],
     [#cmd("UFSD048I")], [The table of open files is freed.],
     [#cmd("UFSD046I")], [The session table is freed.],
     [#cmd("UFSD096I")], [The pools of the common storage are freed.],
@@ -293,8 +338,13 @@ this order:
 #screen(```
 UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN
 UFSD131I SUPERBLOCK WRITTEN FOR DSN=dsn
-UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
+UFSD097W ABEND SHUTDOWN -- SVC n GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START
 ```)
+
+The #cmd("UFSD097W") has three forms. #cmd("SVC n GIVEN BACK") says that the slot
+is back in the table. #cmd("SVC n NOT GIVEN BACK") says that it is not (the next
+start's reclaim then gives it back, or says #cmd("UFSD175W")). A message without
+the SVC says that UFSD had not taken the slot yet.
 
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
 system that is written back.
@@ -324,9 +374,13 @@ Two other cases exist:
   written. The same message can also appear at a normal stop. This path was
   read from the source and has not been run.
 
-The routine cuts off the subsystem and clears the active flag, but it frees no
-storage, because another address space may be running inside the router or
-using the pools. The dump of the abend is taken after the routine. The next
+Before the first message, in one window in key 0, the routine clears the active
+flag, then gives the SVC slot back, then tells the callers that wait for an
+answer that UFSD is gone. It takes no lock, issues no message and does not wait.
+The order matters: a slot that is given back while the flag is still set lets
+a client that looks at the anchor issue an SVC that is not defined, and MVS ends
+that client's task with an abend. It frees no storage, because another address
+space may be running inside the SVC routine or using the pools. The dump of the abend is taken after the routine. The next
 start, or #cmd("UFSDCLNP"), frees what is left. The task has no #cmd("UFSD099I")
 on this path.
 

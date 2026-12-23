@@ -23,7 +23,7 @@ would scratch the libraries that the new release installs into.
   #table(columns: (1.6in, 1fr),
     [Item], [Name],
     [FMID], [#cmd("TUFS200")],
-    [Load modules], [#cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
+    [Load modules], [#cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
       #cmd("UFSFSCK")],
     [Target library], [#cmd("UFSD.LINKLIB")],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],

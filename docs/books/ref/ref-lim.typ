@@ -12,12 +12,14 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
 #tab(caption: [The limits of UFSD 2.0.0])[
   #table(columns: (2.3in, 0.9in, 1fr),
     [Item], [Limit], [Notes],
-    [File systems mounted], [16], [Including the root. At most 15 further
-      file systems fit. The 16th #cmd("MOUNT") statement of the member is read, but
-      the mount gets #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and
-      #cmd("UFSD123W"). The same limit holds for the console command.],
-    [#cmd("MOUNT") statements in the member], [16], [The 17th and every later one gets
-      #cmd("UFSD101W") and is skipped.],
+    [File systems mounted], [64], [Including the root. At most 63 further
+      file systems fit. The console command
+      #cmd("MOUNT") on a full table gets
+      #cmd("UFSD061E MOUNT: DISK TABLE FULL (64 SLOTS)"). Releases before
+      2.0.0: 16.],
+    [#cmd("MOUNT") statements in the member], [63], [The 64th and every later one gets
+      #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 63)") and is skipped.
+      Releases before 2.0.0: 16.],
     [Sessions], [64], [One session for each client program.],
     [Open files in a session], [64], [The count is shown as #cmd("FDS=n/64") by
       #cmd("SESSIONS"). Open directories (#cmd("ufs_diropen")) count as files.],
@@ -584,12 +586,16 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [0], [0000], [OK], [The request succeeded.],
     [4], [0004], [NOREQ], [No free request block, session slot, open file slot or
       file descriptor. Try again later.],
-    [8], [0008], [CORRUPT], [The request block is damaged (the eye catcher is wrong).
-      #cmd("UFSD150E").],
+    [8], [0008], [CORRUPT], [The request block is damaged (the eye catcher is wrong,
+      #cmd("UFSD150E")), or UFSD is not there or is going away (the SVC routine
+      gives it to the client, @ref-stc-subsys).],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
     [16], [0010], [BADSESS], [The session token is not valid, or the session was
       opened by another address space.],
-    [20], [0014], [INVALID], [An argument failed its check.],
+    [20], [0014], [INVALID], [An argument failed its check. The SVC routine also
+      gives this code when the parameter list has no valid eye catcher, a length is
+      too large (more than 256 bytes of parameter or 4096 bytes of data), or a
+      buffer reaches 16 MB or wraps.],
     [24], [0018], [NOTIMPL], [The function is not implemented.],
     [28], [001C], [NOFILE], [The file or the path does not exist.],
     [32], [0020], [EXIST], [The file or the directory exists already.],

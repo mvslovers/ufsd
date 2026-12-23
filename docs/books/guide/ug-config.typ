@@ -29,7 +29,7 @@ statement. The package puts the name of the library there when it is built,
 so the copy in #cmd("UFSD.SAMPLIB") already reads #cmd("UFSD.LINKLIB").
 
 #deflist(width: 1.3in,
-  [#cmd("STEPLIB")], [The library with the load modules. UFSD, the router and
+  [#cmd("STEPLIB")], [The library with the load modules. UFSD, the SVC routine and
     the utilities are all loaded from there.],
   [#cmd("UFSDPRM")], [The configuration member. UFSD reads it once, at the
     start, and the procedure frees it afterwards.],
@@ -54,7 +54,8 @@ S UFSD,M=UFSDPRM1,D='MY.PARMLIB'    both
 #idx("UFSDPRM")
 #idx("ROOT")
 #idx("MOUNT")
-The member has two kinds of statements, #cmd("ROOT") and #cmd("MOUNT"):
+The member has three kinds of statements, #cmd("ROOT"), #cmd("MOUNT") and
+the optional #cmd("SVC"):
 
 #screen(```
 /* SYS2.PARMLIB(UFSDPRM0) */
@@ -106,8 +107,13 @@ reads on.
 UFSD creates the directory for a mount point itself, in the file system that
 holds it, when it processes the statement at the start. It does so even if
 that file system is the read-only root. The new directory belongs to the
-owner and group of the directory above it. If the directory cannot be created,
-UFSD says #cmd("UFSD122W") and tries the mount anyway.
+owner and group of the directory above it. The directory takes a free inode
+and a directory entry on that file system, so a file system without a free
+inode cannot hold a mount point. If the directory cannot be created, UFSD says
+#cmd("UFSD122W") and tries the mount anyway. The file system is then
+reachable by its path, but UFSD may not find the mount point on the file
+system above and say #cmd("UFSD126W"). Keep free inodes on a file system that
+holds many mount points, the root above all.
 
 File systems may be nested. UFSD sorts the statements by the depth of the
 path and mounts the shallow ones first, so the order in the member does not
@@ -135,11 +141,73 @@ to read it.
 
 === The Number of Mounts <ug-config-number>
 
-UFSD has 16 places for file systems, and the root takes one. So at most 15
-child mounts succeed. A member may hold 16 #cmd("MOUNT") statements. A 17th
-gets #cmd("UFSD101W") when the member is read. The 16th statement is read, but
-its mount fails with #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and
-#cmd("UFSD123W").
+UFSD has 64 places for file systems, and the root takes one. So at most 63
+child mounts succeed, and a member may hold 63 #cmd("MOUNT") statements. A
+64th gets #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 63)") when the
+member is read, and so does every later one. The statements are kept in
+storage while the member is read and freed before UFSD serves the first
+request. If UFSD cannot get the storage for them, it says #cmd("UFSD107E"),
+then #cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN"), and does
+not start.
+
+A mount that is made later with the console command (@ug-ops-mount) meets
+the same limit of 64: on a full table it gets
+#cmd("UFSD061E MOUNT: DISK TABLE FULL (64 SLOTS)").
+
+With the root and 63 #cmd("MOUNT") statements, 31 file systems of format 1 and
+32 of format 2, and a group cache of 4 buffers (@ug-config-cgbuf), the start
+says:
+
+#screen(raw(read("../ex/ug-config/mount64.txt")))
+
+UFSD releases before 2.0.0 had 16 places and a member held 16 statements. The
+16th statement was read, but its mount failed with #cmd("UFSD061E") and
+#cmd("UFSD123W"), and the 17th and later got #cmd("UFSD101W").
+
+== The SVC Number <ug-config-svc>
+
+#idx("SVC", "number")
+#idx("SVC NUMBER")
+Clients reach UFSD through an SVC (@ug-intro-how). UFSD takes the SVC number
+238 unless a statement names another one:
+
+#screen(```
+SVC      NUMBER(238)
+```)
+
+The number is from 200 to 255. Other products may use some of these numbers.
+On the MVS/CE system of this book, the numbers 240 to 255 were in use and the
+numbers 200 to 239 were free. The client reads the number from UFSD and
+issues whatever UFSD has taken, so nothing is compiled into a client: a
+change of the number needs no new link of the clients.
+
+UFSD takes the slot as the last step of the start, when it is ready to answer
+(@ug-ops-start). It looks at the slot first. A slot is free when it holds
+the entry that MVS keeps for an SVC that nobody has defined (the address of
+the system's own routine for an invalid SVC, and no lock request). If it holds
+anything else, UFSD does not touch it. It says #cmd("UFSD168E") and stops. The
+screen is the console of a system on which a program had taken SVC 240:
+
+#screen(raw(read("../ex/ug-config/svc-notfree.txt")))
+
+Name another number in that case. A statement with a number outside the
+range stops the start, too, as does a statement without a number:
+
+#screen(raw(read("../ex/ug-config/svc-range.txt")))
+
+#screen(raw(read("../ex/ug-config/svc-nonumber.txt")))
+
+The statement is read like the others (see the chapter on the UFSDPRM statements of the _UFSD Reference_): the word #cmd("SVC") in
+upper case and a blank after it, and #cmd("NUMBER") with the value in
+parentheses. If the member has two #cmd("SVC") statements, the last one counts.
+With a number that is free, the start says which entry UFSD found and where its
+routine is:
+
+#screen(raw(read("../ex/ug-config/svc-other.txt")))
+
+At a stop UFSD puts the entry back as it found it and says so with
+#cmd("UFSD169I"). A cancel and an abend give the entry back, too
+(@ug-recover).
 
 == Access Control <ug-config-access>
 
@@ -336,6 +404,13 @@ Some faults in the member make the start fail, and some are only reported.
       same messages as for the root. UFSD starts without that file system.],
     [A statement is wrong (#cmd("UFSD101W") to #cmd("UFSD104W")).], [UFSD skips
       the statement and goes on.],
+    [The #cmd("SVC") statement has no #cmd("NUMBER()") (#cmd("UFSD174E")), or
+      a number that is not from 200 to 255 (#cmd("UFSD172E")).], [The member
+      is read to the end. Then UFSD says #cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")
+      and the step ends with RC 8.],
+    [The SVC number is not free (#cmd("UFSD168E")).], [The start fails after
+      the file systems are mounted. UFSD stops as for any end of the start and
+      the step ends with RC 8 (@ug-config-svc).],
     [#cmd("BLKBUF") is above 64 (#cmd("UFSD162W")).], [Release 2.0.0 and later.
       UFSD uses 64 block buffers and goes on.],
     [#cmd("CGBUF") is above 64 (#cmd("UFSD164W")).], [Release 2.0.0 and later.

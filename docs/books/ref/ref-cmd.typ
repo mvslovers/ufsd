@@ -83,7 +83,7 @@ for each mounted file system.
     [#cmd("UFSD014I")], [Requests handled since the start, not counting those that ended in a hard error; #cmd("UFSD015I") counts these.],
     [#cmd("UFSD015I")], [Requests that ended in a hard error: input/output error, no space, no inodes, a damaged request block, an unknown function code, an invalid session or argument. A missing file, an existing name and a refused write are normal answers and are not counted.],
     [#cmd("UFSD017I")], [Requests that were put on a queue that was not empty, so that the server did not have to be posted. A measure of how busy the server is.],
-    [#cmd("UFSD016I")], [Requests inside the router at this moment.],
+    [#cmd("UFSD016I")], [Requests inside the SVC routine at this moment.],
     [#cmd("UFSD018I")], [One file system. The path is padded to 12 characters and the data set name to 20; a longer name is not cut, so the columns after it move. The mode is #cmd("RO"), #cmd("RW"), or #cmd("RW(owner)") when the mount has an owner.
       A file system of format 2 has #cmd("0") for #cmd("a") (see below) and the free blocks and inodes of its superblock for #cmd("b").],
   )

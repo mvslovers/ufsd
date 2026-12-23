@@ -41,26 +41,38 @@ while UFSD runs (@ug-ops-mount).
 
 == How UFSD Works <ug-intro-how>
 
-#idx("subsystem", "UFS1")
-#idx("SSI router")
-UFSD is a subsystem, with the subsystem name #cmd("UFS1"), and a started task
-with the job name #cmd("UFSD"). The two names differ on purpose: MVS starts
-a task over a registered subsystem of the same name in a different way, and
-that way does not find the procedure in the usual procedure library.
+#idx("subsystem", "UFS2")
+#idx("SVC")
+UFSD is a started task with the job name #cmd("UFSD"). It also registers an
+entry of the subsystem name #cmd("UFS2"), through which clients find it. The
+two names differ on purpose: MVS starts a task over a registered subsystem of
+the same name in a different way, and that way does not find the procedure in
+the usual procedure library.
 
 At the start UFSD does the following:
 
 + It gets a block of common storage (CSA) for its control blocks, its
   request blocks, its buffers and its trace table.
-+ It registers the subsystem #cmd("UFS1") and loads a small router,
-  #cmd("UFSDSSIR"), into the common storage.
++ It registers the subsystem entry #cmd("UFS2") and loads a small routine,
+  #cmd("UFSDSVC"), into the common storage.
 + It opens the data sets that the configuration names and mounts them.
++ Last, when everything is ready, it takes one SVC number, 238 unless the
+  configuration says otherwise (@ug-config-svc), and points it at the routine.
 
-A client program calls the router through the subsystem interface, the SVC
-34. The router puts the request on a queue in the common storage and wakes
-UFSD. UFSD takes the requests from the queue one at a time, does the work on
-the disk, and posts the client. The client stays in its own address space
-and runs under its own authority.
+A client program finds UFSD through the entry #cmd("UFS2") and issues that
+SVC. The routine runs in the address space and the task of the client. It
+copies the request into the common storage, puts it on a queue, wakes UFSD,
+and waits. UFSD takes the requests from the queue one at a time, does the work
+on the disk, and posts the client. The routine copies the answer back to the
+client. The client stays in its own address space and runs under its own
+authority: it needs none. The routine copies in and out with the storage key
+of the client, so that a program cannot make UFSD read or write storage that
+the program itself may not use.
+
+UFSD releases before 2.0.0 used the subsystem interface of MVS (the SVC 34
+with the subsystem name #cmd("UFS1")) and a router, #cmd("UFSDSSIR"). That
+way needed an authorised caller. It is gone, and so is the module
+(@ug-install-upgrade).
 
 UFSD handles one request at a time. A slow disk access delays the requests
 of all clients behind it. This suits a web server with static content and a
@@ -78,6 +90,11 @@ FTP server with a few users. It does not suit a heavy parallel load.
   program can read every file on every mounted file system. If that is too
   much, do not mount the file system, or put a server in front that asks
   first (@ug-config-access).
+- *Every program can reach UFSD.* A client needs no authority since release
+  2.0.0. The common storage can be read by every program on the system, and
+  UFSD's requests and answers pass through it: the paths, the names and the
+  contents of files that other programs send or read are visible there to any
+  user of the system, while they are in flight and in the buffers after.
 - *Two writers of one file are not serialised.* The programs that use the
   same file must agree among themselves who writes when.
 - *A file has at most 4 GB − 1 bytes.* A file holds 16 direct blocks, one
@@ -97,8 +114,8 @@ FTP server with a few users. It does not suit a heavy parallel load.
 #tab(caption: [Fixed sizes of UFSD 2.0.0])[
   #table(columns: (1fr, auto),
     [What], [Number],
-    [Mounted file systems, the root included], [16],
-    [Mount statements in the configuration], [16],
+    [Mounted file systems, the root included], [64],
+    [Mount statements in the configuration], [63],
     [Client sessions at the same time], [64],
     [Open files in one session], [64],
     [Open files in all sessions together], [256],
@@ -110,9 +127,9 @@ FTP server with a few users. It does not suit a heavy parallel load.
   )
 ]
 
-Because the root counts as one of the 16 file systems, at most 15 further
-file systems can be mounted. A sixteenth mount statement is read, but the
-mount fails with #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)").
+Because the root counts as one of the 64 file systems, at most 63 further
+file systems can be mounted, and a member holds at most 63 mount statements.
+UFSD releases before 2.0.0 held 16 file systems.
 
 == What Is in the Package <ug-intro-package>
 
@@ -138,7 +155,8 @@ modules come from them:
 
 #deflist(width: 1.2in,
   [#cmd("UFSD")], [The server, the started task.],
-  [#cmd("UFSDSSIR")], [The router that UFSD loads into the common storage.],
+  [#cmd("UFSDSVC")], [The SVC routine that UFSD loads into the common
+    storage.],
   [#cmd("UFSDCLNP")], [The cleanup utility for the common storage after a
     failure (@ug-recover).],
   [#cmd("UFSFMT")], [The utility that formats a data set as a file system
@@ -159,9 +177,11 @@ Reference_.
 The screens with console text and job output are real. They were taken from
 UFSD running on TK5 in a test system, and only the time stamp and the job
 name that the console puts before each message are left out. The screens of
-the installation, the start, the recovery, the formatting and the removal come
-from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
-libufs says which versions it used. Where a screen comes from a build of the
+the installation, the formatting and the removal come from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
+libufs says which versions it used. The screens of the start, the stop, the
+recovery after a cancel, the cleanup program and the SVC (@ug-config-svc) come
+from a build of the source tree that became release 2.0.0 (its banner reads
+2.0.0-DEV). Where a screen comes from a build of the
 source tree that became release 2.0.0 (its banner reads 1.6.0-DEV, its FMID
 #cmd("TUFS160")), the text says so. The examples use
 the user ID HERC01 and the data sets of that test system. Replace them with your

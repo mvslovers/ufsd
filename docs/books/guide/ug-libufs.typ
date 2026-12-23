@@ -32,6 +32,10 @@ was built and run with the library and the server of the source tree that was
 (@ug-libufs-f2) is another, and so is the section on writing them
 (@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
+The sections on the authority (@ug-libufs-auth), on the causes of a NULL from
+#cmd("ufsnew") (@ug-libufs-newnull) and on linking again (@ug-libufs-relink)
+are the last exception: their programs were built and run with the library and
+the server of the source tree of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
 1.7.0-dev then and was not run in a program of this chapter.
 
@@ -42,9 +46,10 @@ The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the 
   examples use #cmd("/tmp"), the read/write mount of the sample member
   #cmd("UFSDPRM0") (@ug-config). If you mount nothing else, UFSD is ready when
   #cmd("UFSD001I") has appeared (@ug-ops-start).
-- *Authority.* UFSD refuses a caller that is not authorised. The programs in
-  this chapter ask for it themselves with #cmd("clib_apf_setup"), which uses the
-  SVC 244 of RAKF (@ug-libufs-auth).
+- *No authority.* A program needs none to call UFSD of release 2.0.0 and later.
+  The programs of this chapter still call #cmd("clib_apf_setup"), which uses the
+  SVC 244 of RAKF, because they were written for a UFSD that refused callers
+  that were not authorised (@ug-libufs-auth). They run the same without it.
 - *A build host* with CC/370 and LIBC/370, and a way to bring a load module to
   MVS. The examples use MBT, which also fetches the library (@ug-libufs-get).
 
@@ -97,7 +102,11 @@ You can also build without MBT: put the #cmd("include") directory on the
 include path and give the linkage editor the archive. Only the MBT route was
 run for this book.
 
-Take the library of the same release as the UFSD that runs. The request
+Take the library of the same release as the UFSD that runs. The way
+#cmd("libufs") reaches UFSD changed in release 2.0.0 (@ug-libufs-relink): a
+program linked with the library of an earlier release does not find a UFSD of
+2.0.0, and a program linked with the library of 2.0.0 does not find an earlier
+UFSD. The request
 format between #cmd("libufs") and UFSD is not a documented interface. The
 programs of this chapter ran with the library of the release 1.5.0 against a
 server of the release 1.4.0; no other combination was tried.
@@ -137,8 +146,8 @@ no place on a production system.
 === Run the Program <ug-libufs-run>
 
 The program is a batch step. The #cmd("STEPLIB") names the library that
-#cmd("mbt deploy") filled. It need not be an APF-authorised library; the
-program asks for authority itself.
+#cmd("mbt deploy") filled. It need not be an APF-authorised library. Since
+release 2.0.0 the program needs no authority at all (@ug-libufs-auth).
 
 #screen(raw(read("../ex/ug-libufs/run-job.txt")))
 
@@ -733,27 +742,68 @@ that, an old value of #cmd("errno") can stand there:
 #tab(caption: [The causes of a NULL from ufsnew])[
   #table(columns: (1.1in, 1fr),
     [errno], [Cause],
-    [1], [The task is not authorised. The program did not call
-      #cmd("clib_apf_setup"), or the call failed. The job ended with the
-      condition code 12.],
-    [0], [UFSD is not running (or is stopped), or all 64 sessions are in use.],
+    [0], [UFSD is not running (or is stopped), or all 64 sessions are in use,
+      or all 32 request blocks are in use, or the program was linked with the library of an earlier release than
+      2.0.0 (@ug-libufs-relink).],
+    [1], [Release before 2.0.0 only: the task is not authorised. The program
+      did not call #cmd("clib_apf_setup"), or the call failed. The job ended
+      with the condition code 12. UFSD of release 2.0.0 does not refuse a
+      caller for that reason.],
   )
 ]
 
-The first case, measured with a program that does not call
-#cmd("clib_apf_setup"):
+#cmd("ufsnew") has no return code, and the library of release 2.0.0 sets
+#cmd("errno") on none of these paths. A program that sets it to 0 before the
+call reads 0 afterwards (the programs of this chapter do). A program without
+authority, measured with the library of release 2.0.0 and a program that does
+not call #cmd("clib_apf_setup"), gets its session:
 
 #screen(raw(read("../ex/ug-libufs/noapf.txt")))
 
-The second, with the authority set and UFSD stopped with #cmd("P UFSD"):
+With UFSD stopped with #cmd("P UFSD"), the same library gives NULL:
 
 #screen(raw(read("../ex/ug-libufs/down.txt")))
 
-The two cases look different only through #cmd("errno"), and #cmd("errno") of 0
-does not tell a stopped UFSD from a full session table. Look at the console
-(@ug-ops-stats) to decide. The #cmd("errno") of 1 for an unauthorised caller is what
-LIBC/370 2.19.0 and later give; earlier releases ended the step with a system
-abend S047 instead. The build in this chapter used 2.25.1.
+The causes of a NULL cannot be told apart through #cmd("errno"): a stopped UFSD
+and a full session table look the same. Look at the console (@ug-ops-stats) to
+decide. The #cmd("errno") of 1 for an unauthorised caller was what LIBC/370
+2.19.0 and later gave a program linked with the library of a release before
+2.0.0. Earlier LIBC/370 releases ended the step with a system abend S047
+instead. The programs of this chapter were built with 2.25.1.
+
+== Linking Again After an Upgrade <ug-libufs-relink>
+
+#idx("libufs", "relink")
+#idx("relink")
+The transport between #cmd("libufs") and UFSD changed in release 2.0.0.
+A program of release 1.x calls UFSD through the subsystem interface of MVS and
+asks for the subsystem #cmd("UFS1"). UFSD of 2.0.0 registers #cmd("UFS2") and is
+reached through an SVC (@ug-intro-how). The two do not meet:
+
+- A program linked with the library of a release before 2.0.0, run against UFSD
+  of 2.0.0, finds no #cmd("UFS1"). #cmd("ufsnew") returns NULL, the program
+  ends as it does when UFSD is stopped, and UFSD is not affected. The program
+  of @ug-libufs-first, linked with the library of release 1.5.2 and run
+  against the UFSD of the source tree of 2.0.0, ended like this, with the
+  condition code 12:
+
+#screen(raw(read("../ex/ug-libufs/oldclient.txt")))
+
+- A program linked with the library of 2.0.0, run against an earlier UFSD, finds
+  no #cmd("UFS2") and gets NULL from #cmd("ufsnew") in the same way. (A test with
+  the library of 2.0.0 against a 1.x server gave exactly this: NULL, and the
+  server was not affected.)
+
+Every program, every product and every module that is linked with #cmd("libufs")
+therefore has to be linked again with the library of 2.0.0 when UFSD is
+upgraded, and at the same time. Take the library from the file
+#cmd("ufsd-2.0.0-lib.tar.gz") of the release (@ug-libufs-get), or, for a
+project that names UFSD as a dependency, change the version of the dependency
+and run #cmd("mbt deps") again. The calls of the library are the same, so
+the source of a program does not change. This holds for every program that
+includes #cmd("libufs.h"), the products that use UFSD as a client (HTTPD and
+FTPD, for example) included. Ask the notes of each product which of its
+releases is linked with the library of 2.0.0.
 
 == Authority and Permissions <ug-libufs-auth>
 
@@ -762,9 +812,17 @@ abend S047 instead. The build in this chapter used 2.25.1.
 Three questions are separate: whether UFSD talks to the program, whether it
 may write to the file system, and who UFSD thinks the program is.
 
-*Whether UFSD talks to the program.* UFSD serves only authorised callers.
-The call is #cmd("clib_apf_setup") of the header #cmd("<mvs/apf.h>"), with the
-program name as the argument, as the first thing in #cmd("main"):
+*Whether UFSD talks to the program.* UFSD of release 2.0.0 and later serves
+every program. The routine that the client calls (@ug-intro-how) copies the
+request of the client into the common storage in the storage key of the
+client, so that a program that may not store at an address cannot make UFSD do
+it for it. If the program passes such an address, the program ends with the
+system abend S0C4 in its own task, and UFSD is not affected.
+
+UFSD of earlier releases served only authorised callers. The call
+#cmd("clib_apf_setup") of the header #cmd("<mvs/apf.h>"), with the program name
+as the argument, as the first thing in #cmd("main"), made the task
+authorised:
 
 #screen(```
 #include <mvs/apf.h>
@@ -776,9 +834,9 @@ if (clib_apf_setup(argv[0]) != 0) {
 ```)
 
 It uses the SVC 244 of RAKF, which TK4- and TK5 have. The programs of this
-chapter ran this way, from a #cmd("STEPLIB") that is not in the APF list.
-On a system without RAKF the load library of the program has to be in the APF
-list instead (@ug-install-auth). That was not tried.
+chapter keep the call. They ran this way, from a #cmd("STEPLIB") that is not
+in the APF list. A program of release 2.0.0 can leave it out, and then it also
+runs on a system without RAKF.
 
 *Whether it may write.* The write check is that of @ug-config-access, and a
 program meets it as a return code. With the mounts of the test system, and a
@@ -1052,8 +1110,8 @@ is right for pointers. A number does not arrive as it is if it needs more than
 set to 0 (#cmd("SR 1,1")) before the call, because the stub takes a register 1 of
 another value for a list. Without it, the call of #cmd("CUFSNEW") ended in a
 user abend in the test (U3104). The functions of the C runtime that the program
-needs, such as #cmd("clib_apf_setup") (#cmd("@@APFSET")) and #cmd("puts"), are
-called the same way. The return value comes back in register 15.
+needs, such as #cmd("puts") (and #cmd("clib_apf_setup") (#cmd("@@APFSET")), if the
+program still calls it), are called the same way. The return value comes back in register 15.
 
 Link the program without the C startup and name its entry. In the project
 file:
@@ -1153,12 +1211,14 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
 #tab(caption: [Symptoms of a libufs program])[
   #table(columns: (2.0in, 1fr),
     [Symptom], [Cause and cure],
-    [The step ends with condition code 12 and #cmd("ufsnew") returned NULL,
-      #cmd("errno") 1], [The program is not authorised. Call
-      #cmd("clib_apf_setup") first (@ug-libufs-auth).],
     [#cmd("ufsnew") returned NULL, #cmd("errno") 0], [UFSD is stopped or has
-      no free session. Look at the console and at #cmd("F UFSD,SESSIONS")
-      (@ug-ops-stats).],
+      no free session, or the program was linked with the library of an earlier
+      release than UFSD. Look at the console and at #cmd("F UFSD,SESSIONS")
+      (@ug-ops-stats), and link the program again (@ug-libufs-relink).],
+    [The step ends with condition code 12 and #cmd("ufsnew") returned NULL,
+      #cmd("errno") 1], [Release before 2.0.0: the program is not
+      authorised. Call #cmd("clib_apf_setup") first, or move to UFSD of
+      release 2.0.0 (@ug-libufs-auth).],
     [S806 when the step starts], [The load module is not found. Check the
       #cmd("STEPLIB") and that the module is in the library
       (@ug-install-trouble).],

@@ -9,8 +9,13 @@ the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD159W") are new in release 1.5.3, and #cmd("UFSD160I"),
 #cmd("UFSD161W"), #cmd("UFSD162W"),
-#cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W") and
-#cmd("UFSD166E") are new in release 2.0.0.
+#cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
+#cmd("UFSD166E"), #cmd("UFSD107E") and #cmd("UFSD167I") to #cmd("UFSD175W")
+(the SVC) are new in release 2.0.0. In the same release the texts of
+#cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD035I"),
+#cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
+changed, and #cmd("UFSD093E") is gone, because the SSI router
+#cmd("UFSDSSIR") of the earlier releases was replaced by the SVC routine.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"), a message of the consistency check
@@ -72,7 +77,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD014I REQUESTS SERVED: n")], [STATS: the requests handled since the start.],
     [#cmd("UFSD015I ERRORS:          n")], [STATS: the hard errors since the start. A refused write or a missing file does not count.],
     [#cmd("UFSD017I POSTS SAVED:     n")], [STATS: how often a request was put on a queue that was not empty, so that the server did not have to be posted. Printed before UFSD016I.],
-    [#cmd("UFSD016I IN FLIGHT:       n")], [STATS: the requests in the router at this moment.],
+    [#cmd("UFSD016I IN FLIGHT:       n")], [STATS: the requests in the SVC routine at this moment (in the router in releases before 2.0.0).],
     [#cmd("UFSD018I MOUNT path DSN=dsn RW(owner) FREEBLK=free/total FREEINODE=free/total")], [STATS: the line of a read/write file system that has an owner.],
     [#cmd("UFSD018I MOUNT path DSN=dsn mode FREEBLK=free/total FREEINODE=free/total")], [STATS: the line of any other file system. The mode is RO or RW. The path is padded to 12 characters, the data set name to 20.],
     [#cmd("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, HELP, SHUTDOWN")], [The list of commands. It follows UFSD021E UNKNOWN COMMAND, and it is the first line of the answer to HELP.],
@@ -90,9 +95,9 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD021E UNMOUNT: SYNTAX: UNMOUNT PATH=/path")], [UNMOUNT without an operand. Not seen in practice, for the same reason as the MOUNT form.],
     [#cmd("UFSD021E UNMOUNT: PATH IS EMPTY")], [UNMOUNT PATH= with no path after the equal sign.],
     [#cmd("UFSD021E TRACE: SYNTAX: TRACE ON|OFF|DUMP")], [TRACE was given an operand other than ON, OFF or DUMP.],
-    [#cmd("UFSD025E CANNOT INSTALL SSCT, RC=n")], [The subsystem UFS1 could not be registered. The code is the return code of the registration. Return code 8. The storage already taken is freed.],
-    [#cmd("UFSD026E CANNOT ENTER SUPERVISOR FOR SSI LOAD")], [UFSD could not enter supervisor state to load the SSI router. Return code 8.],
-    [#cmd("UFSD027E CANNOT LOAD UFSDSSIR INTO CSA, RC=n")], [The router module UFSDSSIR could not be loaded into the common storage. Return code 8.],
+    [#cmd("UFSD025E CANNOT INSTALL SSCT, RC=n")], [The subsystem entry UFS2 could not be registered (UFS1 in releases before 2.0.0). The code is the return code of the registration. Return code 8. The storage already taken is freed.],
+    [#cmd("UFSD026E CANNOT ENTER SUPERVISOR FOR SVC LOAD")], [Release 2.0.0 and later. UFSD could not enter supervisor state to load the SVC routine. Return code 8. (Releases before 2.0.0: "FOR SSI LOAD", the router.)],
+    [#cmd("UFSD027E CANNOT LOAD UFSDSVC INTO CSA, RC=n")], [Release 2.0.0 and later. The SVC routine #cmd("UFSDSVC") could not be loaded into the common storage. Return code 8. (Releases before 2.0.0: the router module UFSDSSIR.)],
   )
 ]
 
@@ -106,9 +111,9 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD031I   REQUEST POOL: n BLOCKS, nK")], [The size of the pool of request blocks.],
     [#cmd("UFSD032I   BUFFER POOL:  n BLOCKS, nK")], [The size of the pool of data buffers.],
     [#cmd("UFSD033I   TRACE BUFFER: n ENTRIES, nK")], [The size of the trace table.],
-    [#cmd("UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=name")], [The subsystem is registered. The name is UFS1.],
-    [#cmd("UFSD035I SSI ROUTER LOADED AT address")], [The router UFSDSSIR is in the common storage at this address.],
-    [#cmd("UFSD036I SSI ROUTER UNLOADED")], [A stop freed the router.],
+    [#cmd("UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=name")], [The subsystem entry is registered. The name is UFS2 (UFS1 in releases before 2.0.0).],
+    [#cmd("UFSD035I SVC ROUTINE LOADED AT address, n BYTES")], [Release 2.0.0 and later. The SVC routine UFSDSVC is in the common storage at this address, and has this length. The SVC itself is taken later, at the end of the start (UFSD167I). Releases before 2.0.0: "SSI ROUTER LOADED AT address", the router UFSDSSIR.],
+    [#cmd("UFSD036I SVC ROUTINE UNLOADED")], [Release 2.0.0 and later. A stop freed the SVC routine. Releases before 2.0.0: "SSI ROUTER UNLOADED".],
     [#cmd("UFSD038E CANNOT ENTER SUPERVISOR STATE FOR CSA INIT")], [UFSD could not enter supervisor state to allocate the common storage. Return code 8.],
     [#cmd("UFSD039E CANNOT ALLOCATE CSA POOLS")], [The request pool, the buffer pool or the trace table could not be allocated in the common storage. Return code 8. Look at the free common storage of the system.],
     [#cmd("UFSD040I n FILESYSTEM(S) MOUNTED")], [All mount statements were tried. The count includes the root. The last message before UFSD001I.],
@@ -153,8 +158,8 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [Message], [Meaning and action],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one. A file system of format 2 is always RO (release 2.0.0 and later).],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode)")], [The same, for a mount without an owner.],
-    [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 16 slots, the root included. The mount fails, and a UFSD123W follows when the statement was in the configuration.],
-    [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W or UFSD106E. UFSD ends with return code 8.],
+    [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 64 slots, the root included (16 in releases before 2.0.0). The mount fails, and a UFSD123W follows when the statement was in the configuration.],
+    [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W, UFSD106E, UFSD107E, UFSD172E or UFSD174E. UFSD ends with return code 8.],
     [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD043E, UFSD044E, UFSD120E, UFSD124E). UFSD ends with return code 8.],
     [#cmd("UFSD062E SUPERBLOCK VALIDATION FAILED FOR dsn")], [The superblock of the data set was read but a field in it is wrong. The data set is damaged or is not a file system of this version. UFSD124E follows.],
     [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)")], [A block could not be read. UFSD gives this message once for each mounted file system, however many errors follow. The block number is the sector.],
@@ -195,16 +200,17 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD091E CANNOT ENTER SUPERVISOR STATE FOR SSCT INIT")], [Supervisor state could not be entered to register the subsystem. Return code 8.],
     [#cmd("UFSD091E APF SETUP FAILED RC=n (STEPLIB NOT APF AUTHORIZED?)")], [UFSD could not become authorised. The library in the STEPLIB is not on the APF list, and the SVC of RAKF is not there. Return code 8. See the chapter "Installing UFSD" of the _UFSD User's Guide_.],
     [#cmd("UFSD092E CANNOT ALLOCATE CSA ANCHOR")], [The anchor could not be allocated in the common storage. Return code 8.],
-    [#cmd("UFSD093E CANNOT ALLOCATE SSVT")], [No storage for the subsystem vector table. Return code 8.],
     [#cmd("UFSD094E CANNOT ALLOCATE SSCT")], [No storage for the subsystem communication table entry. Return code 8.],
     [#cmd("UFSD095I SSCT DEREGISTERED")], [A stop removed the subsystem entry.],
     [#cmd("UFSD096E RECOVERY: STC BLOCK NOT FOUND -- NOTHING QUIESCED, CSA RETAINED")], [After an abend, the recovery routine did not find the control block of the server. Nothing was shut down and the storage is kept. The next start frees it.],
     [#cmd("UFSD096I CSA FREED")], [A stop freed the common storage.],
     [#cmd("UFSD097E CANNOT ENTER SUPERVISOR STATE -- CSA RETAINED, RECLAIMED AT NEXT START")], [A stop could not enter supervisor state. The storage is kept and the anchor stays flagged active. The next start reclaims it if the address space of the server is gone, and refuses only with UFSD155W or UFSD156W. After UFSD156W, UFSDCLNP frees it.],
-    [#cmd("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START")], [The last message after an abend. The storage is kept on purpose and the next start frees it.],
+    [#cmd("UFSD097W ABEND SHUTDOWN -- SVC n GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START")], [Release 2.0.0 and later. The last message after an abend. The storage is kept on purpose and the next start frees it. The SVC slot is back in the table.],
+    [#cmd("UFSD097W ABEND SHUTDOWN -- SVC n NOT GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START")], [Release 2.0.0 and later. As above, but the slot is not back. The next start gives it back (UFSD144I) or says UFSD175W.],
+    [#cmd("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START")], [The last message after an abend. The storage is kept on purpose and the next start frees it. In release 2.0.0 and later this form means that UFSD had not taken its SVC yet.],
     [#cmd("UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN")], [The first message after an abend. UFSD writes back what it can and stops. It does not mark a file system of format 2 clean (release 2.0.0 and later).],
     [#cmd("UFSD098I UFSD SHUTTING DOWN")], [A stop begins (P UFSD or SHUTDOWN). It is not issued after an abend.],
-    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the router when the time of about 10 seconds ran out. The storage is kept and the next start frees it. UFSD099I follows.],
+    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the SVC routine when the time of about 10 seconds ran out. The storage is kept and the next start frees it. UFSD099I follows.],
     [#cmd("UFSD099I UFSD SHUTDOWN COMPLETE")], [The stop is over. It is not issued after an abend or after UFSD097E.],
   )
 ]
@@ -218,12 +224,13 @@ These messages come from the reading of the member that the DD statement #cmd("U
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD100W CANNOT OPEN DD:UFSDPRM -- USING DEFAULTS")], [The DD statement #cmd("UFSDPRM") is missing or the member cannot be opened. Despite the text, UFSD does not use defaults: UFSD061E follows and the step ends with return code 8.],
-    [#cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX n)")], [The member has more than 16 MOUNT statements. The ones after the sixteenth are ignored.],
+    [#cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX n)")], [The member has more than 63 MOUNT statements (more than 16 in releases before 2.0.0). The ones after the limit are ignored.],
     [#cmd("UFSD102W PARMLIB: MOUNT MISSING DSN()")], [A MOUNT statement has no DSN(). It is skipped.],
     [#cmd("UFSD103W PARMLIB: MOUNT MISSING PATH()")], [A MOUNT statement has no PATH(). It is skipped.],
-    [#cmd("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: text")], [The line begins with something other than ROOT or MOUNT in upper case. The first 40 characters are shown. The line is ignored.],
+    [#cmd("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: text")], [The line begins with something other than ROOT, MOUNT or SVC in upper case. The first 40 characters are shown. The line is ignored.],
     [#cmd("UFSD105W PARMLIB: ROOT STATEMENT MISSING")], [The member has no ROOT statement with a DSN(). UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE")], [An input/output error while reading the member. UFSD does not mount a truncated list: UFSD061E follows and the step ends with return code 8.],
+    [#cmd("UFSD107E PARMLIB: NO STORAGE FOR THE MOUNT STATEMENTS")], [Release 2.0.0 and later. UFSD could not get the storage for the table of MOUNT statements. UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64")], [Release 2.0.0 and later. The ROOT statement has #cmd("BLKBUF(n)") with n above 64. UFSD uses 64 block buffers and goes on. Write a value from 1 to 64, or none for the default of 8 (@ref-cfg-blkbuf).],
     [#cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64")], [Release 2.0.0 and later. The ROOT statement has #cmd("CGBUF(n)") with n above 64. UFSD uses 64 group buffers and goes on. Write a value from 1 to 64, or none for the default of 8 (@ref-cfg-cgbuf).],
   )
@@ -238,7 +245,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx)")], [The same, when there is no text for the code.],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (TEXT UNIT BUILD ERROR)")], [The request for the allocation could not be built, for example because the data set name is empty. The mount fails.],
-    [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above. The mount is tried all the same.],
+    [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above, for example because it has no free inode. The mount is tried all the same.],
     [#cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path")], [A mount statement of the member failed. The message before it says why. The start goes on without it.],
     [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD062E or UFSD063E before it). The data set is released and the mount fails. For a file system of format 2 (release 2.0.0 and later) the message comes alone, when the superblock is not one that UFSD accepts (the checks are in the chapter "Limits and Disk Format").],
     [#cmd("UFSD125W dsn ROOT OWNER=owner, MOUNTED OWNER=owner")], [The disk was formatted for one user ID and mounted with OWNER() naming another. The mount goes on, and OWNER() of the mount decides who may write.],
@@ -258,28 +265,38 @@ These messages come from the reading of the member that the DD statement #cmd("U
 
 The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appear at a start that finds the storage of an earlier run, and in UFSDCLNP. The messages 150 and 151 belong to the request handling.
 
-#tab(caption: [Messages 140 to 157 and 166])[
+#tab(caption: [Messages 140 to 157 and 166 to 175])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD140I UFSDCLNP STARTING")], [UFSDCLNP begins.],
     [#cmd("UFSD141E UFSDCLNP: APF SETUP FAILED RC=n")], [UFSDCLNP could not become authorised. Return code 8.],
     [#cmd("UFSD142I UFSDCLNP: SUBSYSTEM name NOT REGISTERED")], [There is no subsystem of that name, so there is nothing to free. Return code 0.],
     [#cmd("UFSD143E RECLAIM: CANNOT ENTER SUPERVISOR STATE")], [The reclaim could not enter supervisor state. At a start UFSD003E follows. UFSDCLNP ends with return code 8.],
-    [#cmd("UFSD144I RECLAIM: SSVT FUNCTION POINTER CLEARED")], [The subsystem no longer takes requests.],
+    [#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK")], [Release 2.0.0 and later. The server that is reclaimed still held the SVC slot, and the reclaim put the old entry back. Releases before 2.0.0: "SSVT FUNCTION POINTER CLEARED", the subsystem no longer takes requests.],
     [#cmd("UFSD145I RECLAIM: SSCT DEREGISTERED")], [The subsystem entry is removed.],
-    [#cmd("UFSD146I RECLAIM: SSI ROUTER MODULE FREED")], [The router is freed from the common storage.],
+    [#cmd("UFSD146I RECLAIM: SVC ROUTINE MODULE FREED")], [Release 2.0.0 and later. The SVC routine is freed from the common storage. Releases before 2.0.0: "SSI ROUTER MODULE FREED".],
     [#cmd("UFSD147I RECLAIM: CSA POOLS FREED")], [The request pool, the buffer pool and the trace table are freed.],
     [#cmd("UFSD148I RECLAIM: ANCHOR FREED")], [The anchor is freed.],
     [#cmd("UFSD149I UFSDCLNP COMPLETE")], [UFSDCLNP freed the storage. Return code 0.],
     [#cmd("UFSD150E CORRUPT REQUEST BLOCK (EYE CATCHER MISMATCH)")], [A request block in the common storage has the wrong eye catcher. UFSD posts the waiting client, increments the error counter of STATS, and does not return the block to the pool.],
     [#cmd("UFSD151E INVALID FUNCTION CODE xxxx")], [A request has a function code that UFSD does not know. The request is refused with an error and the error counter of STATS is incremented. The code is in hexadecimal.],
-    [#cmd("UFSD152W RECLAIM: n CLIENT(S) STILL IN FLIGHT AFTER DRAIN -- ASSUMING LEAKED, FREEING")], [The reclaim waited about 12 seconds for clients to leave the router and then freed the storage anyway.],
+    [#cmd("UFSD152W RECLAIM: n CLIENT(S) STILL IN FLIGHT AFTER DRAIN -- ASSUMING LEAKED, FREEING")], [The reclaim waited about 12 seconds for clients to leave the SVC routine and then freed the storage anyway.],
     [#cmd("UFSD153W RECLAIM: ANCHOR EYE MISMATCH AT address")], [The anchor has the wrong eye catcher. It is not freed. The subsystem entry is removed.],
     [#cmd("UFSD154I RECLAIM: NO ANCHOR (SSCTSUSE=NULL)")], [The subsystem entry points to no anchor. The entry is removed.],
     [#cmd("UFSD155W RECLAIM: UFSD IS ACTIVE IN ASCB address -- NOT RECLAIMED (VERIFY WITH D A,L)")], [The server's address space exists. Nothing is freed. A start then gives UFSD002E, UFSDCLNP gives UFSD157W.],
     [#cmd("UFSD156W RECLAIM: ANCHOR FLAGGED ACTIVE AND THE SERVER ASCB CANNOT BE CHECKED -- NOT RECLAIMED")], [The anchor is flagged active, but the address space of the server cannot be checked: the anchor names none, or the system tables cannot be read. A start does not reclaim and gives UFSD002E. UFSDCLNP reclaims in this case.],
     [#cmd("UFSD157W UFSDCLNP: CLEANUP SUPPRESSED -- STOP UFSD FIRST (/P UFSD)")], [UFSDCLNP found a running server and freed nothing. Return code 8.],
     [#cmd("UFSD166E A CYLINDER GROUP WAS STILL HELD AT THE END OF A REQUEST (FUNC=xxxx)")], [Release 2.0.0 and later. A request on a file system of format 2 ended while the group cache still held a group block for it. A request takes one group at a time and gives it back before it ends, so this is a fault of UFSD. UFSD gives the group back and marks it as changed, so that it is written. The request ends with its own result, and the server goes on. The code xxxx is the function of the request in hexadecimal. Action: report the message with the function code and what the client was doing.],
+    [#cmd("UFSD167I SVC n TAKEN, ENTRY WAS xxxxxxxx xxxxxxxx, ROUTINE AT address")], [Release 2.0.0 and later. Issued at the end of the start, after the file systems are mounted. UFSD took the SVC slot n and pointed it at its routine. The two words are the entry that the slot held before (the address of the system's routine for an invalid SVC and its flags). A stop puts them back (UFSD169I).],
+    [#cmd("UFSD168E SVC n NOT FREE (EP xxxxxxxx LOCK xx, UNUSED EP xxxxxxxx) -- NOT STARTING")], [Release 2.0.0 and later. The slot does not hold the entry of an unused slot (the entry point shown as UNUSED EP) or asks for a lock, so something else uses the number. UFSD does not touch it. The step ends with return code 8. Action: name a free number with SVC NUMBER() in the member (@ref-cfg-svc).],
+    [#cmd("UFSD169I SVC n GIVEN BACK, ENTRY READS xxxxxxxx xxxxxxxx")], [Release 2.0.0 and later. A stop put the entry back and read it again. The words are the ones that UFSD167I showed.],
+    [#cmd("UFSD170W SVC n NOT GIVEN BACK (NO KEY 0), CSA RETAINED")], [Release 2.0.0 and later. A stop could not enter key 0 to put the entry back. UFSD keeps the common storage, and the next start reclaims it. The slot is still taken, so the reclaim gives it back (UFSD144I) or leaves it alone (UFSD175W).],
+    [#cmd("UFSD170W SVC n NOT GIVEN BACK, ENTRY READS xxxxxxxx xxxxxxxx, CSA RETAINED")], [Release 2.0.0 and later. The entry that was written back does not read as UFSD found it. The words are what it holds. UFSD keeps the common storage, and the next start reclaims the common storage. The entry was written back and read, so the reclaim has nothing to say about the slot: neither UFSD144I nor UFSD175W appears.],
+    [#cmd("UFSD171I n CALLER(S) WAITING FOR AN ANSWER WERE TOLD UFSD IS STOPPING")], [Release 2.0.0 and later. At a stop, n clients were waiting for an answer. They leave at once and their call returns UFSD_RC_CORRUPT. The reclaim of a start or of UFSDCLNP says "IS GONE" instead of "IS STOPPING".],
+    [#cmd("UFSD172E SVC n IS NOT IN 200-255 -- NOT STARTING")], [Release 2.0.0 and later. The number of the SVC statement is not from 200 to 255. At the reading of the member the value is shown as it was written. The step ends with return code 8, after UFSD061E.],
+    [#cmd("UFSD173E CANNOT ENTER SUPERVISOR STATE FOR THE SVC TABLE")], [Release 2.0.0 and later. UFSD could not enter key 0 to look at or take the SVC slot. The start ends with return code 8.],
+    [#cmd("UFSD174E PARMLIB: SVC MISSING NUMBER()")], [Release 2.0.0 and later. An SVC statement has no NUMBER(). The member is read to the end, then UFSD061E follows and the step ends with return code 8.],
+    [#cmd("UFSD175W RECLAIM: SVC n NOT GIVEN BACK (THE ENTRY IS NOT THE ROUTINE OF THIS ANCHOR)")], [Release 2.0.0 and later. The server that is reclaimed held an SVC slot, but the entry no longer names its routine. The reclaim leaves the entry alone.],
   )
 ]
 
