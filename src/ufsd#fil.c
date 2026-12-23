@@ -1012,6 +1012,12 @@ do_flock(UFSD_ANCHOR *anchor, const UFSD_SESSION *sess, UFSREQ *req)
     unsigned gidx;
 
     if (req->data_len < 8U) return UFSD_RC_INVALID;
+
+    /* A parked request is answered by a post to req->client_ascb, but the
+    ** server only looks at the owner of the session.  Both are the same
+    ** address space only if the session is used from where it was opened. */
+    if ((unsigned)(size_t)req->client_ascb != sess->who.ascb) return UFSD_RC_BADSESS;
+
     fd = (int)*(unsigned *)req->data;
 
     if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;

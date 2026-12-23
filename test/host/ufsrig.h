@@ -28,6 +28,7 @@ static UFSD_ANCHOR  g_anchor;
 static UFSD_SESSION g_sess;
 static UFSD_UFS     g_ufs;
 static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
+static unsigned     g_rig_client_ascb;  /* the ASCB the next request comes from */
 static UFSREQ      *g_rig_parked;       /* the FLOCK request that waits, if any */
 
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
@@ -177,6 +178,7 @@ serve(UFSCALL *u)
     memcpy(req->eye, "UFSREQ__", 8);
     req->func          = u->func;
     req->session_token = u->token;
+    req->client_ascb   = (void *)(size_t)g_rig_client_ascb;
     req->data_len      = u->data_len;
     memcpy(req->data, u->data, sizeof req->data);
 

@@ -426,6 +426,31 @@ test_limit(void)
           "it is the first to have parked");
 }
 
+/* One session cannot take more than UFSD_FLK_SESSWAIT places. */
+static void
+test_session_limit(void)
+{
+    unsigned n;
+
+    memset(g_big, 0, sizeof g_big);
+    setup(g_big, BIG);
+    for (n = 0; n < BIG; n++) gf(g_big, n, 77);
+
+    CHECK(lock(0, UFSD_LOCK_EX, 0) == UFSD_RC_OK, "holder");
+    for (n = 1; n <= UFSD_FLK_SESSWAIT; n++)
+        CHECK(lock(n, UFSD_LOCK_EX, 1) == UFSD_RC_PARKED,
+              "one session parks up to its limit");
+    CHECK(lock(UFSD_FLK_SESSWAIT + 1U, UFSD_LOCK_EX, 1) == UFSD_RC_NOREQ,
+          "its next waiter is refused NOREQ");
+    CHECK(lock(UFSD_FLK_SESSWAIT + 1U, UFSD_LOCK_EX, 2) == UFSD_RC_PARKED,
+          "another session still finds room");
+    CHECK(lock(UFSD_FLK_SESSWAIT + 2U, UFSD_LOCK_EX | UFSD_LOCK_NB, 1)
+          == UFSD_RC_WOULDBLOCK, "without waiting it is the usual refusal");
+    lock(0, UFSD_LOCK_UN, 0);
+    CHECK(lock(UFSD_FLK_SESSWAIT + 6U, UFSD_LOCK_EX, 1) == UFSD_RC_PARKED,
+          "a place that frees is free again");
+}
+
 static void
 test_errors(void)
 {
@@ -467,6 +492,7 @@ main(void)
     test_look_at_owners();
     test_client_ended_while_parked();
     test_limit();
+    test_session_limit();
     test_errors();
     return mbt_test_summary("TSTUFSFL");
 }

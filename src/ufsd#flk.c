@@ -62,6 +62,18 @@ flk_conflict(const UFSD_ANCHOR *anchor, unsigned gidx, unsigned want)
     return 0;
 }
 
+/* How many requests of the session `token` wait. */
+static unsigned
+flk_session_waiters(const UFSD_FLKTAB *t, unsigned token)
+{
+    unsigned i;
+    unsigned n = 0;
+
+    for (i = 0; i < t->nwait; i++)
+        if (t->wait[i].token == token) n++;
+    return n;
+}
+
 /* The index of the waiter of file table entry `gidx`, or -1. */
 static int
 flk_find(const UFSD_FLKTAB *t, unsigned gidx)
@@ -179,6 +191,9 @@ ufsd_flk_op(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned gidx, unsigned op)
         if (busy) {
             if (op & UFSD_LOCK_NB) return UFSD_RC_WOULDBLOCK;
             if (t->nwait >= UFSD_FLK_MAXWAIT) return UFSD_RC_NOREQ;
+            if (flk_session_waiters(t, req->session_token)
+                >= UFSD_FLK_SESSWAIT)
+                return UFSD_RC_NOREQ;
             w        = &t->wait[t->nwait++];
             w->req   = req;
             w->token = req->session_token;

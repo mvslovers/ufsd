@@ -244,6 +244,48 @@ test_bad_requests(void)
     finish(&ufs);
 }
 
+/* The post goes to req->client_ascb, the liveness test to the owner of the
+** session: a FLOCK from another address space is refused, and nothing of it
+** is parked (the owner of the session lives on, so the waiter would never be
+** dropped and the server would post into an address space that is gone). */
+static void
+test_foreign_caller(void)
+{
+    UFS     *ufs = start();
+    UFSFILE *a, *b;
+    int      rc;
+
+    CHECK(ufs != NULL, "session and /w");
+    if (!ufs) return;
+    a = ufs_fopen(ufs, "/w/f", "w");
+    b = ufs_fopen(ufs, "/w/f", "r");
+    if (!a || !b) { CHECK(0, "two handles"); finish(&ufs); return; }
+
+    g_sess.who.ascb = 0x00FA1000U;
+    g_rig_client_ascb = 0x00FA1000U;
+    CHECK_EQ(ufs_flock(a, UFS_LOCK_EX), UFSD_RC_OK,
+             "from the address space of the session: allowed");
+
+    g_rig_client_ascb = 0x00FB2000U;
+    rc = ufs_flock(b, UFS_LOCK_SH);
+    CHECK_EQ(rc, UFSD_RC_BADSESS, "waiting from another address space: refused");
+    CHECK_EQ(g_stc.flk->nwait, 0U, "nothing is parked");
+    CHECK_EQ(ufs_flock(b, UFS_LOCK_SH | UFS_LOCK_NB), UFSD_RC_BADSESS,
+             "not waiting: refused too");
+    CHECK_EQ(ufs_flock(a, UFS_LOCK_UN), UFSD_RC_BADSESS,
+             "an unlock from another address space does not release");
+    CHECK_EQ(lockbits(a), UFSD_GF_LEXCL, "the lock of A is untouched");
+    CHECK_EQ(g_nposts, 0U, "nobody was posted");
+
+    g_rig_client_ascb = 0x00FA1000U;
+    CHECK_EQ(ufs_flock(a, UFS_LOCK_UN), UFSD_RC_OK, "the owner can release");
+    g_rig_client_ascb = 0U;
+    g_sess.who.ascb   = 0U;
+    ufs_fclose(&a);
+    ufs_fclose(&b);
+    finish(&ufs);
+}
+
 int
 main(void)
 {
@@ -252,5 +294,6 @@ main(void)
     test_names();
     test_parked();
     test_bad_requests();
+    test_foreign_caller();
     return mbt_test_summary("TSTUFSFK");
 }

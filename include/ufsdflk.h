@@ -16,7 +16,8 @@
 **     12 bytes and a 20-byte header, 216 bytes asked for.  Each parked request
 **     keeps its request block in CSA, so the limit leaves half of the 32
 **     blocks to the requests that release locks; the 17th waiting FLOCK is
-**     answered UFSD_RC_NOREQ.
+**     answered UFSD_RC_NOREQ.  So is the 5th of one session: a job cannot
+**     take the places of the others.
 **
 ** Parking: the dispatcher takes a request off the queue and, for a FLOCK that
 ** must wait, does not post the client.  The client sits in its router on its
@@ -32,6 +33,9 @@
 **     conflicts or waits, the server's own look at the owners: `sweep`
 **     below); its parked requests are dropped without a post
 **     (ufsd_flk_abandon), because there is nobody to post to.
+**   The look is at the address space, not at the task: a subtask that has
+**   ended in an address space that lives on is not noticed, its waiter stays
+**   parked until its file is closed or the address space ends.
 **   A client can end while its request is parked and before the server has
 **   looked: the ECB it waits on is storage of that address space (or of a job
 **   step that is gone).  So a lock that frees is not granted to a waiter, and
@@ -63,6 +67,8 @@
 #define UFSD_LOCK_UN        8U   /* release the lock of this file          */
 
 #define UFSD_FLK_MAXWAIT    16U  /* parked requests, at most               */
+#define UFSD_FLK_SESSWAIT   4U   /* parked requests of one session, at most:
+                                 ** one job cannot hold the whole table   */
 #define UFSD_FLK_SWEEP_HS   500U /* hundredths of a second between looks
                                  ** at the owners while a request is parked */
 
