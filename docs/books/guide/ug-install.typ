@@ -159,18 +159,30 @@ S106 abend (@ug-install-trouble).
 == Allocating the Product Data Sets <ug-install-alloc>
 
 #idx("alloc.jcl")
-Submit #cmd("ufsd-1.5.3-alloc.jcl") as it is. The only things worth a change
-are the #cmd("UNIT=SYSDA") and the space on each DD statement.
+Submit #cmd("ufsd-1.5.3-alloc.jcl") after you have named the volumes. The job
+allocates every library on a volume that you name, and it names the volumes of
+an MVS/CE system by default: #cmd("TGTVOL=MVSRES") for the target library and
+#cmd("DLBVOL=SMP000") for the distribution library. On TK5 write
+#cmd("TGTVOL=TK5RES,DLBVOL=TK5DLB") on the #cmd("EXEC ALLOC") statement at the
+end of the job. With the defaults, the job waits on TK5 with
+#cmd("IEF238D ... REPLY DEVICE NAME OR 'CANCEL'"), because the volume is not
+mounted. Reply #cmd("CANCEL"), correct the volumes and submit the job again. The
+libraries are on the volumes that you name, not on #cmd("TSO001") as in some
+screens of this book. The space is in cylinders.
 
 The job creates #cmd("UFSD.LINKLIB") and #cmd("UFSD.AUFSDLOD") and nothing
 else. The libraries that the next step receives into are not allocated
 here, on purpose: TSO RECEIVE creates its own target and refuses to merge
-into an existing data set. The expected result is #cmd("COND CODE 0000").
+into an existing data set. The step #cmd("CHECK") looks into the catalog first.
+On a first run it prints #cmd("IDC3012I ENTRY UFSD.LINKLIB NOT FOUND") and the
+same for #cmd("UFSD.AUFSDLOD"), and ends with RC 0. That is the answer wanted.
+The expected result is #cmd("COND CODE 0000").
 
 #note[Run this job once for the life of the system, not once for each
 release. The names carry no version, so a later upgrade finds both data sets
-and skips this step. A second run fails on #cmd("DISP=(NEW,CATLG)") and
-changes nothing. The job has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD")
+and skips this step. A second run ends with #cmd("COND CODE 0008"): the step
+#cmd("CHECK") lists the two libraries and ends with RC 8, the step
+#cmd("ALLOC") does not run, and nothing is allocated. The job has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD")
 holds the accepted copy of every module, and a re-run that scratched it
 would leave the SMP records describing an installation that is no longer
 there. To start over, remove the SYSMOD first (@ug-remove).]
@@ -197,10 +209,17 @@ a volume to allocate on. Add a #cmd("VOLUME()") operand to both
     VOLUME('PUB000')
 ```)
 
-Submit the job. It has six steps, and each runs only if the one before it
+Submit the job. It has six steps, and each runs only if the ones before it
 ended well, so the job stops at the first failure. It ends after the
 #cmd("APPLY"): the SYSMOD is applied and not accepted. The accept is a job of
 its own (@ug-install-accept).
+
+*Submitted again.* An install job that is submitted while the SYSMOD is received
+already ends with return code 8. The step #cmd("RECV") says
+#cmd("HMA3862 ** SYSMOD TUFS153 ALREADY RECEIVED"), the steps #cmd("APPLYCHK")
+and #cmd("APPLY") do not run, and nothing is copied. Take the SYSMOD out first:
+with #cmd("REJECT") if it is only received, with #cmd("RESTORE") if it is
+applied (the header of the job says so). Then submit the job again.
 
 #tab(caption: [The steps of the install job])[
   #table(columns: (1.1in, 1fr),
@@ -405,18 +424,21 @@ its own. Start the server and try it (@ug-install-start), then submit
 #cmd("ufsd-1.5.3-accept.jcl"). Nothing in it needs editing, because it names
 the same data sets as the install job.
 
-The job has two steps. It does not look at what the install job did: the
-header of the file says to submit it after an install job that ended well, and
-nothing in the job checks it.
-
 #tab(caption: [The steps of the accept job])[
   #table(columns: (1.1in, 1fr),
     [Step], [What it does],
+    [#cmd("GUARD")], [#cmd("LIST CDS SYSMOD()") of the FMID. Ends with RC 0
+      when the function is applied, with RC 4 when it is not. Only RC 0 goes
+      on.],
+    [#cmd("NOTAPPL")], [Runs only when #cmd("GUARD") ended with RC 4. It prints
+      #cmd("TUFS153 IS NOT APPLIED: NOTHING ACCEPTED, NOTHING SCRATCHED") and
+      ends the job with RC 8.],
     [#cmd("ACCEPT")], [Copies the four modules into #cmd("UFSD.AUFSDLOD") and
       makes this level the base that the #cmd("RESTORE") of a later PTF returns
       to.],
     [#cmd("CLEANUP")], [Scratches the staging library
-      #cmd("UFSD.UFSDLOAD"). It runs only when #cmd("ACCEPT") ended with RC 0.],
+      #cmd("UFSD.UFSDLOAD"). It runs only when #cmd("GUARD") and
+      #cmd("ACCEPT") both ended with RC 0.],
   )
 ]
 
@@ -424,6 +446,10 @@ nothing in the job checks it.
 
 The screen shows the #cmd("ACCEPT") step. The job ends with
 #cmd("COND CODE 0000"), also after an upgrade whose install job ended with 0004.
+The gate is the entry of the FMID in the target zone and not the return code of
+the install job. The header of the job says to submit it after an install job
+whose #cmd("APPLY CHECK") and #cmd("APPLY") ended with 0, or with 4 for
+#cmd("HMA2461") alone, and not after 8 or 12.
 
 What the system looks like between the two jobs, and after the second:
 
@@ -459,14 +485,16 @@ Until the accept job has run, the staging library is on the system.
 #cmd("RESTORE") worked on a first install in the test: it deleted the four
 modules from #cmd("UFSD.LINKLIB") and took the FMID out of the target zone. It
 does not work after an upgrade, because SMP refuses to restore a function that
-deletes others, and after the accept job it is refused as well
-(@ug-remove-why). Do not rely on it. When you have restored, run the install
-job again before the accept job.
+deletes others, and it is refused after the accept job (@ug-remove-why). After a
+#cmd("RESTORE") the accept job does not run: #cmd("GUARD") ends with RC 4, the
+step #cmd("NOTAPPL") ends with RC 8, and nothing is accepted or scratched. Run
+the install job again first.
 
 *A second run of the accept job* ends with #cmd("JCL ERROR"). The first run
 scratched the staging library, and the #cmd("ACCEPT") step names it:
-#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND"). No step
-runs, and the second run changes nothing.
+#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND").
+#cmd("GUARD") ends with RC 0, no step after it runs, and the second run changes
+nothing.
 
 Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the four members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the
@@ -474,11 +502,12 @@ Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the four members
 
 *What was measured, and with what.* The screens and the statements of this
 section were measured on TK5 test containers with a package of 1.5.3 that was
-built locally from the sources of the release (FMID #cmd("TUFS153"),
-#cmd("DELETE(TUFS152,TUFS151,TUFS150)")): a first install, upgrades from 1.5.0
-and from 1.5.2, the accept job after each, a second run, and a #cmd("RESTORE")
-before and after the accept. Not measured: the accept job on MVS/CE, and the
-package that the release run builds. Check the screens again on that package.
+built locally from the sources of the release with mbt 3.0.1, the version that
+the release workflow uses (FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")): a first
+install, upgrades from 1.5.0 and from 1.5.2, the accept job after each, a second
+run, the accept job after a #cmd("RESTORE"), and a #cmd("RESTORE") before and
+after the accept. Not measured: the accept job on MVS/CE, and the package that
+the tagged release builds. Check the screens again on that package.
 
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
@@ -542,7 +571,8 @@ The disk carries the mark after that, and the next start is silent. A file syste
 that is mounted read-only is not scanned and not written. It is rebuilt at its
 first read/write mount. The scan holds up UFSD for as long as a #cmd("REBUILD")
 of that file system takes, so the first start after the upgrade can take longer
-on a large disk, and clients wait until it is over. If the scan fails,
+on a large disk, and clients wait until it is over. The scan was not timed in
+the tests, which used small disks. If the scan fails,
 #cmd("UFSD159W") says so, and the file system is mounted all the same. If the scan
 itself failed, nothing has been written. If only the write of the superblock
 failed, the list in memory is complete, but the disk may not carry the mark.
@@ -556,11 +586,14 @@ stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
 
 *There is no way back to 1.5.2 on a disk that 1.5.3 has written.* 1.5.2 mounts
 the disk and reads it. It reads the end mark as a block number, and a write can
-then be lost: in a test, one of 40 files of 32 KB came back with 4096 bytes,
+then be lost: in tests, one of 40 files of 32 KB came back shorter than written,
 although the client had been told that the write worked. After that 1.5.2 builds
-its list without the mark again. If you must go back, format the file systems
-again or restore them from a copy. The maintainers of UFSD made this test on a
-test container.
+its list without the mark again. In one test the disk could no longer be mounted
+by 1.5.3 afterwards (#cmd("UFSD044E ... NOT A VALID UFS DISK")), because 1.5.2
+had given block 0, the boot block, to a file. That was seen once, and it was not
+tested whether it happens every time. If you must go back, format the file
+systems again or restore them from a copy. The tests were made on test
+containers.
 
 === From 1.5.2, 1.5.1 and 1.5.0 <ug-install-from15>
 
@@ -668,23 +701,35 @@ ordinary upgrades), or release the inventory by hand:
   installed.
 
 *Run the UCLIN job before the install job.* If you ran the install job first,
-as shown above, the SYSMOD stays received and applied in SMP, and the fallback
-removes only its entry in the target zone. The install job that you run after
-the fallback then ends with RC 08 in the step #cmd("RECV"), because SMP says
-#cmd("HMA3862 ** SYSMOD TUFS153 ALREADY RECEIVED"). The step #cmd("APPLYCHK")
-is skipped. In the test the step #cmd("APPLY") ran all the same and copied the
-four modules (#cmd("HMA2380"), once for each module), and the job ended with
-#cmd("COND CODE 0008"). Do not rely on this: check the members and
-#cmd("UFSD000I") as always.
+as shown above, the SYSMOD stays received in SMP, and the fallback removes only
+its entry in the target zone. The install job that you run after the fallback
+then ends with RC 08 in the step #cmd("RECV"), because SMP says
+#cmd("HMA3862 ** SYSMOD TUFS153 ALREADY RECEIVED"). The steps #cmd("APPLYCHK")
+and #cmd("APPLY") do not run, and nothing is copied. Take the SYSMOD out of the
+SMPPTS first, as the header of the install job says:
 
-The route was run once, on a throwaway system that had 1.4.0 installed under
-SMP and its server running. The install job came first and did nothing, as shown
+#screen(```
+//UFSDRJ   JOB (SYS),'REJECT',CLASS=A,MSGCLASS=H
+//REJECT  EXEC SMPAPP
+//SMPCNTL  DD  *
+ REJECT S(TUFS153) .
+/*
+```)
+
+The #cmd("REJECT") ends with RC 04 and #cmd("HMA4081 SYSMOD TUFS153 NOT APPLIED
+OR NOT ACCEPTED"), then #cmd("HMA2270 REJECT PROCESSING SUCCESSFULLY COMPLETED").
+The install job after it ends with #cmd("COND CODE 0000") and copies the four
+modules.
+
+Both orders were run on a throwaway system that had 1.4.0 installed under SMP
+and its server running. The install job came first and did nothing, as shown
 above. The fallback ended with RC 08, because of the ids that the system never
-had (see the removal chapter). After the install job that copied the modules, a
-#cmd("RESTORE") of the SYSMOD and a new install job ended with
-#cmd("COND CODE 0000"), and the server came up as 1.5.3. Its first start
-rebuilt the free list of each file system (#cmd("UFSD158I")). The order with
-the fallback before the first install job was not run.
+had (see the removal chapter). In the first system, the second install job ended
+with RC 08 as described, the #cmd("REJECT") and a third install job followed,
+and the server came up as 1.5.3. In the second system, the fallback came first,
+the install job ended with #cmd("COND CODE 0000"), and the server came up as
+1.5.3. In both, the first start rebuilt the free list of each file system
+(#cmd("UFSD158I")).
 
 === From 1.3.0 <ug-install-from13>
 

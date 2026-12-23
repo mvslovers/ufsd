@@ -594,20 +594,22 @@ ends after the `APPLY`, and the `ACCEPT` is the accept job's step. So the answer
 depends on which of the two jobs has run. Releases up to 1.5.2 accepted in the
 install job, and with them neither way back was open at all.
 
-**After the accept job** neither way back is open. The function of 1.5.3 names
-three releases in its `DELETE` operand, and SMP refuses to restore a function
-that deletes others. The `RESTORE` ends with return code 12:
+**After the accept job** neither way back is open. `RESTORE` refuses a SYSMOD
+that has been accepted. On a first install, in the order install job, accept job,
+`RESTORE`, the messages are:
 
 ```
-HMA2452 ** SYSMOD TUFS153 SELECTED FOR RESTORE DELETES SYSMODS
+HMA2452 ** SYSMOD TUFS153 SELECTED FOR RESTORE HAS BEEN ACCEPTED
 HMA2462 ** SYSMOD TUFS153 NOT FOUND ON SMPPTS LIBRARY
 ```
 
-`HMA2452` is the `RESTORE`. The `REJECT`, submitted as a job of its own, fails
-for a reason that looks unrelated: `HMA2462` says that the SYSMOD is not on the
-`SMPPTS` data set, although the job received it from there. (In the same job as
-the `RESTORE`, the `REJECT` is not executed: SMP answers `HMA2293 ** CONTROL
-STATEMENT IGNORED DUE TO PREVIOUS ERROR`.)
+`HMA2452` is the `RESTORE` (return code 12). The `REJECT`, submitted as a job of
+its own, fails for a reason that looks unrelated: `HMA2462` says that the SYSMOD
+is not on the `SMPPTS` data set, although the job received it from there. (In the
+same job as the `RESTORE`, the `REJECT` is not executed: SMP answers `HMA2293 **
+CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR`.) The `RESTORE` gives the other
+message, `HMA2452 … DELETES SYSMODS`, as soon as the function was restored once
+before, and after an upgrade (see below).
 
 The cause of the `HMA2462`, on the system where this was measured, is the option
 `PURGE=YES` in the system entry of the `SMPPTS`. With it, SMP deletes a SYSMOD
@@ -638,12 +640,14 @@ replaced:
   ```
 
   It also takes the function out of the `SMPPTS`: the install job could receive
-  it again and ended `COND CODE 0000`. A second `RESTORE` after that second
-  install was refused with `HMA2452 … DELETES SYSMODS`, as after the accept job.
-  So do not count on `RESTORE` more than once. The staging library
-  `UFSD.UFSDLOAD` stays after a `RESTORE`.
-- **Upgrade.** `RESTORE` is refused, before the accept job just as after it,
-  because the function deletes the entries of its predecessors:
+  it again and ended `COND CODE 0000`. The accept job does not run after a
+  `RESTORE`: its `GUARD` step ends RC 04, because the function is no longer in
+  the target zone, and the step `NOTAPPL` ends RC 08. When the function was
+  restored once, applied again and accepted, a second `RESTORE` was refused with
+  `HMA2452 … DELETES SYSMODS` instead of `HAS BEEN ACCEPTED`. The cause was not
+  investigated. Do not count on `RESTORE` more than once.
+- **Upgrade.** `RESTORE` is refused, because the function deletes the entries of
+  its predecessors:
 
   ```
    RESTORE S(TUFS153) .
@@ -677,8 +681,10 @@ not need the PTS.
 **What this was measured with.** The statements about the two states were
 measured on TK5 test containers (HMASMP LVL 04.48) with a package of 1.5.3 built
 locally from the sources of the release (`FMID TUFS153`,
-`DELETE(TUFS152,TUFS151,TUFS150)`). The package that the release run builds was
-not measured.
+`DELETE(TUFS152,TUFS151,TUFS150)`), with mbt 3.0.1 (accept job with `GUARD`) and,
+for the `REJECT` on an upgrade and the second `RESTORE`, with mbt 3.0.0-rc5
+(accept job without it). The package that the tagged release builds was not
+measured.
 
 ## Why the accept job exists
 

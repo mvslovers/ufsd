@@ -194,19 +194,29 @@ option syntax is client-dependent — consult its file-transfer documentation.
 
 ## 4. Allocate the product datasets
 
-Submit `ufsd-<version>-alloc.jcl` unchanged, unless you want a specific unit or
-volume — the `UNIT=SYSDA` and the space on each DD are the only things worth
-editing.
+Submit `ufsd-<version>-alloc.jcl` after you have named the volumes. The job
+allocates every library on a volume that you name, and it names the volumes of
+an MVS/CE system by default: `TGTVOL=MVSRES` for the target library and
+`DLBVOL=SMP000` for the distribution library. **On TK5** write
+`TGTVOL=TK5RES,DLBVOL=TK5DLB` on the `EXEC ALLOC` statement at the end of the
+job. With the defaults the job waits on TK5 with `IEF238D ... REPLY DEVICE NAME
+OR 'CANCEL'`, because the volume is not mounted: reply `CANCEL`, correct the
+volumes and submit the job again. The libraries are on the volumes that you name,
+not on `TSO001` as in some screens of the books. The space is in cylinders.
 
 It creates `UFSD.LINKLIB` and `UFSD.AUFSDLOD` and nothing else. The libraries
 the next step receives into are deliberately **not** allocated here: TSO
 RECEIVE creates its own target and refuses to merge into an existing dataset.
+The step `CHECK` looks into the catalog first. On a first run it prints
+`IDC3012I ENTRY UFSD.LINKLIB NOT FOUND` and the same for `UFSD.AUFSDLOD`, and
+ends RC 00: that is the answer wanted.
 
 Expect `COND CODE 0000`.
 
 > **Run this once ever — not once per release.** Since the names carry no
 > version, a later upgrade finds both datasets already there and must skip
-> this step; running it again fails on `DISP=(NEW,CATLG)` and changes nothing.
+> this step; running it again ends `COND CODE 0008`: `CHECK` lists the two libraries and ends
+> RC 08, `ALLOC` does not run, and nothing is allocated.
 >
 > There is no DELETE step in it, on purpose. After the accept job,
 > `UFSD.AUFSDLOD` holds SMP's accepted copy of every module (and after an
@@ -258,6 +268,12 @@ to 1.5.2 had five files and one job with eight steps, whose last two were
 | `APPLY` | copies the load modules into `UFSD.LINKLIB` |
 
 The SYSMOD travels inline in the job — there is no third file to upload.
+
+**Submitted again.** An install job that is submitted while the SYSMOD is already
+received ends RC 08: the step `RECV` says `HMA3862 ** SYSMOD <fmid> ALREADY
+RECEIVED`, the steps `APPLYCHK` and `APPLY` do not run, and nothing is copied.
+Take the SYSMOD out first — `REJECT` if it is only received, `RESTORE` if it is
+applied (the header of the job says so) — and submit the job again.
 
 **What a good run looks like.** On a fresh install, every step `COND CODE 0000`,
 and in the SMP output:
@@ -324,20 +340,26 @@ authorisation code and the link attributes are exactly what the build produced.
 
 ### The accept job
 
-`ufsd-<version>-accept.jcl` (job `UFSDACC`) has two steps. Nothing in it needs
-editing, because it names the same data sets as the install job. It does not
-look at what the install job did: the header of the file says to submit it after
-an install job that ended well, and nothing in the job checks it.
+`ufsd-<version>-accept.jcl` (job `UFSDACC`) has four steps. Nothing in it needs
+editing, because it names the same data sets as the install job.
 
 | Step | What it does |
 |------|--------------|
+| `GUARD` | `LIST CDS SYSMOD(<fmid>)`: ends RC 00 when the function is applied, RC 04 when it is not. Only RC 00 goes on |
+| `NOTAPPL` | runs only when `GUARD` ended RC 04: prints `<fmid> IS NOT APPLIED: NOTHING ACCEPTED, NOTHING SCRATCHED` and ends the job RC 08 |
 | `ACCEPT` | copies the four modules into `UFSD.AUFSDLOD`, the distribution library, and makes this level the base that the `RESTORE` of a later PTF returns to |
-| `CLEANUP` | scratches the staging library `UFSD.UFSDLOAD`, only when `ACCEPT` ended RC 00 |
+| `CLEANUP` | scratches the staging library `UFSD.UFSDLOAD`, only when `GUARD` and `ACCEPT` both ended RC 00 |
 
 **Why it is a job of its own.** `ACCEPT` is the point without a way back: SMP
 refuses `RESTORE` and `REJECT` for an accepted function. The install job does
 not make that decision for you. Start the server, try it (step 8), then submit
 the accept job. The header of the job says the same.
+
+The gate is the entry of `<fmid>` in the target zone, not the return code of the
+install job: after an upgrade the install job ends CC 0004, and the accept job
+runs through all the same. Submit it after an install job whose `APPLYCHK` and
+`APPLY` ended RC 00, or RC 04 for `HMA2461` alone. Do not submit it after RC 08
+or RC 12.
 
 What the two jobs leave behind:
 
@@ -372,14 +394,14 @@ TUFS153   TYPE            = FUNCTION
 After the accept job the `STATUS` line reads `REC  APP  ACC`, and `LIST ACDS`
 shows `REC  APP  ACC  RGN`.
 
-Until the accept job has run, the staging library is on the system.
-`RESTORE` worked **on a first install** in the test: it deleted the four
-modules from `UFSD.LINKLIB` and took `<fmid>` out of the target zone. It does
-not work after an upgrade, because SMP refuses to restore a function that
-deletes others, and after the accept job it is refused as well
-(`HMA2452 ** SYSMOD <fmid> SELECTED FOR RESTORE DELETES SYSMODS`, see
-[section 11](#11-removing-ufsd)). Do not rely on it. When you have restored, run
-the install job again before the accept job.
+Until the accept job has run, the function is `REC APP` and the staging library
+is there. `RESTORE` worked **on a first install** in the test: it deleted the
+four modules from `UFSD.LINKLIB` and took `<fmid>` out of the target zone. It
+does not work after an upgrade, because SMP refuses to restore a function that
+deletes others, and it is refused after the accept job (see
+[section 11](#11-removing-ufsd)). After a `RESTORE` the accept job does not run:
+`GUARD` ends RC 04, the step `NOTAPPL` ends RC 08, and nothing is accepted or
+scratched. Run the install job again first.
 
 The `ACCEPT` step prints one `HMA2380` for each module, this time for the
 library `AUFSDLOD`:
@@ -391,8 +413,8 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=AUFSDLOD
 
 **Submitting the accept job a second time** ends it with `JCL ERROR`: the first
 run scratched the staging library, and the `ACCEPT` step names it
-(`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). No step runs, so
-the second run changes nothing.
+(`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). `GUARD` ends RC
+00, no step after it runs, so the second run changes nothing.
 
 After the accept job, check three more things: `UFSD.AUFSDLOD` lists the four
 members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
@@ -401,13 +423,14 @@ members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 
 **What has been measured, and with what.** These statements, and the two tables
 above, were measured on TK5 test containers with a package of 1.5.3 that was
-built locally from the sources of the release (`FMID TUFS153`,
-`DELETE(TUFS152,TUFS151,TUFS150)`): a first install, upgrades from 1.5.0 and
-from 1.5.2, the accept job after each, a second submit, and a `RESTORE` before
-and after the accept. The UFSD server of the container was running during the
-jobs of the accept test (they do not touch it; the new modules are used from the
-next start). Not measured: the accept job on MVS/CE, on a system with more than
-one SMP product in the zones, and the package that the release run builds. Check
+built locally from the sources of the release with mbt 3.0.1, the version that
+the release workflow uses (`FMID TUFS153`, `DELETE(TUFS152,TUFS151,TUFS150)`): a
+first install, upgrades from 1.5.0 and from 1.5.2, the accept job after each, a
+second submit, the accept job after a `RESTORE`, and a `RESTORE` before and after
+the accept. The UFSD server of the container was running during the jobs of the
+accept test (they do not touch it; the new modules are used from the next
+start). Not measured: the accept job on MVS/CE, on a system with more than one
+SMP product in the zones, and the package that the tagged release builds. Check
 the output again on that package.
 
 ---
@@ -677,7 +700,7 @@ UFSD040I 3 FILESYSTEM(S) MOUNTED
 The lines between `UFSD047I` and `UFSD040I` are shown; the lists had been built
 by a `REBUILD` of release 1.5.2. The scan takes as long as a `REBUILD` of that
 file system, so the first start can take longer on a large disk, and clients wait
-until it is over. A read-only mount neither scans nor writes. If the scan fails,
+until it is over. The scan was not timed in the tests, which used small disks. A read-only mount neither scans nor writes. If the scan fails,
 `UFSD159W` says so and the file system is mounted all the same. If the scan
 itself failed, nothing has been written. If only the write of the superblock
 failed, the list in memory is complete, but the disk may not carry the mark.
@@ -690,11 +713,14 @@ Neither the mount nor `REBUILD` repairs them.
 
 **There is no way back to 1.5.2 on a disk that 1.5.3 has written.** 1.5.2 mounts
 the disk and reads it. It reads the end mark as a block number, and a write can
-then be lost: in a test, one of 40 files of 32 KB came back with 4096 bytes,
+then be lost: in tests, one of 40 files of 32 KB came back shorter than written,
 although the client had been told that the write worked. After that 1.5.2 builds
-its list without the mark again. If you must go back, format the file systems
-again or restore them from a copy. The maintainers of UFSD made this test on a
-test container.
+its list without the mark again. In one test the disk could no longer be mounted
+by 1.5.3 afterwards (`UFSD044E ... NOT A VALID UFS DISK`), because 1.5.2 had
+given block 0, the boot block, to a file. That was seen once, and it was not
+tested whether it happens every time. If you must go back, format the file
+systems again or restore them from a copy. The tests were made on test
+containers.
 
 ### Coming from 1.5.2, 1.5.1 and 1.5.0
 
@@ -903,21 +929,33 @@ upgrades), or release the inventory by hand:
    the version and commit you just installed.
 
 **Run the `UCLIN` job before the install job.** If you ran the install job first,
-as shown above, the SYSMOD stays received and applied in SMP, and the fallback
-removes only its entry in the target zone. The install job that you run after the
-fallback then ends RC 08 in the step `RECV`, because SMP says `HMA3862 ** SYSMOD
-TUFS153 ALREADY RECEIVED`. The step `APPLYCHK` is skipped. In the test the step
-`APPLY` ran all the same and copied the four modules (`HMA2380`, once per
-module), and the job ended `COND CODE 0008`. Do not rely on this: check the
-members and `UFSD000I` as always.
+as shown above, the SYSMOD stays received in SMP, and the fallback removes only
+its entry in the target zone. The install job that you run after the fallback
+then ends RC 08 in the step `RECV`, because SMP says `HMA3862 ** SYSMOD TUFS153
+ALREADY RECEIVED`. The steps `APPLYCHK` and `APPLY` do not run, and nothing is
+copied. Take the SYSMOD out of the `SMPPTS` first, as the header of the install
+job says:
 
-The route was run once, on a throwaway system that had 1.4.0 installed under SMP
-and its server running. The install job came first and did nothing, as shown
-above. The fallback ended RC 08 for the ids that system never had (see
-uninstall.md). After the install job that copied the modules, a `RESTORE` of the
-SYSMOD and a new install job ended `COND CODE 0000`, and the server came up as
-1.5.3. Its first start rebuilt the free list of each file system (`UFSD158I`).
-The order with the fallback before the first install job was not run.
+```
+//UFSDRJ   JOB (SYS),'REJECT',CLASS=A,MSGCLASS=H
+//REJECT  EXEC SMPAPP
+//SMPCNTL  DD  *
+ REJECT S(TUFS153) .
+/*
+```
+
+The `REJECT` ends RC 04 with `HMA4081 SYSMOD TUFS153 NOT APPLIED OR NOT
+ACCEPTED`, then `HMA2270 REJECT PROCESSING SUCCESSFULLY COMPLETED`. The install
+job after it ends `COND CODE 0000` and copies the four modules.
+
+Both orders were run on a throwaway system that had 1.4.0 installed under SMP and
+its server running. The install job came first and did nothing, as shown above.
+The fallback ended RC 08 for the ids that system never had (see uninstall.md). In
+the first system, the second install job ended RC 08 as described, the `REJECT`
+and a third install job followed, and the server came up as 1.5.3. In the second
+system, the fallback came first, the install job ended `COND CODE 0000`, and the
+server came up as 1.5.3. In both, the first start rebuilt the free list of each
+file system (`UFSD158I`).
 
 ### Coming from 1.3.0
 
@@ -973,24 +1011,25 @@ old library to another name. That case has not been run.
 
 Because the installation is SMP-managed, there is a defined way back — but it
 is **not** the `RESTORE` followed by `REJECT` that SMP documentation leads you
-to expect. After the accept job `RESTORE` is refused, because this release's
-function deletes others (`HMA2452 ** SYSMOD TUFS153 SELECTED FOR RESTORE DELETES
-SYSMODS`, return code 12), and `REJECT` fails because the SYSMOD is no longer in
-the `SMPPTS` data set (`HMA2462`). On the system where this was measured, the
-cause of the second is `PURGE=YES` in the system entry of the `SMPPTS`; a system
-with `PURGE=NO` has not been measured.
+to expect. Both are refused once the accept job has run. On a first install, in
+the order install job, accept job, `RESTORE`, SMP answers `HMA2452 ** SYSMOD
+TUFS153 SELECTED FOR RESTORE HAS BEEN ACCEPTED` (return code 12), and a `REJECT`
+fails because the SYSMOD is no longer in the `SMPPTS` data set (`HMA2462`). On
+the system where this was measured, the cause of the second is `PURGE=YES` in
+the system entry of the `SMPPTS`; a system with `PURGE=NO` has not been
+measured.
 
 Before the accept job the install job has only applied the function. `RESTORE`
 worked **on a first install** in the test. It is refused after an upgrade, with
-the same `HMA2452 … DELETES SYSMODS`, and it was refused a second time on a first
-install, after a `RESTORE` and a new install job. A `RESTORE` also takes the
-function out of the `SMPPTS`, so the install job could receive it again.
-`REJECT` is no way back for a function that is applied: after an upgrade it
-printed `HMA4081 … NOT APPLIED OR NOT ACCEPTED` and ended RC 04, and it took the
-function out of the `SMPPTS` and left the entry in the target zone as `REC APP`.
-The accept job then ended RC 12 (`HMA4012 … NOT FOUND ON SMPPTS LIBRARY`), and a
-new install job received the function again. The way back that holds in every
-case is the next one.
+`HMA2452 … DELETES SYSMODS` because the function deletes others, and it was
+refused with the same message on a first install that had been restored once,
+applied again and accepted. A `RESTORE` also takes the function out of the
+`SMPPTS`, so the install job could receive it again. `REJECT` is no way back for
+a function that is applied: after an upgrade it printed `HMA4081 … NOT APPLIED
+OR NOT ACCEPTED` and ended RC 04, and it took the function out of the `SMPPTS`
+and left the entry in the target zone as `REC APP`. The accept job then ended RC
+12 (`HMA4012 … NOT FOUND ON SMPPTS LIBRARY`), and a new install job received the
+function again. The way back that holds in every case is the next one.
 
 The way back is a **dummy function**, `TUFSDEL`, that deletes every release of
 UFSD up to 1.5.3 and takes the load modules out of both libraries. It carries

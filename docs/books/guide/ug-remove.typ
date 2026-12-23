@@ -443,18 +443,20 @@ step of the accept job (@ug-install-accept). So the answer depends on which of
 the two jobs has run. Releases up to 1.5.2 accepted in the install job, and with
 them neither way back was open at all.
 
-*After the accept job* neither way back is open. The function of 1.5.3 names
-three releases in its #cmd("DELETE") operand, and SMP refuses to restore a
-function that deletes others. The #cmd("RESTORE") ends with return code 12:
+*After the accept job* neither way back is open. #cmd("RESTORE") refuses a
+SYSMOD that has been accepted. On a first install, in the order install job,
+accept job, #cmd("RESTORE"), the messages are:
 
 #screen(raw(read("../ex/ug-remove/restore-reject.txt")))
 
-#cmd("HMA2452") is the #cmd("RESTORE"). The #cmd("REJECT"), submitted as a job
-of its own, fails for a reason that looks unrelated: #cmd("HMA2462") says that
-the SYSMOD is not on the #cmd("SMPPTS") data set, although the job received it
-from there. (In the same job as the #cmd("RESTORE"), the #cmd("REJECT") is not
-executed: SMP answers #cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS
-ERROR").)
+#cmd("HMA2452") is the #cmd("RESTORE") (return code 12). The #cmd("REJECT"),
+submitted as a job of its own, fails for a reason that looks unrelated:
+#cmd("HMA2462") says that the SYSMOD is not on the #cmd("SMPPTS") data set,
+although the job received it from there. (In the same job as the
+#cmd("RESTORE"), the #cmd("REJECT") is not executed: SMP answers
+#cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR").) The
+#cmd("RESTORE") gives the other message, #cmd("HMA2452 ... DELETES SYSMODS"), as
+soon as the function was restored once before, and after an upgrade (see below).
 
 The cause of the #cmd("HMA2462"), on the system where this was measured, is the
 option #cmd("PURGE=YES") in the system entry of the #cmd("SMPPTS"). With it, SMP
@@ -474,13 +476,15 @@ replaced:
   #screen(raw(read("../ex/ug-remove/restore-early.txt")))
 
   It also takes the function out of the #cmd("SMPPTS"): the install job could
-  receive it again and ended with #cmd("COND CODE 0000"). A second
-  #cmd("RESTORE") after that second install was refused with the message
-  #cmd("HMA2452 ... DELETES SYSMODS"), as after the accept job. So do not count
-  on #cmd("RESTORE") more than once. The staging library #cmd("UFSD.UFSDLOAD")
-  stays after a #cmd("RESTORE").
-- *Upgrade.* #cmd("RESTORE") is refused, before the accept job just as after it,
-  because the function deletes the entries of its predecessors:
+  receive it again and ended with #cmd("COND CODE 0000"). The accept job does
+  not run after a #cmd("RESTORE"): its #cmd("GUARD") step ends with RC 4,
+  because the function is no longer in the target zone, and the step
+  #cmd("NOTAPPL") ends with RC 8. When the function was restored once, applied
+  again and accepted, a second #cmd("RESTORE") was refused with
+  #cmd("HMA2452 ... DELETES SYSMODS") instead of #cmd("HAS BEEN ACCEPTED"). The
+  cause was not investigated. Do not count on #cmd("RESTORE") more than once.
+- *Upgrade.* #cmd("RESTORE") is refused, because the function deletes the
+  entries of its predecessors:
 
   #screen(raw(read("../ex/ug-remove/restore-upgrade.txt")))
 
@@ -489,8 +493,9 @@ replaced:
   the function out of the #cmd("SMPPTS") and left the entry in the target zone
   with the status #cmd("REC APP"). The accept job then ended with RC 12
   (#cmd("HMA4012 ** SYSMOD TUFS153 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS
-  LIBRARY")), and a new install job received the function again and ended with
-  #cmd("COND CODE 0000"). Do not use #cmd("REJECT") to go back.
+  LIBRARY")), and a new install job
+  received the function again and ended with #cmd("COND CODE 0000"). Do not use
+  #cmd("REJECT") to go back.
 
 So the one case that the separate accept step opens is the first install that
 you want to take back before you accept it, and even that worked only once in the
@@ -509,8 +514,10 @@ removes the FMID in ways that do not need the PTS.
 *What this was measured with.* The statements about the two states and the
 screens of the #cmd("RESTORE") were measured on TK5 test containers (HMASMP LVL
 04.48) with a package of 1.5.3 built locally from the sources of the release
-(FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")). The package that
-the release run builds was not measured.
+(FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")), with mbt 3.0.1
+(accept job with #cmd("GUARD")) and, for the #cmd("REJECT") on an upgrade and the
+second #cmd("RESTORE"), with mbt 3.0.0-rc5 (accept job without it). The package
+that the tagged release builds was not measured.
 
 The accept is worth its price: it fills the distribution library, which is the
 base that a later #cmd("RESTORE") of a PTF returns to, and without it the
