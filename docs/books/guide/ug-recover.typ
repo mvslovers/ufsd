@@ -126,9 +126,9 @@ leave the storage where it is, and only an IPL could remove it then.
 If the dead server still holds the SVC slot, the reclaim gives it back and says
 #cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). An abend or a cancel gave it back
 already, as the screen shows, so there is no #cmd("UFSD144I") in it. An end that
-does not run the recovery of UFSD, such as #cmd("FORCE"), leaves the slot
+does not run the recovery of UFSD leaves the slot
 taken. If the entry no longer names the routine of that server, the reclaim
-leaves it alone and says #cmd("UFSD175W"). This path, the #cmd("FORCE"), was read
+leaves it alone and says #cmd("UFSD175W"). This path was read
 from the source and has not been run.
 
 This covers every abnormal end of the server that MVS lets happen, including

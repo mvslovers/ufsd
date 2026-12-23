@@ -12,7 +12,7 @@ the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
 #cmd("UFSD166E"), #cmd("UFSD107E") and #cmd("UFSD167I") to #cmd("UFSD175W")
 (the SVC) are new in release 2.0.0. In the same release the texts of
-#cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD034I"), #cmd("UFSD035I"),
+#cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD035I"),
 #cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
 changed, and #cmd("UFSD093E") is gone, because the SSI router
 #cmd("UFSDSSIR") of the earlier releases was replaced by the SVC routine.
@@ -159,7 +159,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one. A file system of format 2 is always RO (release 2.0.0 and later).],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode)")], [The same, for a mount without an owner.],
     [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 64 slots, the root included (16 in releases before 2.0.0). The mount fails, and a UFSD123W follows when the statement was in the configuration.],
-    [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W or UFSD106E. UFSD ends with return code 8.],
+    [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W, UFSD106E, UFSD107E, UFSD172E or UFSD174E. UFSD ends with return code 8.],
     [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD043E, UFSD044E, UFSD120E, UFSD124E). UFSD ends with return code 8.],
     [#cmd("UFSD062E SUPERBLOCK VALIDATION FAILED FOR dsn")], [The superblock of the data set was read but a field in it is wrong. The data set is damaged or is not a file system of this version. UFSD124E follows.],
     [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)")], [A block could not be read. UFSD gives this message once for each mounted file system, however many errors follow. The block number is the sector.],
@@ -227,7 +227,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX n)")], [The member has more than 63 MOUNT statements (more than 16 in releases before 2.0.0). The ones after the limit are ignored.],
     [#cmd("UFSD102W PARMLIB: MOUNT MISSING DSN()")], [A MOUNT statement has no DSN(). It is skipped.],
     [#cmd("UFSD103W PARMLIB: MOUNT MISSING PATH()")], [A MOUNT statement has no PATH(). It is skipped.],
-    [#cmd("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: text")], [The line begins with something other than ROOT or MOUNT in upper case. The first 40 characters are shown. The line is ignored.],
+    [#cmd("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: text")], [The line begins with something other than ROOT, MOUNT or SVC in upper case. The first 40 characters are shown. The line is ignored.],
     [#cmd("UFSD105W PARMLIB: ROOT STATEMENT MISSING")], [The member has no ROOT statement with a DSN(). UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE")], [An input/output error while reading the member. UFSD does not mount a truncated list: UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD107E PARMLIB: NO STORAGE FOR THE MOUNT STATEMENTS")], [Release 2.0.0 and later. UFSD could not get the storage for the table of MOUNT statements. UFSD061E follows and the step ends with return code 8.],
@@ -290,8 +290,8 @@ The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appea
     [#cmd("UFSD167I SVC n TAKEN, ENTRY WAS xxxxxxxx xxxxxxxx, ROUTINE AT address")], [Release 2.0.0 and later. Issued at the end of the start, after the file systems are mounted. UFSD took the SVC slot n and pointed it at its routine. The two words are the entry that the slot held before (the address of the system's routine for an invalid SVC and its flags). A stop puts them back (UFSD169I).],
     [#cmd("UFSD168E SVC n NOT FREE (EP xxxxxxxx LOCK xx, UNUSED EP xxxxxxxx) -- NOT STARTING")], [Release 2.0.0 and later. The slot does not hold the entry of an unused slot (the entry point shown as UNUSED EP) or asks for a lock, so something else uses the number. UFSD does not touch it. The step ends with return code 8. Action: name a free number with SVC NUMBER() in the member (@ref-cfg-svc).],
     [#cmd("UFSD169I SVC n GIVEN BACK, ENTRY READS xxxxxxxx xxxxxxxx")], [Release 2.0.0 and later. A stop put the entry back and read it again. The words are the ones that UFSD167I showed.],
-    [#cmd("UFSD170W SVC n NOT GIVEN BACK (NO KEY 0), CSA RETAINED")], [Release 2.0.0 and later. A stop could not enter key 0 to put the entry back. UFSD keeps the common storage, and the next start reclaims it.],
-    [#cmd("UFSD170W SVC n NOT GIVEN BACK, ENTRY READS xxxxxxxx xxxxxxxx, CSA RETAINED")], [Release 2.0.0 and later. The entry that was written back does not read as UFSD found it. The words are what it holds. UFSD keeps the common storage, and the next start reclaims it (UFSD144I or UFSD175W).],
+    [#cmd("UFSD170W SVC n NOT GIVEN BACK (NO KEY 0), CSA RETAINED")], [Release 2.0.0 and later. A stop could not enter key 0 to put the entry back. UFSD keeps the common storage, and the next start reclaims it. The slot is still taken, so the reclaim gives it back (UFSD144I) or leaves it alone (UFSD175W).],
+    [#cmd("UFSD170W SVC n NOT GIVEN BACK, ENTRY READS xxxxxxxx xxxxxxxx, CSA RETAINED")], [Release 2.0.0 and later. The entry that was written back does not read as UFSD found it. The words are what it holds. UFSD keeps the common storage, and the next start reclaims the common storage. The entry was written back and read, so the reclaim has nothing to say about the slot: neither UFSD144I nor UFSD175W appears.],
     [#cmd("UFSD171I n CALLER(S) WAITING FOR AN ANSWER WERE TOLD UFSD IS STOPPING")], [Release 2.0.0 and later. At a stop, n clients were waiting for an answer. They leave at once and their call returns UFSD_RC_CORRUPT. The reclaim of a start or of UFSDCLNP says "IS GONE" instead of "IS STOPPING".],
     [#cmd("UFSD172E SVC n IS NOT IN 200-255 -- NOT STARTING")], [Release 2.0.0 and later. The number of the SVC statement is not from 200 to 255. At the reading of the member the value is shown as it was written. The step ends with return code 8, after UFSD061E.],
     [#cmd("UFSD173E CANNOT ENTER SUPERVISOR STATE FOR THE SVC TABLE")], [Release 2.0.0 and later. UFSD could not enter key 0 to look at or take the SVC slot. The start ends with return code 8.],

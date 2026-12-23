@@ -671,9 +671,8 @@ change, and the SYSMOD removes its predecessor itself.
 - *Install the three modules together.* Since 1.5.1 the free request and
   buffer pools of the server are changed with a double-word compare-and-swap,
   and the anchor in common storage is 152 bytes long instead of 132 (anchor
-  version 2). Release 2.0.0 keeps that layout (the anchor version is still 2) and
-  changes the server and the library, and the anchor is version 3 there; the
-  rule stays all the same. The router #cmd("UFSDSSIR") of the releases up to
+  version 2). Release 2.0.0 changes the layout again (the anchor is version 3 there,
+  with the fields of the SVC at its end), and the rule stays all the same. The router #cmd("UFSDSSIR") of the releases up to
   1.5.3 and #cmd("UFSDCLNP") use the layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
   #cmd("UFSDCLNP") must come from the same release. A router of 1.5.0 would
   work on a pool head word that the 1.5.1 server no longer maintains. The request queue is also shared by a new rule:

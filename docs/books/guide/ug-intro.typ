@@ -177,8 +177,7 @@ Reference_.
 The screens with console text and job output are real. They were taken from
 UFSD running on TK5 in a test system, and only the time stamp and the job
 name that the console puts before each message are left out. The screens of
-the installation, the start, the recovery, the formatting and the removal come
-from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
+the installation, the formatting and the removal come from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
 libufs says which versions it used. The screens of the start, the stop, the
 recovery after a cancel, the cleanup program and the SVC (@ug-config-svc) come
 from a build of the source tree that became release 2.0.0 (its banner reads

@@ -210,7 +210,7 @@ of release 2.0.0 does not set #cmd("errno"). NULL means: there is no entry
 #cmd("UFS2") (UFSD is not running, or it is a release before 2.0.0), the anchor
 has another layout, UFSD is not active or has not taken its SVC, UFSD
 answered with an error (for example, it has no free session: the limit is 64,
-@ref-lim-limits), or the library could not allocate the handle; in the last
+@ref-lim-limits, or no free request block: there are 32), or the library could not allocate the handle; in the last
 case it closes the session again. The causes cannot be told apart by the
 return value. The library of an earlier release set #cmd("errno") to 1 for a
 task that was not authorised (LIBC/370 2.19.0 and later; earlier releases ended

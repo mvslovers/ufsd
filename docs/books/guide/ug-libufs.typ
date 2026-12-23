@@ -743,7 +743,7 @@ that, an old value of #cmd("errno") can stand there:
   #table(columns: (1.1in, 1fr),
     [errno], [Cause],
     [0], [UFSD is not running (or is stopped), or all 64 sessions are in use,
-      or the program was linked with the library of an earlier release than
+      or all 32 request blocks are in use, or the program was linked with the library of an earlier release than
       2.0.0 (@ug-libufs-relink).],
     [1], [Release before 2.0.0 only: the task is not authorised. The program
       did not call #cmd("clib_apf_setup"), or the call failed. The job ended
@@ -790,8 +790,9 @@ reached through an SVC (@ug-intro-how). The two do not meet:
 #screen(raw(read("../ex/ug-libufs/oldclient.txt")))
 
 - A program linked with the library of 2.0.0, run against an earlier UFSD, finds
-  no #cmd("UFS2") and gets NULL from #cmd("ufsnew") in the same way. (This
-  follows from the names. It was not run.)
+  no #cmd("UFS2") and gets NULL from #cmd("ufsnew") in the same way. (A test with
+  the library of 2.0.0 against a 1.x server gave exactly this: NULL, and the
+  server was not affected.)
 
 Every program, every product and every module that is linked with #cmd("libufs")
 therefore has to be linked again with the library of 2.0.0 when UFSD is
