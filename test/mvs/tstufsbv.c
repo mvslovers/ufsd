@@ -9,7 +9,7 @@
 ** block that held the content of a block of another file.  The write was
 ** acknowledged and the file had the right size; only reading the blocks back
 ** shows it.  This test is that check, kept: it writes 32 KB files through
-** libufs to the shared scratch filesystem (/tmp), reads every block back,
+** libufs to the working area of a standard UFSD (/u/ibmuser), reads every block back,
 ** compares it with what was written, and names every file that has a block
 ** wrong, with the block, and whose block it holds.
 **
@@ -23,9 +23,9 @@
 **
 ** It passes against UFSD 1.5.2 and later and fails against 1.4.0 and 1.5.1
 ** (ten wrong files in 200 on a container with one CPU).  Without a mounted
-** /tmp it fails: a guard that skips itself guards nothing.
+** /u/ibmuser it fails: a guard that skips itself guards nothing.
 **
-** The test leaves /tmp as it found it: every name it makes it removes.
+** The test leaves /u/ibmuser as it found it: every name it makes it removes.
 */
 
 #include <mbtcheck.h>
@@ -36,7 +36,8 @@
 #include <mvs/apf.h>
 #include "libufs.h"
 
-#define WORK        "/tmp/BLKSHR"
+#define HOME        "/u/ibmuser"
+#define WORK        HOME "/BLKSHR"
 #define FBYTES      32768U      /* bytes per file                           */
 #define ROUND       20U         /* files per round                          */
 #define PASS1_FILES 200U        /* pass 1: calls of 4096 bytes              */
@@ -51,13 +52,12 @@ static void
 fill_block(unsigned char *p, unsigned len, unsigned id, unsigned idx)
 {
     unsigned x = id * 7919U + idx * 104729U + 1U;
-    unsigned k;
 
     p[0] = (unsigned char)(id >> 8);
     p[1] = (unsigned char)id;
     p[2] = (unsigned char)(idx >> 8);
     p[3] = (unsigned char)idx;
-    for (k = 4; k < len; k++) {
+    for (unsigned k = 4; k < len; k++) {
         x = x * 1103515245U + 12345U;
         p[k] = (unsigned char)(x >> 16);
     }
@@ -67,16 +67,14 @@ fill_block(unsigned char *p, unsigned len, unsigned id, unsigned idx)
 static void
 fill_file(unsigned char *p, unsigned id)
 {
-    unsigned b;
-
-    for (b = 0; b * UNIT < FBYTES; b++)
+    for (unsigned b = 0; b * UNIT < FBYTES; b++)
         fill_block(p + (size_t)b * UNIT, UNIT, id, b);
 }
 
 static void
-path_of(char *path, unsigned id)
+path_of(char *path, size_t sz, unsigned id)
 {
-    sprintf(path, WORK "/f%04u", id);
+    snprintf(path, sz, WORK "/f%04u", id);
 }
 
 /* Writes file `id` in calls of `chunk` bytes, the first one of `skew` bytes
@@ -87,11 +85,12 @@ write_file(UFS *ufs, unsigned id, unsigned char *want, unsigned chunk,
 {
     UFSFILE *fp;
     char     path[32];
-    unsigned off = 0, n;
+    unsigned off = 0;
+    unsigned n;
     int      bad = 0;
 
     fill_file(want, id);
-    path_of(path, id);
+    path_of(path, sizeof path, id);
     fp = ufs_fopen(ufs, path, "w");
     if (!fp) return 1;
     while (off < FBYTES) {
@@ -139,11 +138,13 @@ verify_file(UFS *ufs, unsigned id, unsigned char *buf, unsigned char *want)
 {
     UFSFILE *fp;
     char     path[32];
-    unsigned got = 0, n, b, bad = 0;
+    unsigned got = 0;
+    unsigned n;
+    unsigned bad = 0;
     unsigned char extra;
 
     fill_file(want, id);
-    path_of(path, id);
+    path_of(path, sizeof path, id);
     fp = ufs_fopen(ufs, path, "r");
     if (!fp) {
         printf("TSTUFSBV: %s: cannot be opened\n", path);
@@ -163,7 +164,7 @@ verify_file(UFS *ufs, unsigned id, unsigned char *buf, unsigned char *want)
         printf("TSTUFSBV: %s: %u bytes read, %u written\n", path, got, FBYTES);
         return bad + 1;
     }
-    for (b = 0; b * UNIT < FBYTES; b++) {
+    for (unsigned b = 0; b * UNIT < FBYTES; b++) {
         if (memcmp(buf + (size_t)b * UNIT, want + (size_t)b * UNIT,
                    UNIT) != 0) {
             report_block(path, id, b, buf + (size_t)b * UNIT);
@@ -181,7 +182,7 @@ run_pass(UFS *ufs, unsigned first, unsigned nfiles, unsigned chunk,
 {
     unsigned char *buf  = (unsigned char *)malloc(FBYTES);
     unsigned char *want = (unsigned char *)malloc(FBYTES);
-    unsigned       r, i, end, nb, files_bad = 0;
+    unsigned       files_bad = 0;
     char           path[32];
 
     if (!buf || !want) {
@@ -190,19 +191,19 @@ run_pass(UFS *ufs, unsigned first, unsigned nfiles, unsigned chunk,
         (*errors)++;
         return 0;
     }
-    for (r = 0; r < nfiles; r += ROUND) {
-        end = r + ROUND < nfiles ? r + ROUND : nfiles;
-        for (i = r; i < end; i++)
+    for (unsigned r = 0; r < nfiles; r += ROUND) {
+        unsigned end = r + ROUND < nfiles ? r + ROUND : nfiles;
+        for (unsigned i = r; i < end; i++)
             *errors += (unsigned)write_file(ufs, first + i, want, chunk, skew);
-        for (i = r; i < end; i++) {
-            nb = verify_file(ufs, first + i, buf, want);
+        for (unsigned i = r; i < end; i++) {
+            unsigned nb = verify_file(ufs, first + i, buf, want);
             if (nb) {
                 files_bad++;
                 *wblocks += nb;
             }
         }
-        for (i = r; i < end; i++) {
-            path_of(path, first + i);
+        for (unsigned i = r; i < end; i++) {
+            path_of(path, sizeof path, first + i);
             if (ufs_remove(ufs, path) != UFSD_RC_OK) (*errors)++;
         }
     }
@@ -216,12 +217,11 @@ static void
 clean(UFS *ufs)
 {
     UFSDLIST st;
-    unsigned i;
     char     path[32];
 
     if (ufs_stat(ufs, WORK, &st) != UFSD_RC_OK) return;
-    for (i = 0; i < MAXFILES; i++) {
-        path_of(path, i);
+    for (unsigned i = 0; i < MAXFILES; i++) {
+        path_of(path, sizeof path, i);
         (void)ufs_remove(ufs, path);
     }
     (void)ufs_rmdir(ufs, WORK);
@@ -233,7 +233,11 @@ main(int argc, char **argv)
     UFS      *ufs;
     UFSSTATFS s;
     UFSDLIST  st;
-    unsigned  bad1, bad2, wblocks = 0, errors = 0, need;
+    unsigned  bad1;
+    unsigned  bad2;
+    unsigned  wblocks = 0;
+    unsigned  errors = 0;
+    unsigned  need;
     time_t    t0;
     int       rc;
 
@@ -250,18 +254,18 @@ main(int argc, char **argv)
         return 8;
     }
 
-    if (ufs_stat(ufs, "/tmp", &st) != UFSD_RC_OK) {
-        CHECK(0, "/tmp is mounted");
+    if (ufs_stat(ufs, HOME, &st) != UFSD_RC_OK) {
+        CHECK(0, HOME " is mounted");
         ufsfree(&ufs);
         return mbt_test_summary("TSTUFSBV");
     }
     /* STATFS is newer than the server this test also has to run against
     ** (1.4.0, 1.5.1): the room check is made when it answers. */
-    if (ufs_statfs(ufs, "/tmp", &s) == UFSD_RC_OK && s.bsize != 0) {
+    if (ufs_statfs(ufs, HOME, &s) == UFSD_RC_OK && s.bsize != 0) {
         need = ROUND * (FBYTES / s.bsize + 2U) + 64U;
-        printf("TSTUFSBV: /tmp has %u-byte blocks, %u free, a round needs %u\n",
+        printf("TSTUFSBV: " HOME " has %u-byte blocks, %u free, a round needs %u\n",
                s.bsize, s.bfree, need);
-        CHECK(s.bfree >= need, "/tmp has room for one round");
+        CHECK(s.bfree >= need, HOME " has room for one round");
     }
     if (mbt_failed) {
         ufsfree(&ufs);

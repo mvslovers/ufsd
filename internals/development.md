@@ -128,15 +128,15 @@ SSI. Run only selected tests with `mbt test --mvs --only LIBUFTST`.
 
 **Live check that no block is handed out twice: `TSTUFSBV`.** `TSTUFSBA` runs the
 property of #169 on the host against a RAM volume; `TSTUFSBV` runs it against the
-server in `mbt test --mvs`. It writes 260 files of 32 KB through libufs to `/tmp`,
+server in `mbt test --mvs`. It writes 260 files of 32 KB through libufs to `/u/ibmuser`,
 20 at a time with the files removed after each round (so that the free block cache
 is refilled), reads every block back and compares it. Each block starts with the
 number of its file and its own number, so a file with a wrong block is named with
-the block it holds: `/tmp/BLKSHR/f0006: block 2 holds block 5 of /tmp/BLKSHR/f0012`.
+the block it holds: `/u/ibmuser/BLKSHR/f0006: block 2 holds block 5 of /u/ibmuser/BLKSHR/f0012`.
 It takes under two minutes on a throwaway container. It passes against 1.5.2 and
 later and fails against 1.4.0 and 1.5.1. It needs a UFSD that is able to run
-(`/tmp` mounted, about 270 free blocks of 4096 bytes); it changes nothing on `/tmp`
-that it does not remove.
+(`/u/ibmuser` mounted, about 270 free blocks of 4096 bytes); it changes nothing on
+`/u/ibmuser` that it does not remove.
 
 **Test on the started task: `test/stc/mountchk.sh`.** The mount-time free list
 check (`ufsd_sb_mount_check`) is covered twice: `TSTUFSMK` on the host calls the

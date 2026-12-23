@@ -400,7 +400,7 @@ host = false                                        # MVS-only: drives the serve
 sources = ["test/mvs/tstufsdb.c", "client/libufs.c"]
 
 # TSTUFSBV — no block is handed out twice, against a running server (#178): 260 files of
-# 32 KB are written through libufs to /tmp in rounds of 20 with a delete after each, every
+# 32 KB are written through libufs to /u/ibmuser in rounds of 20 with a delete after each, every
 # block is read back and compared, and each file with a wrong block is named. The MVS
 # counterpart of TSTUFSBA (#169): passes against 1.5.2 and later, fails against 1.4.0 and 1.5.1.
 [test.TSTUFSBV]
