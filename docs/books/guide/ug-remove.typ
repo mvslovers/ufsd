@@ -281,8 +281,9 @@ what the statements #cmd("LIST CDS SYSMOD(TUFS153)") and
 == Step 5: Scratch the Libraries <ug-remove-scratch>
 
 After step 2 the two libraries are empty, but they still exist. The allocation
-job of the installation creates both with #cmd("DISP=(NEW,CATLG)"), so it would
-fail against either of them. Delete them in a job of your own:
+job of the installation allocates them only when the step #cmd("CHECK") finds
+neither. With either of them present, the job ends at #cmd("CHECK") with RC 8
+and the step #cmd("ALLOC") does not run. Delete them in a job of your own:
 
 #screen(```
   DELETE UFSD.LINKLIB  NONVSAM SCRATCH PURGE

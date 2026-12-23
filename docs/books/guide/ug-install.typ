@@ -182,7 +182,11 @@ The expected result is #cmd("COND CODE 0000").
 release. The names carry no version, so a later upgrade finds both data sets
 and skips this step. A second run ends with #cmd("COND CODE 0008"): the step
 #cmd("CHECK") lists the two libraries and ends with RC 8, the step
-#cmd("ALLOC") does not run, and nothing is allocated. The job has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD")
+#cmd("ALLOC") does not run, and nothing is allocated. While UFSD is running, the
+job does not get that far: the started task holds #cmd("UFSD.LINKLIB") in its
+#cmd("STEPLIB"), so the job waits with #cmd("IEF099I ... WAITING FOR DATA SETS")
+before #cmd("CHECK") runs, and it ends with #cmd("COND CODE 0008") only after
+#cmd("/P UFSD"). The job has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD")
 holds the accepted copy of every module, and a re-run that scratched it
 would leave the SMP records describing an installation that is no longer
 there. To start over, remove the SYSMOD first (@ug-remove).]
@@ -604,8 +608,9 @@ SYSMOD removes its predecessors itself. One install job takes a system on 1.5.0,
 1.5.1 or 1.5.2 to this release, whichever of the three it is on.
 
 - *Skip the allocation job.* #cmd("UFSD.LINKLIB") and #cmd("UFSD.AUFSDLOD")
-  exist already. The job would fail on #cmd("DISP=(NEW,CATLG)"), harmlessly,
-  and has nothing to do.
+  exist already. The job would end at the step #cmd("CHECK") with RC 8 and the
+  step #cmd("ALLOC") would not run (@ug-install-alloc), harmlessly, and it has
+  nothing to do.
 - *There is no removal step.* The ways of @ug-remove take UFSD away. They do
   not replace it, and in an upgrade the dummy function would empty and the
   scratch step would delete the data sets that you install into.
