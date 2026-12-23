@@ -5,13 +5,15 @@
 ** device, the real mount and the real session.  The host counterpart over RAM
 ** images is test/host/tstufsf2.c; this one answers what a RAM image cannot.
 **
-** Two format 2 disks are mounted before it runs (test/stc/f2read.sh does it; without
-** them it says so and ends with 0),
-** both holding the tree of test/host/data/mkufs1img.sh with its names and link
-** targets in EBCDIC, as UFSD stores them:
+** Three format 2 disks are mounted before it runs (test/stc/f2read.sh does it;
+** without them it says so and ends with 0).  The first two hold the tree of
+** test/host/data/mkufs1img.sh with its names and link targets in EBCDIC, as UFSD
+** stores them; the third is a format 1 disk that ufsd-utils converted, with the
+** smaller tree of test/host/data/mkconvimg.sh (#316):
 **
 **   /F2A   ufs1-test.ebcdic.img    8 MB, one cylinder group
 **   /F2B   ufs1-multi.ebcdic.img   40 MB, two cylinder groups
+**   /F2C   ufs1-conv.img           20 MB, two cylinder groups, by ufsd-utils convert
 **
 ** It walks both trees and prints one line for each object, the same fields the
 ** host manifest has:
@@ -26,8 +28,8 @@
 **
 ** Besides the listing it checks, with CHECK, what must hold on a mounted format
 ** 2 disk: STATFS says read-only with names of 255 characters, nothing can be
-** made, removed or renamed (UFSD_RC_ROFS), and the root file system, a format 1
-** disk, still says names of 59.
+** made, removed or renamed (UFSD_RC_ROFS), a path can go up through "..", and
+** the root file system, a format 1 disk, still says names of 59.
 */
 
 #include <mbtcheck.h>
@@ -195,8 +197,9 @@ show_mountpoint(UFS *ufs, const char *name)
 }
 
 static void
-check_disk(UFS *ufs, const char *root, unsigned want_files)
+check_disk(UFS *ufs, const char *root, unsigned want_files, unsigned want_hello)
 {
+    char      counts[80];
     UFSSTATFS fs;
     UFSDLIST  st;
     char      path[300];
@@ -206,14 +209,24 @@ check_disk(UFS *ufs, const char *root, unsigned want_files)
     g_bytes = 0;
     walk(ufs, root, 0);
     CHECK(g_bad == 0, "every object listed, stat'ed and read");
-    CHECK(g_files == want_files && g_dirs == 5U && g_links == 2U,
-          "311 files, 5 directories and 2 links, as the tree has them");
+    snprintf(counts, sizeof counts, "%u files, 5 directories and 2 links, as the tree has them",
+             want_files);
+    CHECK(g_files == want_files && g_dirs == 5U && g_links == 2U, counts);
     printf("  %u files, %u directories, %u links, %lu bytes read\n",
            g_files, g_dirs, g_links, g_bytes);
 
     CHECK(ufs_statfs(ufs, root, &fs) == OK && (fs.flags & UFS_STFS_RDONLY)
           && fs.namemax == 255U && fs.bsize == 4096U && fs.blocks > 0 && fs.bfree > 0,
           "STATFS: read-only, names of 255, 4096-byte blocks");
+
+    /* The two dot entries are real entries of every directory, stored in the
+    ** code page of the names: a path through ".." finds the way up (#275). */
+    snprintf(path, sizeof path, "%s/dir1/../hello.txt", root);
+    CHECK(ufs_stat(ufs, path, &st) == OK && st.filesize > 0U,
+          "a path through .. is found");
+    snprintf(path, sizeof path, "%s/dir1/..", root);
+    CHECK(ufs_stat(ufs, path, &st) == OK && st.attr[0] == 'd',
+          "the parent of a directory is a directory");
 
     snprintf(path, sizeof path, "%s/newdir", root);
     CHECK(ufs_mkdir(ufs, path) == UFSD_RC_ROFS, "mkdir is refused: read-only");
@@ -227,8 +240,8 @@ check_disk(UFS *ufs, const char *root, unsigned want_files)
         if (fp) ufs_fclose(&fp);
     }
     snprintf(path, sizeof path, "%s/hello.txt", root);
-    CHECK(ufs_stat(ufs, path, &st) == OK && st.filesize == 28U,
-          "hello.txt is still 28 bytes");
+    CHECK(ufs_stat(ufs, path, &st) == OK && st.filesize == want_hello,
+          "hello.txt is still the size it had");
 }
 
 int
@@ -261,8 +274,13 @@ main(int argc, char **argv)
 
     show_mountpoint(ufs, "F2A");
     show_mountpoint(ufs, "F2B");
-    check_disk(ufs, "/F2A", 311U);
-    check_disk(ufs, "/F2B", 311U);
+    check_disk(ufs, "/F2A", 311U, 28U);
+    check_disk(ufs, "/F2B", 311U, 28U);
+
+    CHECK(ufs_statfs(ufs, "/F2C", &fs) == OK && fs.namemax == 255U,
+          "/F2C, the converted disk, is mounted: run test/stc/f2read.sh");
+    show_mountpoint(ufs, "F2C");
+    check_disk(ufs, "/F2C", 161U, 32U);
 
     ufsfree(&ufs);
     return mbt_test_summary("TSTUFSLS");
