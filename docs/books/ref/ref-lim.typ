@@ -28,10 +28,10 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       are free.],
     [Buffers of 4096 bytes], [16], [In the common storage. They carry the data of
       reads and writes.],
-    [Block buffers], [64], [Release 2.0.0 and later, for file systems of format 2.
+    [Block buffers], [64], [Release 2.0.0 and later, for file systems of format 2 that are mounted read/write.
       The default is 8. The limit is the parameter #cmd("BLKBUF") of #cmd("ROOT")
       (@ref-cfg-blkbuf); a larger value is cut to 64 with #cmd("UFSD162W").],
-    [Group buffers], [64], [Release 2.0.0 and later, for file systems of format 2.
+    [Group buffers], [64], [Release 2.0.0 and later, for file systems of format 2 that are mounted read/write.
       The default is 8. The limit is the parameter #cmd("CGBUF") of #cmd("ROOT")
       (@ref-cfg-cgbuf); a larger value is cut to 64 with #cmd("UFSD164W").],
     [Entries of the trace table], [256], [The oldest entry is overwritten.],
@@ -241,8 +241,8 @@ with #cmd("FORCE") (UFSD stopped) gives these inodes back.]
 
 #idx("disk format")
 The format of a disk of format 1 is that of the earlier product ufs370, and the
-tool ufsd-utils writes the same format. A disk of format 2, which UFSD reads
-only, is described at the end of this section (@ref-lim-format2). The layout of
+tool ufsd-utils writes the same format. A disk of format 2 is described at the
+end of this section (@ref-lim-format2). The layout of
 format 1 is:
 
 #tab(caption: [The blocks of a UFSD disk])[
@@ -370,8 +370,9 @@ terminating zero.
 #idx("format 2", "disk format")
 #idx("UFS1", "disk format")
 Release 2.0.0 and later. A disk of format 2 is a file system UFS of 4.4BSD
-(UFS1) with 32-bit user and group numbers, written by a host tool with its
-numbers in big-endian order. UFSD reads it and never writes it. The data set is
+(UFS1) with 32-bit user and group numbers, written by UFSFMT or by a host tool
+with its numbers in big-endian order. UFSD reads it, and writes it when it is
+mounted read/write (@ref-lim-format2-write). The data set is
 a BDAM data set whose record is one block of the file system. The block is cut
 into fragments (the units of the addresses on the disk): #cmd("fs_frag")
 fragments of #cmd("fs_fsize") bytes. UFSD reads every number from the bytes of
@@ -391,18 +392,25 @@ with their offsets in the superblock in decimal:
 #tab(caption: [The superblock fields that UFSD reads])[
   #table(columns: (0.7in, 1.2in, 1fr),
     [Offset], [Field], [What UFSD does with it],
+    [12], [#cmd("fs_cblkno")], [The group block in a cylinder group, as a fragment address. A value that is not a multiple of #cmd("fs_frag") makes the mount read only (#cmd("UFSD164I")).],
     [16], [#cmd("fs_iblkno")], [The first block of inodes in a cylinder group, as a fragment address. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
     [24], [#cmd("fs_old_cgoffset")], [The stagger of the groups, used to find the start of a group.],
-    [28], [#cmd("fs_old_cgmask")], [Used with the offset above.],
+    [28], [#cmd("fs_old_cgmask")], [Used with the offset above. A start of a group that is not a multiple of #cmd("fs_frag") makes the mount read only (#cmd("UFSD164I")).],
     [40], [#cmd("fs_old_dsize")], [The data fragments of the file system. If it is 0, UFSD takes the low word of the field at 1092.],
     [44], [#cmd("fs_ncg")], [The number of cylinder groups. 0 is refused.],
     [48], [#cmd("fs_bsize")], [The block size. It must be the record size of the data set, a power of two, and at least 4096.],
     [52], [#cmd("fs_fsize")], [The fragment size. It must be the block size divided by #cmd("fs_frag"), and at least 512.],
     [56], [#cmd("fs_frag")], [Fragments in a block: 1, 2, 4 or 8.],
+    [60], [#cmd("fs_minfree")], [The percentage of the data blocks that a write must leave free. See @ref-lim-format2-write.],
     [120], [#cmd("fs_inopb")], [Inodes in a block. It must be the block size divided by 128.],
+    [152], [#cmd("fs_old_csaddr")], [The fragment address of the summaries of the groups. If it is 0, UFSD takes the low word of the field at 1100.],
+    [160], [#cmd("fs_cgsize")], [The size of a group block. A value above 4096 makes the mount read only (#cmd("UFSD164I")).],
     [184], [#cmd("fs_ipg")], [Inodes in a group. 0 is refused.],
     [188], [#cmd("fs_fpg")], [Fragments in a group. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
-    [196, 200], [#cmd("fs_cstotal")], [The free whole blocks and the free inodes of the whole file system, for #cmd("STATFS") and #cmd("STATS").],
+    [196, 200], [#cmd("fs_cstotal")], [The free whole blocks and the free inodes of the whole file system, for #cmd("STATFS") and #cmd("STATS"). A read/write mount keeps them current and writes them (@ref-lim-format2-write).],
+    [209], [#cmd("fs_clean")], [The mark that says whether the disk was closed properly. See @ref-lim-format2-write.],
+    [211], [#cmd("fs_old_flags")], [The bit hex 80 says that the superblock also holds the counts with 64 bits (at 1008). A read/write mount writes them as well.],
+    [1316], [#cmd("fs_contigsumsize")], [The size of the cluster maps of the groups. A value above 0 makes the mount read only (#cmd("UFSD164I")): UFSD does not keep the maps.],
     [1320], [#cmd("fs_maxsymlinklen")], [A symbolic link whose target is shorter than this is kept in the inode. UFSD takes at most 60.],
     [1324], [#cmd("fs_old_inodefmt")], [Must be 2, the form of inodes with 32-bit user and group numbers. Any other value is refused.],
     [1372], [#cmd("fs_magic")], [Must be hex 00011954.],
@@ -412,8 +420,8 @@ with their offsets in the superblock in decimal:
 UFSD refuses the disk with #cmd("UFSD124E") when one of the checks in the table
 fails. The inode area and every group must start on a block boundary, which is
 why #cmd("fs_iblkno") and #cmd("fs_fpg") must be multiples of #cmd("fs_frag").
-UFSD does not look at #cmd("fs_clean"), and it does not repair anything: a
-disk that was not unmounted cleanly is read as it is.
+UFSD reads #cmd("fs_clean") and does not repair anything: a disk that was not
+unmounted cleanly is mounted as it is.
 
 *The inode* is 128 bytes. Its place is found from the number of the inode,
 #cmd("ino"): the group is #cmd("ino / fs_ipg"), the first fragment of the group is
@@ -459,16 +467,81 @@ Guide_ says what that means for the names that a host tool writes.
 *The numbers for STATFS.* The block size is the one of the disk. The data blocks
 are the data fragments divided by #cmd("fs_frag"). The inodes are the product of
 #cmd("fs_ncg") and #cmd("fs_ipg") less 2. The free blocks and the free inodes are
-those of #cmd("fs_cstotal"): UFSD does not change them, and a free fragment is
-not a free block.
+those of #cmd("fs_cstotal"), which UFSD keeps current while it writes the disk. A
+free fragment is not a free block.
 
 *Symbolic links.* A target in the inode or in a block is read as on format 1. A
 target of 256 characters or more cannot be read, because one request carries 255:
 #cmd("ufs_readlink") and a path through the link get 52 (IO), as they do for a
 link with a zero byte in its target.
 
-*What is not read.* UFSD does not read the bitmaps of the groups, because a read
-needs none.
+*What is not read.* A read does not read the bitmaps of the groups, because it
+needs none. A write does (@ref-lim-format2-write).
+
+=== What UFSD Writes to a Disk of Format 2 <ref-lim-format2-write>
+
+#idx("format 2", "writing")
+#idx("minfree")
+#idx("fs_clean")
+Release 2.0.0 and later, for a disk that is mounted read/write. The allocator
+follows the logic of the 4.4BSD file system (blocks and fragments, the choice
+of a group, inodes). It has no cluster maps, no move to another group after
+#cmd("fs_maxbpg") blocks of a file, and no switch between time and space.
+
+*The mount.* UFSD writes only what it can hold in storage: a group block in one
+buffer of 4096 bytes, a block in one block buffer. The mount is read only, with
+#cmd("UFSD164I"), when the block size is not 4096, when the start of a group or
+its group block is not on a block of the data set (#cmd("fs_old_cgoffset"),
+#cmd("fs_old_cgmask"), #cmd("fs_cblkno")), when #cmd("fs_cgsize") is above 4096,
+when #cmd("fs_contigsumsize") is above 0, or when the storage for the buffers is
+not there. When the mount is read/write and #cmd("fs_clean") is not 0, UFSD sets
+it to 0 and writes the superblock at once.
+
+*The superblock.* Only the primary superblock, at byte 8192, is written, and
+only the free counts of #cmd("fs_cstotal") (with the 64-bit copies, when
+#cmd("fs_old_flags") says that they exist), #cmd("fs_fmod") and #cmd("fs_clean").
+The copies of the superblock in the groups keep what UFSFMT or the host tool
+wrote. The summaries of the groups (#cmd("fs_cs"), 16 bytes for each group at
+#cmd("fs_csaddr")) are written with the counts. They are written after every
+request that changed a counter, at an unmount and at the stop.
+
+*The mark.* #cmd("fs_clean") is 0 while UFSD has the disk mounted
+read/write. The unmount and the stop (a cancel of the server too) write it as
+1 again, but only if it was 1 when the mount began. A disk that was 0 at the
+mount stays 0. A mount read only does not write the mark.
+
+*The free space.* A request for a block or for fragments is refused with 44
+(NOSPACE) as soon as the free space is at or below
+#cmd("fs_minfree") per cent of the data fragments (#cmd("fs_old_dsize")). The
+request that finds more free space than that is served, so the free space can
+end up below the reserve by less than a block. There is no exception for any
+user. #cmd("UFSFMT") writes 5. The free blocks that #cmd("ufs_statfs") reports
+include the reserve.
+
+*The inode.* 128 bytes. UFSD writes the mode, the number of links, the size (the
+high word is 0), the three times, the 12 direct and the 3 indirect addresses,
+the number of 512-byte units that the file owns, the user and the group number
+(below), and the code page. An inode that is given back is zeroed except its
+generation number, which grows by 1. A symbolic link whose target is shorter
+than #cmd("fs_maxsymlinklen") (at most 60) keeps it in the inode, and any other
+in blocks.
+
+*The user and the group number.* A new object gets the user ID and the group of
+the session, which are names. A name of digits only, at most nine, is stored as
+that number. Any other name stores 0. An inode that is changed keeps its numbers.
+UFSD does not map names to numbers.
+
+*The directory.* Entries are those of 4.4BSD, in chunks of 512 bytes, with names
+of 1 to 255 bytes, in the form that @ref-lim-format2 describes. A name goes
+into the first entry with room for it, and the directory grows by one chunk when
+there is none. A removed entry gives its space to the entry before it in the
+chunk. A new directory has the entries #cmd(".") and #cmd("..") in its first
+chunk. The names are stored as UFSD receives them, which is EBCDIC (the section "Disks of Format 2" of the _UFSD User's Guide_ explains what that means for a host tool).
+
+*What stays for #cmd("fsck_ffs").* A format 2 disk has no free list to rebuild,
+and #cmd("REBUILD") refuses it with the code 68. An inode that lost its last name
+while a client had the file open, when the server stops before the last close,
+is not freed at the next mount, as it is on format 1.
 
 == Return Codes of the Requests <ref-lim-rc>
 
@@ -493,7 +566,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [32], [0020], [EXIST], [The file or the directory exists already.],
     [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 2.0.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
-    [44], [002C], [NOSPACE], [No free block, or the file reached its largest size
+    [44], [002C], [NOSPACE], [No free block (on a file system of format 2, none above the reserve of #cmd("fs_minfree"), @ref-lim-format2-write), or the file reached its largest size
       (@ref-lim-file). A write that would pass 4 GB − 1 is refused as a
       whole. From release 2.0.0, #cmd("ufs_ftruncate") gets it for a size that
       needs more blocks than the largest file has.],
@@ -503,7 +576,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 59 characters on format 1. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
-    [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write: it is always read only.],
+    [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write when it is mounted read only, because the mode says so or because UFSD cannot write it (#cmd("UFSD164I")). #cmd("REBUILD") of a file system of format 2 that is mounted read/write ends with it (#cmd("UFSD075E")).],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
       of the mount (@ref-cfg-access).],
     [76], [004C], [LOOP], [From release 2.0.0: a path crosses more than 8 symbolic

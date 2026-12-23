@@ -51,7 +51,10 @@ UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
 Superblocks: the abend path tries to write the superblock of every
 file system back, except those mounted with #cmd("MODE(RO)") (#cmd("UFSD131I") for each, or
 #cmd("UFSD130W") when one fails). Treat a #cmd("UFSD130W") as a damaged file
-system and check it before you use it again.
+system and check it before you use it again. For a file system of format 2 the
+write includes the mark that says the disk is clean (@ug-disks-f2-clean), so
+the disk is clean after a cancel. The marks of the disks stay not clean only
+when the server ends without this path, for instance when the system fails.
 
 == Starting Again <ug-recover-auto>
 
@@ -228,7 +231,66 @@ table above). This path was read from the source and has not been run.
 After a restart that followed an abend you can have the caches of free blocks
 and free inodes of the read/write file systems rebuilt with #cmd("REBUILD")
 (@ug-ops-rebuild). That is a repair of the caches, not of the files, and the
-guide has not measured that it is needed after an abend.
+guide has not measured that it is needed after an abend. A file system of
+format 2 has no such cache and is not rebuilt: #cmd("REBUILD") gives
+#cmd("UFSD075E") for it. Check a disk of format 2 as the next section says.
+
+== Checking a Disk of Format 2 <ug-recover-f2>
+
+#idx("fsck_ffs")
+#idx("format 2", "checking")
+This section is for release 2.0.0 and later. UFSD has no repair for a disk of
+format 2. The tool is #cmd("fsck_ffs") of NetBSD, which runs on a host, on a
+copy of the data set. Check a disk with it
+
+- after a failure that ended the server without its shutdown, while the disk was
+  mounted read/write (the mark of the disk says not clean, @ug-disks-f2-clean),
+- after #cmd("UFSD130W"), #cmd("UFSD163W") or #cmd("UFSD165W") for the disk,
+  which say that something that UFSD held was not written, and
+- when a file was open while its last name was removed and the server ended
+  before the close. A disk of format 1 gives such an inode back at the next
+  mount (@ug-ops-mount). UFSD does not do this for a disk of format 2, so the
+  inode stays in use until #cmd("fsck_ffs") has been run.
+
+The check has five steps.
+
++ *Free the data set.* UFSD holds a data set that is mounted read/write with
+  #cmd("DISP=OLD"), and a download of it fails (the answer of mvsMF is
+  #cmd("Cannot open dataset")). Unmount the disk (@ug-ops-mount) or stop UFSD
+  (@ug-ops-stop).
++ *Download the data set* without any conversion of its bytes, the way
+  @ug-disks-f2-load loads one:
+
+  #screen(raw(read("../ex/ug-recover/f2-download.txt")))
++ *Look at the first run.* Names on a disk that UFSD wrote are EBCDIC, and
+  #cmd("fsck_ffs") looks for the ASCII bytes of #cmd(".") and #cmd("..") at the
+  start of every directory. Without a change it reports both entries as missing
+  in every directory. The example uses #cmd("-n"), which answers every question with no and
+  changes nothing, and #cmd("-f"), which checks a disk even if it says that it is
+  clean (the output is cut):
+
+  #screen(raw(read("../ex/ug-recover/f2-dots.txt")))
++ *Turn the dots into ASCII,* on the copy. UFSD 2.0.0 has no tool for it. The
+  script #cmd("test/host/data/ebcdicdots.py") of the source tree of UFSD, which
+  the tests of UFSD use, does it with the option #cmd("--ascii"). It is not part
+  of the release, and it follows the directories of up to 12 blocks and one
+  single indirect block. The other names stay as they are, as #cmd("fsck_ffs")
+  does not look at them. Then run #cmd("fsck_ffs"). Without #cmd("-f") it does
+  not check a disk that says clean, and it checks one that says not clean:
+
+  #screen(raw(read("../ex/ug-recover/f2-fsck.txt")))
++ *Repair on the copy, if it reports errors.* Run #cmd("fsck_ffs -y") on the
+  copy. The example is a disk that said not clean and had nothing else wrong:
+
+  #screen(raw(read("../ex/ug-recover/f2-fsck-y.txt")))
+
+  Turn the dots back into EBCDIC (#cmd("ebcdicdots.py") without the option), load
+  the copy into the data set as in @ug-disks-f2-load, and mount it. A copy with
+  ASCII dots is not found by UFSD. A disk that was repaired this way was mounted
+  read/write and listed with the program of @ug-libufs-f2-write.
+
+If #cmd("fsck_ffs") changes the disk, only the copy is changed: the data set on
+MVS is as it was until you load the copy back.
 
 == Messages of an Abnormal End <ug-recover-msg>
 

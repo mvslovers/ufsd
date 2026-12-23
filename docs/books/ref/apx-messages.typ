@@ -8,8 +8,8 @@ the format utility UFSFMT can issue, in the order of the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD159W") are new in release 1.5.3, and #cmd("UFSD160I"),
 #cmd("UFSD161W"), #cmd("UFSD162W"),
-#cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I") and #cmd("UFSD165W"),
-are new in release 2.0.0.
+#cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W") and
+#cmd("UFSD166E") are new in release 2.0.0.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -168,11 +168,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD does not scan a read only file system.],
     [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
     [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
-    [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system.],
+    [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system. Release 2.0.0 and later: for a file system of format 2 that is mounted read/write the code is 68 (read only). It has no free list to scan, REBUILD changes nothing on it, and the message is no sign of a fault. Check such a file system with fsck_ffs.],
     [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error.],
     [#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)")], [Release 1.5.3 and later. At the mount of a read/write file system, UFSD found a list of free blocks that does not end with the end mark. It scanned the file system, as REBUILD does, and wrote the list with the mark. The number is the entries in the cache of free blocks after the scan, and it counts the mark (@ref-lim-free): 51 for 50 blocks and the mark. UFSD070I and UFSD076I of the scan come before it, and UFSD060I of the mount after it. The message appears once for a file system, because the next mount finds the mark. A new disk from UFSFMT, which does not write the mark, gets it at its first read/write mount. No action.],
     [#cmd("UFSD159W FREE BLOCK LIST OF DSN=dsn HAS NO END MARK, REBUILD FAILED RC=n")], [Release 1.5.3 and later. The scan at the mount, described under UFSD158I, failed. The code is the one of UFSD075E: 44 (no free block found), 52 (input/output error) or the code of the superblock write. If the scan itself fails, the list of free blocks stays empty and nothing is written\; the next write that needs a block scans again. If only the write of the superblock fails, the scan was good: the list in memory is complete, but the disk may not carry the end mark. In both cases the file system is mounted all the same and the next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported, and enter #cmd("F UFSD,REBUILD").],
-    [#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)")], [Release 2.0.0 and later. At the mount of a read/write file system, UFSD found n inodes that are in use and have no link, and freed them with their blocks. A client had a file open when its last name was removed, and UFSD stopped before the last close. The number b is the increase of the free blocks of the file system. The message comes before UFSD060I of the mount and appears only when something was freed. A read-only mount does not scan. No action.],
+    [#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)")], [Release 2.0.0 and later. At the mount of a read/write file system of format 1, UFSD found n inodes that are in use and have no link, and freed them with their blocks. A client had a file open when its last name was removed, and UFSD stopped before the last close. The number b is the increase of the free blocks of the file system. The message comes before UFSD060I of the mount and appears only when something was freed. A read-only mount does not scan, and a file system of format 2 is not scanned. No action.],
     [#cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n")], [Release 2.0.0 and later. The scan for inodes that are in use and have no link, described under UFSD160I, could not finish. The code is 52 (input/output error), 8 (the inode list has more than 64 inodes in a block) or the code of a failed write of an inode or of the superblock. If inodes were freed before the failure, UFSD160I comes before this message. The other inodes stay as they were, and the file system is mounted all the same. The next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported.],
   )
 ]
@@ -245,17 +245,17 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
     [#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a block that the block buffer still held for the file system could not be written. The buffer is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD131I") or #cmd("UFSD130W"). Treat the file system as damaged and check it before you use it again.],
-    [#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY")], [Release 2.0.0 and later. The data set holds a file system of format 2, and the mount asked for read/write (#cmd("MODE(RW)") in the member or #cmd("MODE=RW") in the command). UFSD mounts it read only. #cmd("UFSD060I") follows with the mode #cmd("RO"). The data set stays allocated with #cmd("DISP=OLD"). The message is not issued for a mount that asked for read only.],
+    [#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY")], [Release 2.0.0 and later. The data set holds a file system of format 2, and the mount asked for read/write (#cmd("MODE(RW)") in the member or #cmd("MODE=RW") in the command), but UFSD cannot write it. UFSD mounts it read only. #cmd("UFSD060I") follows with the mode #cmd("RO"). The data set stays allocated with #cmd("DISP=OLD"). The cause is one of these: the block size is not 4096\; the groups do not start on a block of the data set\; a group block is larger than 4096 bytes\; the groups have cluster maps (#cmd("fs_contigsumsize") above 0)\; the storage for the buffers is not there (@ref-lim-format2-write). The message is not issued for a mount that asked for read only, nor for a file system of format 2 that was mounted read/write. Action: if the disk should be written, format it with UFSFMT at block size 4096, or take the cluster maps out of the image.],
     [#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a group block that the group cache still held for the file system could not be written, or an earlier group block of the file system had been dropped unwritten (@ref-cfg-cgbuf). The cache is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD163W") if there is one. Treat the file system as damaged and check it before you use it again.],
   )
 ]
 
 
-=== Cleanup and Reclaim (140 to 157) <apx-messages-clnp>
+=== Cleanup, Reclaim and Requests (140 to 157, 166) <apx-messages-clnp>
 
 The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appear at a start that finds the storage of an earlier run, and in UFSDCLNP. The messages 150 and 151 belong to the request handling.
 
-#tab(caption: [Messages 140 to 157])[
+#tab(caption: [Messages 140 to 157 and 166])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD140I UFSDCLNP STARTING")], [UFSDCLNP begins.],
@@ -276,6 +276,7 @@ The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appea
     [#cmd("UFSD155W RECLAIM: UFSD IS ACTIVE IN ASCB address -- NOT RECLAIMED (VERIFY WITH D A,L)")], [The server's address space exists. Nothing is freed. A start then gives UFSD002E, UFSDCLNP gives UFSD157W.],
     [#cmd("UFSD156W RECLAIM: ANCHOR FLAGGED ACTIVE AND THE SERVER ASCB CANNOT BE CHECKED -- NOT RECLAIMED")], [The anchor is flagged active, but the address space of the server cannot be checked: the anchor names none, or the system tables cannot be read. A start does not reclaim and gives UFSD002E. UFSDCLNP reclaims in this case.],
     [#cmd("UFSD157W UFSDCLNP: CLEANUP SUPPRESSED -- STOP UFSD FIRST (/P UFSD)")], [UFSDCLNP found a running server and freed nothing. Return code 8.],
+    [#cmd("UFSD166E A CYLINDER GROUP WAS STILL HELD AT THE END OF A REQUEST (FUNC=xxxx)")], [Release 2.0.0 and later. A request on a file system of format 2 ended while the group cache still held a group block for it. A request takes one group at a time and gives it back before it ends, so this is a fault of UFSD. UFSD gives the group back and marks it as changed, so that it is written. The request ends with its own result, and the server goes on. The code xxxx is the function of the request in hexadecimal. Action: report the message with the function code and what the client was doing.],
   )
 ]
 
@@ -444,7 +445,7 @@ The report is written to SYSPRINT after a successful format, in mixed case. QUIE
     [#cmd("UFSFMT89I   Groups  . . . . . n (n MB each, n inodes each)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only: the number of cylinder groups, the size that GROUPSIZE gave (the last group takes what is left), and the inodes in each group.],
     [#cmd("UFSFMT90I Add to your UFSD parmlib member:")], [#cmd("SYSPRINT")], [Introduces the next line.],
     [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RW)[ OWNER(owner)]")], [#cmd("SYSPRINT")], [Format 1: a MOUNT statement for the configuration member. Replace the path. OWNER() is there only when the disk was formatted with an OWNER.],
-    [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RO)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the statement asks for read only, because UFSD mounts a disk of format 2 read only. It has no OWNER().],
+    [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RO)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the statement asks for read only, whatever the disk is for. Write MODE(RW) for a disk that is to be written. It has no OWNER().],
     [#cmd("UFSFMT92I   Not used  . . . . n blocks at the end of the dataset, less than one 1 MB cylinder")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only. The data set has blocks at the end that the file system does not use. Only issued when there are some. The text says that they are fewer than a cylinder. That is so unless the last cylinder group was left out because it could not hold its tables (@ref-fmt-geometry-f2): then its cylinders are counted here too.],
     [#cmd("UFSFMT99I UFSFMT ENDING WITH RC=0")], [#cmd("SYSPRINT")], [With VERBOSE: the last message of a successful run.],
   )

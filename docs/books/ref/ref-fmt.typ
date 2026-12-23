@@ -14,8 +14,7 @@ UFSFMT writes one of two formats. *Format 1* is the V7 layout that UFSD has
 written since its first release. *Format 2* is the file system UFS of 4.4BSD
 (UFS1). From release 2.0.0 UFSFMT writes format 2 unless the control
 statements say #cmd("FORMAT 1"), and the report says which one it wrote. UFSD
-mounts a disk of format 2 read only for now, so a disk that UFSD must write is
-formatted with #cmd("FORMAT 1") (@ref-fmt-formats).
+reads and writes both formats (@ref-fmt-formats).
 
 == Job Control <ref-fmt-jcl>
 
@@ -177,9 +176,8 @@ anything.
 #note[*Jobs of earlier releases.* Before release 2.0.0 UFSFMT wrote format 1
 only. A job without #cmd("FORMAT") now formats format 2. A job with
 #cmd("OWNER") or #cmd("GROUP") and without #cmd("FORMAT") ends with return code
-8 and #cmd("UFSFMT104E"), and a job without them formats a disk that UFSD
-mounts read only (#cmd("UFSD164I")). Put #cmd("FORMAT 1") in front of the
-statements to get the old result.]
+8 and #cmd("UFSFMT104E"), and a job without them formats a disk of format 2. Put
+#cmd("FORMAT 1") in front of the statements to get the old result.]
 
 A layout that cannot be written is refused in the same place, before the data
 set is touched, with a message that says why and what to change:
@@ -194,11 +192,14 @@ set is touched, with a message that says why and what to change:
 A data set that is too small is found only after the fill phase, because the
 size of the extent is not known before (#cmd("UFSFMT27E"), @ref-fmt-fill).
 
-UFSD mounts a disk of format 2 read only until its write side is built. A
-#cmd("MOUNT") statement that asks for #cmd("MODE(RW)") gets
-#cmd("UFSD164I") and a read only mount (_UFSD User's Guide_, "Disks of Format
-2"). The #cmd("MOUNT") line of the report of a disk of format 2 therefore
-says #cmd("MODE(RO)") (@ref-fmt-report).
+UFSD mounts a disk of format 2 that UFSFMT wrote read/write when the #cmd("MOUNT")
+statement says #cmd("MODE(RW)"). The cylinder groups that UFSFMT writes have no
+cluster maps, and the disk fits what UFSD keeps in storage for a disk that it
+writes, if its block size is 4096. A disk of block size 8192 is mounted read
+only with #cmd("UFSD164I") (_UFSD User's Guide_, "Disks of Format 2"). The
+#cmd("MOUNT") line of the report of a disk of format 2 has #cmd("MODE(RO)") in
+every case (@ref-fmt-report): change it to #cmd("MODE(RW)") for a disk that is
+to be written.
 
 === HELP <ref-fmt-help>
 
@@ -537,9 +538,9 @@ only when the disk was formatted with #cmd("OWNER"), because an empty
 #cmd("OWNER()") would be a syntax error to the parser of the configuration,
 and a mount without an owner means that any user can write to it
 (@ref-cfg-access). On format 2 the line has #cmd("MODE(RO)") and no
-#cmd("OWNER()"): UFSD mounts the disk read only, and who may write to a disk is
-the business of the mount and not of the numbers in its root. If the data set
-name is not known, the line shows #cmd("your.dataset.name").
+#cmd("OWNER()"): who may write to a disk is the business of the mount and not of
+the numbers in its root, and the mode that you want is yours to write. If the
+data set name is not known, the line shows #cmd("your.dataset.name").
 
 == Return Codes <ref-fmt-rc>
 

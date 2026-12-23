@@ -787,7 +787,10 @@ is mounted read only.
       inode list.],
     [#cmd("bfree")], [unsigned], [The free data blocks, as the second number
       after #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-lim-free). The blocks of a
-      file that has lost its last name and is still open are not free.],
+      file that has lost its last name and is still open are not free. On a file
+      system of format 2 these are the whole free blocks, with the part that a
+      write may not use (@ref-lim-format2-write), and a free fragment is not a
+      block.],
     [#cmd("files")], [unsigned], [The inodes that the file system can hold. The
       inode 1 is reserved and not counted, the inode of the root directory is.],
     [#cmd("ffree")], [unsigned], [The free inodes.],
@@ -996,11 +999,18 @@ double indirect blocks that become empty. The blocks are free again, and
 #cmd("ufs_statfs") (@ref-lib-statfs) shows them in #cmd("bfree"). When
 #cmd("length") falls inside a block, UFSD sets the rest of that block to zeros,
 so that a file made longer again reads zeros and not the data that was cut away.
+On a file system of format 2 (release 2.0.0 and later) the last block that is
+kept can be a run of fragments: UFSD gives back the fragments past the new end
+and keeps the ones before it.
 
-*A longer size* sets the size and nothing else. The range between the old and
-the new end is a hole (@ref-lim-hole): it takes no block and reads as zeros, so
-#cmd("bfree") does not change. A later write into the hole takes a block for each
-block that it touches.
+*A longer size* sets the size and nothing else, on a file system of format 1. The
+range between the old and the new end is a hole (@ref-lim-hole): it takes no
+block and reads as zeros, so #cmd("bfree") does not change. A later write into
+the hole takes a block for each block that it touches. On a file system of
+format 2 UFSD allocates the block that holds the new last byte (the fragments up
+to that byte), and the range before it is the hole. #cmd("bfree") then goes down
+by what that block takes, and the call can fail with #cmd("UFSD_RC_NOSPACE") when
+there is no room.
 
 *The same size* does nothing. When the size changes, UFSD sets the three times
 of the file to the current time.
@@ -1034,9 +1044,12 @@ by UFSD does not set the error flag of the handle, which stays usable.
       (@ref-lib-setuser).],
     [#cmd("UFSD_RC_NOSPACE") (44)], [#cmd("length") needs more blocks than the
       largest file of this file system has (@ref-lim-file). The size does not
-      change. At the block size 4096 and above no #cmd("length") is refused,
-      because the 32-bit size ends before the block map does. A longer size
-      never fails for lack of free blocks, because it takes none.],
+      change. At the block size 4096 and above no #cmd("length") is refused
+      for this reason, because the 32-bit size ends before the block map does.
+      On a file system of format 1 a longer size never fails for lack of free
+      blocks, because it takes none. On a file system of format 2 it takes the
+      block of the new last byte and gives this code when none is free above
+      the reserve (@ref-lim-format2-write).],
     [#cmd("UFSD_RC_IO") (52)], [An input/output error.],
   )
 ]

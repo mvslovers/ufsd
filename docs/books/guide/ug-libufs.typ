@@ -29,7 +29,8 @@ text says that something was not run, it was not run. The section on symbolic
 links (@ug-libufs-symlink) is the exception to the version above: its program
 was built and run with the library and the server of the source tree that was
 1.7.0-dev then (release 2.0.0 takes it over). The section on disks of format 2
-(@ug-libufs-f2) is another: its program was built and run with the library and the server
+(@ug-libufs-f2) is another, and so is the section on writing them
+(@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
 1.7.0-dev then and was not run in a program of this chapter.
@@ -483,7 +484,9 @@ new for the program:
   in the section "Function Codes" of the _UFSD Reference_), and keeps the names
   in one buffer, so a directory costs less memory than before (the entry
   #cmd("ufs_diropen") of the _UFSD Reference_ has the numbers).
-- *The disk is read only.* Every call that writes gets 68 (ROFS).
+- *A disk that is mounted read only is not written.* Every call that writes gets
+  68 (ROFS). A disk of format 2 that is mounted read/write is written with the
+  same calls as one of format 1 (@ug-libufs-f2-write).
 - *The owner and the group are numbers* in decimal, as text (@ug-disks-f2-see).
 - *A path has at most 255 characters,* as before. A file with a name of 255
   characters cannot be reached by an absolute path then. The program goes to the
@@ -491,7 +494,9 @@ new for the program:
 
 The program #cmd("UFSF2") lists the root directory of the disk mounted on
 #cmd("/f2") (@ug-disks-f2-mount), reads two files, opens the directory that holds
-a file with a name of 255 characters, and tries two calls that write:
+a file with a name of 255 characters, and tries two calls that write. The disk
+of the example is mounted read only, because the image that #cmd("makefs") wrote
+has cluster maps (@ug-disks-f2-mount), so both calls fail:
 
 #code(read("../ex/ug-libufs/ufsf2.c"), numbers: true)
 
@@ -553,6 +558,92 @@ it with the answer of #cmd("ufs_stat"). The library then fills #cmd("name") with
 the last name of the path that you passed. That is the name of the file, unless a
 symbolic link was followed on the way: then it is the name of the link (the entry
 #cmd("ufs_stat") of the _UFSD Reference_).
+
+== Writing a Disk of Format 2 <ug-libufs-f2-write>
+
+#idx("libufs", "format 2")
+#idx("format 2", "writing")
+This section is for release 2.0.0 and later. A disk of format 2 that is mounted
+read/write (@ug-disks-f2-mount) is written with the calls of the other sections:
+#cmd("ufs_mkdir"), #cmd("ufs_fopen") with the mode #cmd("w"), #cmd("ufs_fwrite")
+and #cmd("ufs_fputs"), #cmd("ufs_ftruncate"), #cmd("ufs_rename"),
+#cmd("ufs_symlink"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_remove") and
+#cmd("ufs_rmdir"). Nothing in the program tells the two formats apart, except
+three things:
+
+- A name can have up to 255 characters, and a file or a directory can be made
+  with one.
+- The owner and the group of a new object are numbers on the disk. A user ID that
+  is not a number is stored as 0 (@ug-disks-f2-see). The program below runs
+  with the user ID #cmd("IBMUSER"), and the entries show #cmd("0") and
+  #cmd("0").
+- A write stops with 44 (NOSPACE) when the free space has reached the reserve
+  of the disk, though blocks are free.
+
+The program #cmd("UFSF2W") makes a directory and a file in it, makes a file with a
+name of 100 characters, renames the first file, makes a symbolic link, lists the
+directory, writes a file and makes it shorter with #cmd("ufs_ftruncate"), then
+writes a file of blocks of 4096 bytes until the disk says no, and removes it. It
+prints the totals of the disk with #cmd("ufs_statfs") before, at the end of the
+write, and after the file is removed:
+
+#code(read("../ex/ug-libufs/ufsf2w.c"), numbers: true)
+
+Add it to the project file like the other programs (@ug-libufs-build), and name
+release 2.0 of UFSD as the dependency. The disk of the example is the disk of
+4 MB of @ug-disks-format-f2, formatted and not written before. The member of
+the configuration mounts it:
+
+#screen(```
+MOUNT    DSN(IBMUSER.DOC.HOME)   PATH(/F2W)          MODE(RW)
+```)
+
+The path is in upper case because the console command #cmd("UNMOUNT") folds its
+path to upper case (@ug-ops-mount). Run the program with the job of
+@ug-libufs-run, with #cmd("PGM=UFSF2W"). It was built with the library of the
+code of release 2.0.0 and ran against a server built from the same code, on a
+test system. The output is:
+
+#screen(raw(read("../ex/ug-libufs/f2w-run.txt")))
+
+The lines in order:
+
+#tab(caption: [The output of UFSF2W])[
+  #table(columns: (1.5in, 1fr),
+    [Lines], [What they show],
+    [#cmd("statfs start")], [The disk before the first write: 952 data blocks, all
+      free, and 2046 inodes of which 2045 are free. The inode of the root
+      directory is used. #cmd("rdonly=0"): the disk is mounted read/write.],
+    [#cmd("mkdir"), #cmd("stat")], [The directory #cmd("docs") has the mode
+      #cmd("drwxr-xr-x") and 512 bytes, one chunk. The file
+      #cmd("hello.txt") has 30 bytes, the two lines that the program wrote. Owner
+      and group are 0.],
+    [#cmd("fopen w long name")], [The file with the name of 100 characters is
+      made, without data.],
+    [#cmd("rename"), #cmd("symlink")], [Both return 0. The link #cmd("latest") has
+      the length of its target, #cmd("greeting.txt"), 12 characters.],
+    [#cmd("entry")], [The directory lists the renamed file, the link and the file
+      with the long name, of which the program prints the first 20 characters.],
+    [#cmd("ftrunc"), #cmd("stat")], [The file of 29 bytes is made 5 bytes long.],
+    [#cmd("fill")], [The program wrote 3 702 784 bytes, which are 904 blocks, and
+      the next write gave 44 (NOSPACE).],
+    [#cmd("statfs full")], [46 blocks of 952 were still free. The reserve of the
+      disk, #cmd("fs_minfree") of 5 per cent, is 47.6 blocks: UFSD gives out no
+      more once the free space has reached it. Five inodes are used by the
+      objects that the program made, and the file that it is writing is the
+      sixth.],
+    [#cmd("remove"), #cmd("statfs removed")], [The file is removed, and its blocks
+      are free again. One block less than at the start is free: the directory and
+      the small files hold fragments of it.],
+  )
+]
+
+The calls that return a code give 0, as on a disk of format 1. A call that the
+disk refuses gives the codes of the section "Return Codes of the Requests" of the
+_UFSD Reference_, 32 (EXIST) for
+#cmd("ufs_mkdir") of a directory that is there, for instance. The program
+finds #cmd("docs") again when it runs a second time and the disk was not formatted
+in between: #cmd("mkdir") then gives 32, and the rest goes on.
 
 == Handling Errors <ug-libufs-errors>
 

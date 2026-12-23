@@ -96,8 +96,8 @@ ROOT  DSN(dsn)  [BLKBUF(n)]  [CGBUF(n)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set that holds the root file system. It must exist and have been formatted with UFSFMT.],
     [#cmd("BLKSIZE")], [], [Accepted and ignored. UFSD reads the block size from the file system. The value is converted (a #cmd("K") or #cmd("M") after the digits is understood) but is not used for anything.],
-    [#cmd("BLKBUF")], [1 to 64], [Release 2.0.0 and later. The number of block buffers that UFSD keeps for file systems of format 2. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD162W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("BLKBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-blkbuf.],
-    [#cmd("CGBUF")], [1 to 64], [Release 2.0.0 and later. The number of group buffers that UFSD keeps for file systems of format 2. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD164W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("CGBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-cgbuf.],
+    [#cmd("BLKBUF")], [1 to 64], [Release 2.0.0 and later. The number of block buffers that UFSD keeps for file systems of format 2 that are mounted read/write. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD162W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("BLKBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-blkbuf.],
+    [#cmd("CGBUF")], [1 to 64], [Release 2.0.0 and later. The number of group buffers that UFSD keeps for file systems of format 2 that are mounted read/write. The default is 8. A missing parameter, a value of 0 and a value without a leading digit give the default. A value above 64 is cut to 64, and UFSD says #cmd("UFSD164W"). The value is read like that of #cmd("BLKSIZE"), so #cmd("CGBUF(1K)") is 1024 and is cut to 64. See @ref-cfg-cgbuf.],
   )
 ]
 
@@ -123,13 +123,14 @@ UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN
 
 The parameter #cmd("BLKBUF") of release 2.0.0 and later sets how many block
 buffers UFSD keeps for the file systems of format 2. A file system of format 1
-does not use them. As long as no file system of format 2 is mounted, the
-parameter has no effect and UFSD takes no storage for the buffers.
+and a file system of format 2 that is mounted read only do not use them. As long
+as no file system of format 2 is mounted read/write, the parameter has no effect
+and UFSD takes no storage for the buffers.
 
 There is one set of buffers for all mounted file systems, and it is one
 allocation. UFSD takes it when the first file system that uses it is mounted
-and gives it back when the last one is unmounted. It does not grow with the
-number of sessions or of open files. Each buffer holds one block of the file
+read/write and gives it back when the last one is unmounted. It does not grow
+with the number of sessions or of open files. Each buffer holds one block of the file
 system (4096 bytes in format 2) and 16 bytes of bookkeeping. The allocation is
 rounded up to whole pages of 4096 bytes, so n buffers take n + 1 pages:
 
@@ -157,8 +158,9 @@ Check the file system before you use it again.
 
 The parameter #cmd("CGBUF") of release 2.0.0 and later sets how many group
 buffers UFSD keeps for the file systems of format 2. A file system of format 1
-does not use them. As long as no file system of format 2 is mounted, the
-parameter has no effect and UFSD takes no storage for the group cache.
+and a file system of format 2 that is mounted read only do not use them. As long
+as no file system of format 2 is mounted read/write, the parameter has no effect
+and UFSD takes no storage for the group cache.
 
 A file system of format 2 has cylinder groups. The block of a group holds the
 tables of its free inodes and free blocks and the counts. UFSD reads the block
@@ -173,7 +175,7 @@ enough for every file system to work.
 
 There is one group cache for all mounted file systems, and it is one
 allocation. UFSD takes it when the first file system of format 2 is mounted
-and gives it back when the last one is unmounted. It does not grow with the
+read/write and gives it back when the last one is unmounted. It does not grow with the
 number of file systems, of sessions or of open files. It holds, besides the
 group buffers, one buffer of 4096 bytes in which UFSD reads indirect blocks,
 a table for the file systems that use the cache (at most 64) and 16 bytes of
@@ -221,7 +223,7 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set of the file system. Without it: #cmd("UFSD102W"), and the statement is skipped.],
     [#cmd("PATH")], [127 characters], [Required. The mount point. It must begin with a slash. Without it: #cmd("UFSD103W"), and the statement is skipped.],
-    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system of format 2 is mounted read only whatever the value is (release 2.0.0 and later): with #cmd("RW") UFSD says #cmd("UFSD164I").],
+    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system of format 2 is mounted read/write with #cmd("RW") if UFSD can write it (release 2.0.0 and later). If it cannot, UFSD mounts it read only and says #cmd("UFSD164I") (@ref-cfg-mount-start).],
     [#cmd("OWNER")], [8 characters], [The user ID that may write to the file system. Without it, any user may write to a read/write mount.],
   )
 ]
@@ -233,7 +235,7 @@ read: each gets #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 16)").
 The 16th statement is read and fails at the mount with
 #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and #cmd("UFSD123W").
 
-=== Mounting at the Start
+=== Mounting at the Start <ref-cfg-mount-start>
 
 After the root, UFSD mounts the other file systems in the order of the
 number of path components, the shallowest first, so that a mount point can be
@@ -250,9 +252,14 @@ on a file system that was mounted before it. For each one UFSD:
   superblock of format 2. It checks the superblock of that format. A data set
   that is neither gets #cmd("UFSD044E"), and one whose superblock is refused
   gets #cmd("UFSD124E");
-+ for a file system of format 2 that was asked for with #cmd("MODE(RW)"), issues
-  #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read only.
-  The data set stays allocated with #cmd("DISP=OLD");
++ for a file system of format 2 that was asked for with #cmd("MODE(RW)"), takes
+  the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
+  writes the superblock with the mark "not clean" (the mark of the disk, see
+  the chapter "Limits and Disk Format"). If the disk cannot be written (a block
+  size other than 4096, groups or group blocks that do not start on a block of
+  the data set, groups with cluster maps, no storage for the buffers), UFSD
+  issues #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read
+  only. The data set stays allocated with #cmd("DISP=OLD");
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded

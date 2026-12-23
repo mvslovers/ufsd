@@ -473,10 +473,13 @@ nothing to upload. Edit the dataset name, the `SPACE` and the `OWNER`, then
 submit it once per filesystem.
 
 The job formats **format 1**, because its `SYSIN` carries `FORMAT 1`. Keep
-that statement for every disk that UFSD must write: the root, a home disk, a
-scratch disk. From release 2.0.0 `UFSFMT` writes **format 2** (4.4BSD UFS1)
-when `SYSIN` has no `FORMAT` statement, and UFSD mounts a disk of format 2 read
-only for now (`UFSD164I` when the `MOUNT` asks for `MODE(RW)`). `OWNER` and
+that statement for the root: a disk of format 2 as the root was not tried. From
+release 2.0.0 `UFSFMT` writes **format 2** (4.4BSD UFS1) when `SYSIN` has no
+`FORMAT` statement, and UFSD reads and writes it. A `MOUNT` with `MODE(RW)` of
+a disk of format 2 that `UFSFMT` wrote is mounted read/write; the `UFSFMT91I`
+line of the report says `MODE(RO)`, so change it for a disk that is to be
+written. A disk that UFSD cannot write (block size 8192, groups with cluster
+maps) is mounted read only with `UFSD164I`. `OWNER` and
 `GROUP` are statements of format 1; format 2 takes `UID` and `GID`
 instead. A job of an earlier release that has `OWNER` or `GROUP` and no
 `FORMAT` ends with return code 8 and `UFSFMT104E`, and writes nothing; put
