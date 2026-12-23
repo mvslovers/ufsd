@@ -1108,7 +1108,7 @@ blocks. A disk with 100,000 files is not measured.
 - `TSTUFSCK` (host, 795 assertions): every layout `TSTUFSFM` writes (block sizes
   4096 and 8192, fragments of 512 to 4096, groups of 8 to 32 MB, one to 100 MB)
   is clean, also with the least work area (passes counted); the two `makefs`
-  images are clean; each of 22 damages is found by `CHECK` (nothing written),
+  images are clean; each of 26 damages is found by `CHECK` (nothing written),
   repaired by `REPAIR` (the repaired image is the original, byte for byte, where
   the inodes decide), and clean afterwards; what is not decided stays, with
   RC 8 and a superblock that is not clean.
