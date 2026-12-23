@@ -33,7 +33,7 @@ its own.
     _superblock_, an inode list and data blocks (@ug-intro-fs).],
   [format 1, format 2], [The two kinds of _file system_ that UFSD mounts.
     Format 1 is the V7 layout that UFSD reads and writes. Format 2 is UFS of 4.4BSD
-    (UFS1), which UFSD reads and does not write, from release 2.0.0.
+    (UFS1), which UFSD reads and writes from release 2.0.0.
     UFSFMT writes both, and format 2 by default (@ug-disks-f2).],
   [FMID], [The function modification identifier. The identifier of the
     release in the SMP inventory, #cmd("TUFS200") for UFSD 2.0.0

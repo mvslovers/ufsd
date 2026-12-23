@@ -1,0 +1,23 @@
+$ python3 ebcdicdots.py --ascii doc.img
+ebcdicdots: doc.img: 4 entries
+$ fsck_ffs -n doc.img
+doc.img is not a character device
+CONTINUE? yes
+
+** doc.img (NO WRITE)
+** Swapped byte order
+** File system is clean; not checking
+$ fsck_ffs -n -f doc.img
+doc.img is not a character device
+CONTINUE? yes
+
+** doc.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+** Phase 3 - Check Connectivity
+** Phase 4 - Check Reference Counts
+** Phase 5 - Check Cyl groups
+6 files, 4 used, 3807 free (3 frags, 951 blocks, 0.1% fragmentation)

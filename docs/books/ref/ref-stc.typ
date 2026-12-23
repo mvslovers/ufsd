@@ -181,7 +181,8 @@ points where an error is listed, and the task is not usable then.
       #cmd("UFSD161W") follows them, still before the #cmd("UFSD060I") of that
       file system (@ref-stc-unlinked). In the same release,
       #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system of
-      format 2 that the member asked for read/write.],
+      format 2 that the member asked for read/write and that UFSD cannot
+      write.],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of
@@ -226,7 +227,9 @@ its blocks and with the same routine that #cmd("ufs_remove") uses. Then the
 superblock is written. This is done for the root, for the file systems of the
 member and for #cmd("MOUNT") from the console, after the check of the free list
 (@ref-stc-start) and before the file system is entered in the table. A read-only
-mount never scans and never writes.
+mount never scans and never writes. A file system of format 2 is not scanned: an
+inode of it that was in use without a name stays in use (the section "Checking a
+Disk of Format 2" of the _UFSD User's Guide_).
 
 The scan costs one read of each block of the inode list. It writes nothing if it
 finds nothing, and it says nothing. If it frees inodes, the console shows
@@ -254,7 +257,9 @@ wait for the clients, free the storage.
       leave at their next time-out. There is no message.],
     [#cmd("UFSD131I") or #cmd("UFSD130W")], [The superblock of each file system
       that is not mounted with #cmd("MODE(RO)") is written back, the root included and the data sets are closed. One message
-      for each file system.],
+      for each file system. For a file system of format 2 the write includes
+      the groups, the summaries and the block buffers, and the mark that says
+      the disk is clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
       that uses block buffers. What the buffers still held for a file system
       could not be written. One message for each such file system, after its

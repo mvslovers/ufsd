@@ -87,8 +87,9 @@ mounted, and optionally the mode and the owner:
     [#cmd("DSN(name)")], [Required. The data set to mount.],
     [#cmd("PATH(/path)")], [Required. The absolute path of the mount point.],
     [#cmd("MODE(RO)") or #cmd("MODE(RW)")], [Read only or read/write. The
-      default is read only. A file system of format 2 is always mounted read
-      only, also with #cmd("MODE(RW)"), and UFSD says #cmd("UFSD164I")
+      default is read only. A file system of format 2 is mounted read/write
+      when it can be written. If it cannot, UFSD mounts it read only, also
+      with #cmd("MODE(RW)"), and says #cmd("UFSD164I")
       (@ug-disks-f2-mount).],
     [#cmd("OWNER(userid)")], [Only this user ID may write to the file system
       (@ug-config-access).],
@@ -127,9 +128,10 @@ allocated with #cmd("DISP=OLD") if it is mounted read/write, and with
   that needs it must wait, or fail with an allocation error.
 - A read only file system can be read by another job at the same time.
 
-A file system of format 2 (@ug-disks-f2) that is asked for read/write is mounted
-read only, but its data set stays allocated with #cmd("DISP=OLD"). Give it
-#cmd("MODE(RO)") if another job is to read it.
+A file system of format 2 (@ug-disks-f2) that is asked for read/write is
+allocated with #cmd("DISP=OLD") even when UFSD mounts it read only because it
+cannot write it (#cmd("UFSD164I")). Give it #cmd("MODE(RO)") if another job is
+to read it.
 
 === The Number of Mounts <ug-config-number>
 
@@ -161,7 +163,10 @@ That is all. Reading is not checked: every session can read every file of
 every mounted file system. UFSD has no permission check for single files.
 The mode bits, the owner and the group stored with each inode are
 information. They appear in the answer to a #cmd("stat") and in a directory
-listing, and nothing reads them to decide on an access.
+listing, and nothing reads them to decide on an access. A new object gets the
+user ID and the group of the session as its owner and group. On a disk of
+format 2, which stores numbers, a name that is not a number is stored as 0
+(@ug-disks-f2-see).
 
 Because of this, the owner stored in the root directory of a disk (the
 #cmd("OWNER") of #cmd("UFSFMT") on format 1, the #cmd("UID") on format 2)
@@ -226,9 +231,10 @@ has caught somebody.
 #idx("BLKBUF")
 #idx("block buffer")
 This section applies to release 2.0.0 and later, and only to file systems of
-format 2. A file system of format 1 does not use block buffers. If you mount
-none of format 2, you can leave #cmd("BLKBUF") out: UFSD takes no storage for
-the buffers.
+format 2 that are mounted read/write. A file system of format 1 and a file
+system of format 2 that is mounted read only do not use block buffers. If you
+mount none of format 2 read/write, you can leave #cmd("BLKBUF") out: UFSD takes
+no storage for the buffers.
 
 A file system of format 2 keeps its data in blocks of 4096 bytes, and a change
 to part of a block means that the block is read, changed and written again.
@@ -247,8 +253,8 @@ The default is 8. The number can be 1 to 64. Choose it by the number of files
 that clients write at the same time: when UFSD appends to several files in
 turn, each file needs one buffer, or UFSD reads a block again at almost every
 append. The storage is one allocation of the started task, taken when the first
-file system of format 2 is mounted and given back when the last one is
-unmounted. With 8 buffers it is 36,864 bytes, with 64 buffers 266,240 bytes
+file system of format 2 is mounted read/write and given back when the last one
+is unmounted. With 8 buffers it is 36,864 bytes, with 64 buffers 266,240 bytes
 (section "The Block Buffer" in the _UFSD Reference_).
 
 If you write a number above 64, UFSD says #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
@@ -266,9 +272,10 @@ file system before you use it again (@ug-recover).
 #idx("group cache")
 #idx("group buffer")
 This section applies to release 2.0.0 and later, and only to file systems of
-format 2. A file system of format 1 does not use group buffers. If you mount
-none of format 2, you can leave #cmd("CGBUF") out: UFSD takes no storage for
-the buffers.
+format 2 that are mounted read/write. A file system of format 1 and a file
+system of format 2 that is mounted read only do not use group buffers. If you
+mount none of format 2 read/write, you can leave #cmd("CGBUF") out: UFSD takes
+no storage for the buffers.
 
 A file system of format 2 is divided into cylinder groups. Each group has a
 block of its own with the tables of the free inodes and of the free blocks of
@@ -287,8 +294,9 @@ ROOT     DSN(UFSD.ROOT) BLKBUF(16) CGBUF(16)
 ```)
 
 The default is 8. The number can be 1 to 64. The storage is one allocation of
-the started task, taken when the first file system of format 2 is mounted and
-given back when the last one is unmounted. It holds the group buffers and one
+the started task, taken when the first file system of format 2 is mounted
+read/write and given back when the last one is unmounted. It holds the group
+buffers and one
 more buffer for indirect blocks. With 8 group buffers it is 40,960 bytes, with
 1 buffer 12,288 bytes and with 64 buffers 270,336 bytes (section "The Group
 Cache" in the _UFSD Reference_). The storage for the block buffers comes in

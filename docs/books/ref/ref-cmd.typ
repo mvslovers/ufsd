@@ -156,7 +156,7 @@ ends the line of a file system of format 2 (the section "Disks of Format 2" of t
     [Operand], [Meaning],
     [#cmd("DSN=dsn")], [Required. The data set name, up to 44 characters. It ends at the next comma.],
     [#cmd("PATH=/path")], [Required. The mount point, up to 127 characters. It ends at the next comma. It must begin with a slash.],
-    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only. A file system of format 2 is mounted read only whatever the value is (release 2.0.0 and later, #cmd("UFSD164I")).],
+    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only. A file system of format 2 is mounted read/write if UFSD can write it, and read only, with #cmd("UFSD164I"), if it cannot (release 2.0.0 and later, @ref-cfg-mount-start).],
     [#cmd("OWNER=user")], [Optional. The user ID that may write, up to 8 characters.],
   )
 ]
@@ -179,9 +179,9 @@ you mount, and never mount a read/write data set twice.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
-system of format 2 asked for with #cmd("MODE=RW"), #cmd("UFSD164I dsn: FORMAT 2
-DISK MOUNTED READ-ONLY") comes first, and the mode in #cmd("UFSD060I") is
-#cmd("RO"). If the mount point does not exist
+system of format 2 asked for with #cmd("MODE=RW") that UFSD cannot write,
+#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") comes first, and the mode
+in #cmd("UFSD060I") is #cmd("RO"). If the mount point does not exist
 in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
 DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
@@ -208,7 +208,10 @@ The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
 path"), the superblock of a file system that is not read only is written back
 (#cmd("UFSD131I") or #cmd("UFSD130W")), in release 2.0.0 and later what the
 block buffers and the group buffers still hold for the file system is written
-(#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set is freed. The root
+(#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set is freed.
+For a file system of format 2 that is mounted read/write the write of the
+superblock includes the mark that says the disk is clean, and the groups, the
+summaries and the block buffers are written before it. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
 #cmd("UFSD021E UNMOUNT: PATH IS EMPTY"). UFSD does not check whether a client has a file open on the
@@ -288,7 +291,10 @@ UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n
 A file system mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname
 (READ-ONLY)") and is not scanned. The root is the exception: #cmd("MOUNT LIST")
 shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets #cmd("UFSD075E ... FAILED
-RC=n") and the command goes on with the next file system. The scan messages
+RC=n") and the command goes on with the next file system. A file system of
+format 2 that is mounted read/write gets #cmd("UFSD073I") and then
+#cmd("UFSD075E ... FAILED RC=68"): it has no free list to scan, and nothing on
+the disk is changed (release 2.0.0 and later). The scan messages
 #cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
 mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages
 is the name that UFSD allocated for the data set, not the data set name.

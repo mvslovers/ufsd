@@ -18,10 +18,9 @@ _UFSD Reference_.
 #cmd("UFSFMT") writes one of two formats. *Format 2* is the file system UFS of
 4.4BSD (UFS1). From release 2.0.0 it is what #cmd("UFSFMT") writes unless the
 control statements say #cmd("FORMAT 1"). *Format 1* is the V7 layout of the
-earlier releases. UFSD writes format 1 and, for now, only reads format 2: it
-mounts a disk of format 2 read only. A disk that UFSD must be able to write
-(the root, a home disk, a scratch disk) is therefore formatted with
-#cmd("FORMAT 1"), and the sample job does so.
+earlier releases. UFSD reads and writes both. The root of the server is of
+format 1: a disk of format 2 as the root was not tried (@ug-disks-f2-see). The
+sample job formats format 1.
 
 #note[*Upgrading.* A job for an earlier release that has no #cmd("FORMAT")
 statement now formats format 2. If it has #cmd("OWNER") or #cmd("GROUP"), it
@@ -150,7 +149,7 @@ size 4096 a track holds 4 blocks on a 3350, 10 on a 3380 and 12 on a 3390.
 
 #idx("format")
 The second step runs the utility. The job is that of the sample library. It
-asks for format 1, because the disk is a home disk that UFSD must write:
+asks for format 1, the format that is also right for a root disk:
 
 #screen(```
 //FORMAT   EXEC PGM=UFSFMT
@@ -322,11 +321,10 @@ written:
 
 #screen(raw(read("../ex/ug-disks/format2-report.txt")))
 
-The line #cmd("UFSFMT91I") asks for #cmd("MODE(RO)"). UFSD mounts a disk of
-format 2 read only for now, whatever the mode of the #cmd("MOUNT") statement
-says, and a statement that asks for #cmd("MODE(RW)") gets #cmd("UFSD164I")
-(@ug-disks-f2-mount). A disk that UFSD must be able to write is formatted with
-#cmd("FORMAT 1").
+The line #cmd("UFSFMT91I") asks for #cmd("MODE(RO)"), whatever the disk is for.
+UFSD mounts a disk of format 2 read/write when the statement says
+#cmd("MODE(RW)") (@ug-disks-f2-mount), so change the line to
+#cmd("MODE(RW)") for a disk that clients write to.
 
 The statements #cmd("UID") and #cmd("GID") set the numbers of the owner and
 the group of the root directory. #cmd("FRAGSIZE") and #cmd("GROUPSIZE") change
@@ -404,9 +402,14 @@ writes with #cmd("FORMAT 1"). *Format 2* is the file system UFS of 4.4BSD (also
 called UFS1), with the numbers in big-endian order, blocks of
 4096 bytes cut into fragments, and names of up to 255 characters. #cmd("UFSFMT")
 writes it (@ug-disks-format-f2), and a host tool can write an image of it. UFSD
-mounts a disk of format 2 and *reads* it: it looks names up, lists directories,
-reads files and symbolic links, and reports the totals. It does not write one.
-UFSD has no tool that converts a disk of format 1 into format 2.
+mounts a disk of format 2 and *reads and writes* it: it looks names up, lists
+directories, reads files and symbolic links, reports the totals, and, when the
+mount is read/write, creates, writes, shortens and removes files and
+directories, renames them, makes links and symbolic links, and sets times. The
+same calls give the same results on both formats. A disk can be written only if
+it fits what UFSD keeps in storage for it (@ug-disks-f2-mount); UFSD mounts a
+disk that does not fit read only. UFSD has no tool that converts a disk of
+format 1 into format 2.
 
 UFSD finds the format by itself when it mounts the data set. Format 1 is
 looked for first. A data set that is neither is refused with
@@ -479,20 +482,57 @@ read/write:
 MOUNT    DSN(IBMUSER.UFS1.IMAGE)  PATH(/f2)  MODE(RW)
 ```)
 
-A disk of format 2 is mounted read only whatever the mode says. When the mode is
-read/write, UFSD says so before it reports the mount, with
-#cmd("UFSD164I"):
+A disk of format 2 that #cmd("UFSFMT") formatted is mounted read/write, and
+UFSD says nothing more than for a disk of format 1. The example is the disk of
+4 MB of @ug-disks-format-f2, named in the member by
+
+#screen(```
+MOUNT    DSN(IBMUSER.DOC.HOME)    PATH(/F2W)  MODE(RW)
+```)
+
+The messages of the start are:
+
+#screen(raw(read("../ex/ug-disks/f2-rw-mount.txt")))
+
+#cmd("MOUNT LIST") marks the disk with #cmd("FORMAT=2") and shows the mode
+#cmd("RW"):
+
+#screen(raw(read("../ex/ug-disks/f2-rw-mount-list.txt")))
+
+The disk gets its storage at the mount: a read/write mount of format 2 uses the
+block buffers and the group buffers (@ug-config-blkbuf and @ug-config-cgbuf).
+The first read/write mount of format 2 takes them, and the unmount of the last
+one gives them back. A read only mount of format 2 takes none.
+
+*A disk that does not fit is mounted read only.* UFSD keeps a group of the
+disk in one buffer of 4096 bytes and a block of the disk in one block buffer of
+the same size. A disk for which that does not work is mounted read only, though
+the mount asked for read/write, and UFSD says so with #cmd("UFSD164I") before it
+reports the mount. This is the case when
+
+- the block size of the disk is not 4096. #cmd("UFSFMT") formats a disk of
+  8192 as well. UFSD reads it and does not write it\;
+- the groups of the disk do not start on blocks of the data set (the fields of
+  the superblock that place a group, and its group block, are not multiples of
+  the number of fragments in a block)\;
+- the groups of the disk have maps for the free blocks in runs (cluster maps),
+  which UFSD does not keep. The groups of a disk that #cmd("UFSFMT") wrote have
+  none. The program #cmd("makefs") of NetBSD writes them unless it is told
+  otherwise\;
+- the storage for the buffers is not there.
+
+The disk of the examples in this chapter, which #cmd("makefs") wrote with the
+maps, shows the third case. The example asks for read/write and gets read
+only:
 
 #screen(raw(read("../ex/ug-disks/f2-start.txt")))
 
-#cmd("MOUNT LIST") marks the disk with #cmd("FORMAT=2") and shows the mode
-#cmd("RO"):
+#cmd("MOUNT LIST") shows the mode #cmd("RO") for it:
 
 #screen(raw(read("../ex/ug-disks/f2-mount-list.txt")))
 
 Ask for #cmd("MODE(RO)") when the disk is not to be written: the message is
-then not issued. The line #cmd("UFSFMT91I") of the report of a disk of format 2
-asks for it. A mount that asked for read/write holds the data set with
+then not issued. A mount that asked for read/write holds the data set with
 #cmd("DISP=OLD") all the same, so that no other job can read it while UFSD has
 it. A mount of mode read only holds it with #cmd("DISP=SHR")
 (@ug-config-open).
@@ -508,24 +548,62 @@ The mount fails, and UFSD releases the data set. At the start of the server, a
 child that is refused gives #cmd("UFSD123W") and the start goes on without it.
 Check the block size of the data set and the image (@ug-config-failure).
 
+=== The Clean Flag <ug-disks-f2-clean>
+
+#idx("format 2", "clean flag")
+#idx("fs_clean")
+The superblock of a disk of format 2 has a flag that says whether the disk was
+closed properly. #cmd("fsck_ffs") reads it, and so does UFSD.
+
+- When UFSD mounts the disk read/write, it sets the flag to *not clean* and
+  writes the superblock at once. The flag stays so as long as the disk is
+  mounted.
+- When UFSD unmounts the disk or stops, it sets the flag to *clean* again, in
+  the superblock that it writes then (the #cmd("UFSD131I") of the unmount and of
+  the stop). A cancel of the server runs the same shutdown, so the flag says
+  clean after it too.
+- If the server ends without running its shutdown, for instance when the system
+  fails while the disk is mounted, the flag stays *not clean*.
+- A disk that was not clean at the mount stays not clean: UFSD puts back only
+  what it set itself. A disk that was not clean is checked with #cmd("fsck_ffs")
+  before it is trusted again (@ug-recover-f2).
+- A mount read only does not write the flag, or anything else.
+
 === What a Program Sees <ug-disks-f2-see>
 
 #idx("format 2", "names")
 #idx("format 2", "owner and group")
-The files of a disk of format 2 are read with the same calls as those of format 1
-(@ug-libufs-f2 has a program). Six things differ:
+The files of a disk of format 2 are read and written with the same calls as those
+of format 1 (@ug-libufs-f2 and @ug-libufs-f2-write have programs). These things
+differ:
 
-- *The disk is read only.* Every call that would write answers 68 (ROFS):
-  creating, removing and renaming a name, making a link or a symbolic link, and
-  setting a time. A file opened for writing is refused with the same code
-  (@ug-libufs-errors). #cmd("F UFSD,REBUILD") skips the disk.
-- *A name has up to 255 characters,* not 59. A path still has at most 255
-  characters, so a file with a long name is reached through the directory it
-  is in (@ug-libufs-f2).
+- *A disk that is mounted read only is not written.* Every call that would write
+  answers 68 (ROFS): creating, removing and renaming a name, making a link or a
+  symbolic link, and setting a time. A file opened for writing is refused with
+  the same code (@ug-libufs-errors). This holds for a disk of mode #cmd("RO") and
+  for a disk that got #cmd("UFSD164I"). #cmd("F UFSD,REBUILD") skips such a
+  disk. A disk of format 2 that is mounted read/write has no free list to
+  rebuild: #cmd("REBUILD") says #cmd("UFSD075E") with the code 68 for it and
+  changes nothing. #cmd("fsck_ffs") checks the disk (@ug-recover-f2).
+- *A name has up to 255 characters,* not 59, and a file or a directory with such
+  a name can be made. A path still has at most 255 characters, so a file with a
+  long name is reached through the directory it is in (@ug-libufs-f2).
 - *The owner and the group are numbers.* The directory entry gives the owner and
   the group of the inode as a decimal number (#cmd("1000") and #cmd("100")). A
   number with more than eight digits shows as an empty name. UFSD does not map a
   number to a user ID, and it does not use it to allow or to refuse an access.
+  A new file or directory gets the user ID and the group of the session, which
+  are names, and the disk stores numbers. A name that consists of digits only,
+  at most nine, is stored as that number. Any other name, such as #cmd("IBMUSER"),
+  is stored as 0, the owner and the group of the root user. UFSD does not map a
+  name to a number. The programs of @ug-libufs-f2-write ran as #cmd("IBMUSER"),
+  and the objects that they made show 0 and 0.
+- *The free space has a reserve.* The superblock holds a percentage of the disk,
+  #cmd("minfree"), that a write may not use. A write that would take the free
+  space below it fails with 44 (NOSPACE), as on a full disk, though blocks are
+  still free. #cmd("UFSFMT") writes 5 per cent. On the disk of 952 data blocks of
+  @ug-libufs-f2-write the write stopped with 46 blocks free. The call
+  #cmd("ufs_statfs") shows the free blocks, with the reserve in them.
 - *The names must be in EBCDIC.* UFSD compares a name with the bytes that a
   client sends, which are EBCDIC. A host tool writes names in ASCII, and
   UFSD does not convert them. A file #cmd("hello.txt") that was made on the host
@@ -535,7 +613,10 @@ The files of a disk of format 2 are read with the same calls as those of format 
   were made with their names in EBCDIC. A tool that does this for an image is not part of UFSD 2.0.0.
   The two names of the root directory of a disk that #cmd("UFSFMT") formatted are
   written in EBCDIC, so such a disk lists them correctly. A host program that
-  reads the data set as ASCII does not see them as dots.
+  reads the data set as ASCII does not see them as dots. UFSD stores the name of
+  a new file as it receives it, and a client sends EBCDIC, so a disk that UFSD
+  wrote has EBCDIC names and dots in every directory it made.
+  #cmd("fsck_ffs") does not accept them (@ug-recover-f2).
 - *The contents are what the disk holds.* UFSD does not convert the bytes of a
   file either, so a text file from a host is ASCII on MVS.
 - *The times* of a file are those of its inode, with their fractions. UFSD gives

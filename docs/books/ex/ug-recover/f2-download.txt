@@ -1,0 +1,5 @@
+$ curl -s -u USER:PASSWORD -H "X-CSRF-ZOSMF-HEADER: 1" \
+>   -H "X-IBM-Data-Type: binary" -o doc.img \
+>   http://mvs.example:8080/zosmf/restfiles/ds/IBMUSER.DOC.HOME
+$ wc -c doc.img
+4194304 doc.img

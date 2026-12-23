@@ -1,0 +1,24 @@
+$ fsck_ffs -n -f doc.img
+doc.img is not a character device
+CONTINUE? yes
+
+** doc.img (NO WRITE)
+** Swapped byte order
+** File system is already clean
+** Last Mounted on 
+** Phase 1 - Check Blocks and Sizes
+** Phase 2 - Check Pathnames
+MISSING '.'  I=2  OWNER=0 MODE=40755
+SIZE=512 MTIME=Dec 23 09:18 2026  
+DIR=/
+
+FIRST ENTRY IN DIRECTORY CONTAINS K
+
+REPLACE WITH '.'? no
+
+MISSING '..'  I=2  OWNER=0 MODE=40755
+SIZE=512 MTIME=Dec 23 09:18 2026  
+DIR=/
+
+ADD '..' ENTRY? no
+...
