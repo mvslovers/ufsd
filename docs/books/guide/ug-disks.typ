@@ -344,6 +344,16 @@ written*: the data set is as it was. The messages go to #cmd("SYSTERM"). A line
 of #cmd("SYSTERM") has room for about 130 characters, and a longer message
 continues on the next line.
 
+A data set that would get more than 240 groups is refused in the same way, with
+the third text of #cmd("UFSFMT105E"): UFSD mounts at most 240 groups, and the
+size of the data set decides how many there are. #cmd("UFSFMT") reads the data
+set to find out, and writes nothing, so a file system that was on it is still
+there. The run ends with the return code 8, without #cmd("UFSFMT15E"). At the
+defaults (groups of 16 MB) that is a data set of more than 3840 MB. Give the
+#cmd("GROUPSIZE") that the message names, or a larger one, and run the job
+again. The Reference has the message (the appendix "Messages") and the limits
+(the chapter "The UFSFMT Utility").
+
 A job of an earlier release, which has #cmd("OWNER") or #cmd("GROUP") and no
 #cmd("FORMAT"), meets this at its first run on release 2.0.0. The default has
 become format 2, and format 2 has no names:
@@ -365,8 +375,8 @@ A block size other than 4096 or 8192, a fragment size that does not fit and a
 group size that is out of range are refused in the same way (#cmd("UFSFMT01E"),
 #cmd("UFSFMT102E"), #cmd("UFSFMT103E")).
 
-Only the size of the data set is not known until the fill phase has run. A data
-set that is too small for one cylinder of 1 MB and its tables is refused after
+Only the size of the data set is not known until the fill phase has run, apart
+from the question whether it is too big (above). A data set that is too small for one cylinder of 1 MB and its tables is refused after
 the fill, and the extent has been zeroed by then:
 
 #screen(raw(read("../ex/ug-disks/format-toosmall.txt")))
@@ -447,10 +457,6 @@ the disk (#cmd("UFSD124E")) if one of these holds:
   the groups at fragment 0 or gives them less than 16 bytes for each group, or gives
   0 sectors or 0 cylinders for a group\;
 - the superblock or the summaries of the groups cannot be read.
-
-#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not refuse a layout of more than
-240 groups. It formats the data set, and UFSD refuses it at the first mount. At
-the defaults the limit is a data set of 3840 MB.]
 
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits

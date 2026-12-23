@@ -250,7 +250,9 @@ static const char *help_text[] = {
 " ",
 "A combination that cannot be laid out is refused with a message before",
 "the dataset is touched (UFSFMT105E): a group block must fit in one",
-"block, so a large group needs fewer inodes or a larger fragment.",
+"block, so a large group needs fewer inodes or a larger fragment, and",
+"the dataset may not hold more than 240 groups (the most UFSD mounts),",
+"so a large dataset needs a larger GROUPSIZE.",
 " ",
 "Example",
 "//FORMAT   EXEC PGM=UFSFMT",
@@ -270,6 +272,8 @@ NULL
 static int  parse_sysin(UFSFMT_PARMS *p);
 static void probe_disk(const UFSFMT_PARMS *p, UFSFMT_FOUND *found);
 static int  fill_disk(const UFSFMT_PARMS *p, char *dsn, unsigned *blocks);
+static int  extent_check(const UFSFMT_PARMS *p);
+static unsigned f2_nbpi(const UFSFMT_PARMS *p);
 static int  format_disk(DCB *dcb, const UFSFMT_GEOM *g, char *buf);
 static int  format_root(DCB *dcb, const UFSFMT_GEOM *g, mtime64_t now,
                         char *buf, const UFSFMT_PARMS *p);
@@ -280,7 +284,8 @@ static void report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g,
                    const char *dsn);
 static int  check_statements(const UFSFMT_PARMS *p);
 static double f2_inode_pct(const UFSFMT_PARMS *p);
-static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks);
+static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
+                      int early);
 static int  format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
                       char *dsn);
 static void report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g,
@@ -457,6 +462,13 @@ main(int argc, char **argv)
             err("UFSFMT08I SPECIFY FORCE TO OVERWRITE\n");
             return 8;
         }
+    }
+
+    /* --- format 2: a layout UFSD would not mount, before a byte is
+    ** written ------------------------------------------------------- */
+    if (p.format == 2U) {
+        rc = extent_check(&p);
+        if (rc) return rc;
     }
 
     /* --- fill: zero the primary extent and learn its size --------- */
@@ -1101,6 +1113,142 @@ probe_disk(const UFSFMT_PARMS *p, UFSFMT_FOUND *found)
 }
 
 /* ============================================================
+** extent_has
+**
+** Does the data set hold block number blk?  1 yes, 0 no (the block lies
+** past the end of the extent), -1 cannot tell.  Measured on MVS/CE: a block
+** inside the extent that was never written answers "record not found", a
+** block past the extent answers "invalid track address" (the exception code
+** is in byte 1 of the ECB, 0x80 and 0x10).  A record of another length than
+** asked for (the tracks were written with another block size) answers
+** "wrong length record", 0x40: the block is there.
+** ============================================================ */
+static int
+extent_has(DCB *dcb, char *buf, unsigned blksize, unsigned blk)
+{
+    DECB     decb;
+    unsigned exc;
+
+    memset(&decb, 0, sizeof(decb));
+    osdread(&decb, dcb, buf, (int)blksize, blk);
+    switch (oscheck(&decb)) {
+    case 0:
+        return 1;
+    case OSIO_IOERR:
+        exc = (decb.decsdecb >> 16) & 0xFFU;
+        if (exc & 0xC0U) return 1;
+        if (exc & 0x10U) return 0;
+        return -1;
+    default:
+        return -1;
+    }
+}
+
+/* ============================================================
+** extent_check
+**
+** UFSD mounts at most UFSFMT_F2_MAX_GROUPS groups.  How many groups the data
+** set gets follows from its size, which fill_disk learns by writing zeros
+** until the extent is full -- too late to refuse: the data set that was
+** there is gone by then.  So the size is measured by reading: the smallest
+** number of blocks that gives too many groups is the first thing to ask
+** about, and a data set that holds that block is refused before a byte is
+** written; its exact size follows by halving, for the message.
+**
+** A block number counts blocks of the size the data set was allocated with
+** (the DCB the OPEN completes from the JFCB), not of the BLKSIZE of the
+** statements.  The two are the same on a data set allocated as the books
+** say; when they are not, the extent is measured in the blocks of the data
+** set and converted by size (the fill makes it blocks of BLKSIZE).
+**
+** Best effort, like probe_disk: a data set that cannot be read this way is
+** not refused here (fill_disk and format_f2 check what they learn).  0 to go
+** on, 8 when the layout was refused.
+** ============================================================ */
+static int
+extent_check(const UFSFMT_PARMS *p)
+{
+    UFSFMT_F2 g;
+    DCB      *dcb;
+    char     *buf;
+    unsigned  unit;
+    unsigned  lo, hi, mid;
+    int       has;
+    int       rc = 0;
+
+    lo = ufsfmt_f2_toomany_from(UFSFMT_BLOCK_LIMIT, p->blksize, p->fragsize,
+                                p->groupsize, f2_nbpi(p));
+    if (lo == 0U) return 0;             /* no extent UFSFMT writes is too big */
+
+    dcb = osddcb(p->ddname);
+    if (!dcb) return 0;
+
+    {
+        void *synad;
+        __asm__("B\tUFSFXE\n\t"
+            "DS\t0H\n"
+            "UFSFXD\tDS\t0H\n\t"
+            "BR\t14\n"
+            "UFSFXE\tDS\t0H\n\t"
+            "LA\t%0,UFSFXD" : "=r"(synad));
+        dcb->dcbsynad = synad;
+    }
+
+    if (osdopen(dcb, 0)) {
+        free(dcb);
+        return 0;
+    }
+
+    unit = (unsigned)dcb->dcbblksi;
+    if (unit < UFSFMT_MIN_BLKSIZE || unit > UFSFMT_MAX_BLKSIZE
+        || unit % UFSFMT_MIN_BLKSIZE) {
+        osdclose(dcb, 1);               /* no block size to read by */
+        return 0;
+    }
+
+    buf = (char *)calloc(1, unit);
+    if (!buf) {
+        osdclose(dcb, 1);
+        return 0;
+    }
+
+    /* lo blocks of BLKSIZE, as blocks of the data set (rounded up) */
+    if (unit != p->blksize)
+        lo = (lo * (p->blksize / UFSFMT_MIN_BLKSIZE)
+              + (unit / UFSFMT_MIN_BLKSIZE) - 1U)
+             / (unit / UFSFMT_MIN_BLKSIZE);
+
+    /* does the data set hold that many? */
+    if (extent_has(dcb, buf, unit, lo - 1U) == 1) {
+        hi = lo;
+        has = 1;
+        while (has == 1 && hi < UFSFMT_BLOCK_LIMIT) {
+            lo = hi;                    /* holds lo blocks                  */
+            hi = hi > UFSFMT_BLOCK_LIMIT / 2U ? UFSFMT_BLOCK_LIMIT : 2U * hi;
+            has = extent_has(dcb, buf, unit, hi - 1U);
+        }
+        if (has == 0) {                 /* holds at least lo, fewer than hi */
+            while (hi - lo > 1U) {
+                mid = lo + (hi - lo) / 2U;
+                has = extent_has(dcb, buf, unit, mid - 1U);
+                if (has < 0) break;
+                if (has) lo = mid; else hi = mid;
+            }
+            if (has >= 0) {
+                if (unit != p->blksize)
+                    lo = lo * (unit / UFSFMT_MIN_BLKSIZE)
+                         / (p->blksize / UFSFMT_MIN_BLKSIZE);
+                rc = f2_layout(p, &g, lo, 0);   /* the message, 8 */
+            }
+        }
+    }
+
+    free(buf);
+    osdclose(dcb, 1);
+    return rc;
+}
+
+/* ============================================================
 ** probe_f2
 **
 ** Is there a format 2 superblock?  The magic is the last field of the
@@ -1616,16 +1764,19 @@ f2_inode_pct(const UFSFMT_PARMS *p)
 **
 ** The layout of format 2 on this many blocks, or the message that says why
 ** not; 0 or 8.  Before the fill it runs on a block count far above any
-** extent, which checks everything but the size of the data set.
+** extent, which checks everything but the size of the data set (early: the
+** number of groups is of the real extent only, so it is not checked; that
+** is extent_check's, which reads the extent, or else the fill's).
 ** ============================================================ */
 static int
-f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
+f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, int early)
 {
     unsigned nbpi = f2_nbpi(p);
     int rc;
 
     rc = ufsfmt_f2_geometry(g, blocks, p->blksize, p->fragsize,
                             p->groupsize, nbpi);
+    if (rc == UFSFMT_F2_TOOMANY && early) rc = UFSFMT_F2_OK;
     switch (rc) {
     case UFSFMT_F2_OK:
         return 0;
@@ -1654,6 +1805,13 @@ f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
             "A GROUP OF %u MB MORE THAN 32767 INODES, OR AN INODE TABLE "
             "THAT LEAVES NO ROOM FOR DATA -- GIVE FEWER INODES OR A "
             "SMALLER GROUPSIZE\n", nbpi, f2_inode_pct(p), p->groupsize);
+        break;
+    case UFSFMT_F2_TOOMANY:
+        err("UFSFMT105E GROUPSIZE %u GIVES %u GROUPS ON %u BLOCKS OF %u "
+            "BYTES, MORE THAN THE %u THAT UFSD MOUNTS -- GIVE A GROUPSIZE "
+            "OF AT LEAST %u\n",
+            p->groupsize, g->ncg, blocks, p->blksize, UFSFMT_F2_MAX_GROUPS,
+            (g->ncyl + UFSFMT_F2_MAX_GROUPS - 1U) / UFSFMT_F2_MAX_GROUPS);
         break;
     case UFSFMT_F2_TOOSMALL:
         err("UFSFMT27E DATASET TOO SMALL: %u BLOCKS OF %u BYTES CANNOT "
@@ -1700,7 +1858,7 @@ check_statements(const UFSFMT_PARMS *p)
         if (!rc) {
             UFSFMT_F2 g;
 
-            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT);
+            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT, 1);
         }
     } else {
         for (i = 0; i < sizeof f2only / sizeof f2only[0]; i++)
@@ -1753,7 +1911,7 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
     DCB          *dcb;
     int           rc;
 
-    rc = f2_layout(p, g, blocks);
+    rc = f2_layout(p, g, blocks, 0);
     if (rc) return rc;
 
     if (p->verbose)

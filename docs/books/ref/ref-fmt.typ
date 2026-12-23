@@ -190,7 +190,9 @@ set is touched, with a message that says why and what to change:
   be laid out (#cmd("UFSFMT105E"), @ref-fmt-geometry-f2).
 
 A data set that is too small is found only after the fill phase, because the
-size of the extent is not known before (#cmd("UFSFMT27E"), @ref-fmt-fill).
+size of the extent is not known before (#cmd("UFSFMT27E"), @ref-fmt-fill). One
+that has more groups than UFSD mounts is found before it, by a read of the data
+set (#cmd("UFSFMT105E"), @ref-fmt-geometry-f2).
 
 UFSD mounts a disk of format 2 that UFSFMT wrote read/write when the #cmd("MOUNT")
 statement says #cmd("MODE(RW)"). The cylinder groups that UFSFMT writes have no
@@ -407,23 +409,38 @@ even when the disk is smaller than a group: a disk of 1 MB at the defaults has
 
 The refusals of a layout before the data set is touched are #cmd("UFSFMT01E")
 (block size), #cmd("UFSFMT102E") (fragment size), #cmd("UFSFMT103E") (group
-size) and #cmd("UFSFMT105E"). #cmd("UFSFMT105E") has two texts. One says that
+size) and the three texts of #cmd("UFSFMT105E"). The first says that
 the group block of the group size, the fragment size and the inode density
 would need more bytes than one block holds: at the defaults a group of 32 MB
-needs 5120 bytes, and so does a fragment size of 512. The other says that one
+needs 5120 bytes, and so does a fragment size of 512. The second says that one
 inode for each so many bytes gives a group more than 32767 inodes, or an inode
 table that leaves no room for data. It is also given when one inode would have
 to serve fewer bytes than a fragment has: at #cmd("FRAGSIZE 1024"),
-#cmd("INODES") above 12.5.
+#cmd("INODES") above 12.5. The third says that the data set would get more
+groups than UFSD mounts, as follows.
 
 UFSD mounts a disk of format 2 only if it has at most 240 groups
 (#cmd("UFSD124E"), @ref-lim-format2). At the defaults that is a disk of 3840 MB. With
-#cmd("GROUPSIZE 1") it is a disk of 240 MB.
-
-#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not check the number of groups.
-A data set that gets more than 240 groups (at the defaults, one of 983 296 blocks
-of 4096 bytes) is formatted with return code 0, and UFSD refuses it at the first
-mount.]
+#cmd("GROUPSIZE 1") it is a disk of 240 MB. The third text of #cmd("UFSFMT105E")
+refuses a layout of more groups: it names the group size, the number of groups
+it would give, and the least group size in MB that brings it down to 240. Unlike
+the other two it depends on the size of the data set, which #cmd("UFSFMT")
+learns by reading: it asks the data set for the first block that would make the
+number of groups too many, and if there is one, finds the size by halving, and
+refuses the layout before the fill phase has written a byte. A file system that
+was on the data set is still there, the run ends with return code 8, and there
+is no #cmd("UFSFMT15E"). The blocks it asks for are numbered in the block size
+the data set was allocated with, as the guide says it has to be the same as
+#cmd("BLKSIZE"); if it is not, #cmd("UFSFMT") measures the data set in its own
+blocks and converts the size to blocks of #cmd("BLKSIZE"), so that the number in
+the message is an estimate. Only when the data set cannot be read this way (it
+has no block size, or the read ends in an error other than a block that is not
+there) does the check wait for the fill phase, which measures the extent by
+writing zeros; then the data set is zeroed when the message appears, and no
+superblock is written. At the defaults a group of more than 26 MB is refused by
+the first text (its group block does not fit in a block of 4096), and the fill
+refuses an extent of 1048576 blocks or more (#cmd("UFSFMT24E")). A larger disk
+needs #cmd("FRAGSIZE") or #cmd("INODES") changed as well.
 
 The file system may be smaller than the data set. It is a whole number of
 cylinders (and without a last group that is too small), and the report names the

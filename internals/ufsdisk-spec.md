@@ -1195,7 +1195,7 @@ superblock is not the one of this section: the magic, the inode format, a
 block size that is not the record size, less than 4096 or not a power of two,
 a fragment size or `fs_inopb` that does not fit, a field above marked "refused", or a
 block or inode table that is not on a block boundary. A disk with more than
-240 groups is refused (`UFSFMT` does not check that: ufsd#273).
+240 groups is refused; `UFSFMT` does not write one (`UFSFMT105E`).
 
 **Mounted read only (`UFSD164I`)** although `MODE(RW)` was asked: a block
 size other than 4096, a start of a group or a group block that is not on a
