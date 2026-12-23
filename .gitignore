@@ -76,3 +76,6 @@ CLAUDE.md
 # The manuals build here (docs/books); only the sources are committed.
 docs/books/*.pdf
 docs/books/site/
+
+# Python bytecode
+__pycache__/
