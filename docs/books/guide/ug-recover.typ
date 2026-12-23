@@ -64,7 +64,7 @@ finished, such as a block taken in the bitmap whose directory entry is not
 written yet. What the request had already written to the disk stays. If none
 was in progress, everything finished is on the disk already, and UFSD writes
 what is still in storage. In both cases the disk is not clean. Check it with
-#cmd("fsck_ffs") (@ug-recover-f2). A stop, #cmd("P UFSD") or
+#cmd("UFSFSCK") (@ug-recover-f2). A stop, #cmd("P UFSD") or
 #cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") are unchanged and mark the disk
 clean. A file system of format 1 has no such mark, and the abend path writes its
 superblock as before.
@@ -257,11 +257,54 @@ section says.
 
 == Checking a Disk of Format 2 <ug-recover-f2>
 
-#idx("fsck_ffs")
+#idx("UFSFSCK")
 #idx("format 2", "checking")
-This section is for release 2.0.0 and later. UFSD has no repair for a disk of
-format 2. The tool is #cmd("fsck_ffs") of NetBSD, which runs on a host, on a
-copy of the data set. Check a disk with it
+This section is for release 2.0.0 and later. A disk of format 2 is checked, and
+repaired, by the batch program #cmd("UFSFSCK"). It is the load module
+#cmd("UFSFSCK") of #cmd("UFSD.LINKLIB"), and the member
+#cmd("UFSD.SAMPLIB(UFSFSCK)") is a job for it. The program is a job step of its
+own, not a command of the server: it reads the whole disk and needs the disk to
+itself. It is not authorised, so the library need not be in the APF list.
+
+#cmd("UFSFSCK") is for format 2 what #cmd("F UFSD,REBUILD") is for format 1
+(@ug-ops-rebuild). #cmd("REBUILD") rebuilds the caches of free blocks and
+inodes. #cmd("UFSFSCK") reads the directories, the inodes and the block maps,
+and compares them with the maps and the counts that the disk keeps. What the
+inodes decide, it sets right. What they do not decide, it reports and leaves. A
+data set of format 1 is not its business: it ends with #cmd("UFSFSC150E")
+(@ug-recover-f2-fatal).
+
+=== What It Checks <ug-recover-f2-passes>
+
+#idx("UFSFSCK", "passes")
+The program makes four passes over the disk, in this order. The order keeps a
+repair of one pass from contradicting a later one.
+
+#tab(caption: [The passes of UFSFSCK])[
+  #table(columns: (0.9in, 1fr, 1fr),
+    [Pass], [It finds], [It repairs],
+    [links], [A wrong link count. A file or directory that no directory names. An
+      entry that names a free inode.], [The link count. A lost file goes to
+      #cmd("/lost+found"), and an unlinked inode or one without data is freed
+      (@ug-recover-f2-lf).],
+    [inodes], [A file type that does not exist. An inode that is not in use but
+      not empty. Block pointers outside the disk. A block count and a size that
+      do not fit the blocks. The inode map and the counts of directories and free
+      inodes of each group.], [The block count, the inode map and the counts. An
+      inode that is not in use but not empty is cleared.],
+    [blocks], [A fragment that two files claim. A fragment in use that is marked
+      free, and one that is free and marked in use. The counts of free blocks,
+      fragments and runs of each group.], [The fragment map and the counts, from
+      the inodes.],
+    [summary], [The summary of each group and the totals of the superblock.],
+      [Both. The mark of the superblock is set to clean only when nothing is
+      left.],
+  )
+]
+
+=== When to Run It <ug-recover-f2-when>
+
+Run it on a disk
 
 - after an end of the server that was not a stop, while the disk was mounted
   read/write: an abend, a cancel, or a failure of the system (the mark of the
@@ -271,7 +314,347 @@ copy of the data set. Check a disk with it
 - when a file was open while its last name was removed and the server ended
   before the close. A disk of format 1 gives such an inode back at the next
   mount (@ug-ops-mount). UFSD does not do this for a disk of format 2, so the
-  inode stays in use until #cmd("fsck_ffs") has been run.
+  inode stays in use until #cmd("UFSFSCK") repairs the disk
+  (@ug-recover-f2-unlinked).
+
+=== Before You Run It <ug-recover-f2-before>
+
+#idx("UFSFSCK", "DISP=OLD")
+Three things come first.
+
++ *Free the data set.* The job allocates it with #cmd("DISP=OLD"), and UFSD holds
+  a data set that it has mounted. A job that asks for it waits. The console
+  shows #cmd("IEF099I") for the job, and the job runs when the disk is
+  unmounted. The example is a job that was submitted while the disk was mounted,
+  and the unmount (@ug-ops-mount) that released it:
+
+  #screen(raw(read("../ex/ug-recover/fsck-wait.txt")))
+
+  Unmount the disk, or stop UFSD (@ug-ops-stop). A check of a disk that is
+  being written would report what has not been written yet, and a repair would
+  write over it. The program does not look at the disposition: #cmd("DISP=OLD")
+  is what keeps UFSD and every other job away from the disk.
++ *Make sure the disk has a /lost+found.* A file that no directory names can be
+  put back only into this directory. A disk that UFSFMT formats has none
+  (@ug-recover-f2-lf).
++ *Copy the data set* when its content matters. A repair writes to the disk and
+  has no undo. #cmd("CHECK") writes nothing, so it can be run at any time.
+
+=== Checking <ug-recover-f2-check>
+
+#idx("UFSFSCK", "CHECK")
+The member #cmd("UFSD.SAMPLIB(UFSFSCK)") is a job with two steps. The first
+checks, the second repairs and is a comment until you take the comment marks
+away. Change the data set name of #cmd("DISKFILE"). The check step is:
+
+#screen(```
+//CHECK    EXEC PGM=UFSFSCK
+//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//DISKFILE DD  DISP=OLD,DSN=IBMUSER.DOC.HOME
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSIN    DD  *
+   CHECK
+/*
+```)
+
+#cmd("CHECK") is the default, so a #cmd("SYSIN") that is empty or #cmd("DUMMY")
+checks too. The report goes to #cmd("SYSPRINT"), and errors also to
+#cmd("SYSTERM"). The statements #cmd("DDNAME"), #cmd("QUIET"), #cmd("VERBOSE") and
+#cmd("HELP") are in the _UFSD Reference_, chapter "The UFSFSCK Utility".
+
+The disk of the example is the disk of 4 MB of @ug-disks-format-f2. UFSD mounted
+it read/write, the program of @ug-libufs-f2-write wrote to it, and the operator
+cancelled UFSD with #cmd("C UFSD"), the abend of @ug-recover-ends. The check of
+that disk:
+
+#screen(raw(read("../ex/ug-recover/fsck-abend-check.txt")))
+
+The lines say, in order:
+
+#tab(caption: [The lines of a check])[
+  #table(columns: (1.4in, 1fr),
+    [Message], [What it says],
+    [#cmd("UFSFSC010I")], [The banner, with the release.],
+    [#cmd("UFSFSC100I")], [What is checked: #cmd("CHECK") or #cmd("REPAIR"), the
+      format, the number of cylinder groups and of inodes, the block and the
+      fragment size, and the mark of the superblock. This disk has one group and
+      its mark says not clean.],
+    [#cmd("UFSFSC101I")], [The mark is not clean, and #cmd("CHECK") leaves it.
+      The text names the usual cause, that the disk was not unmounted.],
+    [#cmd("UFSFSC190I")], [The total. Findings found, repaired and left, and how
+      many passes the program made over the directories and over the blocks
+      (@ug-recover-f2-large).],
+    [#cmd("UFSFSC090I")], [The records read and written (a record is one block of
+      the disk), and the storage the program took.],
+  )
+]
+
+There is no line between #cmd("UFSFSC101I") and #cmd("UFSFSC190I") because there
+is no finding: the disk is consistent. The return code is 0, although the mark
+says not clean. A finding has a line of its own, and the return code is then 8
+(@ug-recover-f2-rc).
+
+=== Repairing <ug-recover-f2-repair>
+
+#idx("UFSFSCK", "REPAIR")
+Change the statement to #cmd("REPAIR") and run the job again. For the disk of the
+example nothing is wrong, and the repair sets the mark:
+
+#screen(raw(read("../ex/ug-recover/fsck-abend-repair.txt")))
+
+#cmd("UFSFSC102I") says the program marked the superblock clean, and
+#cmd("UFSFSC090I") says it wrote one record, the superblock. The return code is
+0, as no finding was made. The mark is set only when nothing is left. A repair
+that leaves a finding marks the disk not clean, whatever it was before
+(@ug-recover-f2-left).
+
+The next examples use a copy of that disk on which three things were changed on
+a host, to make the report show findings: the link count of one file was set to
+2, the entry that names a second file in its directory was cleared (the file
+stayed), and the bit in the fragment map that says a fragment of a file is in use
+was set to free. The copy was loaded into a data set of its own
+(@ug-disks-f2-load), with the mark set to not clean. The check:
+
+#screen(raw(read("../ex/ug-recover/fsck-damaged-check.txt")))
+
+A finding is a line #cmd("UFSFSCnnnW"), the text, and a verdict at the end.
+#cmd("NOT REPAIRED (CHECK)") says that a #cmd("CHECK") run changes nothing. The
+three lines are, in the order of the passes (@ug-recover-f2-passes):
+
+- #cmd("UFSFSC230W"): the link count of inode 5 is 2, and the directories name
+  it once.
+- #cmd("UFSFSC231W"): inode 8 is a file of 5 bytes (the mode is in octal,
+  #cmd("100644") is a plain file with #cmd("rw-r--r--")) that no directory names.
+  A repair would put it into #cmd("/lost+found") (@ug-recover-f2-lf).
+- #cmd("UFSFSC203W"): in group 0, one fragment that a file uses is marked free in
+  the map of the group. This is the dangerous kind: UFSD could hand the fragment
+  to a second file.
+
+The return code of the step is 8, and the job ends with 8. The repair, with the
+same data set:
+
+#screen(raw(read("../ex/ug-recover/fsck-damaged-repair.txt")))
+
+Every verdict is now #cmd("REPAIRED"), and the return code is 4: everything
+found was repaired, and the program marked the disk clean. A check after the
+repair finds nothing:
+
+#screen(raw(read("../ex/ug-recover/fsck-damaged-again.txt")))
+
+The repaired disk is an ordinary disk. UFSD mounted it read/write (the console
+showed #cmd("UFSD060I MOUNTED IBMUSER.DOC.DAMAGED ON /F2R (RW)")), and the file
+that had no name was in #cmd("/lost+found") (@ug-recover-f2-lf).
+
+=== An Inode Without a Name <ug-recover-f2-unlinked>
+
+#idx("UFSFSCK", "unlinked inode")
+A file that was open when its last name was removed, and that the server still
+held when it ended, is an inode with link count 0 and no name. UFSD frees it at
+the mount on a disk of format 1 and not on a disk of format 2. #cmd("UFSFSCK")
+frees it. The example is the same copy of the disk, with the name of one file
+removed and its link count set to 0, which is what such a file looks like. The
+check finds one thing:
+
+#screen(raw(read("../ex/ug-recover/fsck-unlinked-check.txt")))
+
+The repair finds more:
+
+#screen(raw(read("../ex/ug-recover/fsck-unlinked-repair.txt")))
+
+#cmd("CHECK") reports the inode, and #cmd("REPAIR") reports what follows from
+freeing it: the inode map and the counts of the group, the fragment of the file,
+the summary of the group and the totals of the superblock no longer match. They
+are findings of the same run, and the program repairs them at once. The number
+of findings of a repair can therefore be higher than that of the check before.
+
+=== Lost Files and /lost+found <ug-recover-f2-lf>
+
+#idx("lost+found")
+#idx("UFSFSCK", "lost files")
+A _lost file_ is an inode in use that no directory names. #cmd("UFSFSCK") treats
+it in one of three ways:
+
+- A directory: the program reports it and leaves it. It does not reconnect a
+  directory (@ug-recover-f2-left).
+- A file with link count 0 or without data: the program frees the inode
+  (#cmd("INODE FREED"), see above).
+- Any other file: the program gives it a name in the directory
+  #cmd("lost+found") of the root, the name #cmd("#") and the number of the inode,
+  and sets its link count to 1. Owner, mode and data are as they were. Rename it
+  with a client.
+
+The program looks for the name #cmd("lost+found"), in lower case, in the root
+directory of the disk. The entry must be a directory with a link count above 0.
+It never makes the directory and never makes it larger: the new name goes into
+an empty entry or into the room behind an entry of the blocks that the directory
+has. A directory that #cmd("mkdir") makes has one chunk of 512 bytes, which
+holds about thirty names of lost files. If there is no directory, or no room, the
+file stays lost, the finding is #cmd("NOT REPAIRED"), the return code is 8 and
+the disk stays not clean. A disk that #cmd("UFSFMT") formats has no
+#cmd("/lost+found"), so make one before the disk is needed.
+
+The example is a copy of a disk that had none, with one file made lost. The
+check says #cmd("NO /lost+found"). The repair finds that there is none:
+
+#screen(raw(read("../ex/ug-recover/fsck-nolf-repair.txt")))
+
+Make the directory with a program of the library (@ug-libufs), on the disk
+mounted read/write. A client of another kind works as well, if it can make a
+directory in the root. The program is:
+
+#code(read("../ex/ug-recover/ufsmklf.c"), numbers: true)
+
+Build and run it as @ug-libufs-build and @ug-libufs-run say, and change
+#cmd("MOUNT_DIR") to the mount point of the disk. For the example the disk was
+mounted by #cmd("F UFSD,MOUNT DSN=IBMUSER.DOC.NOLF2,PATH=/F2W,MODE=RW"). The
+program prints:
+
+#screen(raw(read("../ex/ug-recover/fsck-mklf-run.txt")))
+
+Unmount the disk and run the repair again:
+
+#screen(raw(read("../ex/ug-recover/fsck-nolf-fixed.txt")))
+
+The mark of the disk was not clean before the mount, and it stays so until the
+repair, because a disk that was not clean at the mount stays not clean
+(@ug-disks-f2-clean). The directory of the repaired disk, mounted on #cmd("/F2R"),
+is listed by a program with the loop of @ug-libufs-f2-write:
+
+#code(read("../ex/ug-recover/ufsls.c"), numbers: true)
+
+#screen(raw(read("../ex/ug-recover/fsck-lostfound-ls.txt")))
+
+The file of 5 bytes is the lost file of inode 8.
+
+When the directory is full, #cmd("UFSFSCK") says #cmd("/lost+found HAS NO ROOM")
+for the files that do not fit. Remove the names that you do not need from
+#cmd("/lost+found"), which gives their room back (_UFSD Reference_, "What UFSD
+Writes to a Disk of Format 2"), and run the repair again.
+
+=== What UFSFSCK Leaves <ug-recover-f2-left>
+
+#idx("UFSFSCK", "not repaired")
+Some things are not arithmetic on the inodes but decisions about data. The
+program reports them with #cmd("NOT REPAIRED"), keeps what it cannot judge, and
+ends with return code 8:
+
+- a fragment that two files claim (#cmd("UFSFSC220W"));
+- a block pointer that points outside the data area of the disk
+  (#cmd("UFSFSC212W")), and a file type that does not exist
+  (#cmd("UFSFSC210W"));
+- a directory entry that names a free inode or an inode that is not on the disk
+  (#cmd("UFSFSC232W")), and a directory chunk that cannot be read
+  (#cmd("UFSFSC233W"));
+- a directory that no directory names (#cmd("UFSFSC231W"));
+- a size that ends before the last block of the file (#cmd("UFSFSC214W")) and a
+  directory size that is not a multiple of 512 (#cmd("UFSFSC215W"));
+- a wrong block count of an inode that also has a pointer outside the disk
+  (#cmd("UFSFSC213W")).
+
+The program frees no block of an inode that it cannot follow. While a finding of
+#cmd("UFSFSC210W") or #cmd("UFSFSC212W") stands, the fragments that are free but
+marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A disk with
+cluster maps, or with other rotational tables than UFSD writes, is checked and
+not repaired (#cmd("UFSFSC151W")). In every one of these cases the disk stays
+marked not clean.
+
+The example is the copy of the disk on which the first block pointer of one
+file was set to the block of another, so that two files own one fragment.
+The check names both inodes with #cmd("UFSFSC221I"):
+
+#screen(raw(read("../ex/ug-recover/fsck-dup-check.txt")))
+
+The repair sets right what follows from it and leaves the duplicate:
+
+#screen(raw(read("../ex/ug-recover/fsck-dup-repair.txt")))
+
+The fragment that the second file owned before (289) belongs to no file now, and
+the repair marks it free, so that the next write can use it. The report names
+inodes, not paths, and the program cannot say which of the two files holds the
+data that belongs to the shared fragment. Restore the data set from a copy, or
+copy off the files you need and format the disk again.
+
+=== Large Disks and the Work Area <ug-recover-f2-large>
+
+#idx("UFSFSCK", "WORK")
+#idx("work area")
+The program does not keep a map of the disk. What has to be known about the
+whole disk, it holds a window at a time: the references of a window of inodes, or
+the fragment map of a window of cylinder groups. This is the work area. A disk
+that is larger than the window is read in more passes. A larger work area means
+fewer passes and the same findings. The storage the program asks for is seven
+blocks, the work area and 16 bytes for each cylinder group, once, at the start:
+45,080 bytes for the disk of 4 MB above (blocks of 4096, one group, the work area
+of 16 KB), which #cmd("UFSFSC090I") shows.
+
+The work area is 16 KB. The statement #cmd("WORK n") gives it in kilobytes, from 4
+to 1024. It must hold the fragment map of one cylinder group, a bit for each
+fragment, or the program ends with #cmd("UFSFSC150E"). The example is a disk of 65 MB (5 groups, 10240 inodes), empty,
+checked with #cmd("WORK 4") and #cmd("VERBOSE"). #cmd("VERBOSE") adds a line for
+each pass:
+
+#screen(raw(read("../ex/ug-recover/fsck-verbose.txt")))
+
+The directories were read in 6 passes and the blocks in 3. With the default area
+of 16 KB the same disk takes 2 passes over the directories and 1 over the blocks,
+and 1616 records. A work area of 1024 KB takes one pass of each, and the job
+needs a region for it:
+
+#screen(raw(read("../ex/ug-recover/fsck-work1024.txt")))
+
+The job of this example has #cmd("REGION=4096K"). With the default region of the
+test system the same statement ended with #cmd("UFSFSC150E NO STORAGE FOR 1077256
+BYTES"). A work area is taken from the region of the step, so ask for a larger
+region when you ask for a larger area. The statement accepts the numbers 1 to
+1024, but the program needs 4 at least: #cmd("WORK 1") to #cmd("WORK 3") end with
+#cmd("UFSFSC150E") and return code 12.
+
+=== Return Codes <ug-recover-f2-rc>
+
+#tab(caption: [The return codes of UFSFSCK])[
+  #table(columns: (0.6in, 1fr),
+    [Code], [Meaning],
+    [0], [Nothing was found. The disk is consistent. The mark may have been set.
+      ],
+    [4], [Something was found, and all of it was repaired, and the disk is marked
+      clean.],
+    [8], [Something is left: a #cmd("CHECK") that found something, or a repair
+      that could not do all.],
+    [12], [The disk was not checked: a statement error, a data set that is not a
+      disk of format 2, a block that cannot be read, or too little storage.
+      Read #cmd("SYSTERM").],
+  )
+]
+
+#cmd("HELP") prints the help text and ends with return code 4.
+
+=== When the Job Ends with Return Code 12 <ug-recover-f2-fatal>
+
+#idx("UFSFSC150E")
+The cause is in the first message on #cmd("SYSTERM"). The common ones are a
+statement the program does not know (#cmd("UFSFSC011E"), #cmd("UFSFSC015E")), a
+data set that is not a disk of format 2 (the example is a disk of format 1,
+#cmd("UFSFSC150E")), and a block size of the data set that is neither 4096 nor
+8192 (#cmd("UFSFSC020E")). The _UFSD Reference_ lists every message with its
+cause.
+
+=== Mounting the Disk Again <ug-recover-f2-mount>
+
+After a repair that ended with 0 or 4 the disk is marked clean and is mounted
+as any other (@ug-ops-mount): with #cmd("F UFSD,MOUNT"), or by the configuration
+member at the next start. UFSD also mounts a disk that is marked not clean
+(@ug-disks-f2-clean), so a disk that UFSFSCK left with return code 8 can be
+mounted. Whether you want to is for you to decide: the two files of a duplicate
+fragment share it until you resolve it.
+
+== Checking a Disk on a Host with fsck_ffs <ug-recover-f2-host>
+
+#idx("fsck_ffs")
+A disk of format 2 can also be checked on a host, with #cmd("fsck_ffs") of
+NetBSD, on a copy of the data set. #cmd("UFSFSCK") does not need a copy or a host,
+so use it first. The host route is for a disk that you have downloaded anyway.
+Check a disk with it in the same cases as in @ug-recover-f2-when.
 
 The check has five steps.
 

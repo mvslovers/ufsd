@@ -6,13 +6,13 @@
 This chapter describes the started task UFSD (ufsd) as MVS sees it: its
 modules, its procedure, how it gets its authority, the order of its console
 messages at the start and at the end, and its return codes. The last section
-describes the cleanup utility UFSDCLNP. The format utility UFSFMT has a chapter
-of its own (@ref-fmt).
+describes the cleanup utility UFSDCLNP. The format utility UFSFMT and the
+consistency check UFSFSCK have a chapter each (@ref-fmt, @ref-fsck).
 
 == The Load Modules <ref-stc-modules>
 
 #idx("load modules")
-The install job puts four load modules into #cmd("UFSD.LINKLIB"):
+The install job puts five load modules into #cmd("UFSD.LINKLIB"):
 
 #tab(caption: [The load modules of UFSD 2.0.0])[
   #table(columns: (1.1in, 0.7in, 1fr),
@@ -23,11 +23,13 @@ The install job puts four load modules into #cmd("UFSD.LINKLIB"):
       and frees it at the end. Clients reach it through #cmd("IEFSSREQ").],
     [#cmd("UFSDCLNP")], [1], [The cleanup utility (@ref-stc-clnp).],
     [#cmd("UFSFMT")], [0], [The format utility (@ref-fmt).],
+    [#cmd("UFSFSCK")], [0], [The consistency check and repair of a disk of
+      format 2 (@ref-fsck). Release 2.0.0 and later.],
   )
 ]
 
-The first three modules are reentrant. #cmd("UFSFMT") is serially reusable
-only. The client library #cmd("libufs") is not a load module. It is linked into the
+The first three modules are reentrant. #cmd("UFSFMT") and #cmd("UFSFSCK") are
+serially reusable only. The client library #cmd("libufs") is not a load module. It is linked into the
 programs that use UFSD and is described in @ref-lib.
 
 == The Subsystem <ref-stc-subsys>

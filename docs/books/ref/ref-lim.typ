@@ -380,7 +380,7 @@ the block, one byte at a time, so that nothing depends on how a structure is
 laid out.
 
 #idx("ufsd-utils", "format 2")
-*The tools.* Four programs deal with a disk of format 2. UFSD writes it when the
+*The tools.* Five programs deal with a disk of format 2. UFSD writes it when the
 mount is read/write (@ref-lim-format2-write). The others are:
 
 #tab(caption: [The tools for a disk of format 2])[
@@ -395,10 +395,11 @@ mount is read/write (@ref-lim-format2-write). The others are:
       "Converting a Disk of Format 1"). The tool makes one cylinder of every group.
       It writes the names #cmd(".") and #cmd("..") of a directory in ASCII
       (ufsd\#275).],
+    [#cmd("UFSFSCK")], [On MVS, from release 2.0.0. Checks a disk of format 2 and
+      repairs what the inodes decide (@ref-fsck). It is the counterpart of
+      #cmd("REBUILD"), which skips a disk of format 2 (@ref-lim-format2-write).],
     [#cmd("fsck_ffs")], [On a host, of NetBSD, on a copy of the data set. It checks a
-      disk (_UFSD User's Guide_, "Checking a Disk of Format 2"). UFSD has no check
-      of its own and no repair for a disk of format 2: #cmd("REBUILD") refuses it
-      (@ref-lim-format2-write).],
+      disk (_UFSD User's Guide_, "Checking a Disk on a Host with fsck_ffs").],
   )
 ]
 
@@ -564,11 +565,12 @@ there is none. A removed entry gives its space to the entry before it in the
 chunk. A new directory has the entries #cmd(".") and #cmd("..") in its first
 chunk. The names are stored as UFSD receives them, which is EBCDIC (the section "Disks of Format 2" of the _UFSD User's Guide_ explains what that means for a host tool).
 
-*What stays for #cmd("fsck_ffs").* A format 2 disk has no free list to rebuild,
+*What stays for #cmd("UFSFSCK").* A format 2 disk has no free list to rebuild,
 and #cmd("REBUILD") skips it (#cmd("UFSD072I")). A disk after an abend or a cancel
 of the server is not clean. An inode that lost its last name
 while a client had the file open, when the server stops before the last close,
-is not freed at the next mount, as it is on format 1.
+is not freed at the next mount, as it is on format 1. #cmd("UFSFSCK") (@ref-fsck)
+checks the disk and frees such an inode.
 
 == Return Codes of the Requests <ref-lim-rc>
 

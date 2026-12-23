@@ -1,0 +1,42 @@
+UFSFSC010I UFSFSCK 2.0.0 -- UFSD format 2 check and repair
+UFSFSCK -- UFSD consistency check and repair of a format 2 disk
+ 
+Checks a BDAM data set that holds a format 2 (4.4BSD UFS1) file system, and
+repairs what the inodes decide.  Run it after a crash or a stop that was
+not clean, with the data set allocated DISP=OLD (never while UFSD has the
+disk mounted).  It is the counterpart of MODIFY REBUILD, which is for
+format 1.
+ 
+Control statements are read from SYSIN.  PARM= is not supported.
+Each keyword may appear at most once.  Comments are delimited by slash-star
+and star-slash.  Columns 73-80 are ignored.
+ 
+Keyword  Value               Default   Meaning
+CHECK    --                  (default) Report what is wrong, change nothing
+REPAIR   --                  off       Repair the bitmaps and counts of the
+                                       groups, the summary and the totals,
+                                       link counts and block counts, put
+                                       lost files into /lost+found, free
+                                       unlinked inodes; mark the file system
+                                       clean when nothing is left
+WORK     1-1024 (KB)         16        Work area: the used map of some groups
+                                       or the reference counts of some inodes
+                                       at a time.  A larger area means fewer
+                                       passes over the disk, never more
+                                       findings
+DDNAME   DD name             DISKFILE  DD of the data set
+QUIET    --                  off       No informational messages
+VERBOSE  --                  off       A message for each pass
+HELP     --                  --        Print this text
+ 
+What it does not repair, and reports (return code 8): a fragment claimed by
+two files, a block pointer outside the disk, a file type that does not
+exist, a directory entry that names a free inode, a directory nobody names.
+A disk with cluster maps, or with other rotational tables than UFSD
+writes, is checked and not repaired.
+ 
+DD statements
+SYSIN     Control statements (may be omitted or DUMMY)
+DISKFILE  The data set, DISP=OLD (name overridable via DDNAME)
+SYSPRINT  Report
+SYSTERM   Errors

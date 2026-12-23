@@ -1,0 +1,3 @@
+entry   drwxr-xr-x 0   0       512 .
+entry   drwxr-xr-x 0   0       512 ..
+entry   -rw-r--r-- 0   0         5 #8

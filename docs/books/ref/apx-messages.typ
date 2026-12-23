@@ -3,8 +3,9 @@
 = Messages <apx-messages>
 
 #idx("messages", "list")
-This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
-the format utility UFSFMT can issue, in the order of the numbers. Each text is
+This appendix lists every message that UFSD, its cleanup program UFSDCLNP, the
+format utility UFSFMT and the consistency check UFSFSCK can issue, in the order of
+the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD159W") are new in release 1.5.3, and #cmd("UFSD160I"),
 #cmd("UFSD161W"), #cmd("UFSD162W"),
@@ -12,7 +13,8 @@ the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD166E") are new in release 2.0.0.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
-format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
+format utility #cmd("UFSFMTnnx"), a message of the consistency check
+#cmd("UFSFSCnnnx"). The letter at the end is the severity:
 #cmd("I") information, #cmd("W") warning, #cmd("E") error. Some numbers are used with more than one letter (#cmd("UFSD045E") and
 #cmd("UFSD045I") are different messages, and so are #cmd("UFSD164W") and
 #cmd("UFSD164I")), so look for the whole id.
@@ -166,7 +168,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, during REBUILD, and at the mount of a read/write file system whose list has no end mark (UFSD158I). It is not an error. The first number is the blocks found, at most 50. The second is the size of the cache after the refill, and it counts the end mark, so it is one more than the first (@ref-lim-free).],
     [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system.],
     [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD does not scan a read only file system.],
-    [#cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)")], [Release 2.0.0 and later. REBUILD does not scan a file system of format 2 that is mounted read/write. It has no free list and no cache of free blocks to rebuild, and nothing on the disk is changed. The message is no sign of a fault. A file system of format 2 that is mounted read only gets the line with READ-ONLY. Check a disk of format 2 with fsck_ffs.],
+    [#cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)")], [Release 2.0.0 and later. REBUILD does not scan a file system of format 2 that is mounted read/write. It has no free list and no cache of free blocks to rebuild, and nothing on the disk is changed. The message is no sign of a fault. A file system of format 2 that is mounted read only gets the line with READ-ONLY. Check a disk of format 2 with UFSFSCK (@ref-fsck).],
     [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
     [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
     [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system.],
@@ -449,5 +451,125 @@ The report is written to SYSPRINT after a successful format, in mixed case. QUIE
     [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RO)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the statement asks for read only, whatever the disk is for. Write MODE(RW) for a disk that is to be written. It has no OWNER().],
     [#cmd("UFSFMT92I   Not used  . . . . n blocks at the end of the dataset, less than one 1 MB cylinder")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only. The data set has blocks at the end that the file system does not use. Only issued when there are some. The text says that they are fewer than a cylinder. That is so unless the last cylinder group was left out because it could not hold its tables (@ref-fmt-geometry-f2): then its cylinders are counted here too.],
     [#cmd("UFSFMT99I UFSFMT ENDING WITH RC=0")], [#cmd("SYSPRINT")], [With VERBOSE: the last message of a successful run.],
+  )
+]
+
+== UFSFSCK <apx-messages-fsck>
+
+The consistency check writes to two places. The report and the findings go to
+#cmd("SYSPRINT"), and the option #cmd("QUIET") suppresses the informational
+ones. The errors of the statements and of the job go to #cmd("SYSTERM"), and
+#cmd("QUIET") never suppresses them. All messages are new in release 2.0.0. The
+numbers 009 to 099 are those of the job step, 100 and up are those of the checker.
+The return code of the utility is 0, 4, 8 or 12 (@ref-fsck-rc). A message has the
+form #cmd("UFSFSCnnnx"), and a finding is always a warning (#cmd("W")).
+
+A finding ends with its verdict: #cmd(" - REPAIRED"), #cmd(" - NOT REPAIRED") or,
+for a run of #cmd("CHECK"), #cmd(" - NOT REPAIRED (CHECK)"). The tables show the
+text without it. In a text, #cmd("n") stands for a number and #cmd("o") for a
+mode in octal.
+
+=== The Job Step (UFSFSC009 to UFSFSC099) <apx-messages-fsck-step>
+
+#tab(caption: [Messages UFSFSC009 to UFSFSC099])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSFSC009W PARM= IS NOT SUPPORTED -- CONTROL STATEMENTS ARE READ FROM SYSIN")], [#cmd("SYSTERM")], [The #cmd("EXEC") statement has a #cmd("PARM"). It is ignored. Put the statements into #cmd("SYSIN").],
+    [#cmd("UFSFSC010I UFSFSCK version -- UFSD format 2 check and repair")], [#cmd("SYSPRINT")], [The banner. It is issued after #cmd("SYSIN") was read, also for #cmd("HELP") and for statement errors. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSFSC011E UNKNOWN KEYWORD \"text\"")], [#cmd("SYSTERM")], [A word in #cmd("SYSIN") is not a keyword and no keyword is waiting for its value.],
+    [#cmd("UFSFSC012E KEYWORD \"text\" SPECIFIED MORE THAN ONCE")], [#cmd("SYSTERM")], [A keyword appears twice. The text is the word as it was written. The value of a repeated #cmd("WORK") or #cmd("DDNAME") is skipped.],
+    [#cmd("UFSFSC013E KEYWORD AT END OF SYSIN HAS NO VALUE")], [#cmd("SYSTERM")], [The last word of #cmd("SYSIN") is #cmd("WORK") or #cmd("DDNAME") without its value.],
+    [#cmd("UFSFSC014W NO SYSIN -- CHECK APPLIES")], [#cmd("SYSTERM")], [There is no standard input at all. A job without a #cmd("SYSIN") DD does not get this message: it runs #cmd("CHECK") without one.],
+    [#cmd("UFSFSC015E STATEMENT ERRORS -- DISK NOT CHECKED")], [#cmd("SYSTERM")], [One or more of #cmd("UFSFSC011E") to #cmd("UFSFSC013E"), #cmd("UFSFSC017E"), #cmd("UFSFSC023E") to #cmd("UFSFSC025E") were issued. Return code 12. Nothing was read from the disk.],
+    [#cmd("UFSFSC016I CHECK DDNAME=ddname WORK=nK")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): what is run, #cmd("CHECK") or #cmd("REPAIR"), the DD name, and the work area in kilobytes.],
+    [#cmd("UFSFSC017E SYSIN READ ERROR -- CONTROL STATEMENTS ARE INCOMPLETE")], [#cmd("SYSTERM")], [An input/output error while reading #cmd("SYSIN"). Return code 12.],
+    [#cmd("UFSFSC020E BLOCK SIZE OF DD ddname IS n, NOT 4096 OR 8192")], [#cmd("SYSTERM")], [The block size of the data set is not one of a disk of format 2 that UFSD writes. Return code 12. Check the allocation of the data set (_UFSD User's Guide_, "Allocating the Data Set").],
+    [#cmd("UFSFSC021E CANNOT ALLOCATE BDAM DCB FOR DD ddname")], [#cmd("SYSTERM")], [The program could not make the data control block for the DD. Return code 12.],
+    [#cmd("UFSFSC022E CANNOT OPEN DD ddname FOR UPDATE")], [#cmd("SYSTERM")], [The DD is missing or the data set cannot be opened. Return code 12. Check the DD statement and the data set.],
+    [#cmd("UFSFSC023E CHECK AND REPAIR ARE EXCLUSIVE")], [#cmd("SYSTERM")], [Both keywords were given. Give one.],
+    [#cmd("UFSFSC024E WORK VALUE \"text\" MUST BE 1 TO 1024 (KILOBYTES)")], [#cmd("SYSTERM")], [The value of #cmd("WORK") is not a number from 1 to 1024. A value from 1 to 3 passes this test and ends with #cmd("UFSFSC150E"), because the work area has a minimum of 4 kilobytes.],
+    [#cmd("UFSFSC025E DDNAME \"text\" IS NOT A DD NAME")], [#cmd("SYSTERM")], [The value of #cmd("DDNAME") is not a DD name.],
+    [#cmd("UFSFSC090I n RECORDS READ, n WRITTEN; STORAGE ASKED FOR n BYTES, OF WHICH n THE WORK AREA")], [#cmd("SYSPRINT")], [The last line of the report: the records read and written, the storage the program took, and the work area in it. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSFSC099I UFSFSCK ENDING WITH RC=n")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): the return code.],
+  )
+]
+
+=== The Report and the Errors of the Checker (UFSFSC100 to UFSFSC190) <apx-messages-fsck-report>
+
+#tab(caption: [Messages UFSFSC100 to UFSFSC190])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSFSC100I CHECK: FORMAT 2, n GROUPS, n INODES, BLOCK n, FRAGMENT n, SUPERBLOCK CLEAN")], [#cmd("SYSPRINT")], [What is checked. The first word is #cmd("REPAIR") for a run of #cmd("REPAIR"), and #cmd("CHECK") for #cmd("CHECK") and for a #cmd("REPAIR") that fell back to #cmd("CHECK") (#cmd("UFSFSC151W")). The text ends with #cmd("SUPERBLOCK NOT CLEAN") when the mark says so.],
+    [#cmd("UFSFSC101I THE SUPERBLOCK IS MARKED NOT CLEAN (THE DISK WAS NOT UNMOUNTED)")], [#cmd("SYSPRINT")], [The run did not change the mark, and it says not clean. Issued by a run that does not repair. It is no finding. Run #cmd("REPAIR") to set it.],
+    [#cmd("UFSFSC102I SUPERBLOCK MARKED CLEAN")], [#cmd("SYSPRINT")], [A run of #cmd("REPAIR") found nothing left and set the mark to clean.],
+    [#cmd("UFSFSC102I SUPERBLOCK MARKED NOT CLEAN")], [#cmd("SYSPRINT")], [A run of #cmd("REPAIR") left findings and set the mark to not clean, because it was clean.],
+    [#cmd("UFSFSC110I LINKS: INODES n TO n")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): a pass over the directories begins, for these inodes (the first and the last).],
+    [#cmd("UFSFSC111I INODES: GROUP n")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): the pass over the inodes has reached this group. Issued for group 0 and every sixteenth group after it.],
+    [#cmd("UFSFSC112I BLOCKS: GROUPS n TO n")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): a pass over the block pointers begins, for these groups.],
+    [#cmd("UFSFSC150E CANNOT READ RECORD n")], [both], [The record that holds the superblock cannot be read. Return code 12.],
+    [#cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)")], [both], [The data set has no superblock of format 2 at byte 8192: the magic number or the inode format is not that of UFS1. It is no disk of format 2 (it can be one of format 1, which #cmd("REBUILD") serves), or it is not a file system. Return code 12.],
+    [#cmd("UFSFSC150E BLOCK SIZE OF THE FILE SYSTEM IS n, OF THE DATA SET n")], [both], [The superblock says another block size than the allocation. Return code 12.],
+    [#cmd("UFSFSC150E FRAGMENT SIZE n IS NOT SUPPORTED")], [both], [The fragment size is not a power of two from 512 up to the block size with at most 8 fragments to a block. Return code 12.],
+    [#cmd("UFSFSC150E THE FRAGMENT FIELDS OF THE SUPERBLOCK ARE INCONSISTENT")], [both], [Fragments to a block, indirect pointers to a block, inodes to a block, or the shifts of the superblock do not follow from the sizes. Return code 12.],
+    [#cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS")], [both], [A number of the superblock is out of range: groups, inodes or fragments of a group, cylinders, the summary area, the size. Nothing is written. Return code 12.],
+    [#cmd("UFSFSC150E BLOCK SIZE n OR WORK AREA n BYTES OUT OF RANGE")], [both], [The work area is below 4096 or above 1,048,576 bytes, or the block size is not 4096 or 8192. Raise #cmd("WORK") to 4 or more. Return code 12.],
+    [#cmd("UFSFSC150E NO STORAGE FOR n BYTES")], [both], [The region is too small for the program and its work area. Ask for a larger #cmd("REGION") or a smaller #cmd("WORK"). Return code 12.],
+    [#cmd("UFSFSC150E NO STORAGE FOR THE SUMMARIES OF n GROUPS")], [both], [The same, for the 16 bytes for each group. Return code 12.],
+    [#cmd("UFSFSC150E A GROUP OF n FRAGMENTS NEEDS A WORK AREA OF n BYTES, NOT n")], [both], [The work area cannot hold the fragment map of one group. Give #cmd("WORK") the number of kilobytes that the message asks for, rounded up. Return code 12.],
+    [#cmd("UFSFSC150E READ OR WRITE OF RECORD n FAILED")], [both], [A block could not be read or written. The record is the one that failed (a record of the data set). A run of #cmd("REPAIR") may have written part of its repair before. Return code 12.],
+    [#cmd("UFSFSC150E THE WORK AREA IS TOO SMALL")], [both], [The work area cannot hold a window of the disk. Give #cmd("WORK") a larger area. Return code 12.],
+    [#cmd("UFSFSC151W THE DISK HAS CLUSTER MAPS OR OTHER TABLES THAN UFSD WRITES: CHECK ONLY")], [#cmd("SYSPRINT")], [#cmd("REPAIR") was given, and the layout is one that the program does not rewrite (@ref-fsck-limits). The run is a #cmd("CHECK"). It is no finding.],
+    [#cmd("UFSFSC190I n FINDING(S), n REPAIRED, n LEFT; n PASS(ES) OVER THE DIRECTORIES, n OVER THE BLOCKS")], [#cmd("SYSPRINT")], [The total of the run: findings, of them repaired, of them left, and the passes. It ends the report, before #cmd("UFSFSC090I"). It is not printed when the run ends with return code 12.],
+  )
+]
+
+=== The Findings (UFSFSC200 to UFSFSC241) <apx-messages-fsck-find>
+
+Every finding is a line of #cmd("SYSPRINT") and counts in #cmd("UFSFSC190I").
+The text of the table comes before the verdict. An inode is named by its number
+(the inode 2 is the root directory). A group is named by its number from 0. A
+fragment is named by its number on the disk. The _UFSD User's Guide_ has the
+examples of a report.
+
+#tab(caption: [Messages UFSFSC200 to UFSFSC241])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSFSC200W GROUP n: GROUP BLOCK BAD MAGIC")], [#cmd("SYSPRINT")], [The group block does not carry the magic number of a group block. A repair rebuilds the header (the text then ends with #cmd(", REBUILT") before the verdict) when the layout allows it; otherwise the verdict is #cmd("NOT REPAIRED") and the group is not checked further.],
+    [#cmd("UFSFSC200W GROUP n: GROUP BLOCK WRONG GROUP NUMBER")], [#cmd("SYSPRINT")], [The number in the block is not the number of the group. As above.],
+    [#cmd("UFSFSC200W GROUP n: GROUP BLOCK WRONG NUMBER OF INODES")], [#cmd("SYSPRINT")], [The number of inodes in the block is not that of the superblock. As above.],
+    [#cmd("UFSFSC200W GROUP n: GROUP BLOCK WRONG NUMBER OF FRAGMENTS")], [#cmd("SYSPRINT")], [The number of fragments in the block is not what the group has. As above.],
+    [#cmd("UFSFSC200W GROUP n: GROUP BLOCK TABLES OUTSIDE THE GROUP BLOCK")], [#cmd("SYSPRINT")], [The offsets of the maps and tables in the block point outside it. As above.],
+    [#cmd("UFSFSC201W GROUP n: n INODE(S) IN USE ARE MARKED FREE, THE FIRST IS n")], [#cmd("SYSPRINT")], [The inode map of the group says free for inodes that have a mode. A repair sets the map from the inodes.],
+    [#cmd("UFSFSC202W GROUP n: n FREE INODE(S) ARE MARKED IN USE, THE FIRST IS n")], [#cmd("SYSPRINT")], [The inode map says used for inodes without a mode. A repair sets the map from the inodes.],
+    [#cmd("UFSFSC203W GROUP n: n FRAGMENT(S) IN USE ARE MARKED FREE, THE FIRST IS n")], [#cmd("SYSPRINT")], [A fragment that an inode owns is free in the fragment map of its group. The dangerous kind: UFSD could give it to a second file. A repair sets the map from the inodes.],
+    [#cmd("UFSFSC204W GROUP n: n FREE FRAGMENT(S) ARE MARKED IN USE, THE FIRST IS n")], [#cmd("SYSPRINT")], [A fragment that no inode owns is marked in use. A repair frees it. If the text ends with #cmd(" (KEPT: A POINTER CANNOT BE FOLLOWED)"), the verdict is #cmd("NOT REPAIRED"): an inode has a pointer that the program cannot follow (#cmd("UFSFSC212W")) or a type it does not know (#cmd("UFSFSC210W")), and may own the fragment.],
+    [#cmd("UFSFSC205W GROUP n: DIRECTORIES n SHOULD BE n, FREE INODES n SHOULD BE n")], [#cmd("SYSPRINT")], [The counts of the group block disagree with the inodes. A repair sets them.],
+    [#cmd("UFSFSC205W GROUP n: FREE BLOCKS n SHOULD BE n")], [#cmd("SYSPRINT")], [The count of free blocks of the group disagrees with the fragment map that the inodes give. A repair sets the count and the map.],
+    [#cmd("UFSFSC205W GROUP n: FREE FRAGMENTS n SHOULD BE n")], [#cmd("SYSPRINT")], [The same, for the free fragments that are not part of a free block.],
+    [#cmd("UFSFSC205W GROUP n: RUNS OF n FRAGMENTS n SHOULD BE n")], [#cmd("SYSPRINT")], [The number of runs of that length of free fragments disagrees. A repair sets it.],
+    [#cmd("UFSFSC205W GROUP n: FREE BLOCKS OF CYLINDER n: n SHOULD BE n")], [#cmd("SYSPRINT")], [The table of the free blocks of a cylinder disagrees. Checked only for a superblock without the flag that 4.4BSD sets (@ref-fsck-passes). A repair sets it.],
+    [#cmd("UFSFSC205W GROUP n: BLOCKS OF CYLINDER n: n SHOULD BE n")], [#cmd("SYSPRINT")], [The same, for the table of the free blocks by position.],
+    [#cmd("UFSFSC210W INODE n: UNKNOWN FILE TYPE, MODE o")], [#cmd("SYSPRINT")], [The type in the mode of the inode is none of the seven that exist. Not repaired. The program keeps the blocks of the inode.],
+    [#cmd("UFSFSC211W INODE n: NOT IN USE, BUT NOT EMPTY (MODE o); CLEARED")], [#cmd("SYSPRINT")], [An inode that has no file type holds a mode, a size or a pointer. A repair clears it, all but its generation number. The word #cmd("CLEARED") is part of the text also in a #cmd("CHECK") run.],
+    [#cmd("UFSFSC212W INODE n: n BLOCK POINTER(S) POINT OUTSIDE THE DATA AREA, THE FIRST AT FRAGMENT n")], [#cmd("SYSPRINT")], [A pointer names fragments that are not inside one block of one group, or that lie in the tables of the group. Not repaired. The program does not follow the pointer.],
+    [#cmd("UFSFSC213W INODE n: BLOCK COUNT n SHOULD BE n")], [#cmd("SYSPRINT")], [The count of 512-byte units of the inode (#cmd("di_blocks")) disagrees with the blocks it points to. A repair sets it, unless the inode also has a pointer outside the data area.],
+    [#cmd("UFSFSC214W INODE n: SIZE n ENDS BEFORE THE LAST BLOCK, NUMBER n")], [#cmd("SYSPRINT")], [The size of the file is smaller than the last block it owns, or is 0 for a file that has blocks. Not repaired.],
+    [#cmd("UFSFSC215W INODE n: DIRECTORY SIZE n IS NOT A MULTIPLE OF 512")], [#cmd("SYSPRINT")], [A directory has whole chunks of 512 bytes. Not repaired.],
+    [#cmd("UFSFSC220W FRAGMENT n IS CLAIMED MORE THAN ONCE (OR LIES IN THE SUMMARY AREA)")], [#cmd("SYSPRINT")], [Two pointers name the same fragment, or a pointer names a fragment of the summary area of the disk. #cmd("UFSFSC221I") follows and names the inodes. At most 32 fragments are named in a window of the disk. Not repaired.],
+    [#cmd("UFSFSC220W AND n MORE FRAGMENT(S) IN THIS PART OF THE DISK")], [#cmd("SYSPRINT")], [More than 32 fragments are claimed twice in the window. This line counts as a finding.],
+    [#cmd("UFSFSC221I FRAGMENT n IS CLAIMED BY INODE n")], [#cmd("SYSPRINT")], [An owner of a fragment of #cmd("UFSFSC220W"). One line for each inode that points to it. It is no finding.],
+    [#cmd("UFSFSC230W INODE n: LINK COUNT n SHOULD BE n")], [#cmd("SYSPRINT")], [The link count of the inode is not the number of references in the directories (the entries #cmd(".") and #cmd("..") count). A repair sets it.],
+    [#cmd("UFSFSC231W INODE n: A DIRECTORY NO DIRECTORY NAMES; DIRECTORIES ARE NOT RECONNECTED")], [#cmd("SYSPRINT")], [A directory with no name. Not repaired.],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, LINK COUNT n, SIZE n; INODE FREED")], [#cmd("SYSPRINT")], [A lost file with link count 0 or no data. A repair clears the inode.],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, MODE o, SIZE n; WOULD GO TO /lost+found")], [#cmd("SYSPRINT")], [A lost file. #cmd("CHECK") found #cmd("/lost+found").],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, MODE o, SIZE n; NO /lost+found")], [#cmd("SYSPRINT")], [A lost file. #cmd("CHECK") found no #cmd("/lost+found"). Make one before the repair (@ref-fsck-lf).],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, MODE o, SIZE n; NOW /lost+found/#n")], [#cmd("SYSPRINT")], [A repair named the lost file in #cmd("/lost+found") and set its link count to 1.],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, MODE o, SIZE n; /lost+found HAS NO ROOM")], [#cmd("SYSPRINT")], [A repair found the directory, and it has no room for the entry. Not repaired. Remove names you do not need from it, and run the repair again.],
+    [#cmd("UFSFSC231W INODE n: NO DIRECTORY NAMES IT, MODE o, SIZE n; THERE IS NO /lost+found")], [#cmd("SYSPRINT")], [A repair found no directory #cmd("/lost+found"). Not repaired. Make one (@ref-fsck-lf).],
+    [#cmd("UFSFSC232W INODE n: AN ENTRY NAMES INODE n, WHICH IS NOT ON THE DISK")], [#cmd("SYSPRINT")], [A directory entry has an inode number at or above the number of inodes of the disk. The first inode named is the directory. Not repaired.],
+    [#cmd("UFSFSC232W INODE n IS FREE AND n ENTRY(IES) NAME IT")], [#cmd("SYSPRINT")], [Directories hold entries for an inode that has no type. Not repaired.],
+    [#cmd("UFSFSC233W INODE n: DIRECTORY BLOCK n, CHUNK AT BYTE n UNREADABLE FROM OFFSET n")], [#cmd("SYSPRINT")], [An entry of the chunk is not sound: it has a length that is below the least, not a multiple of 4, or beyond the end of the chunk, or the name does not fit. The rest of the chunk is not read. Not repaired.],
+    [#cmd("UFSFSC240W GROUP n: SUMMARY n/n/n/n SHOULD BE n/n/n/n (DIRS/FREE BLKS/INODES/FRAGS)")], [#cmd("SYSPRINT")], [The summary of the group in the summary area of the disk disagrees with the counts the passes found: directories, free blocks, free inodes, free fragments. A repair sets it.],
+    [#cmd("UFSFSC241W SUPERBLOCK TOTALS n/n/n/n SHOULD BE n/n/n/n (DIRS/FREE BLKS/INODES/FRAGS)")], [#cmd("SYSPRINT")], [The totals of the superblock disagree with the sum of the groups. A repair sets them.],
   )
 ]

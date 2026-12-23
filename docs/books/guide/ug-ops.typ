@@ -289,8 +289,8 @@ The check runs at every read/write mount: the root, the mounts of the member and
 #cmd("MOUNT") from the console. A read-only mount never scans and never writes.
 A file system of format 2 is not scanned: an inode of it that lost its last name
 while a client had the file open, when the server stopped before the close,
-stays in use until the disk is checked with #cmd("fsck_ffs")
-(@ug-recover-f2).
+stays in use until the disk is repaired with #cmd("UFSFSCK")
+(@ug-recover-f2-unlinked).
 It cannot take a file that has a name: UFSD, UFSFMT and ufsd-utils all write a
 link count of 1 or more for every file and directory they make.
 
@@ -374,7 +374,7 @@ A file system of format 2 has no cache of free blocks and no free list, and
 #cmd("REBUILD") does not scan it. If it is mounted read/write, #cmd("REBUILD")
 says #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)") and goes on with the
 next file system (release 2.0.0 and later). Nothing on the disk is changed. It
-is no fault. A disk of format 2 is checked with #cmd("fsck_ffs")
+is no fault. A disk of format 2 is checked with #cmd("UFSFSCK")
 (@ug-recover-f2). In the example the first disk is a disk of format 2 that is
 mounted read/write, and the second one a disk of format 2 that is mounted read
 only:

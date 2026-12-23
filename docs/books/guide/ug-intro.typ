@@ -133,7 +133,7 @@ release has four files. Only the first is needed for an installation.
   )
 ]
 
-The installation package holds these files (@ug-install-files). Four load
+The installation package holds these files (@ug-install-files). Five load
 modules come from them:
 
 #deflist(width: 1.2in,
@@ -143,6 +143,8 @@ modules come from them:
     failure (@ug-recover).],
   [#cmd("UFSFMT")], [The utility that formats a data set as a file system
     (@ug-disks).],
+  [#cmd("UFSFSCK")], [The utility that checks, and repairs, a file system of
+    format 2 (@ug-recover-f2).],
 )
 
 == How to Read This Book <ug-intro-read>
