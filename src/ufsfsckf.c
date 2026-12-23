@@ -234,7 +234,7 @@ static const unsigned char kind_msg[UFSFSCK_NKIND] = {
 static void
 say(CK *c, const char *fmt, ...)
 {
-    char    line[200];
+    char    line[320];
     va_list ap;
 
     va_start(ap, fmt);
@@ -248,7 +248,7 @@ say(CK *c, const char *fmt, ...)
 static void
 found(CK *c, unsigned kind, int fixed, const char *fmt, ...)
 {
-    char    line[200];
+    char    line[320];
     va_list ap;
     int     n;
 
@@ -259,7 +259,7 @@ found(CK *c, unsigned kind, int fixed, const char *fmt, ...)
     if (c->repair)
         sprintf(line + n, fixed ? " - REPAIRED" : " - NOT REPAIRED");
     else
-        sprintf(line + n, " - NOT REPAIRED (CHECK ONLY)");
+        sprintf(line + n, " - NOT REPAIRED (CHECK)");
     c->msg(c->marg, line);
     c->res->kind[kind]++;
     c->res->found++;
@@ -1275,8 +1275,7 @@ cg_blocks(CK *c, unsigned g, MARKCTX *m)
             found(c, UFSFSCK_K_FLEAK, !c->keepleaks,
                   "GROUP %u: %u FREE FRAGMENT(S) ARE MARKED IN USE, THE FIRST "
                   "IS %u%s", g, fl, ffl,
-                  c->keepleaks ? " (KEPT: AN INODE HAS A POINTER THAT CANNOT "
-                                 "BE FOLLOWED)" : "");
+                  c->keepleaks ? " (KEPT: A POINTER CANNOT BE FOLLOWED)" : "");
         if (c->keepleaks) fl = 0U;
     }
 
@@ -1441,8 +1440,8 @@ pass_summary(CK *c)
         }
         if (bad) {
             found(c, UFSFSCK_K_CSUM, 1,
-                  "GROUP %u: SUMMARY HAS DIRECTORIES %u, FREE BLOCKS %u, FREE "
-                  "INODES %u, FREE FRAGMENTS %u; SHOULD BE %u, %u, %u, %u", g,
+                  "GROUP %u: SUMMARY %u/%u/%u/%u SHOULD BE %u/%u/%u/%u "
+                  "(DIRS/FREE BLKS/INODES/FRAGS)", g,
                   g32(e), g32(e + 4U), g32(e + 8U), g32(e + 12U),
                   c->cs[4U * g], c->cs[4U * g + 1U], c->cs[4U * g + 2U],
                   c->cs[4U * g + 3U]);
@@ -1460,8 +1459,8 @@ pass_summary(CK *c)
     }
     if (bad) {
         found(c, UFSFSCK_K_TOTALS, 1,
-              "SUPERBLOCK TOTALS: DIRECTORIES %u, FREE BLOCKS %u, FREE INODES "
-              "%u, FREE FRAGMENTS %u; SHOULD BE %u, %u, %u, %u",
+              "SUPERBLOCK TOTALS %u/%u/%u/%u SHOULD BE %u/%u/%u/%u "
+              "(DIRS/FREE BLKS/INODES/FRAGS)",
               g32(sb + SB_CSTOTAL), g32(sb + SB_CSTOTAL + 4U),
               g32(sb + SB_CSTOTAL + 8U), g32(sb + SB_CSTOTAL + 12U),
               sum[0], sum[1], sum[2], sum[3]);
@@ -1489,7 +1488,7 @@ pow2(unsigned v)
 static void
 fatal(CK *c, const char *fmt, ...)
 {
-    char    line[200];
+    char    line[320];
     va_list ap;
     int     n;
 
@@ -1661,8 +1660,8 @@ ufsfsck_run(const UFSFSCK_IO *io, unsigned nrec, unsigned bsize,
     res->ncg = c.ncg;
     res->ninodes = c.total;
     if (c.repair && !c.canfix) {
-        say(&c, "UFSFSC151W THE LAYOUT OF THIS DISK (CLUSTER MAPS, ROTATIONAL "
-                "POSITIONS OR GEOMETRY) IS NOT ONE UFSFSCK REPAIRS; CHECK ONLY");
+        say(&c, "UFSFSC151W THE DISK HAS CLUSTER MAPS OR OTHER TABLES THAN UFSD "
+                "WRITES: CHECK ONLY");
         c.repair = 0U;
     }
     if (c.fpg > work_bytes * 8U) {
