@@ -58,6 +58,7 @@ typedef struct ufsd_gfile   UFSD_GFILE;
 typedef struct ufsd_trace   UFSD_TRACE;
 typedef struct ufsd_disk    UFSD_DISK;
 typedef struct ufsd_ufs     UFSD_UFS;
+typedef struct ufsd_flktab  UFSD_FLKTAB;
 typedef struct ufsd_sb      UFSD_SB;
 typedef struct ufsd_f2      UFSD_F2;
 typedef struct ufsd_dinode  UFSD_DINODE;
@@ -268,6 +269,14 @@ struct ufsd_stc {
     ** UFSD_SVC_DEFAULT): read by ufsd_ufs_init, taken by main() once
     ** everything else is ready. */
     unsigned        svc_no;
+    /* The parked FLOCK requests (ufsdflk.h): one allocation, made at start.
+    ** flk_ecb is posted by the timer that makes the server look again at
+    ** the owners of the sessions while a request is parked; flk_due is the
+    ** time() of the next look, kept apart from the timer so that requests and
+    ** operator commands, each of which wakes the loop, do not push it back. */
+    UFSD_FLKTAB    *flk;
+    ECB             flk_ecb;
+    unsigned        flk_due;
     /* 1 while the main task is inside a request or an operator command.
     ** The ESTAE routine reads it: what a request that did not finish left
     ** in the caches of a format 2 disk is not written (#272). */
@@ -444,6 +453,7 @@ struct ufsd_anchor {
 #define UFSREQ_FWRITE       0x0023U  /* AP-1e: write file            */
 #define UFSREQ_FSEEK        0x0024U  /* AP-1e: seek (deferred)       */
 #define UFSREQ_FTRUNCATE    0x0025U  /* set the size of an open file */
+#define UFSREQ_FLOCK        0x0026U  /* whole-file advisory lock (ufsdflk.h) */
 #define UFSREQ_MKDIR        0x0030U  /* AP-1e: make directory        */
 #define UFSREQ_CHGDIR       0x0031U  /* AP-1e: change directory      */
 #define UFSREQ_RMDIR        0x0032U  /* AP-1e: remove directory      */
@@ -515,6 +525,7 @@ struct ufsbuf {
 #define UFSD_T_SESS_CLOSE   0x0011U  /* session closed              */
 #define UFSD_T_SESS_ABEND   0x0012U  /* session cleanup after abend */
 #define UFSD_T_MODIFY       0x0020U  /* operator MODIFY command     */
+#define UFSD_T_FLKPARK      0x0030U  /* a FLOCK request was parked  */
 #define UFSD_T_CORRUPT      0x00F0U  /* corrupt request block       */
 #define UFSD_T_BADFUNC      0x00F1U  /* invalid function code       */
 #define UFSD_T_BADSESS      0x00F2U  /* invalid session token       */
@@ -632,6 +643,9 @@ struct ufsd_session {
 /* Global file flags */
 #define UFSD_GF_USED        0x80000000U
 #define UFSD_GF_DIR         0x20000000U  /* AP-1f: directory handle */
+#define UFSD_GF_LSHARED     0x08000000U  /* holds a shared lock (ufsdflk.h)    */
+#define UFSD_GF_LEXCL       0x04000000U  /* holds an exclusive lock            */
+#define UFSD_GF_LOCKED      (UFSD_GF_LSHARED | UFSD_GF_LEXCL)
 
 struct ufsd_gfile {
     char            eye[8];         /* "UFSDGFIL"                  */
@@ -842,6 +856,9 @@ int     ufsd_rq_cs(UFSREQ **word, UFSREQ **expect, UFSREQ *new_val)  asm("UFSD@R
 /* ufsd#que.c (AP-1c) */
 UFSREQ *ufsd_dequeue(UFSD_ANCHOR *anchor)                            asm("UFSD@DEQ");
 void    ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@DSP");
+void    ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@CMP");
+void    ufsd_abandon(UFSD_ANCHOR *anchor, UFSREQ *req)               asm("UFSD@ABN");
+void    ufsd_flk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)      asm("UFSD@FKP");
 void    ufsd_server_ecb_reset(UFSD_ANCHOR *anchor)                   asm("UFSD@ECR");
 
 /* ufsd#ses.c (AP-1d) */
@@ -854,6 +871,7 @@ void          ufsd_sess_list(UFSD_ANCHOR *anchor)                    asm("UFSD@S
 UFSD_SESSION *ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)  asm("UFSD@SFN");
 int           ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)  asm("UFSD@SSU");
 unsigned      ufsd_sess_cleanup(UFSD_ANCHOR *anchor)               asm("UFSD@SCU");
+int           ufsd_sess_alive(UFSD_ANCHOR *anchor, unsigned token) asm("UFSD@SAL");
 
 /* ufsd#ini.c (AP-1d Step 2) */
 int           ufsd_ufs_init(UFSD_STC *stc)                          asm("UFSD@UNI");
@@ -1030,5 +1048,6 @@ int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@N
 #include "ufsdbc.h"
 #include "ufsdcg.h"
 #include "ufsdfs.h"
+#include "ufsdflk.h"
 
 #endif /* UFSD_H */

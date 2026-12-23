@@ -88,8 +88,23 @@ ufsd_dequeue(UFSD_ANCHOR *anchor)
 ** an ASCB, and an ended one may be somebody else's).  When it is not, no
 ** routine is left to collect the answer, so the block goes back to the
 ** pool here and the in-flight count with it.
+**
+** Also the end of a parked FLOCK (ufsd_flk_post), when its lock is granted.
 ** ============================================================ */
 static void
+req_release(UFSD_ANCHOR *anchor, UFSREQ *req)
+{
+    if (req->buf != NULL) {
+        ufsd_buf_free(anchor, req->buf);
+        req->buf = NULL;
+    }
+    req->state = UFSREQ_S_FREE;
+    ufsd_pool_push(&anchor->req_pool, req, (unsigned)offsetof(UFSREQ, next));
+    __uinc(&anchor->free_count);
+    __udec(&anchor->inflight);
+}
+
+void
 ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
 {
     unsigned have = UFSREQ_S_PARKED;
@@ -101,15 +116,26 @@ ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
         __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
         return;
     }
+    req_release(anchor, req);
+}
 
-    if (req->buf != NULL) {
-        ufsd_buf_free(anchor, req->buf);
-        req->buf = NULL;
-    }
-    req->state = UFSREQ_S_FREE;
-    ufsd_pool_push(&anchor->req_pool, req, (unsigned)offsetof(UFSREQ, next));
-    __uinc(&anchor->free_count);
-    __udec(&anchor->inflight);
+/* ============================================================
+** ufsd_abandon
+**
+** The address space of a parked FLOCK's client has ended, as the lock table
+** found out by the owner of its session (not by the ASVT alone: the ASCB
+** may have been taken by a later job).  Nobody is posted.  The same CS as
+** ufsd_complete decides against the stop; the winner gives the block back.
+** Key 0 held by the caller.
+** ============================================================ */
+void
+ufsd_abandon(UFSD_ANCHOR *anchor, UFSREQ *req)
+{
+    unsigned have = UFSREQ_S_PARKED;
+
+    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0)
+        return;
+    req_release(anchor, req);
 }
 
 /* ============================================================
@@ -228,6 +254,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_FREAD:
     case UFSREQ_FWRITE:
     case UFSREQ_FTRUNCATE:
+    case UFSREQ_FLOCK:
     case UFSREQ_MKDIR:
     case UFSREQ_RMDIR:
     case UFSREQ_CHGDIR:
@@ -259,6 +286,14 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
         if (ufsd_cg_release(anchor->server_stc))
             wtof("UFSD166E A CYLINDER GROUP WAS STILL HELD AT THE END OF"
                  " A REQUEST (FUNC=%04X)", (unsigned)req->func);
+
+        /* A FLOCK that has to wait is answered when the lock is granted
+        ** (ufsd_flk_post): no result and no post now.  The request block
+        ** stays PARKED; the client waits in the SVC routine on its ECB. */
+        if (rc == UFSD_RC_PARKED) {
+            ufsd_trace(anchor, UFSD_T_FLKPARK, req->session_token, 0);
+            return;
+        }
         break;
 
     default:

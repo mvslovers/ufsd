@@ -34,6 +34,25 @@ lists carry the mark and `UFSD158I` does not appear again.
   bytes that `ufs_fgets` and `ufs_fgetc` have read ahead and not returned. The
   return codes are in the _UFSD Reference_ (the entry `ufs_ftruncate`).
 
+- **A new request, `FLOCK` (`0x0026`), and the library function
+  `ufs_flock(fp, op)`** (ufsd#290). It locks the whole of an open file, shared
+  (`UFS_LOCK_SH`) or exclusive (`UFS_LOCK_EX`), or releases the lock
+  (`UFS_LOCK_UN`), with or without waiting (`UFS_LOCK_NB`). The lock is
+  advisory: a program that does not ask is not stopped. It belongs to the open
+  file, not to the program, so two handles of one file conflict even in one
+  session. It ends with the unlock, with `ufs_fclose`, with the end of the
+  session, and when the client's address space ends: a client that abends
+  leaves nothing locked. A call that must wait is parked in the server, which
+  goes on serving others, and returns when the lock is granted, in the order the
+  calls arrived; at most 16 calls wait at a time (the 17th gets `UFSD_RC_NOREQ`).
+  Without `UFS_LOCK_NB` a conflict makes the call wait; with it the call returns
+  the new code `UFSD_RC_WOULDBLOCK` (96). The server notices an address space
+  that has ended when a lock conflicts and, every 5 seconds, while a call is
+  parked: it then releases the session as `SESSIONS PRUNE` does (`UFSD052I`).
+  A call whose job has ended is never granted the lock or answered in between.
+  The lock table is one allocation of 216 bytes at start; a held lock takes no
+  storage of its own. There are no byte-range locks.
+
 ### Changed
 
 - `UFSFMT` refuses a format 2 layout of more than 240 groups (ufsd#273): UFSD

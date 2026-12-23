@@ -37,6 +37,9 @@ void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
 int  ufsd_nam_close(UFSD_ANCHOR *a, unsigned gidx)
 { (void)a; (void)gidx; return 0; }
 void ufsd_gft_release(UFSD_ANCHOR *a, unsigned idx) { (void)a; (void)idx; }
+void ufsd_flk_close(UFSD_ANCHOR *a, unsigned gidx) { (void)a; (void)gidx; }
+unsigned ufsd_flk_abandon(UFSD_ANCHOR *a, unsigned token)
+{ (void)a; (void)token; return 0; }
 int  __super(unsigned char key, unsigned char *save)
 { (void)key; (void)save; return 0; }
 int  __prob(unsigned char key, unsigned char *save)

@@ -26,6 +26,9 @@
 **           rsp: [0..3]=bytes_written(unsigned)
 **   FTRUNCATE req: [0..3]=fd(int), [4..7]=length(unsigned)
 **           rsp: (none; rc in UFSCALL.rc)
+**   FLOCK   req: [0..3]=fd(int), [4..7]=op (UFSD_LOCK_*), see ufsdflk.h
+**           rsp: (none; rc in UFSCALL.rc; UFSD_RC_PARKED is not an answer:
+**           the request waits and is answered when the lock is granted)
 **   MKDIR/RMDIR/CHGDIR/REMOVE
 **           req: [0..]=path(NUL-terminated)
 **           rsp: (none; rc in UFSCALL.rc)
@@ -585,6 +588,9 @@ do_fclose(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     sess->fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
     sess->fd_table[fd].flags     = 0;
 
+    /* Its lock ends, and so does a FLOCK of it that waits. */
+    ufsd_flk_close(anchor, gidx);
+
     /* The last close of a file that has lost its last name frees it (#213);
     ** the handle is closed either way. */
     return ufsd_nam_close(anchor, gidx);
@@ -990,6 +996,30 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         > ufsd_fs_bmap_max_blocks(disk))
         return UFSD_RC_NOSPACE;
     return ftr_set_size(disk, gfile->ino, &dino, length);
+}
+
+/* ============================================================
+** do_flock
+**
+** FLOCK: lock, convert or unlock the whole file behind fd (ufsdflk.h).
+** Request: fd, op.  A request that must wait is parked by ufsd_flk_op and
+** answered UFSD_RC_PARKED, which tells the dispatcher not to post the client.
+** ============================================================ */
+static int
+do_flock(UFSD_ANCHOR *anchor, const UFSD_SESSION *sess, UFSREQ *req)
+{
+    int      fd;
+    unsigned gidx;
+
+    if (req->data_len < 8U) return UFSD_RC_INVALID;
+
+    fd = (int)*(unsigned *)req->data;
+
+    if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;
+    gidx = sess->fd_table[fd].gfile_idx;
+    if (gidx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
+
+    return ufsd_flk_op(anchor, req, gidx, *(unsigned *)(req->data + 4));
 }
 
 /* ============================================================
@@ -1443,6 +1473,9 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     case UFSREQ_FTRUNCATE:
         return do_ftruncate(stc, anchor, sess, req);
+
+    case UFSREQ_FLOCK:
+        return do_flock(anchor, sess, req);
 
     case UFSREQ_GETCWD:
         return do_getcwd(stc, sess, req, resp_data, resp_data_len);

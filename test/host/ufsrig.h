@@ -28,6 +28,8 @@ static UFSD_ANCHOR  g_anchor;
 static UFSD_SESSION g_sess;
 static UFSD_UFS     g_ufs;
 static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
+static unsigned     g_rig_client_ascb;  /* the ASCB the next request comes from */
+static UFSREQ      *g_rig_parked;       /* the FLOCK request that waits, if any */
 
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
@@ -132,6 +134,10 @@ rig_session(void)
     g_anchor.gfiles     = g_gfiles;
     g_anchor.max_gfiles = UFSD_MAX_GFILES;
     g_anchor.server_stc = &g_stc;
+#ifdef RIG_SESS_FIND
+    g_anchor.sessions     = &g_sess;
+    g_anchor.max_sessions = 1U;
+#endif
 
     memset(&g_ufs, 0, sizeof g_ufs);
     strcpy(g_ufs.cwd, "/");
@@ -159,6 +165,9 @@ serve(UFSCALL *u)
     char     resp[UFSREQ_MAX_INLINE];
     unsigned rlen = 0;
     int      rc;
+#ifdef RIG_SESS_FIND
+    UFSD_SESSION *sess;
+#endif
 
     if (u->func == UFSREQ_SESS_OPEN) {
         *(unsigned *)u->data = TOKEN;
@@ -176,6 +185,7 @@ serve(UFSCALL *u)
     memcpy(req->eye, "UFSREQ__", 8);
     req->func          = u->func;
     req->session_token = u->token;
+    req->client_ascb   = (void *)(size_t)g_rig_client_ascb;
     req->data_len      = u->data_len;
     memcpy(req->data, u->data, sizeof req->data);
 
@@ -189,8 +199,26 @@ serve(UFSCALL *u)
 
     memset(resp, 0, sizeof resp);
     g_stc.busy = 1U;                    /* as the main loop of ufsd.c does */
+#ifdef RIG_SESS_FIND
+    /* The lookup ufsd_dispatch does: the token and the caller's address space. */
+    sess = ufsd_sess_find(&g_anchor, req);
+    rc   = sess != NULL ? ufsd_fil_dispatch(&g_anchor, sess, req, resp, &rlen)
+                        : UFSD_RC_BADSESS;
+#else
     rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+#endif
     g_stc.busy = 0U;
+
+    /* A FLOCK that waits: the dispatcher does not answer it.  The request
+    ** block stays with its parker until the includer's post function (the
+    ** table's) answers it and frees it. */
+    if (rc == UFSD_RC_PARKED) {
+        g_rig_parked = req;
+        u->rc        = rc;
+        u->data_len  = 0;
+        free(req->buf);
+        return SSRTOK;
+    }
 
     u->rc       = rc;
     u->data_len = 0;

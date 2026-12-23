@@ -119,6 +119,7 @@ LIMITS = {
     K_UFS:               320,
     "sess.client":       320,
     "file.gft":          40,                   # 64-bit position, lock state
+    "start.flk.req":     4080,                 # the lock table, one allocation (C.6)
     "file.fd":           8,
     "file.client":       8256,                 # UFSFILE, as asked for
     K_DISK:              768,
@@ -259,6 +260,7 @@ SIZEOF = [
     ("UFSD_FD",        H_UFSD, "UFSD_FD"),
     ("UFSD_UFS",       H_UFSD, "UFSD_UFS"),
     ("UFSD_GFILE",     H_UFSD, "UFSD_GFILE"),
+    ("UFSD_FLKTAB",    H_UFSD, "UFSD_FLKTAB"),
     ("UFSD_ANCHOR",    H_UFSD, "UFSD_ANCHOR"),
     ("UFSREQ",         H_UFSD, "UFSREQ"),
     ("UFSBUF",         H_UFSD, "UFSBUF"),
@@ -766,6 +768,8 @@ def figures(mod, sz):
     f["start.sessions.vm"] = vsize(64 * sz["UFSD_SESSION"])
     f["start.gft.req"] = heap(256 * sz["UFSD_GFILE"])
     f["start.gft.vm"] = vsize(256 * sz["UFSD_GFILE"])
+    f["start.flk.req"] = heap(sz["UFSD_FLKTAB"])        # FLOCK: 16 parked waiters
+    f["start.flk.vm"] = vsize(sz["UFSD_FLKTAB"])
     # CSA, subpool 241 (page granularity there is not measured)
     f[K_ANCHOR] = heap(sz["UFSD_ANCHOR"])
     f[K_REQPOOL] = heap(32 * sz["UFSREQ"])

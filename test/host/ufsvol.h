@@ -27,7 +27,9 @@
 #include <mvs/subsys.h>
 
 #define MAXBLK    8192U
+#ifndef TOKEN
 #define TOKEN     1U
+#endif
 
 #include "ufsrig.h"
 
@@ -229,7 +231,7 @@ audit(AUDIT *a)
 
 /* Blocks no inode references, not counting the boot, super and inode list
 ** blocks: the blocks a scan can hand out. */
-static unsigned
+static inline unsigned
 unreferenced_blocks(void)
 {
     unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
@@ -255,7 +257,7 @@ unreferenced_blocks(void)
 ** Calls on the wire, below libufs
 ** ============================================================ */
 
-static int
+static inline int
 srv_open(const char *path)
 {
     UFSCALL u;
@@ -270,7 +272,7 @@ srv_open(const char *path)
     return u.rc == UFSD_RC_OK ? *(int *)u.data : -1;
 }
 
-static void
+static inline void
 srv_close(int fd)
 {
     UFSCALL u;
@@ -285,7 +287,7 @@ srv_close(int fd)
 
 /* One FWRITE of `count` bytes; the request buffer holds 4096.  Returns the
 ** rc; *written is the byte count the server answers. */
-static int
+static inline int
 srv_write(int fd, const unsigned char *data, unsigned count,
           unsigned *written)
 {
