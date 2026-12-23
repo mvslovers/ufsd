@@ -352,7 +352,7 @@ check_image(const char *what)
         const unsigned char *cg = g_img + (size_t)cgrec * BSZ;
         const unsigned char *fm = cg + f2_get32(cg + CG_FREEOFF);
         const unsigned char *um = cg + f2_get32(cg + CG_IUSEDOFF);
-        unsigned base = cgstart_of(&s, c) - cgstart_of(&s, c) + s.fpg * c;
+        unsigned base = s.fpg * c;
         unsigned nbf = 0, nff = 0, nif = 0, ndr = 0, blk, k, bits, run;
         unsigned frsum[8] = {0};
         const unsigned char *cs = g_img + (size_t)((s.csaddr * s.fsize + c * 16U) / BSZ) * BSZ
@@ -752,6 +752,7 @@ test_truncate(UFS *ufs)
     unsigned fsize = g_big ? 4400000U : 1700000U;
 
     printf("--- truncate\n");
+    memset(&st, 0, sizeof st);
     CHECK(ufs_mkdir(ufs, "/x") == UFSD_RC_OK, "mkdir /x");
     CHECK(put_file(ufs, "/x/f", 9, fsize, 4096) && ufs_stat(ufs, "/x/f", &st) == UFSD_RC_OK,
           "a big file (4.4 MB: it needs the double indirect block)");
@@ -830,6 +831,7 @@ test_holes(UFS *ufs)
     int      sbd = 0;
 
     printf("--- holes\n");
+    memset(&st, 0, sizeof st);
     CHECK(ufs_mkdir(ufs, "/h") == UFSD_RC_OK, "mkdir /h");
     CHECK(put_file(ufs, "/h/s", 8, 700, 700) && ufs_stat(ufs, "/h/s", &st) == UFSD_RC_OK, "700 bytes");
     ino = st.inode_number;

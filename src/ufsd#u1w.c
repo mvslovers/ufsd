@@ -374,8 +374,10 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 ** the first of them is cut off the inode or the block it hangs on, so that a
 ** failed call leaves no indirect block that the file's size does not reach.
 ** ============================================================ */
+#define BAL_NEWMAX  4U      /* the top of the tree and three levels below it at most */
+
 typedef struct bal_undo {
-    unsigned newblk[4];
+    unsigned newblk[BAL_NEWMAX];
     unsigned nnew;
     unsigned anch_blk;      /* the indirect block the first new block hangs on */
     unsigned anch_idx;
@@ -448,6 +450,7 @@ bal_enter(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, BAL_UNDO *u,
     }
     ptr_put(ib, ix, newb);
     dino->addr[F2_ADDR_BLOCKS] += bsz / 512U;
+    if (u->nnew >= BAL_NEWMAX) return UFSD_RC_CORRUPT;
     u->newblk[u->nnew++] = newb;
     rc = ufsd_bc_write(disk, F2_FBLK(f, nb), ib);
     *out = newb;
@@ -476,6 +479,7 @@ bal_ind_walk(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, BAL_UNDO *u,
             if (rc != UFSD_RC_OK) return rc;
             dino->addr[NDADDR + u->slot] = nb;
             dino->addr[F2_ADDR_BLOCKS] += bsz / 512U;
+            if (u->nnew >= BAL_NEWMAX) return UFSD_RC_CORRUPT;
             u->newblk[u->nnew++] = nb;
             u->anch_inode = 1;
             memset(ib, 0, bsz);
