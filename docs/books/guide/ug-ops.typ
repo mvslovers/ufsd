@@ -44,6 +44,9 @@ not appear above appear only in some cases.
     [#cmd("UFSD035I")], [The SSI router is loaded into the common storage.],
     [#cmd("UFSD045I"), #cmd("UFSD047I")], [The session table and the table of
       open files.],
+    [#cmd("UFSD070I"), #cmd("UFSD076I"), #cmd("UFSD158I") or #cmd("UFSD159W")],
+      [Only before the #cmd("UFSD060I") of a read/write file system whose list of
+      free blocks has no end mark: the scan and its result (@ug-ops-mount).],
     [#cmd("UFSD060I")], [One line for each file system mounted.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
     [#cmd("UFSD001I")], [UFSD is ready for clients.],
@@ -129,7 +132,7 @@ owner of the mount, if there is one, in parentheses.
 
 Each of #cmd("FREEBLK") and #cmd("FREEINODE") has two numbers. The first is the
 number of entries in the cache that UFSD keeps in the superblock (at most 51
-blocks and 64 inodes), and the second is the total number of free blocks or
+for blocks and 64 for inodes), and the second is the total number of free blocks or
 inodes of the file system. Read the free space from the second number. In the
 example the file system on #cmd("/tmp") has 1275 free blocks, of which 51 are in
 the cache. The first number goes up and down as UFSD uses and refills the
@@ -191,6 +194,43 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.
 
+#idx("end mark")
+#idx("UFSD158I")
+*The mount checks the free list.* When UFSD mounts a file system read/write, it looks at the list
+of free blocks in the superblock. A list that has entries and does not end with the end
+mark (@ug-ops-rebuild) is rebuilt once, by the same scan as #cmd("REBUILD"), and the list
+is written back with the mark. This is the case for a file system on which an
+earlier release scanned for free blocks, and for a disk that #cmd("UFSFMT") has formatted,
+because the utility does not write the mark. The mount says so with the messages of the scan
+and then #cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"),
+before #cmd("UFSD060I"). The next mount finds the mark and says nothing. A read-only mount never
+scans and never writes, so a file system that you mount with #cmd("MODE=RO") keeps its
+list until it is mounted read/write. The root is mounted read/write at the start, so it is
+checked like the others. An empty list is left alone: the first write that needs a block
+scans anyway.
+
+The example is the first start of release 1.5.3 on three file systems whose lists a
+#cmd("REBUILD") of release 1.5.2 had built. The root is scanned, too, although #cmd("MOUNT LIST") shows
+it as #cmd("RO") afterwards:
+
+#screen(raw(read("../ex/ug-ops/mount-scan.txt")))
+
+The next start shows only the #cmd("UFSD060I") and #cmd("UFSD040I") lines. A
+#cmd("MOUNT") from the console does the same for the data set it mounts. This is a new
+disk from #cmd("UFSFMT"), which had been mounted read only before without a scan:
+
+#screen(raw(read("../ex/ug-ops/mount-scan-rw.txt")))
+
+While the scan runs, UFSD handles no other request, so the first read/write mount of a file system
+takes as long as a #cmd("REBUILD") of it (@ug-ops-rebuild) and is the longer the larger the file system is.
+If the scan fails, the message is #cmd("UFSD159W") and the file system is mounted all the
+same. If the scan itself fails, the list stays empty and nothing is written. If only the
+write of the superblock fails, the list in memory is complete, but the disk may not carry the
+mark. In both cases the next mount scans again. Remove the cause and enter
+#cmd("F UFSD,REBUILD"). The Reference lists both messages. A failed scan was not
+provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
+one in the source.
+
 #note[UFSD does not check whether the data set is mounted already. It compares
 only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
 mounts a data set a second time on the upper case form of its path:]
@@ -243,8 +283,19 @@ file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
 #cmd("UFSD074I REBUILD: ... DONE, FREEBLK=n FREEINODE=n") or
 #cmd("UFSD075E ... FAILED"). Because UFSD does one thing at a time, clients wait
 until the scan is over. On a large disk that can take some time, so choose a
-quiet moment. #cmd("REBUILD") does not repair files that were stored wrongly
-before, and it makes no promise about the state of the free lists afterwards.
+quiet moment.
+
+#cmd("REBUILD") does not repair files that were stored wrongly before: files
+that already share a block (releases before 1.5.2 could cause that) stay
+damaged. What it does guarantee, since release
+1.5.3, is the free list. After a scan the list of free blocks of a file system
+names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
+reads a 0 as "no chain block follows", never reads the block before it as a chain
+block, and scans the inodes again when the list is used up down to the mark.
+The list therefore keeps naming only free blocks while it is used up. A list
+that a scan of an earlier release built has no end mark. UFSD rebuilds it at
+the next read/write mount (@ug-ops-mount), so you do not need to run
+#cmd("REBUILD") for that.
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets
@@ -253,9 +304,14 @@ unmount, so it does not tell the place of the file system in the table.
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A line such as #cmd("FOUND 124 INODES (CACHE REFILLED TO 64)") shows the total
+A line such as #cmd("FOUND 126 INODES (CACHE REFILLED TO 64)") shows the total
 number found and the size of the cache after the refill. The cache holds at
-most 51 blocks and 64 inodes.
+most 51 entries for blocks and 64 for inodes. After a scan of the blocks, the
+first entry is the end mark, so the cache holds at most 50 blocks:
+#cmd("FOUND 50 BLOCKS (CACHE REFILLED TO 51)"). The mark counts as an entry,
+so #cmd("FREEBLK=51") in #cmd("UFSD074I") stands for 50 blocks and the mark. On a file system with fewer free
+blocks the scan finds that number, and the cache holds one more entry than
+blocks.
 
 == Things to Know <ug-ops-know>
 

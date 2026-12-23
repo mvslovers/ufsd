@@ -5,7 +5,8 @@
 #idx("messages", "list")
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
 the format utility UFSFMT can issue, in the order of the numbers. Each text is
-the one in the code of release 1.5.2.
+the one in the code of release 1.5.3. #cmd("UFSD158I") and
+#cmd("UFSD159W") are new in that release.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -110,11 +111,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD043E CANNOT OPEN ddname")], [The data set could not be opened with BDAM. The mount fails. The DD name is the one that UFSD allocated for the data set.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)")], [Block 0 of the data set is not the boot block of a UFS file system. The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. The value is the type found in the block.],
     [#cmd("UFSD045E CANNOT ALLOCATE SESSION TABLE")], [No storage for the session table. Return code 8.],
-    [#cmd("UFSD045I SESSION TABLE: n SLOTS")], [The session table is ready. UFSD 1.5.2 has 64 slots.],
+    [#cmd("UFSD045I SESSION TABLE: n SLOTS")], [The session table is ready. UFSD 1.5.3 has 64 slots.],
     [#cmd("UFSD046E CANNOT ENTER SUPERVISOR STATE FOR SESSION INIT")], [Supervisor state could not be entered for the session table. Return code 8.],
     [#cmd("UFSD046I SESSION TABLE FREED")], [A stop freed the session table.],
     [#cmd("UFSD047E CANNOT ALLOCATE GLOBAL FILE TABLE")], [No storage for the table of open files. Return code 8.],
-    [#cmd("UFSD047I GLOBAL FILE TABLE: n SLOTS")], [The table of open files is ready. UFSD 1.5.2 has 256 slots.],
+    [#cmd("UFSD047I GLOBAL FILE TABLE: n SLOTS")], [The table of open files is ready. UFSD 1.5.3 has 256 slots.],
     [#cmd("UFSD048E CANNOT ENTER SUPERVISOR STATE FOR GFT INIT")], [Supervisor state could not be entered for the table of open files. Return code 8.],
     [#cmd("UFSD048I GLOBAL FILE TABLE FREED")], [A stop freed the table of open files.],
     [#cmd("UFSD049E ddname: NO STORAGE FOR BOOT BLOCK (n BYTES)")], [There was no storage to read block 0 of the file system. The mount fails.],
@@ -136,9 +137,9 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
 ]
 
 
-=== Mounts, Free Lists and Rebuild (060 to 079) <apx-messages-mount>
+=== Mounts, Free Lists and Rebuild (060 to 079, 158 and 159) <apx-messages-mount>
 
-#tab(caption: [Messages 060 to 079])[
+#tab(caption: [Messages 060 to 079, 158 and 159])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one.],
@@ -155,13 +156,15 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD068I n FILESYSTEM(S) MOUNTED:")], [The first line of the answer to MOUNT LIST.],
     [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one.],
     [#cmd("UFSD070E CANNOT ALLOCATE UFS HANDLE")], [There was no storage for the control block of a new session. The session is not opened and the client gets an error.],
-    [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, and during REBUILD. It is not an error.],
+    [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, during REBUILD, and at the mount of a read/write file system whose list has no end mark (UFSD158I). It is not an error. The first number is the blocks found, at most 50. The second is the size of the cache after the refill, and it counts the end mark, so it is one more than the first (@ref-lim-free).],
     [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system.],
     [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD does not scan a read only file system.],
     [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
-    [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the free blocks and inodes after it.],
+    [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
     [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system.],
-    [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write or a REBUILD and is not an error.],
+    [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error.],
+    [#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)")], [Release 1.5.3 and later. At the mount of a read/write file system, UFSD found a list of free blocks that does not end with the end mark. It scanned the file system, as REBUILD does, and wrote the list with the mark. The number is the entries in the cache of free blocks after the scan, and it counts the mark (@ref-lim-free): 51 for 50 blocks and the mark. UFSD070I and UFSD076I of the scan come before it, and UFSD060I of the mount after it. The message appears once for a file system, because the next mount finds the mark. A new disk from UFSFMT, which does not write the mark, gets it at its first read/write mount. No action.],
+    [#cmd("UFSD159W FREE BLOCK LIST OF DSN=dsn HAS NO END MARK, REBUILD FAILED RC=n")], [Release 1.5.3 and later. The scan at the mount, described under UFSD158I, failed. The code is the one of UFSD075E: 44 (no free block found), 52 (input/output error) or the code of the superblock write. If the scan itself fails, the list of free blocks stays empty and nothing is written\; the next write that needs a block scans again. If only the write of the superblock fails, the scan was good: the list in memory is complete, but the disk may not carry the end mark. In both cases the file system is mounted all the same and the next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported, and enter #cmd("F UFSD,REBUILD").],
   )
 ]
 
@@ -285,7 +288,7 @@ These messages report on the statements in SYSIN. The errors go to SYSTERM. Afte
   #table(columns: (2.9in, 0.9in, 1fr),
     [Message], [Written to], [Meaning and action],
     [#cmd("UFSFMT01E BLKSIZE VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of BLKSIZE has a character that is not a digit.],
-    [#cmd("UFSFMT01E BLKSIZE n MUST BE 512 TO 8192 AND A MULTIPLE OF 512")], [#cmd("SYSTERM")], [The block size is out of range or not a multiple of 512.],
+    [#cmd("UFSFMT01E BLKSIZE n MUST BE A POWER OF TWO FROM 512 TO 8192")], [#cmd("SYSTERM")], [The block size is not 512, 1024, 2048, 4096 or 8192.],
     [#cmd("UFSFMT02E INODES VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of INODES is not a number (digits with at most one decimal point).],
     [#cmd("UFSFMT02E INODES n.n MUST BE 1.0 TO 50.0")], [#cmd("SYSTERM")], [The percentage is out of range.],
     [#cmd("UFSFMT03E DDNAME \"text\" IS NOT A VALID DD NAME")], [#cmd("SYSTERM")], [The value of DDNAME is not a DD name.],

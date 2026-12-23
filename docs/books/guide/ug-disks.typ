@@ -20,7 +20,8 @@ _UFSD Reference_.
 #idx("space planning")
 #idx("inode")
 A file system is a number of blocks. The block size is 4096 bytes unless you
-choose another one. The blocks are used like this:
+choose another one: 512, 1024, 2048 or 8192 bytes (@ug-disks-blksize). The
+blocks are used like this:
 
 - block 0 is the boot block, which makes the data set a file system;
 - block 1 is the superblock;
@@ -131,7 +132,7 @@ applies, and the report shows what they were. Comments are written between
 #tab(caption: [The control statements of UFSFMT])[
   #table(columns: (1in, 1.6in, 0.8in, 1fr),
     [Keyword], [Value], [Default], [Meaning],
-    [#cmd("BLKSIZE")], [512 to 8192, a multiple of 512], [4096], [The block size.],
+    [#cmd("BLKSIZE")], [a power of two, 512 to 8192], [4096], [The block size.],
     [#cmd("DDNAME")], [a DD name], [#cmd("DISKFILE")], [The DD statement of the data set to format.],
     [#cmd("INODES")], [1.0 to 50.0], [10.0], [Percent of the blocks for inodes.],
     [#cmd("OWNER")], [1 to 8 characters], [none], [The owner of the root directory.],
@@ -145,6 +146,31 @@ applies, and the report shows what they were. Comments are written between
 
 The return code is 0 when the data set was formatted, 4 when #cmd("HELP") was
 asked for (nothing was written), and 8 when the format did not complete.
+
+#cmd("UFSFMT") does not write the end mark of the list of free blocks. The first
+read/write mount of a new disk therefore scans it once and says #cmd("UFSD158I")
+(@ug-ops-mount).
+
+=== The Block Size <ug-disks-blksize>
+
+#idx("block size")
+#idx("UFSFMT01E")
+The block size is 512, 1024, 2048, 4096 or 8192: a power of two from 512 to
+8192. The superblock keeps only the base-2 logarithm of the size, and UFSD
+refuses to mount a data set whose block size differs from the power of two that
+the superblock names (#cmd("UFSD062E") and #cmd("UFSD124E")). Release 1.5.2
+accepted any multiple of 512 up to 8192, for instance 3072, and formatted such a
+disk with return code 0 in a test. The check of the mount rejects it, because the
+logarithm that the format stores is not the size. Release 1.5.3 stops before it
+writes anything. This is the #cmd("SYSTERM") of a format job with
+#cmd("BLKSIZE 3072") in the allocation and in the statements. The step ends with
+return code 8:
+
+#screen(raw(read("../ex/ug-disks/format-blksize.txt")))
+
+A disk that was formatted with another size earlier is not changed by the
+upgrade. Format it again with one of the five sizes and the same size in the
+allocation (@ug-disks-protect).
 
 === Owner and Group <ug-disks-owner>
 

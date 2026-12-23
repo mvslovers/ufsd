@@ -3,13 +3,13 @@
 = Limits and Disk Format <ref-lim>
 
 #idx("limits")
-This chapter collects the fixed limits of UFSD (ufsd) 1.5.2, describes the
+This chapter collects the fixed limits of UFSD (ufsd) 1.5.3, describes the
 layout of a disk as far as an operator needs it, and lists the return codes
 that UFSD gives to its clients. Where a limit is checked, the message is named.
 
 == Limits <ref-lim-limits>
 
-#tab(caption: [The limits of UFSD 1.5.2])[
+#tab(caption: [The limits of UFSD 1.5.3])[
   #table(columns: (2.3in, 0.9in, 1fr),
     [Item], [Limit], [Notes],
     [File systems mounted], [16], [Including the root. At most 15 further
@@ -58,7 +58,7 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       #cmd("UFSFMT"). A directory takes an inode, too.],
     [Blocks in a file system], [not fixed], [#cmd("UFSFMT") refuses an extent of 1048576 blocks or more
       (#cmd("UFSFMT24E")), a safeguard of the program.],
-    [Block size], [512 to 8192], [A multiple of 512. The default is 4096. UFSD takes the block size
+    [Block size], [a power of two from 512 to 8192], [512, 1024, 2048, 4096 or 8192. The default is 4096. UFSD takes the block size
       from the data set label at the mount; a data set whose label differs from
       the block size of the disk fails the mount with #cmd("UFSD062E") and
       #cmd("UFSD124E").],
@@ -118,6 +118,19 @@ inode numbers. The two numbers after #cmd("FREEBLK=") in #cmd("UFSD018I") are
 the number of entries in the cache and the total number of free blocks. Read
 the free space from the second number.
 
+#idx("end mark")
+The first entry of the cache of free blocks can be a 0, the end mark of the
+list. It says that no chain block follows: when the entries above it are used
+up, UFSD scans the inodes for free blocks instead of reading a block as a chain.
+A scan of release 1.5.3 (#cmd("F UFSD,REBUILD"), or a write that finds the list
+empty) writes the mark and then up to 50 blocks, and a block freed into an
+empty cache is put above a mark as well. So the number of entries counts the
+mark, and 51 entries are 50 blocks. #cmd("UFSFMT") does not write the mark. The
+free blocks of a new disk are in chain blocks (@ref-lim-format) that UFSD reads
+as chain blocks. A cache that a scan of an earlier release built has no mark, and UFSD rebuilds it
+at the first read/write mount of the file system: the mount scans as REBUILD does and
+writes the mark (#cmd("UFSD158I")). So the first read/write mount of a new disk scans, too. A read-only mount does not scan and does not write.
+
 #note[*Removed inodes* (ufsd\#130): UFSD 1.5.1 clears the inode of a removed
 file or directory on the disk, so the cache refill and #cmd("F UFSD,REBUILD")
 find it again. UFSD 1.5.0 and earlier did not clear it, and once more than 64
@@ -126,7 +139,7 @@ they were lost for good. On a file system with 126 free inodes, after creating
 125 files in one directory and removing them again, #cmd("STATS") showed 64 of
 126 inodes free, and the next run created only 63 files. After
 #cmd("F UFSD,REBUILD") the count was 0 of 126, and every later create got the
-return code 48. UFSD 1.5.1 and 1.5.2 do not repair a disk that has lost inodes under an
+return code 48. UFSD 1.5.1, 1.5.2 and 1.5.3 do not repair a disk that has lost inodes under an
 earlier release: such an inode still has its mode on the disk and has no
 directory entry, so #cmd("F UFSD,REBUILD") does not find it. Only a new format
 with #cmd("FORCE") (UFSD stopped) gives these inodes back.]
@@ -179,17 +192,19 @@ see @ref-fmt-geometry.
     [000], [4], [The first data block.],
     [004], [4], [The number of blocks of the disk.],
     [008], [1], [The lock byte of the free blocks. #cmd("UFSFMT") writes 0;
-      UFSD 1.5.2 neither sets nor reads it.],
+      UFSD 1.5.3 neither sets nor reads it.],
     [009], [1], [The lock byte of the free inodes. The same.],
     [00A], [1], [The flag: modified.],
     [00B], [1], [The flag: read only.],
     [00C], [4], [The time of the last update. #cmd("UFSFMT") writes 0;
-      UFSD 1.5.2 neither sets nor reads it.],
+      UFSD 1.5.3 neither sets nor reads it.],
     [010], [4], [The total number of free blocks.],
     [014], [4], [The total number of free inodes.],
     [018], [4], [The time of the creation. The same as 00C.],
-    [01C], [4], [The number of entries in the cache of free blocks.],
-    [020], [204], [The cache of free blocks, 51 entries.],
+    [01C], [4], [The number of entries in the cache of free blocks. It counts
+      the end mark.],
+    [020], [204], [The cache of free blocks, 51 entries. The first entry is 0
+      when it is the end mark.],
     [0EC], [4], [The number of entries in the cache of free inodes.],
     [0F0], [256], [The cache of free inodes, 64 entries.],
     [1F0], [4], [The number of inodes in a block.],
@@ -197,7 +212,7 @@ see @ref-fmt-geometry.
     [1F8], [4], [The block where the inode list begins.],
     [1FC], [4], [The block where the last scan for free blocks stopped. UFSD
       sets it during the scan and writes it with the rest of the superblock,
-      so the value reaches the disk; UFSD 1.5.2 never reads it, and
+      so the value reaches the disk; UFSD 1.5.3 never reads it, and
       #cmd("UFSFMT") writes 0.],
   )
 ]

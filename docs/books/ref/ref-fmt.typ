@@ -79,7 +79,7 @@ keywords may share a line. Four rules govern the text:
 #tab(caption: [The keywords of UFSFMT])[
   #table(columns: (0.9in, 1.7in, 0.8in, 1fr),
     [Keyword], [Value], [Default], [Meaning],
-    [#cmd("BLKSIZE")], [Digits only. 512 to 8192, a multiple of 512], [4096],
+    [#cmd("BLKSIZE")], [Digits only. A power of two, 512 to 8192], [4096],
       [The block size in bytes. It should equal the #cmd("BLKSIZE") of the
       allocation.],
     [#cmd("DDNAME")], [1 to 8 characters (A to Z, 0 to 9, @, #sym.hash, \$), not
@@ -277,9 +277,10 @@ The complete list with the exact texts is in @apx-messages-fmt.
 #idx("report")
 At the end of a successful run the program prints the report and, last, the
 statement that mounts the new disk. The following run formatted a data set
-of 256 blocks. It was recorded with release 1.5.0. Releases 1.5.1 and 1.5.2 print the
-same report with their own version in the first line, because UFSFMT did not
-change between the three releases.
+of 256 blocks. It was recorded with release 1.5.0. Releases 1.5.1, 1.5.2 and 1.5.3 print the
+same report with their own version in the first line. The report did not
+change between the four releases. Release 1.5.3 differs in one check of the
+statements: it refuses a #cmd("BLKSIZE") that is not a power of two.
 
 #screen(```
 UFSFMT10I UFSFMT 1.5.0 -- UFS370 disk format utility

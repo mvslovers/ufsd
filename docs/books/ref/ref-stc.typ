@@ -14,7 +14,7 @@ of its own (@ref-fmt).
 #idx("load modules")
 The install job puts four load modules into #cmd("UFSD.LINKLIB"):
 
-#tab(caption: [The load modules of UFSD 1.5.2])[
+#tab(caption: [The load modules of UFSD 1.5.3])[
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
@@ -66,7 +66,9 @@ Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
 (STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
-tested on neither route again.
+tested on neither route again. Release 1.5.3 started on the RAKF route in the test
+containers of this edition (#cmd("UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)")). The
+APF route was not tested.
 
 == The Procedure <ref-stc-proc>
 
@@ -173,7 +175,11 @@ points where an error is listed, and the task is not usable then.
       cannot be read or has no root (@ref-cfg-errors). Return code 8, after the
       end procedure below.],
     [#cmd("UFSD060I"), #cmd("UFSD122W"), #cmd("UFSD123W"), #cmd("UFSD125W"),
-      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount).],
+      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount). Before
+      the #cmd("UFSD060I") of a read/write file system whose list of free blocks
+      has no end mark come #cmd("UFSD070I"), #cmd("UFSD076I") and
+      #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
+      the _UFSD User's Guide_).],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD001I")], [UFSD is ready for clients. The text shows the version, the
       number of file systems, the size of the common storage, and the sizes of

@@ -15,10 +15,10 @@ would scratch the libraries that the new release installs into.
 
 == What UFSD Put on the System <ug-remove-what>
 
-#tab(caption: [What release 1.5.2 installed])[
+#tab(caption: [What release 1.5.3 installed])[
   #table(columns: (1.6in, 1fr),
     [Item], [Name],
-    [FMID], [#cmd("TUFS152")],
+    [FMID], [#cmd("TUFS153")],
     [Load modules], [#cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT")],
     [Target library], [#cmd("UFSD.LINKLIB")],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],
@@ -33,23 +33,27 @@ data sets of this kind, add the qualifier to every name below, and the FMID
 is the one of that release.
 
 The staging library #cmd("UFSD.UFSDLOAD") is not on the list, because the
-cleanup step of the install job scratched it.
+accept job (#cmd("ufsd-1.5.3-accept.jcl")) scratches it in its last step. If
+the accept job never ran (you installed, tried the product, and want it gone),
+the library is still there, and the last step below scratches it with the
+others.
 
 *Earlier releases left their FMIDs behind.* Each upgrade deletes the release
-before it and leaves its id in the inventory as a mark, in both zones:
+before it (release 1.5.3 the three before it) and leaves its id in the
+inventory as a mark, in both zones:
 
 #screen(```
-TUFS151   TYPE            = FUNCTION
-          DELBY           = TUFS152
+TUFS152   TYPE            = FUNCTION
+          DELBY           = TUFS153
 ```)
 
-A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0 and 1.5.1 to 1.5.2
-carries one such mark for every step. Deleting the id of the current release and of its
+A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1 and 1.5.2 to 1.5.3
+carries one such mark for every release it has seen. Deleting the id of the current release and of its
 predecessor clears only the newest of them. Both ways below therefore name
 every id that UFSD has ever used (#cmd("TUFS110"), #cmd("TUFS120"),
-#cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"), #cmd("TUFS151") and #cmd("TUFS152")), and you
+#cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152") and #cmd("TUFS153")), and you
 need not know which releases the system has seen. The jobs are written for
-releases up to 1.5.2. A later release adds its own id to every list in this chapter.
+releases up to 1.5.3. A later release adds its own id to every list in this chapter.
 
 == Step 1: Stop the Server <ug-remove-stop>
 
@@ -67,7 +71,7 @@ go on (@ug-recover-clnp).
 SMP deletes a function when a later function names it in a #cmd("DELETE")
 operand, and it removes the load modules of the deleted function from the
 libraries on the way. The job below receives, applies and accepts such a
-function. #cmd("TUFSDEL") has no elements. It deletes all UFSD ids up to 1.5.2
+function. #cmd("TUFSDEL") has no elements. It deletes all UFSD ids up to 1.5.3
 in one #cmd("DELETE") statement.
 
 *#cmd("TUFSDEL") is not a release FMID.* No release of UFSD ships it, the
@@ -92,15 +96,16 @@ Three things in the job matter:
   #cmd("HMA3971"). With the usual #cmd("COND=(0,NE,...)") the job would stop
   right after the receive.
 - The #cmd("++VER") statement is on two lines, and it has to stay so. SMP reads
-  columns 1 to 72 of a card and nothing after them. With all seven ids on one
-  line, the last id crosses column 72, and the #cmd("RECEIVE") ends with return
+  columns 1 to 72 of a card and nothing after them. With all eight ids on one
+  line, the ids from the seventh on cross column 72, and the #cmd("RECEIVE") ends with return
   code 08 and the messages #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT
   COL 68") and #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL
   STATEMENT"). The #cmd("APPLY") step is then flushed, and the #cmd("ACCEPT")
   step runs all the same and ends with return code 12 (#cmd("HMA4012 ** SYSMOD
   TUFSDEL SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY")). Nothing is
   removed. A statement with six ids, as in the earlier releases of this
-  chapter, fitted on the line.
+  chapter, fitted on the line. The messages were seen with all eight ids on
+  one line.
 
 Submit this job:
 
@@ -112,7 +117,7 @@ Submit this job:
 //SMPPTFIN DD  *
 ++FUNCTION(TUFSDEL) .
 ++VER(Z038) DELETE(TUFS110,TUFS120,TUFS130,TUFS140,TUFS150,
-   TUFS151,TUFS152) .
+   TUFS151,TUFS152,TUFS153) .
 /*
 //SMPCNTL  DD  *
  RESETRC .
@@ -144,7 +149,7 @@ Read the three SMP steps one by one. The receive ends with return code 04:
 #screen(raw(read("../ex/ug-remove/dummy-recv.txt")))
 
 The apply deletes the four load modules from the target library. It also
-ends with return code 04, because SMP does not find #cmd("TUFS152") in the
+ends with return code 04, because SMP does not find #cmd("TUFS153") in the
 restore data set (#cmd("HMA2461")):
 
 #screen(raw(read("../ex/ug-remove/dummy-apply.txt")))
@@ -166,9 +171,9 @@ the output of the failed step; do not repeat the job before you know what it
 did.
 
 *What has been measured.* The job was run on a test system with a fresh
-installation of release 1.5.2 as the only SMP product with UFSD on it, and on
-one that went from a fresh 1.5.1 to 1.5.2 by the upgrade of the installation
-guide. A system with more than one product in the same zones, and
+installation of release 1.5.3 as the only SMP product with UFSD on it, and on
+one that went from a fresh 1.5.0 through 1.5.1 and 1.5.2 to 1.5.3 by the upgrade
+of the installation guide. A system with more than one product in the same zones, and
 a dummy function with a #cmd("++MAC") element instead of none have not been
 measured. Whatever the system, the #cmd("LIST") in step 4 is
 the proof.
@@ -179,8 +184,8 @@ the proof.
 #idx("FMID", "removal")
 The dummy function has not made the ids free. It has left #cmd("TUFSDEL")
 itself in both zones, with the status #cmd("REC APP ACC"), and a mark
-#cmd("DELBY = TUFSDEL") on every id it deleted. This job removes the eight
-entries from the CDS (what is applied) and the ACDS (what is accepted). It
+#cmd("DELBY = TUFSDEL") on every id it deleted that no release had deleted
+before. This job removes the nine entries from the CDS (what is applied) and the ACDS (what is accepted). It
 changes the two SMP data bases and no library:
 
 #screen(```
@@ -191,6 +196,7 @@ changes the two SMP data bases and no library:
 //SMPCNTL  DD  *
  UCLIN CDS .
   DEL SYSMOD(TUFSDEL) .
+  DEL SYSMOD(TUFS153) .
   DEL SYSMOD(TUFS152) .
   DEL SYSMOD(TUFS151) .
   DEL SYSMOD(TUFS150) .
@@ -204,6 +210,7 @@ changes the two SMP data bases and no library:
 //SMPCNTL  DD  *
  UCLIN ACDS .
   DEL SYSMOD(TUFSDEL) .
+  DEL SYSMOD(TUFS153) .
   DEL SYSMOD(TUFS152) .
   DEL SYSMOD(TUFS151) .
   DEL SYSMOD(TUFS150) .
@@ -218,7 +225,9 @@ changes the two SMP data bases and no library:
  RESETRC .
  LIST CDS  SYSMOD(TUFSDEL) .
  LIST ACDS SYSMOD(TUFSDEL) .
+ LIST CDS  SYSMOD(TUFS153) .
  LIST CDS  SYSMOD(TUFS152) .
+ LIST ACDS SYSMOD(TUFS153) .
  LIST ACDS SYSMOD(TUFS152) .
  LIST CDS  SYSMOD(TUFS151) .
  LIST ACDS SYSMOD(TUFS151) .
@@ -249,7 +258,7 @@ The step #cmd("UCLACDS") gives the same. Any other message is not expected.
 == Step 4: Read the LIST <ug-remove-list>
 
 The last step of the job is the result. For every id, in both zones, it must
-answer that the entry was not found. These are the first two of the sixteen
+answer that the entry was not found. These are the first two of the eighteen
 statements, as the step printed them:
 
 #screen(raw(read("../ex/ug-remove/list-gone.txt")))
@@ -260,11 +269,11 @@ Both zones count: an id gone from one and still in the other is not free.
 
 *Read the stanzas, not the return code of the step.* A mark that is still
 there answers with return code 00, so it does not raise the return code of
-the step above the 04 that you expect. The job has sixteen #cmd("LIST")
-statements, and all sixteen must show the id as not found. A stanza that names
+the step above the 04 that you expect. The job has eighteen #cmd("LIST")
+statements, and all eighteen must show the id as not found. A stanza that names
 #cmd("TYPE = FUNCTION") is an entry that is still there, whether it shows the
 status #cmd("REC APP ACC") or only a #cmd("DELBY") of its successor. This is
-what the statements #cmd("LIST CDS SYSMOD(TUFS152)") and
+what the statements #cmd("LIST CDS SYSMOD(TUFS153)") and
 #cmd("LIST CDS SYSMOD(TUFSDEL)") print after step 2, before step 3 has run:
 
 #screen(raw(read("../ex/ug-remove/list-present.txt")))
@@ -280,9 +289,22 @@ fail against either of them. Delete them in a job of your own:
   DELETE UFSD.AUFSDLOD NONVSAM SCRATCH PURGE
 ```)
 
+*If the accept job never ran,* the staging library #cmd("UFSD.UFSDLOAD") is
+still on the system (the accept job scratches it in its last step). Add a third
+statement for it:
+
+#screen(```
+  DELETE UFSD.UFSDLOAD NONVSAM SCRATCH PURGE
+```)
+
+Leave that line out when the accept job did run: #cmd("IDCAMS") ends with return
+code 8 on a data set that is not there. Whether the library exists, you see in
+ISPF 3.4 or in the job log of the accept job.
+
 Do this only when you remove UFSD for good. After an upgrade, these are the
 data sets that the next release installs into; leave them. #cmd("UFSD.SAMPLIB")
-may stay. The install job scratches it itself the next time.
+may stay. The install job scratches it itself the next time, as it does the
+staging library.
 
 == The Fallback: UCLIN Alone <ug-remove-uclin>
 
@@ -299,9 +321,13 @@ library:
 //UCLCDS  EXEC SMPAPP
 //SMPCNTL  DD  *
  UCLIN CDS .
+  DEL SYSMOD(TUFS153) MOD(UFSD) .
   DEL SYSMOD(TUFS152) MOD(UFSD) .
+  DEL SYSMOD(TUFS153) MOD(UFSDSSIR) .
   DEL SYSMOD(TUFS152) MOD(UFSDSSIR) .
+  DEL SYSMOD(TUFS153) MOD(UFSDCLNP) .
   DEL SYSMOD(TUFS152) MOD(UFSDCLNP) .
+  DEL SYSMOD(TUFS153) MOD(UFSFMT) .
   DEL SYSMOD(TUFS152) MOD(UFSFMT) .
   DEL MOD(UFSD) .
   DEL MOD(UFSDSSIR) .
@@ -311,6 +337,7 @@ library:
   DEL LMOD(UFSDSSIR) .
   DEL LMOD(UFSDCLNP) .
   DEL LMOD(UFSFMT) .
+  DEL SYSMOD(TUFS153) .
   DEL SYSMOD(TUFS152) .
   DEL SYSMOD(TUFS151) .
   DEL SYSMOD(TUFS150) .
@@ -323,14 +350,19 @@ library:
 //UCLACDS EXEC SMPAPP
 //SMPCNTL  DD  *
  UCLIN ACDS .
+  DEL SYSMOD(TUFS153) MOD(UFSD) .
   DEL SYSMOD(TUFS152) MOD(UFSD) .
+  DEL SYSMOD(TUFS153) MOD(UFSDSSIR) .
   DEL SYSMOD(TUFS152) MOD(UFSDSSIR) .
+  DEL SYSMOD(TUFS153) MOD(UFSDCLNP) .
   DEL SYSMOD(TUFS152) MOD(UFSDCLNP) .
+  DEL SYSMOD(TUFS153) MOD(UFSFMT) .
   DEL SYSMOD(TUFS152) MOD(UFSFMT) .
   DEL MOD(UFSD) .
   DEL MOD(UFSDSSIR) .
   DEL MOD(UFSDCLNP) .
   DEL MOD(UFSFMT) .
+  DEL SYSMOD(TUFS153) .
   DEL SYSMOD(TUFS152) .
   DEL SYSMOD(TUFS151) .
   DEL SYSMOD(TUFS150) .
@@ -343,7 +375,9 @@ library:
 //LIST    EXEC SMPAPP
 //SMPCNTL  DD  *
  RESETRC .
+ LIST CDS  SYSMOD(TUFS153) .
  LIST CDS  SYSMOD(TUFS152) .
+ LIST ACDS SYSMOD(TUFS153) .
  LIST ACDS SYSMOD(TUFS152) .
  LIST CDS  SYSMOD(TUFS151) .
  LIST ACDS SYSMOD(TUFS151) .
@@ -363,13 +397,17 @@ library:
 
 Every #cmd("DEL") that finds its entry reports #cmd("HMA2550 UPDATE COMPLETE").
 An id that was never in the zone is reported as #cmd("HMA2532") and
-#cmd("HMA2560"), and the step ends with return code 08. That is expected for
-the ids your system never had; the statements after it are still processed. It
+#cmd("HMA2560"). A module that the entry of an id does not own is reported as
+#cmd("HMA3572") and #cmd("HMA2560"): the entry of an earlier release is only a
+mark and owns none. The step then ends with return code 08. That is expected
+for the ids your system never had, and for the marks; the statements after it
+are still processed. It
 is no sign that a line did what you wanted, and a step that ends with return
 code 08 can also hide a statement that failed for another reason. Read every
 message, and take the #cmd("LIST") of step 4 as the only proof. This is the
-output of the step #cmd("UCLCDS") on a system that had installed 1.5.2 new, so
-that #cmd("TUFS150") and the older ids were never in its zone:
+output of the step #cmd("UCLCDS") on a system that went from 1.4.0 to 1.5.0 and
+to 1.5.3, so that #cmd("TUFS120") and #cmd("TUFS110") were never in its zone and
+#cmd("TUFS152") is a mark only:
 
 #screen(raw(read("../ex/ug-remove/uclcds.txt")))
 
@@ -382,7 +420,7 @@ step: it answers #cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS
 ERROR") and does nothing. With both blocks in one step, the ids that the
 system never had would leave the ACDS untouched.
 
-Then read the #cmd("LIST") as in step 4, here fourteen statements without
+Then read the #cmd("LIST") as in step 4, here sixteen statements without
 #cmd("TUFSDEL"), and, if you remove UFSD for good, scratch the libraries as in
 step 5. #cmd("UCLIN") changes only the inventory: until you scratch them, the
 load modules are still in the target library, and the copies that SMP accepted
@@ -400,27 +438,88 @@ SMP never owned these, so you have to take care of them:
 
 == Why RESTORE and REJECT Do Not Work <ug-remove-why>
 
-The install job accepts the FMID in the same run in which it applies it. That
-closes both of the usual ways back:
+The install job ends after the #cmd("APPLY"), and the #cmd("ACCEPT") is the
+step of the accept job (@ug-install-accept). So the answer depends on which of
+the two jobs has run. Releases up to 1.5.2 accepted in the install job, and with
+them neither way back was open at all.
+
+*After the accept job* neither way back is open. #cmd("RESTORE") refuses a
+SYSMOD that has been accepted. On a first install, in the order install job,
+accept job, #cmd("RESTORE"), the messages are:
 
 #screen(raw(read("../ex/ug-remove/restore-reject.txt")))
 
-#cmd("RESTORE") refuses a SYSMOD that has been accepted
-(#cmd("HMA2452"), return code 12). #cmd("REJECT") then fails for a reason that
-looks unrelated: #cmd("HMA2462") says that the SYSMOD is not on the
-#cmd("SMPPTS") data set, although the job received it from there.
+#cmd("HMA2452") is the #cmd("RESTORE") (return code 12). The #cmd("REJECT"),
+submitted as a job of its own, fails for a reason that looks unrelated:
+#cmd("HMA2462") says that the SYSMOD is not on the #cmd("SMPPTS") data set,
+although the job received it from there. (In the same job as the
+#cmd("RESTORE"), the #cmd("REJECT") is not executed: SMP answers
+#cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR").) The
+#cmd("RESTORE") gives the other message, #cmd("HMA2452 ... DELETES SYSMODS"), as
+soon as the function was restored once before, and after an upgrade (see below).
 
-The cause, on the system where this was measured, is the option #cmd("PURGE=YES")
-in the system entry of the #cmd("SMPPTS"). With it, SMP deletes a SYSMOD from
-the PTS as soon as it has accepted it. The entry shows with #cmd("LIST PTS ."):
+The cause of the #cmd("HMA2462"), on the system where this was measured, is the
+option #cmd("PURGE=YES") in the system entry of the #cmd("SMPPTS"). With it, SMP
+deletes a SYSMOD from the PTS as soon as it has accepted it. The entry shows
+with #cmd("LIST PTS ."):
 
 #screen(raw(read("../ex/ug-remove/pts-system.txt")))
+
+*Before the accept job*, after the install job alone, the function is applied
+and not accepted. What #cmd("RESTORE") does then depends on what the function
+replaced:
+
+- *First install.* #cmd("RESTORE") worked in the test. It deletes the four load
+  modules from #cmd("UFSD.LINKLIB") and takes the function out of the target
+  zone, and ends with RC 0:
+
+  #screen(raw(read("../ex/ug-remove/restore-early.txt")))
+
+  It also takes the function out of the #cmd("SMPPTS"): the install job could
+  receive it again and ended with #cmd("COND CODE 0000"). The accept job does
+  not run after a #cmd("RESTORE"): its #cmd("GUARD") step ends with RC 4,
+  because the function is no longer in the target zone, and the step
+  #cmd("NOTAPPL") ends with RC 8. When the function was restored once, applied
+  again and accepted, a second #cmd("RESTORE") was refused with
+  #cmd("HMA2452 ... DELETES SYSMODS") instead of #cmd("HAS BEEN ACCEPTED"). The
+  cause was not investigated. Do not count on #cmd("RESTORE") more than once.
+- *Upgrade.* #cmd("RESTORE") is refused, because the function deletes the
+  entries of its predecessors:
+
+  #screen(raw(read("../ex/ug-remove/restore-upgrade.txt")))
+
+  #cmd("REJECT") is no way back either: on an applied function it printed
+  #cmd("HMA4081 ... NOT APPLIED OR NOT ACCEPTED") and ended with RC 4. It took
+  the function out of the #cmd("SMPPTS") and left the entry in the target zone
+  with the status #cmd("REC APP"). The accept job then ended with RC 12
+  (#cmd("HMA4012 ** SYSMOD TUFS153 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS
+  LIBRARY")), and a new install job
+  received the function again and ended with #cmd("COND CODE 0000"). Do not use
+  #cmd("REJECT") to go back.
+
+So the one case that the separate accept step opens is the first install that
+you want to take back before you accept it, and even that worked only once in the
+test. Everything else ends in the dummy function #cmd("TUFSDEL") and the
+#cmd("UCLIN") of this chapter. They work in both states, applied and accepted.
+Before the accept job the distribution library is still empty (first install),
+and the #cmd("ACCEPT") of #cmd("TUFSDEL") has nothing to delete there and ends
+with RC 0. The #cmd("APPLY") ends with RC 0, too, not with 4. The staging library
+stays, which is why the last step has a statement for it.
 
 Two things have not been measured: a system with #cmd("PURGE=NO"), and a
 #cmd("REJECT") after the #cmd("ACCEPT") there. No #cmd("UCLIN") statement was
 found that changes the system entry, so this book does not change it. It
 removes the FMID in ways that do not need the PTS.
 
-The price of the accept is that a later #cmd("RESTORE") of a PTF can return to
-the distribution library, and without the accept it would delete the module
-instead of reverting it.
+*What this was measured with.* The statements about the two states and the
+screens of the #cmd("RESTORE") were measured on TK5 test containers (HMASMP LVL
+04.48) with a package of 1.5.3 built locally from the sources of the release
+(FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")), with mbt 3.0.1
+(accept job with #cmd("GUARD")) and, for the #cmd("REJECT") on an upgrade and the
+second #cmd("RESTORE"), with mbt 3.0.0-rc5 (accept job without it). The package
+that the tagged release builds was not measured.
+
+The accept is worth its price: it fills the distribution library, which is the
+base that a later #cmd("RESTORE") of a PTF returns to, and without it the
+#cmd("RESTORE") would delete the module instead of reverting it. You take that
+step yourself, with the accept job, after you have tried the product.
