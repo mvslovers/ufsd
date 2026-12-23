@@ -249,6 +249,36 @@ left_session(UFS *ufs)
     return 0;                          /* no ufs_fclose(), no ufsfree()    */
 }
 
+/* STOLEN,token[,fd]: present another job's token, then FCLOSE and
+** SESS_CLOSE with it, answers ignored. */
+static int
+run_stolen(const char *arg)
+{
+    char    *end;
+    unsigned tok = (unsigned)strtoul(arg, &end, 16);
+    int      fd  = (*end == ',') ? atoi(end + 1) : -1;
+    UFS     *h   = handle_of(tok);
+    UFSFILE *fp;
+    int      rc;
+
+    if (!h) return 8;
+    rc = present_token(h, tok, fd, "STOLEN");
+    if (!rc) {
+        fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
+        if (!fp) {
+            rc = 8;
+        } else {
+            memcpy(fp->eye, "LIBUFSFP", 8);
+            fp->token = tok;
+            fp->fd    = fd;
+            ufs_fclose(&fp);
+        }
+    }
+    ufsfree(&h);
+    if (!rc) printf("TSTUFSSO STOLEN done\n");
+    return rc;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -267,30 +297,8 @@ main(int argc, char **argv)
         printf("TSTUFSSO: APF setup failed, RC=%d\n", rc);
         return 8;
     }
-    if (strncmp(mode, "STOLEN,", 7) == 0) {
-        char    *end;
-        unsigned tok = (unsigned)strtoul(mode + 7, &end, 16);
-        int      fd  = (*end == ',') ? atoi(end + 1) : -1;
-        UFS     *h   = handle_of(tok);
-
-        if (!h) return 8;
-        rc = present_token(h, tok, fd, "STOLEN");
-        if (!rc) {                     /* FCLOSE and SESS_CLOSE, answers ignored */
-            UFSFILE *fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
-
-            if (!fp) {
-                rc = 8;
-            } else {
-                memcpy(fp->eye, "LIBUFSFP", 8);
-                fp->token = tok;
-                fp->fd    = fd;
-                ufs_fclose(&fp);
-            }
-        }
-        ufsfree(&h);
-        if (!rc) printf("TSTUFSSO STOLEN done\n");
-        return rc;
-    }
+    if (strncmp(mode, "STOLEN,", 7) == 0)
+        return run_stolen(mode + 7);
 
     ufs = ufsnew();
     if (!ufs) {
