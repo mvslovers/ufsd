@@ -63,7 +63,10 @@ kind = "application"
 # (constraint 7).
 # cc370: libc370 2.8.0 and later need cc370 >= 1.6.0 (every header
 # #errors below it); 1.6.1 satisfies 2.24.1.
-cc370 = "1.6.1"
+# 1.6.3: the SVC routine (asm/ufsdsvc.asm) uses MVCK, which as370 1.6.2 and
+# before assembled to a different instruction at return code 0 (as370 fixed it
+# in 1.6.3, cc370#947); nothing else in the tree changes with it.
+cc370 = "1.6.3"
 libc370 = "2.24.1"
 mbt = "3.0"
 
@@ -74,16 +77,20 @@ rent = true
 reus = true
 ac = 1
 sources = ["src/ufsd*.c"]
-exclude = ["src/ufsdclnp.c", "src/ufsd#ssi.c"]
+exclude = ["src/ufsdclnp.c"]
 
-# UFSDSSIR — SSI thin router (loaded into CSA, no CRT)
-[module.UFSDSSIR]
+# UFSDSVC -- the SVC routine (loaded into CSA, no CRT).  Hand-written S/370
+# assembler (asm/ufsdsvc.asm): type 3, entered by the SVC first-level
+# handler and never as a program, hence startup = false and no main.  UFSD
+# loads it with __loadhi, patches the anchor address into its word at +4 and
+# takes the SVC slot named by SVC NUMBER() (ufsd#svc.c).  CSA is a limit of
+# the memory budget: under 4 KB (plan-2.0, C.8).
+[module.UFSDSVC]
 rent = true
 reus = true
-entry = "UFSDSSIR"
+entry = "UFSDSVC"
 startup = false
-ac = 1
-sources = ["src/ufsd#ssi.c", "src/ufsd#buf.c", "src/ufsd#pol.c", "src/ufsd#cds.c", "src/ufsd#rq.c", "src/ufsd#rqc.c"]
+sources = ["asm/ufsdsvc.asm"]
 
 # UFSDCLNP — cleanup utility (all defaults: entry=@@CRT0)
 # Wraps the shared reclaim routine (ufsd#rcl.c, also part of UFSD).
@@ -91,7 +98,7 @@ sources = ["src/ufsd#ssi.c", "src/ufsd#buf.c", "src/ufsd#pol.c", "src/ufsd#cds.c
 rent = true
 reus = true
 ac = 1
-sources = ["src/ufsdclnp.c", "src/ufsd#rcl.c", "src/ufsd#asv.c"]
+sources = ["src/ufsdclnp.c", "src/ufsd#rcl.c", "src/ufsd#asv.c", "src/ufsd#svr.c", "src/ufsd#cal.c"]
 
 # UFSFMT — disk format utility (batch, unauthorized: plain BSAM/BDAM I/O)
 [module.UFSFMT]
@@ -118,7 +125,7 @@ reus = false
 [test.LIBUFTST]
 rent = true
 reus = true
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["client/libufstst.c", "client/libufs.c"]
 
 # TSTUFSG — UFSFMT geometry: the counters #50 fixes. Portable C, so it
@@ -148,13 +155,14 @@ rent = false          # mbtcheck.h keeps file-static counters
 sources = ["test/mvs/tstufsmp.c", "src/ufsd#mnt.c"]
 
 # TSTLIBUF — client/libufs.c on the host, with a stub standing in for the one
-# call it makes into MVS: iefssreq() (SVC 34). The stub is defined in the test,
-# so libufs.c is compiled unchanged; test/host/include holds the few libc370 /
-# IBM headers it needs, as type-only stand-ins. Host-only (mvs = false):
-# LIBUFTST is the test that runs libufs against a live server.
+# step it makes into MVS: libufs_transport() (find UFSD, issue the SVC). The
+# stub is defined in the test, so libufs.c is compiled unchanged; test/host/
+# include holds the few libc370 / IBM headers it needs, as type-only stand-ins.
+# Host-only (mvs = false): LIBUFTST is the test that runs libufs against a live
+# server.
 [test.TSTLIBUF]
 rent = false          # mbtcheck.h keeps file-static counters
-mvs = false           # needs the stand-in headers and its own iefssreq
+mvs = false           # needs the stand-in headers and its own libufs_transport
 sources = ["test/host/tstlibuf.c", "client/libufs.c"]
 
 # TSTUFSFR — do_fread's ownership of the staging buffer on every way out (#134).
@@ -193,7 +201,7 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd
 # TSTUFSBA — no block is handed out twice (#169). libufs writes files through
 # the real file, directory, inode and allocator layers (src/ufsd#fil.c, #dir.c,
 # #sbl.c, #ino.c) over a RAM volume formatted from ufsfmt_geometry(); only
-# iefssreq() and the block device are stand-ins. Host-only (mvs = false): needs
+# libufs_transport() and the block device are stand-ins. Host-only (mvs = false): needs
 # the stand-in headers and its own stubs.
 [test.TSTUFSBA]
 rent = false          # mbtcheck.h keeps file-static counters
@@ -207,7 +215,7 @@ sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c",
 # path request follows a link, with the error cases (ENOENT, EEXIST, ENOTDIR,
 # EISDIR, EINVAL, ELOOP, a dangling link, a link across a mount). libufs talks to
 # the real file, link, directory, inode, superblock and mount table layers over
-# two RAM volumes formatted from ufsfmt_geometry(); only iefssreq() and the block
+# two RAM volumes formatted from ufsfmt_geometry(); only libufs_transport() and the block
 # device are stand-ins. Host-only (mvs = false): needs the stand-in headers and
 # its own stubs.
 [test.TSTUFSSL]
@@ -245,7 +253,7 @@ sources = ["test/host/tstufscf.c"]
 # makefs wrote (test/host/data, gzipped, made by mkufs1img.sh) are read through the
 # storage layer and through libufs and the request code, against the manifest of the
 # tree; a block map walk, a damaged directory and every refusal are tested on edited
-# copies. Only iefssreq() and the RAM block device are stand-ins. Host-only
+# copies. Only libufs_transport() and the RAM block device are stand-ins. Host-only
 # (mvs = false): needs gzip(1), the stand-in headers and its own stubs.
 [test.TSTUFSF2]
 rent = false          # mbtcheck.h keeps file-static counters
@@ -316,7 +324,7 @@ sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
 # is skipped with a message.
 [test.TSTUFSNV]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsnv.c", "client/libufs.c"]
 
 # TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
@@ -345,7 +353,7 @@ sources = ["test/host/tstufsfd.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u
 # writable mounts.
 [test.TSTUFSSY]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false          # MVS-only: drives the server through the SSI
+host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufssy.c", "client/libufs.c"]
 
 # TSTUFSLS -- format 2 (UFS1) disks against a running UFSD (plan-2.0 step B, #233): the
@@ -354,7 +362,7 @@ sources = ["test/mvs/tstufssy.c", "client/libufs.c"]
 # prints what it finds for the script to compare with the manifest.
 [test.TSTUFSLS]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false          # MVS-only: drives the server through the SSI
+host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsls.c", "client/libufs.c"]
 
 # TSTUFSFN -- a disk UFSFMT formatted, against a running UFSD (plan-2.0 step B.5, #237):
@@ -363,7 +371,7 @@ sources = ["test/mvs/tstufsls.c", "client/libufs.c"]
 # UFSFMT report. Without the mount it says so and ends with 0.
 [test.TSTUFSFN]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false          # MVS-only: drives the server through the SSI
+host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsfn.c", "client/libufs.c"]
 
 # TSTUFSWR -- writing format 2 (UFS1) disks against a running UFSD (plan-2.0 step B,
@@ -373,7 +381,7 @@ sources = ["test/mvs/tstufsfn.c", "client/libufs.c"]
 # everything back; the script then lets fsck_ffs judge the data sets.
 [test.TSTUFSWR]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false          # MVS-only: drives the server through the SSI
+host = false          # MVS-only: drives the server through the SVC
 parm = { batch = "run", tso = "skip" }   # it writes the disks once: the TSO step does nothing
 sources = ["test/mvs/tstufswr.c", "client/libufs.c"]
 
@@ -402,7 +410,7 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
            "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
            "src/ufsd#fil.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
-           "src/ufsd#cds.c", "src/ufsfmtg.c"]
+           "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
 
 # TSTUFSDI — double indirect blocks, the block-range truncation helper and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
@@ -446,7 +454,7 @@ sources = ["test/mvs/tstufsso.c", "client/libufs.c"]
 
 [test.TSTUFSDB]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsdb.c", "client/libufs.c"]
 
 # TSTUFSBV — no block is handed out twice, against a running server (#178): 260 files of
@@ -464,7 +472,7 @@ sources = ["test/mvs/tstufsbv.c", "client/libufs.c"]
 # host test TSTUFSFT has the same cases against RAM volumes.
 [test.TSTUFSFV]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsfv.c", "client/libufs.c"]
 
 # TSTUFSFH — a 100 MB file written, read back, compared, cut, grown, cut to
@@ -473,7 +481,7 @@ sources = ["test/mvs/tstufsfv.c", "client/libufs.c"]
 # minutes on a throwaway container.
 [test.TSTUFSFH]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsfh.c", "client/libufs.c"]
 
 # TSTUFSDH — a 100 MB file against a running server (#211). Needs /DIND100
@@ -481,7 +489,7 @@ sources = ["test/mvs/tstufsfh.c", "client/libufs.c"]
 # About 20 minutes on a throwaway container.
 [test.TSTUFSDH]
 rent = false          # mbtcheck.h keeps file-static counters
-host = false                                        # MVS-only: drives the server through the SSI
+host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsdh.c", "client/libufs.c"]
 
 # TSTUFSRC — the same guard on real control blocks (CVT/ASVT/PSA), which
@@ -489,7 +497,32 @@ sources = ["test/mvs/tstufsdh.c", "client/libufs.c"]
 [test.TSTUFSRC]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                                          # MVS-only: needs a live ASVT
-sources = ["test/mvs/tstufsrc.c", "src/ufsd#rcl.c", "src/ufsd#asv.c"]
+sources = ["test/mvs/tstufsrc.c", "src/ufsd#rcl.c", "src/ufsd#asv.c", "src/ufsd#svr.c", "src/ufsd#cal.c"]
+
+# TSTUFSVR — the way back from the SVC transport (src/ufsd#svr.c): the slot is
+# given back only while it is ours, the parked callers are told once and only
+# the ones still there are posted. Host-only (mvs = false): stand-ins for the
+# key-0 window, the POST and the caller's address space.
+[test.TSTUFSVR]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsvr.c", "src/ufsd#svr.c"]
+
+# TSTUFSSV — the SVC transport from an unauthorized caller (plan-2.0 C.10): the
+# slot, an answer, a refused length, an S0C4 for a pointer into key 0 storage
+# and nothing left behind. Against a running UFSD; PARM='PEEK n' only reads the
+# SVC table (test/stc/svcslot.sh). Runs unauthorized: it must not be linked AC(1).
+[test.TSTUFSSV]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: needs the running server and its SVC
+sources = ["test/mvs/tstufssv.c"]
+
+# TSTUFSAB — abends the running UFSD from a client, to measure the ESTAE gives the
+# SVC slot back (test/stc/svcslot.sh). Does nothing without PARM='KILL'.
+[test.TSTUFSAB]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: needs the running server
+sources = ["test/mvs/tstufsab.c"]
 
 # TSTUFSFQ — ufsd_dispatch's end of the FREAD staging-buffer hand-off (#137).
 # Includes src/ufsd#que.c whole and stubs the key-0 window, the CSA pool and

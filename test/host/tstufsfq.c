@@ -88,6 +88,8 @@ static unsigned g_allocs;               /* ufsd_buf_alloc calls             */
 static int      g_buf_seen;             /* req->buf set when do_fread runs  */
 static unsigned g_buf_out;              /* pool buffers handed out, not returned */
 static unsigned g_posts;                /* client ECBs posted               */
+static int      g_alive = 1;            /* the caller's address space is there */
+static unsigned g_pushed;               /* request blocks handed back to the pool */
 
 int
 __super(unsigned char pswkey, unsigned char *savekey)
@@ -109,6 +111,20 @@ __xmpost(void *ascb, void *ecb, unsigned postcode)
 {
     (void)ascb; (void)ecb; (void)postcode;
     g_posts++;
+}
+
+int
+ufsd_client_alive(const UFSREQ *req)
+{
+    (void)req;
+    return g_alive;
+}
+
+void
+ufsd_pool_push(UFSPOOL *pool, void *item, unsigned link_off)
+{
+    (void)pool; (void)item; (void)link_off;
+    g_pushed++;
 }
 
 void
@@ -254,6 +270,7 @@ run_fread(int mode, unsigned bread, int rc, unsigned count)
     memset(&g_req, 0, sizeof g_req);
     memcpy(g_req.eye, "UFSREQ__", 8);
     g_req.func          = UFSREQ_FREAD;
+    g_req.state         = UFSREQ_S_PARKED;   /* what the SVC routine leaves */
     g_req.session_token = 1U;
     g_req.buf           = NULL;
     g_req.data_len      = 8U;
@@ -262,6 +279,7 @@ run_fread(int mode, unsigned bread, int rc, unsigned count)
     g_buf_seen          = 0;
     g_buf_out           = 0;
     g_posts             = 0;
+    g_pushed            = 0;
     g_nlive             = 0;
     g_badfree           = 0;
 
@@ -375,6 +393,60 @@ test_pool_empty_answers_inline(void)
     CHECK_EQ(g_posts, 1U, "pool empty: client posted once");
 }
 
+/* ufsd_complete: the answer is handed over with a CS from PARKED to DONE,
+** and only the side that wins posts. */
+
+static void
+test_complete_alive(void)
+{
+    run_fread(MODE_INLINE, 100U, UFSD_RC_OK, 100U);
+
+    CHECK_EQ(g_req.state, UFSREQ_S_DONE, "complete: PARKED moves to DONE");
+    CHECK_EQ(g_posts, 1U, "complete: caller posted");
+    CHECK_EQ(g_pushed, 0U, "complete: block stays with its caller");
+}
+
+static void
+test_complete_stopped(void)
+{
+    /* the stop or the ESTAE woke the caller first: it was told, and a
+    ** second POST would wake a caller that has gone on */
+    memset(&g_req, 0, sizeof g_req);
+    memcpy(g_req.eye, "UFSREQ__", 8);
+    g_req.func          = UFSREQ_PING;
+    g_req.session_token = 1U;
+    g_req.state         = UFSREQ_S_STOP;
+    g_posts             = 0;
+    g_pushed            = 0;
+    ufsd_dispatch(&g_anchor, &g_req);
+
+    CHECK_EQ(g_req.state, UFSREQ_S_STOP, "stopped: state left as the stop set it");
+    CHECK_EQ(g_posts, 0U, "stopped: no POST");
+    CHECK_EQ(g_pushed, 0U, "stopped: block not given back");
+}
+
+static void
+test_complete_caller_gone(void)
+{
+    /* the caller's address space ended: no routine is left to collect the
+    ** answer, so the server gives the block (and its buffer) back */
+    unsigned infl = 3U, freec = 5U;
+
+    g_anchor.inflight   = infl;
+    g_anchor.free_count = freec;
+    g_alive = 0;
+    run_fread(MODE_4K, 300U, UFSD_RC_OK, 4096U);
+    g_alive = 1;
+
+    CHECK_EQ(g_posts, 0U, "caller gone: no POST");
+    CHECK_EQ(g_anchor.inflight, infl - 1U, "caller gone: the server owes the decrement");
+    CHECK_EQ(g_anchor.free_count, freec + 1U, "caller gone: free count up");
+    CHECK_EQ(g_pushed, 1U, "caller gone: block back in the pool");
+    CHECK(g_req.buf == NULL, "caller gone: no buffer left on the block");
+    CHECK_EQ(g_buf_out, 0U, "caller gone: pool buffer back");
+    CHECK_EQ(g_req.state, UFSREQ_S_FREE, "caller gone: state FREE");
+}
+
 int
 main(void)
 {
@@ -385,5 +457,8 @@ main(void)
     test_4k_error_returns_buffer();
     test_4k_inline_answer_returns_buffer();
     test_pool_empty_answers_inline();
+    test_complete_alive();
+    test_complete_stopped();
+    test_complete_caller_gone();
     return mbt_test_summary("TSTUFSFQ");
 }

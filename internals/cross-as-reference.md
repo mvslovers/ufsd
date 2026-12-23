@@ -1,5 +1,14 @@
 # Cross-Address-Space Communication Reference (MVS 3.8j / S370)
 
+> **UFSD 2.0 replaced the SSI by an SVC** (plan-2.0 step C1, #287): this file
+> describes the transport of 1.x, `UFSDSSIR` and `ufsdssir`, and is kept for
+> what it teaches about POST, WAIT, ECBs and storage keys on this system, all
+> of which still holds.  What differs: the routine is assembler (`asm/ufsdsvc.asm`),
+> entered by SVC 238 instead of IEFSSREQ; the ECB the caller waits on is in the
+> request block in CSA and the WAIT is in supervisor state; the wait has no
+> timer, the server wakes the parked callers.  `internals/svc-transport.md` is
+> the reference for the transport as it is.
+
 Hard-won constraints from UFSD AP-1c implementation. Five successive abends,
 each documented with symptom, root cause, fix. This is the authoritative
 reference for cross-AS mechanics on MVS 3.8j under Hercules.

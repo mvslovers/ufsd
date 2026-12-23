@@ -47,14 +47,20 @@ wait_for() {
     return 1
 }
 
-# run_job NAME FILE   submit, wait for the output, print "JOBNAME JOBID STATUS CC nnnn";
-# the spool goes to $tmp/NAME.*
-run_job() {
-    local name=$1 jcl=$2 resp jobname jobid st i
+# submit_job FILE   submit; prints "JOBNAME JOBID"
+submit_job() {
+    local resp jobname jobid
     resp=$(curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" -H "Content-Type: text/plain" \
-           --data-binary @"$jcl" -X PUT "$mvsmf/restjobs/jobs") || return 1
+           --data-binary @"$1" -X PUT "$mvsmf/restjobs/jobs") || return 1
     jobname=$(echo "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["jobname"])') || return 1
     jobid=$(echo "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["jobid"])') || return 1
+    echo "$jobname $jobid"
+}
+
+# wait_job NAME JOBNAME JOBID   wait for the output, print "JOBNAME JOBID STATUS CC nnnn";
+# the spool goes to $tmp/NAME.*
+wait_job() {
+    local name=$1 jobname=$2 jobid=$3 st i
     for ((i = 0; i < ${RUN_JOB_WAIT:-120}; i++)); do
         st=$(curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$mvsmf/restjobs/jobs/$jobname/$jobid" |
              python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"], d.get("retcode"))')
@@ -69,6 +75,14 @@ for f in json.load(sys.stdin): print(f["id"], f["ddname"], f.get("stepname","-")
             "$mvsmf/restjobs/jobs/$jobname/$jobid/files/$id/records" > "$tmp/$name.$id.$step.$dd.txt"
     done
     echo "$jobname $jobid $st" | tee "$tmp/$name.job"
+}
+
+# run_job NAME FILE   submit, wait for the output, print "JOBNAME JOBID STATUS CC nnnn";
+# the spool goes to $tmp/NAME.*
+run_job() {
+    local ids
+    ids=$(submit_job "$2") || return 1
+    wait_job "$1" $ids
 }
 
 # job_ok NAME   the last job ended with CC 0000
@@ -95,7 +109,7 @@ swap_in() {
 //SYSIN    DD  *
   COPY INDD=((IN,R)),OUTDD=OUT
   SELECT MEMBER=UFSD
-  SELECT MEMBER=UFSDSSIR
+  SELECT MEMBER=UFSDSVC
   SELECT MEMBER=UFSDCLNP
   SELECT MEMBER=UFSFMT
 /*

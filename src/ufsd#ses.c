@@ -270,7 +270,7 @@ ufsd_sess_open(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned *out_token)
 
     if (!anchor || !anchor->sessions || !out_token) return UFSD_RC_CORRUPT;
 
-    /* Set at startup, before the SSI router is registered -- so by the time
+    /* Set at startup, before the SVC slot is taken -- so by the time
     ** a client can reach us it is there.  Without it there is no writable
     ** home for the serial (see the note at the top of this file). */
     stc = (UFSD_STC *)anchor->server_stc;

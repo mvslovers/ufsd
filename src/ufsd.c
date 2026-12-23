@@ -9,12 +9,13 @@
 **   - APF authorization (clib_apf_setup)
 **   - UFSD_ANCHOR in CSA (SP=241)
 **   - Request pool, buffer pool, trace ring buffer
-**   - SSCT chained into JESCT
+**   - SSCT chained into JESCT (a directory: no SSVT)
 **   - Pools freed and SSCT deregistered on STOP
 **
-** AP-1c: SSI router + first round-trip.
-**   - UFSDSSIR loaded into CSA via __loadhi
-**   - SSVT entry registered for UFSD_SSOBFUNC
+** SVC transport (plan-2.0 step C, replaces the SSI router of AP-1c):
+**   - UFSDSVC loaded into CSA via __loadhi (ufsd#svc.c)
+**   - the SVC table slot taken last, once everything else is ready, and
+**     given back at STOP, in the ESTAE and at the reclaim of an orphan
 **   - Main loop drains request queue + dispatches
 **   - WAIT on both console ECB and server_ecb
 **
@@ -24,17 +25,18 @@
 **     prevent re-entrant recovery on clean or emergency shutdown
 **
 ** Shutdown quiescing (Issue #30):
-**   ufsd_shutdown() nulls the SSVT function entry and clears
-**   UFSD_ANCHOR_ACTIVE FIRST, so iefssreq stops routing new clients
-**   into UFSDSSIR and parked clients bail on their next timeout.
+**   ufsd_shutdown() clears UFSD_ANCHOR_ACTIVE FIRST, so the routine
+**   turns new callers away, and wakes the callers parked in it.
 **   - UFSD_SHUT_NORMAL (clean STOP / startup fail): then drains the
-**     anchor->inflight counter to zero and releases the CSA.  A drain
-**     timeout retains CSA rather than freeing storage a client may
-**     still be executing.
-**   - UFSD_SHUT_ABEND (ESTAE): nulls the entry + clears the flag only,
-**     then percolates for the MVS dump.  Under RTM the state of
-**     in-flight clients is unknown, so nothing is freed.  The next
-**     start reclaims the CSA (see below).  A format 2 disk is not
+**     anchor->inflight counter to zero (waking whoever parks in the
+**     meantime), gives the SVC slot back and releases the CSA.  A drain
+**     timeout gives the slot back all the same but retains the CSA
+**     rather than freeing storage a client may still be executing.
+**   - UFSD_SHUT_ABEND (ESTAE): gives the SVC slot back first of all (the
+**     step whose absence costs an IPL), then clears the flag and wakes
+**     the parked callers only, and percolates for the MVS dump.  Under
+**     RTM the state of in-flight clients is unknown, so nothing is freed.
+**     The next start reclaims the CSA (see below).  A format 2 disk is not
 **     marked clean, and what a request that did not finish left in the
 **     caches is not written: ufsd_ufs_term(stc, 1), UFSD_STC.busy (#272).
 **
@@ -97,14 +99,16 @@ upcase(char *dst, unsigned n, const char *src)
 ** in the UFSD STC address space.
 **
 ** Goals:
-**   1. Null the SSVT function entry + clear UFSD_ANCHOR_ACTIVE
-**      (UFSD_SHUT_ABEND) so iefssreq stops dispatching new clients
-**      into UFSDSSIR and parked clients bail on their next timeout.
+**   1. Give the SVC slot back, before anything else: a slot nobody gave
+**      back is unavailable to every program until the next IPL.
+**   2. Clear UFSD_ANCHOR_ACTIVE and wake the parked callers
+**      (UFSD_SHUT_ABEND), so the routine turns new callers away and the
+**      parked ones leave it.
 **      CSA is NOT freed: under RTM a foreign PSW may still be inside
-**      the router or the pools, and freeing it is the very S0C4 we
+**      the routine or the pools, and freeing it is the very S0C4 we
 **      are recovering from.  The next start reclaims the CSA
 **      (ufsd_reclaim); UFSDCLNP is the standalone fallback.
-**   2. Percolate (SDWACWT = 0): MVS produces the SVC dump and
+**   3. Percolate (SDWACWT = 0): MVS produces the SVC dump and
 **      terminates the address space normally.
 **
 ** SDWAPARM is the address of the two-word {recovery fp, udata}
@@ -116,7 +120,7 @@ upcase(char *dst, unsigned n, const char *src)
 ** until #49) made the whole quiesce a silent no-op: the "STC
 ** block" was really the param pair, its ->anchor fell into the
 ** zeroed slots behind it, and ufsd_shutdown() took the !anchor
-** path -- printing SHUTDOWN COMPLETE while SSVT entry, ACTIVE
+** path -- printing SHUTDOWN COMPLETE while the SVC slot, ACTIVE
 ** flag, and CSA all survived untouched.  The eye catcher check
 ** guards against any future drift in that plumbing.
 **
@@ -133,6 +137,14 @@ ufsd_recover(SDWA *sdwa)
 
     param = (void **)sdwa->SDWAPARM;
     ufsd  = param ? (UFSD_STC *)param[1] : NULL;
+
+    /* The door first: ACTIVE off, the slot back (the one thing here that
+    ** costs an IPL when it is missed), the parked callers told -- in one
+    ** key-0 window, before the first WTO.  No message yet: ufsd_shutdown()
+    ** reports the outcome in the last WTO of the abend path, the one that
+    ** reliably reaches the console. */
+    if (ufsd && memcmp(ufsd->eye, "**UFSD**", 8) == 0 && ufsd->anchor)
+        ufsd_svc_close(ufsd->anchor);
 
     wtof("UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN");
 
@@ -152,8 +164,8 @@ ufsd_recover(SDWA *sdwa)
 **
 ** Uses ecb_timed_wait() on a private stack ECB that nobody posts: the
 ** interval timer fires after `hsec` hundredths, posts the ECB, and wakes
-** us.  This is the same timed-wait primitive the SSI router (5 s liveness
-** wait) and libc370 sleep() use, so its runtime behaviour is already
+** us.  This is the same timed-wait primitive the reclaim and libc370
+** sleep() use, so its runtime behaviour is already
 ** proven on this target -- preferred over a hand-rolled STIMER WAIT,
 ** BINTVL whose operand form and unit would be unverified here.  It is
 ** also a call barrier, so ufsd_drain()'s poll of anchor->inflight is
@@ -169,12 +181,14 @@ ufsd_pause(unsigned hsec)
 ** 0 on timeout.
 **
 ** With no clients in flight this returns after one settle -- a clean /P
-** costs a fraction of a second.  A client parked in ecb_timed_wait needs
-** up to one full UFSD_WAIT_INTERVAL (5.00 s) to notice the cleared
-** ANCHOR_ACTIVE flag, so the ceiling exceeds that.
+** costs a fraction of a second.  Every poll wakes the callers parked in
+** the routine first (ufsd_svc_wake): clearing ANCHOR_ACTIVE stops the
+** callers that come after, but one that had passed the test parks a
+** moment later, and a single wake would miss it.  A woken caller leaves at
+** once, so the ceiling is a safety net for a count that leaked.
 **
 ** The counter tracks CSA *data* access; a client that has just
-** decremented is still executing the router epilogue out of the CSA load
+** decremented is still executing the routine epilogue out of the CSA load
 ** module, so a short settle is added and inflight re-checked.  Neither is
 ** a guarantee -- which is why a drain timeout means "retain CSA", not
 ** "free anyway".  anchor->inflight is in CSA without fetch-protection and
@@ -189,8 +203,13 @@ ufsd_drain(UFSD_ANCHOR *anchor)
 {
     volatile unsigned *inflight = &anchor->inflight;
     unsigned           n;
+    unsigned char      savekey;
 
     for (n = 0; n < UFSD_DRAIN_MAX; n++) {
+        if (!__super(PSWKEY0, &savekey)) {
+            ufsd_svc_wake(anchor);
+            __prob(savekey, NULL);
+        }
         if (*inflight == 0) {
             ufsd_pause(UFSD_DRAIN_SETTLE);
             return (*inflight == 0);      /* re-check: catch a racing entry */
@@ -205,6 +224,8 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
 {
     UFSD_ANCHOR   *anchor;
     unsigned char  savekey;
+    int            drained;
+    unsigned       woken;
 
     /* Announce the teardown before the first step touches anything, so the
     ** operator can see where the sequence starts rather than inferring it
@@ -221,14 +242,19 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
 
     anchor = ufsd->anchor;
 
+    /* The abend path shuts the door before it does anything else
+    ** (ufsd_recover has done it already; this is idempotent). */
+    if (anchor && mode == UFSD_SHUT_ABEND)
+        ufsd_svc_close(anchor);
+
     if (anchor) {
         /* --- Step 1: close the door -------------------------------
-        ** Null the SSVT function entry BEFORE anything is freed.  Until
-        ** this store, iefssreq keeps routing new clients into UFSDSSIR --
-        ** including into the entry checks themselves, which are
-        ** instructions inside the very module we are about to FREEMAIN.
-        ** Clearing ANCHOR_ACTIVE alone does not stop that; only the SSVT
-        ** entry does.  Same order as UFSDCLNP. */
+        ** Clear ANCHOR_ACTIVE: from this store the routine turns every new
+        ** caller away with a return code, and a libufs that reads the flag
+        ** does not even issue the SVC.  The SVC slot itself stays until the
+        ** callers are out, so a caller that has passed the test is still
+        ** answered by the routine and not by an invalid-SVC abend.
+        ** Then wake the ones already parked: they leave at once. */
         if (__super(PSWKEY0, &savekey)) {
             /* ANCHOR_ACTIVE stays set on this path, but this address
             ** space ends right after the message.  The next start's
@@ -239,13 +265,12 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
             ufsd_ufs_term(ufsd, 1);
             return;                       /* free nothing */
         }
-        if (anchor->ssvt) {
-            ssvt_reset(anchor->ssvt, UFSD_SSVT_ROUTER);
-            ssvt_funcmap(anchor->ssvt, 0, UFSD_SSOBFUNC);
-        }
-        /* Step 2: parked clients bail on their next timeout. */
         anchor->flags &= ~UFSD_ANCHOR_ACTIVE;
+        woken = ufsd_svc_wake(anchor);
         __prob(savekey, NULL);
+        if (woken && mode != UFSD_SHUT_ABEND)
+            wtof("UFSD171I %u CALLER(S) WAITING FOR AN ANSWER WERE TOLD "
+                 "UFSD IS STOPPING", woken);
     }
 
     /* Step 3: close disk datasets (STC-local, superblock writeback).  On the
@@ -258,35 +283,76 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
 
     if (mode == UFSD_SHUT_ABEND) {
         /* Under RTM we cannot drain and must not free: a foreign PSW may
-        ** still be executing inside UFSDSSIR or touching the pools.
+        ** still be executing inside UFSDSVC or touching the pools.
         ** Leave everything and percolate; the next start reclaims.
         ** This must be the LAST WTO of the abend path: during S222
         ** termination only the first and the last message reliably
         ** reach the console, so a trailing SHUTDOWN COMPLETE would
         ** survive in place of this one and misstate the CSA state
-        ** (issue #49). */
-        wtof("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, "
-             "RECLAIMED AT NEXT START");
+        ** (issue #49).  It also carries the state of the SVC slot. */
+        if (anchor->svc_taken)
+            wtof("UFSD097W ABEND SHUTDOWN -- SVC %u NOT GIVEN BACK, CSA "
+                 "RETAINED, RECLAIMED AT NEXT START", anchor->svc_no);
+        else if (anchor->svc_no)
+            wtof("UFSD097W ABEND SHUTDOWN -- SVC %u GIVEN BACK, CSA "
+                 "RETAINED, RECLAIMED AT NEXT START", anchor->svc_no);
+        else
+            wtof("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, "
+                 "RECLAIMED AT NEXT START");
         return;
     }
 
-    /* Step 4: drain in-flight clients out of the router. */
-    if (!ufsd_drain(anchor)) {
+    /* Step 4: drain in-flight clients out of the routine. */
+    drained = ufsd_drain(anchor);
+
+    /* Step 5: give the SVC slot back, whether the drain finished or not:
+    ** a slot nobody gave back is unavailable to every program until the
+    ** next IPL, while a caller still inside the routine is the CSA's
+    ** business (below).  Read back and say what the entry holds now. */
+    if (anchor->svc_taken) {
+        unsigned n = anchor->svc_no;
+        unsigned back0 = 0, back1 = 0;
+        int      ok;
+
+        if (ufsd_svc_restore(anchor) < 0) {
+            wtof("UFSD170W SVC %u NOT GIVEN BACK (NO KEY 0), CSA RETAINED",
+                 n);
+            goto done;
+        }
+        if (__super(PSWKEY0, &savekey)) {
+            wtof("UFSD170W SVC %u NOT GIVEN BACK (NO KEY 0), CSA RETAINED",
+                 n);
+            goto done;
+        }
+        memcpy(&back0, anchor->svc_slot, 4);
+        memcpy(&back1, (char *)anchor->svc_slot + 4, 4);
+        ok = memcmp(anchor->svc_slot, anchor->svc_saved, 8) == 0;
+        __prob(savekey, NULL);
+        if (!ok) {
+            wtof("UFSD170W SVC %u NOT GIVEN BACK, ENTRY READS %08X %08X, "
+                 "CSA RETAINED", n, back0, back1);
+            goto done;
+        }
+        wtof("UFSD169I SVC %u GIVEN BACK, ENTRY READS %08X %08X",
+             n, back0, back1);
+    }
+
+    if (!drained) {
         wtof("UFSD098W %u CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, "
              "RECLAIMED AT NEXT START", anchor->inflight);
         goto done;                        /* free nothing */
     }
 
-    /* Step 5..9: teardown, same order as UFSDCLNP -- deregister the SSCT
-    ** (which also frees the SSVT), unload the router module, then release
-    ** the tables, pools, and finally the anchor. */
+    /* Step 6..10: teardown, same order as UFSDCLNP -- deregister the SSCT,
+    ** unload the SVC routine, then release the tables, pools, and finally
+    ** the anchor. */
     if (anchor->ssct) {
         ufsd_ssct_free(anchor);
         wtof("UFSD095I SSCT DEREGISTERED");
     }
-    if (anchor->ssir_lpa) {
-        ufsd_ssi_unload(anchor);
-        wtof("UFSD036I SSI ROUTER UNLOADED");
+    if (anchor->svc_lpa) {
+        ufsd_svc_unload(anchor);
+        wtof("UFSD036I SVC ROUTINE UNLOADED");
     }
     if (anchor->gfiles) {
         ufsd_gft_free(anchor);
@@ -453,8 +519,8 @@ main(int argc, char **argv)
     }
     wtof("UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=%s", UFSD_SSNAME);
 
-    /* --- SSI router ------------------------------------------ */
-    rc = ufsd_ssi_load(anchor);
+    /* --- SVC routine, in CSA, not reachable yet ------------------- */
+    rc = ufsd_svc_load(anchor);
     if (rc) {
         ufsd_ssct_free(anchor);
         ufsd_csa_free(anchor);
@@ -462,12 +528,13 @@ main(int argc, char **argv)
         ufsd.anchor = NULL;
         return 8;
     }
-    wtof("UFSD035I SSI ROUTER LOADED AT %08X", (unsigned)anchor->ssir_lpa);
+    wtof("UFSD035I SVC ROUTINE LOADED AT %08X, %u BYTES",
+         (unsigned)anchor->svc_epa, anchor->svc_size);
 
     /* --- Session table (AP-1d) ----------------------------------- */
     rc = ufsd_sess_init(anchor);
     if (rc) {
-        ufsd_ssi_unload(anchor);
+        ufsd_svc_unload(anchor);
         ufsd_ssct_free(anchor);
         ufsd_csa_free(anchor);
         ufsd_anchor_free(anchor);
@@ -480,7 +547,7 @@ main(int argc, char **argv)
     rc = ufsd_gft_init(anchor);
     if (rc) {
         ufsd_sess_free(anchor);
-        ufsd_ssi_unload(anchor);
+        ufsd_svc_unload(anchor);
         ufsd_ssct_free(anchor);
         ufsd_csa_free(anchor);
         ufsd_anchor_free(anchor);
@@ -493,6 +560,17 @@ main(int argc, char **argv)
     rc = ufsd_ufs_init(&ufsd);
     if (rc != 0) {
         /* No clients yet: drain sees inflight == 0 and returns at once. */
+        ufsd_shutdown(&ufsd, UFSD_SHUT_NORMAL);
+        return 8;
+    }
+
+    /* --- The SVC slot, last ----------------------------------------
+    ** From the moment the table entry points at the routine any program
+    ** on the system can reach it, so this comes after everything the
+    ** server needs to answer is in place.  A slot that is not free ends
+    ** the start here, with the message of ufsd_svc_take(). */
+    rc = ufsd_svc_take(anchor, ufsd.svc_no);
+    if (rc != 0) {
         ufsd_shutdown(&ufsd, UFSD_SHUT_NORMAL);
         return 8;
     }
@@ -545,7 +623,7 @@ main(int argc, char **argv)
 
         if (!(ufsd.flags & UFSD_ACTIVE)) break;
 
-        /* Wait for next console event OR incoming SSI request.
+        /* Wait for next console event OR incoming request.
         ** High bit on the LAST pointer marks end of ECBLIST.
         ** If any ECB is already posted, WAIT returns immediately.
         ** Fall back to 1-second timed WAIT if no ECBs are available.

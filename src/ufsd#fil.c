@@ -25,10 +25,10 @@
 **   FWRITE  req: [0..3]=fd(int), [4..7]=count(unsigned), [8..]=data
 **           rsp: [0..3]=bytes_written(unsigned)
 **   FTRUNCATE req: [0..3]=fd(int), [4..7]=length(unsigned)
-**           rsp: (none; rc in UFSSSOB.rc)
+**           rsp: (none; rc in UFSCALL.rc)
 **   MKDIR/RMDIR/CHGDIR/REMOVE
 **           req: [0..]=path(NUL-terminated)
-**           rsp: (none; rc in UFSSSOB.rc)
+**           rsp: (none; rc in UFSCALL.rc)
 **   DIROPEN req: [0..]=path(NUL-term)
 **           rsp: [0..3]=dir_fd(int)
 **   DIRREAD req: [0..3]=dir_fd(int)

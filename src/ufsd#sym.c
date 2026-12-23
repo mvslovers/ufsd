@@ -11,7 +11,7 @@
 **
 ** Wire formats (req->data[] / resp_data[]):
 **   SYMLINK   req: [0..]=target(NUL-term), then path(NUL-term)
-**             rsp: (none; rc in UFSSSOB.rc)
+**             rsp: (none; rc in UFSCALL.rc)
 **   READLINK  req: [0..]=path(NUL-term)
 **             rsp: [0..]=target(NUL-term)
 **   LSTAT is STAT's wire format; do_stat in ufsd#fil.c serves both.

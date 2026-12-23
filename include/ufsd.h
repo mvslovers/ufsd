@@ -216,6 +216,7 @@ struct ufsd_config {
     unsigned         root_blksize;    /* block size (default 4096)*/
     unsigned         blkbufs;         /* BLKBUF(): block buffers, 0 = default */
     unsigned         cgbufs;          /* CGBUF(): group buffers, 0 = default  */
+    unsigned         svc;             /* SVC NUMBER(): 0 = UFSD_SVC_DEFAULT   */
     unsigned         nmounts;
     unsigned         mcap;            /* entries mounts[] has room for        */
     UFSD_MOUNT_CFG  *mounts;          /* heap, grown as statements are read;
@@ -263,6 +264,10 @@ struct ufsd_stc {
     ** cg_max is CGBUF(), 0 = default. */
     UFSD_CGCACHE   *cgcache;
     unsigned        cg_max;
+    /* The SVC number of the configuration (SVC NUMBER(), default
+    ** UFSD_SVC_DEFAULT): read by ufsd_ufs_init, taken by main() once
+    ** everything else is ready. */
+    unsigned        svc_no;
     /* 1 while the main task is inside a request or an operator command.
     ** The ESTAE routine reads it: what a request that did not finish left
     ** in the caches of a format 2 disk is not written (#272). */
@@ -272,7 +277,8 @@ struct ufsd_stc {
 /* ============================================================
 ** AP-1b: CSA Anchor Block  (~512 bytes, GETMAIN SP=241)
 **
-** Located via SSCT->ssctsuse. Eye catcher "UFSDANCR".
+** Located via SSCT->ssctsuse, and by the SVC routine through the word at
+** its entry + 4. Eye catcher "UFSDANCR".
 ** ============================================================ */
 
 /* Anchor flags (same bit positions as STC flags for consistency) */
@@ -302,8 +308,11 @@ struct ufspool {
 
 /* Anchor layout version.  1: single-word CS heads (free_head,
 ** buf_free).  2: CDS pool heads (req_pool, buf_pool), appended at the
-** end of the anchor; every field of version 1 keeps its offset. */
-#define UFSD_ANCHOR_VERSION  2
+** end of the anchor; every field of version 1 keeps its offset.  3: the
+** SVC transport (UFSDSVC, plan-2.0 step C): the SVC fields at the end;
+** the SSVT and the SSI router module are gone, their words are kept so
+** no offset moves.  A client checks it before it issues the SVC. */
+#define UFSD_ANCHOR_VERSION  3
 
 struct ufsd_anchor {
     char            eye[8];         /* "UFSDANCR"                  */
@@ -349,9 +358,10 @@ struct ufsd_anchor {
     unsigned        stat_errors;
     unsigned        stat_posts_saved; /* conditional POST savings  */
 
-    /* AP-1b: SSCT/SSVT (for deregistration on shutdown) */
+    /* AP-1b: the SSCT that lets a client and the next start find this
+    ** anchor.  It has no SSVT since version 3: nothing is routed through it. */
     SSCT           *ssct;
-    SSVT           *ssvt;
+    void           *rsv_ssvt;       /* the SSVT of version 1 and 2, unused  */
 
     /* AP-1b: base pointers for pool freemain.
     ** Individual items must NOT be freed; only these base pointers
@@ -359,9 +369,9 @@ struct ufsd_anchor {
     UFSREQ         *req_pool_base;
     UFSBUF         *buf_pool_base;
 
-    /* AP-1c: SSI router module loaded into CSA */
-    void           *ssir_lpa;       /* UFSDSSIR load module base (freemain) */
-    unsigned        ssir_size;      /* UFSDSSIR module size in bytes         */
+    /* The SVC routine module (UFSDSVC) loaded into CSA */
+    void           *svc_lpa;        /* module base (freemain)                */
+    unsigned        svc_size;       /* module size in bytes                  */
 
     /* AP-1c: was the CS mutex serialising the enqueue (#159: the queue
     ** is lock-free now).  Unused; keeps the offsets of what follows. */
@@ -373,13 +383,12 @@ struct ufsd_anchor {
     /* AP-1e: STC pointer (for file dispatch access to stc->disks[]) */
     void           *server_stc;     /* UFSD_STC *, set at startup            */
 
-    /* Issue #30: count of SSI clients currently executing inside
-    ** ufsdssir.  Incremented (CS, key-0) right after free_pop() at
-    ** router entry, decremented before every router return.  Shutdown
-    ** clears UFSD_ANCHOR_ACTIVE, then drains this to zero before it
-    ** frees any CSA.  Appended at the end of the anchor so the field
-    ** offsets shared with UFSDSSIR/UFSDCLNP are unchanged -- but all
-    ** three load modules must still be rebuilt and deployed together. */
+    /* Issue #30: count of callers currently executing inside the SVC
+    ** routine.  Incremented (CS) before the routine looks at anything else,
+    ** decremented on every way out.  Shutdown clears UFSD_ANCHOR_ACTIVE,
+    ** wakes the parked callers and drains this to zero before it frees any
+    ** CSA.  The field offsets are shared with UFSDSVC and UFSDCLNP: all
+    ** three load modules must be rebuilt and deployed together. */
     unsigned        inflight;
 
     /* Issue #142: CDS-protected heads of the two free pools.
@@ -388,21 +397,40 @@ struct ufsd_anchor {
     ** and must never be written here. */
     UFSPOOL         req_pool;       /* free UFSREQ chain           */
     UFSPOOL         buf_pool;       /* free UFSBUF chain           */
+
+    /* Version 3: the SVC slot.  What a client reads to find the number
+    ** (svc_no), and what the stop, the ESTAE and the reclaim need to give
+    ** the slot back (svc_slot, svc_saved: the eight bytes found there). */
+    unsigned        svc_no;         /* SVC number taken, 0 = none  */
+    unsigned        svc_taken;      /* 1 while the entry is ours   */
+    void           *svc_epa;        /* entry point written to it   */
+    void           *svc_slot;       /* the SVCENTRY of svc_no      */
+    unsigned        svc_saved[2];   /* the entry as it was found   */
 };
 
 /* ============================================================
-** AP-1b: Request Block  (~316 bytes, pre-allocated in CSA pool)
+** AP-1b: Request Block  (320 bytes, pre-allocated in CSA pool)
 **
-** Allocated by SSI router in client address space from the
+** Allocated by the SVC routine in the caller's address space from the
 ** free pool in the CSA anchor. Chain pointer (next) used for
 ** both the free pool and the active request queue.
 **
-** client_ecb_ptr points to a LOCAL ECB variable on the ufsdssir
-** stack (key-8 storage in the client address space).  WAIT SVC 1
-** on a key-0 CSA ECB from problem state causes X'201'; using a
-** key-8 local ECB avoids this.  The STC posts it via __xmpost
-** (CVT0PT01) which handles cross-AS key-8 writes.
+** client_ecb_ptr points to the ECB inside this block (ecb), in CSA.
+** The SVC routine WAITs on it in supervisor state, which is legal on a
+** key-0 ECB; a pointer the caller supplied could not be trusted with a
+** key-0 store.  The STC posts it via __xmpost (CVT0PT01).
+**
+** state says who owns the block while a caller is parked: the routine
+** sets UFSREQ_S_PARKED before it queues the block, the server moves it to
+** UFSREQ_S_DONE with a CS and only then posts, and the stop or the ESTAE
+** moves what is still parked to UFSREQ_S_STOP and posts that.  Whoever
+** loses the CS does not post.
 ** ============================================================ */
+
+#define UFSREQ_S_FREE       0U   /* in the pool, or claimed and not queued  */
+#define UFSREQ_S_PARKED     1U   /* queued or in service, caller waiting    */
+#define UFSREQ_S_DONE       2U   /* answered, caller to collect             */
+#define UFSREQ_S_STOP       3U   /* server going away, caller told so       */
 
 /* Function codes */
 #define UFSREQ_MIN          0x0001U
@@ -447,7 +475,7 @@ struct ufsd_anchor {
 struct ufsreq {
     char            eye[8];         /* "UFSREQ__"                  */
     UFSREQ         *next;           /* free pool or queue chain    */
-    ECB            *client_ecb_ptr; /* -> local ECB in client AS   */
+    ECB            *client_ecb_ptr; /* -> ecb below, in this block  */
     void           *client_ascb;    /* client ASCB (for cleanup)   */
     unsigned        func;           /* function code (UFSREQ_*)   */
     unsigned        session_token;  /* client session ID           */
@@ -458,7 +486,9 @@ struct ufsreq {
     unsigned        data_len;       /* bytes used in data[]        */
     UFSBUF         *buf;            /* 4K pool buffer (or NULL)    */
     char            data[UFSREQ_MAX_INLINE]; /* inline parm/result */
-}; /* ~316 bytes */
+    ECB             ecb;            /* the caller's WAIT target (CSA)   */
+    unsigned        state;          /* who owns the block while parked  */
+}; /* 320 bytes */
 
 /* ============================================================
 ** AP-1b: 4K Data Buffer  (pre-allocated in CSA pool)
@@ -614,58 +644,56 @@ struct ufsd_gfile {
 };
 
 /* ============================================================
-** AP-1c: SSOB extension for UFSD requests
+** The parameter list of the SVC
 **
-** Pointed to by SSOB.SSOBINDV.  The client fills func, token,
-** data_len, and data[] before calling iefssreq().  The router
-** fills rc, errno_val, and data[] (result) before returning.
+** R1 points to one of these in the caller's storage.  The caller fills
+** eye, func, token, data_len and data[] (and buf_ptr and buf_len for a 4K
+** transfer); the SVC routine fills rc, errno_val, data_len and data[] with
+** the answer and stores into buf_ptr for an FREAD.  Every access to it is
+** made in the caller's own storage key, never in key 0 (UFSDSVC, plan-2.0
+** C.2), and the routine looks at buf_ptr only for UFSREQ_FREAD and
+** UFSREQ_FWRITE.  The layout is mirrored by asm/ufsdsvc.asm; UFSD#SVC
+** checks every offset before it installs the routine.
 ** ============================================================ */
 
-#define UFSSSOB_EYE     "UFSS"
-#define UFSD_SSOBFUNC   128U    /* SSOB function code for all UFSD ops */
-#define UFSD_SSVT_ROUTER  1U   /* SSVT index of the thin router        */
+#define UFSCALL_EYE      "UFSC"
 
-/* MVS subsystem name, in the SSCT and in every client's SSIBSSNM (#55).
-**
-** It must NOT match the STC procedure name.  While a subsystem of the same
-** name is registered, MVS converts `S <name>` onto the master-subsystem
-** start path, whose IEFPDSI knows only SYS1.PROCLIB -- so the start either
-** fails with IEF612I or has to be served by a companion member installed
-** there, which then shadows SYS2.PROCLIB for every start.  This is the
-** anti-pattern IBM later codified as "do not assign a subsystem the same
-** name as a started procedure"; the non-JES products avoid it by naming
-** (DB2 DSN1, MQ MQ01), and so do we.  The STC keeps the name UFSD, so
-** `F UFSD,...` and `P UFSD` address the jobname and are unaffected.
-**
-** Deliberately not "UFSS": that is UFSSSOB_EYE above, and the same four
-** bytes in two roles is a trap in a storage dump.
-**
-** Changing this breaks every client binary -- SSIBSSNM is compiled into
-** libufs, which is linked statically into httpd, ftpd, mvsmf, httplua and
-** httprexx.  Server and consumers must be deployed together. */
-#define UFSD_SSNAME     "UFS1"
-
-typedef struct ufsssob  UFSSSOB;
-struct ufsssob {
-    char            eye[4];         /* "UFSS"                           */
+typedef struct ufscall  UFSCALL;
+struct ufscall {
+    char            eye[4];         /* "UFSC"                           */
     unsigned        func;           /* UFSREQ_* function code           */
     unsigned        token;          /* session token (0 = no session)   */
-    int             rc;             /* return code (output)    off=+12  */
+    int             rc;             /* return code (output)             */
     int             errno_val;      /* errno (output)                   */
     unsigned        data_len;       /* bytes used in data[]             */
     char            data[UFSREQ_MAX_INLINE]; /* parameters / result    */
-    ECB            *client_ecb;     /* ptr to client-private ECB (input)
-                                    ** MUST stay after data[]: iefssreq
-                                    ** reads SSOBINDV+12 as R1 for the
-                                    ** SSVT call; putting client_ecb at
-                                    ** offset 12 passes &ECB instead of
-                                    ** the SSOB address -> S0C4.        */
     void           *buf_ptr;        /* client buffer for 4K transfers:
                                     ** FREAD: destination in caller AS
                                     ** FWRITE: source in caller AS
                                     ** NULL = use inline data[] path    */
-    unsigned        buf_len;        /* capacity of buf_ptr in bytes     */
+    unsigned        buf_len;        /* capacity of buf_ptr, at most 4096 */
 };
+
+/* What the SVC routine returns in R15: 0 when the server answered (then
+** rc in the parameter list is the server's), else one of these and the
+** parameter list is untouched. */
+#define UFSCALL_RC_DOWN     UFSD_RC_CORRUPT   /* no server, or going away   */
+#define UFSCALL_RC_NOREQ    UFSD_RC_NOREQ     /* no free request block      */
+#define UFSCALL_RC_INVALID  UFSD_RC_INVALID   /* eye, length or range wrong */
+
+/* The SVC: installed by UFSD at start, 238 unless SVC NUMBER() says
+** otherwise (register in ~/repos/mvs/.workspace/context/svc.md). */
+#define UFSD_SVC_DEFAULT    238U
+
+/* The subsystem name of the SSCT: the directory a client finds the anchor
+** (and so the SVC number) by, and the next start finds an orphan by.  No
+** SSVT hangs on it.  "UFS1" was the name of the SSI of 1.x, and a client of
+** 1.x asks IEFSSREQ for that name: it finds nothing and fails at its first
+** request.  The name must not match the procedure name (UFSD): while a
+** subsystem of that name is registered, `S UFSD` goes down the master
+** subsystem start path (#55).  Deliberately not "UFSC": the eye catcher of
+** the parameter list. */
+#define UFSD_SSNAME     "UFS2"
 
 /* ============================================================
 ** Function Prototypes
@@ -678,11 +706,13 @@ int  ufsd_process_cib(UFSD_STC *ufsd, CIB *cib);
 /* Shutdown modes for ufsd_shutdown().
 **
 ** UFSD_SHUT_NORMAL  clean STOP (/P, SHUTDOWN) or startup failure:
-**                   null SSVT entry, clear ANCHOR_ACTIVE, drain
-**                   in-flight clients, then release CSA.
-** UFSD_SHUT_ABEND   ESTAE recovery path: null SSVT entry and clear
-**                   ANCHOR_ACTIVE only.  No drain (STIMER under RTM
-**                   is unsafe) and no CSA release -- the state of
+**                   clear ANCHOR_ACTIVE, wake the parked callers, drain
+**                   in-flight clients, give the SVC slot back, then
+**                   release CSA.
+** UFSD_SHUT_ABEND   ESTAE recovery path: give the SVC slot back FIRST (the
+**                   step whose absence costs an IPL), clear ANCHOR_ACTIVE
+**                   and wake the parked callers.  No drain (STIMER under
+**                   RTM is unsafe) and no CSA release -- the state of
 **                   in-flight clients is unknown, and freeing CSA
 **                   that a foreign PSW may be executing is exactly
 **                   the S0C4 this fix is meant to prevent.
@@ -697,9 +727,9 @@ void ufsd_shutdown(UFSD_STC *ufsd, int mode);
 ** startup and the standalone UFSDCLNP utility.
 **
 ** Finds a registered UFSD_SSNAME SSCT and, unless it belongs to a UFSD
-** that is still running, quiesces and frees it: null the SSVT entry,
-** clear ANCHOR_ACTIVE, drain inflight with the router module still
-** present, then deregister and free all CSA.
+** that is still running, quiesces and frees it: give the SVC slot back,
+** clear ANCHOR_ACTIVE, wake the parked callers, drain inflight with the
+** SVC routine still present, then deregister and free all CSA.
 **
 ** Still running is decided in two steps (#53).  Every shutdown path
 ** clears ANCHOR_ACTIVE before the STC ends, so the flag being CLEAR is
@@ -761,13 +791,34 @@ int ufsd_pool_cds(UFSPOOL *pool, UFSPOOL *expect,
 UFSBUF      *ufsd_buf_alloc(UFSD_ANCHOR *anchor)                     asm("UFSD@BFA");
 void         ufsd_buf_free(UFSD_ANCHOR *anchor, UFSBUF *buf)         asm("UFSD@BFF");
 
-/* ufsd#sct.c (AP-1b) */
+/* ufsd#sct.c (AP-1b): the SSCT that names the anchor; no SSVT */
 int  ufsd_ssct_init(UFSD_ANCHOR *anchor)                             asm("UFSD@SSI");
 void ufsd_ssct_free(UFSD_ANCHOR *anchor)                             asm("UFSD@SSF");
 
-/* ufsd#sct.c (AP-1c) */
-int  ufsd_ssi_load(UFSD_ANCHOR *anchor)                              asm("UFSD@SLA");
-void ufsd_ssi_unload(UFSD_ANCHOR *anchor)                            asm("UFSD@SLF");
+/* ufsd#svc.c -- the SVC transport: the routine in CSA and the table slot.
+** All of them need APF authorization.
+**
+** ufsd_svc_load    load UFSDSVC into CSA and patch the anchor address into
+**                  its word at +4; the routine cannot be reached yet
+** ufsd_svc_take    check that slot n still holds the invalid-SVC entry
+**                  and reserve it; 0 = taken, -1 = refused (message issued)
+** ufsd_svc_restore give the slot back if it is ours: 1 = given back,
+**                  0 = nothing to give back, -1 = key 0 unreachable.  Safe
+**                  from an ESTAE (no message, no wait)
+** ufsd_svc_close   the door shut by an abend, in one key-0 window: ACTIVE off,
+**                  the slot back, the parked callers told (the ESTAE)
+** ufsd_client_alive is the caller's address space of a request still there?
+** ufsd_svc_wake    tell every parked caller that there will be no answer;
+**                  the caller holds key 0; returns how many it told
+** ufsd_svc_unload  free the module
+*/
+int  ufsd_svc_load(UFSD_ANCHOR *anchor)                              asm("UFSD@VLD");
+int  ufsd_svc_take(UFSD_ANCHOR *anchor, unsigned n)                  asm("UFSD@VTK");
+int  ufsd_svc_restore(UFSD_ANCHOR *anchor)                           asm("UFSD@VRS");
+int  ufsd_svc_close(UFSD_ANCHOR *anchor)                              asm("UFSD@VCL");
+int  ufsd_client_alive(const UFSREQ *req)                            asm("UFSD@VCA");
+unsigned ufsd_svc_wake(UFSD_ANCHOR *anchor)                              asm("UFSD@VWK");
+void ufsd_svc_unload(UFSD_ANCHOR *anchor)                            asm("UFSD@VUL");
 
 /* ufsd#trc.c (AP-1b) */
 void ufsd_trace(UFSD_ANCHOR *anchor, unsigned short func,

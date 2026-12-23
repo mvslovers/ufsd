@@ -4,7 +4,7 @@
 ** blocks, 1024-byte fragments), loaded into RAM records of 4096 bytes: one
 ** BDAM record is one block.  The real file layer, the real format 2 allocator
 ** (ufsd#u1*.c), the real block buffer and group cache run over it; only
-** iefssreq() and the RAM block device are stand-ins.  The block buffer has 4
+** libufs_transport() and the RAM block device are stand-ins.  The block buffer has 4
 ** slots and the group cache 2, so that the 40 MB image (two groups) and the
 ** scenarios below make both of them evict.
 **

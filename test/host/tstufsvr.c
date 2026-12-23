@@ -1,0 +1,204 @@
+/* TSTUFSVR.C - the way back from the SVC transport (src/ufsd#svr.c)
+**
+** Host-only.  What is under test is the logic that has to be right in the
+** ESTAE, where nothing can be retried:
+**
+**   ufsd_svc_restore   the SVC entry is written back only while it still
+**                      names our routine, and svc_taken goes to zero either
+**                      way, so a second call changes nothing
+**   ufsd_svc_wake      a parked block moves to STOP by a CS and only the one
+**                      that wins is counted; a block that is DONE or FREE is
+**                      not touched; a caller whose address space is gone is
+**                      counted but not posted
+**   ufsd_svc_close     ACTIVE off, the slot back and the callers told, in
+**                      one go
+**
+** The key-0 window, the POST and the caller's address space are stand-ins.
+** The state is file statics: this is a test, not an AC(1) module.
+*/
+
+#include <mbtcheck.h>
+#include <string.h>
+
+#include "ufsd.h"
+#include <ibm/mvs/ihascvt.h>
+
+
+/* ---- stand-ins -------------------------------------------------- */
+
+static unsigned g_posts;                /* __xmpost calls                    */
+static void    *g_posted[8];            /* the ECB of each                   */
+static int      g_alive[8];             /* which callers are there           */
+static int      g_sup;                  /* what __issup() says               */
+static unsigned g_super_calls;
+static unsigned g_prob_calls;
+
+int
+__super(unsigned char pswkey, unsigned char *savekey)
+{
+    (void)pswkey;
+    if (savekey) *savekey = 0x80;
+    g_super_calls++;
+    return 0;
+}
+
+int
+__prob(unsigned char pswkey, unsigned char *savekey)
+{
+    (void)pswkey; (void)savekey;
+    g_prob_calls++;
+    return 0;
+}
+
+int
+__issup(void)
+{
+    return g_sup;
+}
+
+void
+__xmpost(void *ascb, void *ecb, unsigned postcode)
+{
+    (void)ascb; (void)postcode;
+    if (g_posts < 8) g_posted[g_posts] = ecb;
+    g_posts++;
+}
+
+int
+ufsd_client_alive(const UFSREQ *req)
+{
+    return g_alive[(unsigned)(size_t)req->client_ascb % 8U];
+}
+
+/* ---- the fixture ------------------------------------------------ */
+
+#define NREQ UFSD_REQ_POOL_COUNT
+
+static UFSD_ANCHOR g_anchor;
+static UFSREQ      g_reqs[NREQ];
+static SVCENTRY    g_slot;
+static char        g_routine[16];       /* "the routine": only its address counts */
+static char        g_other[16];         /* somebody else's routine           */
+
+static void
+fixture(void)
+{
+    void    *old = (void *)&g_other;    /* what the slot held before */
+
+    memset(&g_anchor, 0, sizeof g_anchor);
+    memset(g_reqs, 0, sizeof g_reqs);
+    memset(&g_slot, 0, sizeof g_slot);
+    memcpy(g_anchor.eye, "UFSDANCR", 8);
+    g_anchor.flags         = UFSD_ANCHOR_ACTIVE;
+    g_anchor.req_pool_base = g_reqs;
+    g_anchor.total_reqs    = NREQ;
+    g_anchor.svc_no        = 238;
+    g_anchor.svc_taken     = 1;
+    g_anchor.svc_epa       = g_routine;
+    g_anchor.svc_slot      = &g_slot;
+    g_slot.svcepa          = g_routine;               /* ours                */
+    memcpy(g_anchor.svc_saved, &old, sizeof old < 8 ? sizeof old : 8);
+    for (unsigned i = 0; i < NREQ; i++) {
+        g_reqs[i].client_ascb    = (void *)(size_t)i;
+        g_reqs[i].client_ecb_ptr = &g_reqs[i].ecb;
+        g_alive[i % 8] = 1;
+    }
+    g_posts = 0;
+    g_sup = 0;
+    g_super_calls = 0;
+    g_prob_calls  = 0;
+}
+
+static void
+test_restore(void)
+{
+    void *old = (void *)&g_other;
+
+    fixture();
+    CHECK_EQ(ufsd_svc_restore(&g_anchor), 1, "restore: given back");
+    CHECK(memcmp(&g_slot.svcepa, &old, sizeof old < 8 ? sizeof old : 8) == 0,
+          "restore: the entry is what was found");
+    CHECK_EQ((int)g_anchor.svc_taken, 0, "restore: no longer taken");
+    CHECK_EQ(ufsd_svc_restore(&g_anchor), 0, "restore: a second call has nothing to give back");
+    CHECK_EQ((int)g_super_calls, 1, "restore: the second call did not enter key 0");
+
+    /* the entry was changed since: not ours to overwrite */
+    fixture();
+    g_slot.svcepa = g_other;
+    CHECK_EQ(ufsd_svc_restore(&g_anchor), 0, "restore: an entry that is not ours is left");
+    CHECK(g_slot.svcepa == (void *)g_other, "restore: and is left as it is");
+    CHECK_EQ((int)g_anchor.svc_taken, 0, "restore: but we no longer claim it");
+
+    /* never taken */
+    fixture();
+    g_anchor.svc_taken = 0;
+    CHECK_EQ(ufsd_svc_restore(&g_anchor), 0, "restore: not taken, nothing to do");
+    CHECK_EQ((int)g_super_calls, 0, "restore: not taken, key 0 not entered");
+
+    /* an ESTAE that RTM entered in supervisor state stays there */
+    fixture();
+    g_sup = 1;
+    ufsd_svc_restore(&g_anchor);
+    CHECK_EQ((int)g_prob_calls, 0, "restore: from supervisor state, no drop to problem state");
+
+    CHECK_EQ(ufsd_svc_restore(NULL), 0, "restore: no anchor");
+}
+
+static void
+test_wake(void)
+{
+    fixture();
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    g_reqs[1].state = UFSREQ_S_DONE;
+    g_reqs[2].state = UFSREQ_S_FREE;
+    g_reqs[3].state = UFSREQ_S_PARKED;
+    g_alive[3] = 0;                     /* its address space ended */
+
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 2, "wake: two parked blocks moved");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "wake: parked -> STOP");
+    CHECK_EQ((int)g_reqs[1].state, (int)UFSREQ_S_DONE, "wake: DONE left alone");
+    CHECK_EQ((int)g_reqs[2].state, (int)UFSREQ_S_FREE, "wake: FREE left alone");
+    CHECK_EQ((int)g_reqs[3].state, (int)UFSREQ_S_STOP, "wake: a parked block of a gone caller moves too");
+    CHECK_EQ((int)g_posts, 1, "wake: only the caller that is there is posted");
+    CHECK(g_posted[0] == (void *)&g_reqs[0].ecb, "wake: the post names that block's ECB");
+
+    g_posts = 0;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "wake: a second call finds nothing parked");
+    CHECK_EQ((int)g_posts, 0, "wake: and posts nothing");
+
+    /* an anchor that claims more blocks than the pool has is walked as far as
+    ** the pool goes: the last block of the pool is reached, nothing beyond */
+    fixture();
+    g_anchor.total_reqs = NREQ + 1000;
+    g_reqs[NREQ - 1].state = UFSREQ_S_PARKED;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 1, "wake: total_reqs is cut to the pool size");
+
+    CHECK_EQ((int)ufsd_svc_wake(NULL), 0, "wake: no anchor");
+    g_anchor.req_pool_base = NULL;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "wake: no pool");
+}
+
+static void
+test_close(void)
+{
+    fixture();
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    CHECK_EQ(ufsd_svc_close(&g_anchor), 1, "close: the slot was given back");
+    CHECK((g_anchor.flags & UFSD_ANCHOR_ACTIVE) == 0, "close: ACTIVE is off");
+    CHECK_EQ((int)g_anchor.svc_taken, 0, "close: not taken");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "close: the parked caller is told");
+    CHECK_EQ((int)g_posts, 1, "close: and posted");
+    CHECK_EQ((int)g_super_calls, 1, "close: one key 0 window");
+
+    /* once more, as ufsd_shutdown() does after ufsd_recover() */
+    CHECK_EQ(ufsd_svc_close(&g_anchor), 0, "close: idempotent");
+}
+
+int
+main(void)
+{
+    test_restore();
+    test_wake();
+    test_close();
+    return mbt_test_summary("TSTUFSVR");
+}

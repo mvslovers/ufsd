@@ -3,7 +3,7 @@
 **
 ** Host-only.  The fixture is ufsvol.h, the one of TSTUFSBA: libufs writes
 ** through the real file, directory, block map, inode and allocator layers
-** over a RAM volume; only iefssreq() and the block device are stand-ins.
+** over a RAM volume; only libufs_transport() and the block device are stand-ins.
 **
 ** What is under test, with 512-byte blocks unless it says otherwise (128
 ** entries per indirect block: 16 direct blocks, then 128 through the single

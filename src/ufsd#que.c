@@ -10,10 +10,12 @@
 ** entry) from supervisor state.  __xmpost does not issue SVC 2.
 **
 ** IMPORTANT: ufsd_req_free must NOT be called from dispatch.  The
-** req block is owned by the SSI router (client side) until after
-** the client's WAIT returns.  The SSI router frees the block via
-** CS-push after copying the result.  Double-freeing causes pool
-** corruption.
+** req block is owned by the SVC routine (client side) until after
+** the client's WAIT returns.  The routine frees the block via
+** CDS-push after copying the result.  Double-freeing causes pool
+** corruption.  The one exception is a caller whose address space is gone
+** (ufsd_complete): nobody is left to collect, so the server gives the
+** block back, and the in-flight count with it.
 **
 ** ufsd_server_ecb_reset  - zero server_ecb before WAIT
 ** ufsd_dequeue           - take the oldest request (UFSD#RQ)
@@ -27,6 +29,8 @@
 #include <mvs/xmem.h>
 #include <mvs/ecb.h>
 #include <mvs/wto.h>
+#include <stddef.h>
+#include <s370/atomic.h>
 
 /* ============================================================
 ** ufsd_server_ecb_reset
@@ -73,14 +77,51 @@ ufsd_dequeue(UFSD_ANCHOR *anchor)
 }
 
 /* ============================================================
+** ufsd_complete
+**
+** Hand an answered request back to its caller.  Key 0 held by the caller
+** of this function.  The CS from UFSREQ_S_PARKED to UFSREQ_S_DONE decides
+** against the stop's CS to UFSREQ_S_STOP: whoever wins moves the block,
+** and a block already stopped is not posted -- its caller was told.
+**
+** The caller is posted only while its address space is there (a POST names
+** an ASCB, and an ended one may be somebody else's).  When it is not, no
+** routine is left to collect the answer, so the block goes back to the
+** pool here and the in-flight count with it.
+** ============================================================ */
+static void
+ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
+{
+    unsigned have = UFSREQ_S_PARKED;
+
+    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0)
+        return;
+
+    if (ufsd_client_alive(req)) {
+        __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
+        return;
+    }
+
+    if (req->buf != NULL) {
+        ufsd_buf_free(anchor, req->buf);
+        req->buf = NULL;
+    }
+    req->state = UFSREQ_S_FREE;
+    ufsd_pool_push(&anchor->req_pool, req, (unsigned)offsetof(UFSREQ, next));
+    __uinc(&anchor->free_count);
+    __udec(&anchor->inflight);
+}
+
+/* ============================================================
 ** ufsd_dispatch
 **
 ** Validate a dequeued UFSREQ, execute the function, write the
 ** result into the request block (key 0), then post the client
 ** ECB via __xmpost (CVT0PT01) from supervisor state.
 **
-** The req block is NOT freed here.  The SSI router (client side)
-** frees it after copying the result from req back to UFSSSOB.
+** The req block is NOT freed here.  The SVC routine (client side)
+** frees it after copying the result from req back to the caller's
+** parameter list (UFSCALL).
 **
 ** Trace events are recorded around the dispatch window.
 ** ============================================================ */
@@ -129,7 +170,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
             req->rc = UFSD_RC_BADFUNC;
             req->errno_val = 0;
             anchor->stat_errors++;
-            __xmpost(req->client_ascb, req->client_ecb_ptr, 0);
+            ufsd_complete(anchor, req);
             __prob(savekey, NULL);
         }
         return;
@@ -300,7 +341,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
             anchor->stat_requests++;
         }
 
-        __xmpost(req->client_ascb, req->client_ecb_ptr, 0);
+        ufsd_complete(anchor, req);
         __prob(savekey, NULL);
     }
 
@@ -314,5 +355,5 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     ufsd_trace(anchor, UFSD_T_COMPLETE, req->session_token,
                (unsigned short)rc);
 
-    /* req block is freed by the SSI router after WAIT returns */
+    /* req block is freed by the SVC routine after WAIT returns */
 }

@@ -1,10 +1,12 @@
 /* LIBUFS.C - UFS API Client Stub Library
 **
-** AP-1f: Thin SSI layer that replaces local ufs370 filesystem access.
-** Every UFS API call is forwarded to the UFSD STC via IEFSSREQ (SVC 34).
+** AP-1f: Thin layer that replaces local ufs370 filesystem access.
+** Every UFS API call is forwarded to the UFSD STC through the UFSD SVC
+** (plan-2.0 step C: 238 unless the server was started with another number).
 **
-** Caller must be APF-authorized before calling any function.
-** libufs does not call clib_apf_setup() -- that is the caller's job.
+** The caller need not be APF-authorized: the SVC routine copies the
+** parameter list and the transfer buffer in and out in the caller's own
+** storage key, so a program may only name storage it may access itself.
 **
 ** Wire protocol (inline parm area, UFSREQ_MAX_INLINE = 256 bytes):
 **   FOPEN   req: [0..3]=mode(unsigned), [4..]=path(NUL-term)
@@ -31,62 +33,119 @@
 **           rsp: 7 unsigned: bsize, blocks, bfree, files, ffree, namemax,
 **                flags
 **   SESS_OPEN  rsp: [0..3]=token(unsigned)
-**   SESS_CLOSE req: (session token in ufsssob.token)
+**   SESS_CLOSE req: (session token in ufscall.token)
 */
 
 #include "libufs.h"
 #include "ufsd.h"
 #include <string.h>
 #include <stdlib.h>
-#include <ibm/mvs/iefssobh.h>
-#include <ibm/mvs/iefjssib.h>
 
-/* Error code for a request that never got an answer (R15 != 0 from
-** iefssreq); the same -1 the path and session calls return for it. */
+/* Error code for a request that never got an answer (no server: no SSCT,
+** no active anchor, no SVC); the same -1 the path and session calls return
+** for it. */
 #define LIBUFS_RC_SSI  (-1)
+
+/* What libufs_issue() returns when the request reached the server's side:
+** the answer, or a refusal of the routine, is in the UFSCALL. */
+#define LIBUFS_TOK  0
 
 /* Forward declarations */
 static int libufs_wbuf_flush(UFSFILE *fp);
 
 /* ============================================================
+** The transport: find UFSD, issue the SVC
+**
+** libufs_transport() returns -1 when there is no server to reach -- no SSCT of the
+** name UFSD_SSNAME (a UFSD of 1.x registers "UFS1" and is not found, which
+** is the clean failure of an old client against a new server and the other
+** way round), an anchor of another layout, a server not active, or no SVC
+** taken -- and touches nothing.  Otherwise it issues the SVC and returns
+** R15: 0 when the server answered (rc in the UFSCALL is the server's), else
+** one of the UFSCALL_RC_* refusals of the routine.
+**
+** On the host the test supplies libufs_transport(): it is the one MVS
+** call libufs makes (test/host/tstlibuf.c).
+**
+** Two fetches of key-0 CSA happen here, in the caller's own key and
+** state: the SSCT chain (ssct_find) and the anchor header.  Both are
+** readable from problem state; nothing is stored.
+** ============================================================ */
+#ifdef __MVS__
+
+/* Issue the SVC with R1 = A(parameter list).  The number is not known at
+** assembly time, so it rides in R6 and EX ORs its low byte into a stored
+** "SVC 0": no storage is modified and the sequence stays RENT-safe.  The
+** answer in R15 goes to storage because R15 is clobbered by the routine
+** and cannot also be an output operand.  noinline, so the two labels exist
+** once. */
+static void __attribute__((noinline))
+libufs_svc(UFSCALL *call, unsigned svcn, unsigned *out)
+{
+    __asm__ __volatile__(
+        "         LR    1,%1\n"
+        "         LR    6,%2\n"
+        "         EX    6,UFSCSV0\n"
+        "         B     UFSCSVX\n"
+        "UFSCSV0  SVC   0\n"
+        "UFSCSVX  ST    15,0(,%0)\n"
+        :
+        : "r"(out), "r"(call), "r"(svcn)
+        : "0", "1", "6", "15", "memory");
+}
+
+static int
+libufs_transport(UFSCALL *call)
+{
+    SSCT        *ssct;
+    UFSD_ANCHOR *a;
+    unsigned     svcn;
+    unsigned     out;
+
+    ssct = ssct_find(UFSD_SSNAME);
+    if (!ssct) return -1;
+    a = (UFSD_ANCHOR *)ssct->ssctsuse;
+    if (!a || memcmp(a->eye, "UFSDANCR", 8) != 0)         return -1;
+    if (a->version != UFSD_ANCHOR_VERSION)                 return -1;
+    if (!(a->flags & UFSD_ANCHOR_ACTIVE) || !a->svc_taken) return -1;
+
+    /* The number is read and checked, never trusted into an EX: a
+    ** corrupted anchor must not make this issue SVC 13. */
+    svcn = a->svc_no;
+    if (svcn < 200U || svcn > 255U) return -1;
+
+    out = (unsigned)UFSCALL_RC_DOWN;
+    libufs_svc(call, svcn, &out);
+    return (int)out;
+}
+
+#else
+extern int libufs_transport(UFSCALL *call);
+#endif
+
+/* ============================================================
 ** libufs_issue
 **
-** Build SSOB + SSIB, call iefssreq, return R15 (SSRTOK=0 means ok).
-** On entry:  ufsssob->func, token, data_len, data[] are filled.
-** On return: ufsssob->rc, errno_val, data_len, data[] are filled.
+** On entry:  ufscall->func, token, data_len, data[] are filled.
+** On return: ufscall->rc, errno_val, data_len, data[] are filled.
 **
-** The router also reports through SSOBRETN: its own refusals (bad
-** request, anchor gone, no free request block) leave the UFSSSOB
-** untouched, and on an answer it stores the server's rc there.  So
-** SSOBRETN != 0 with rc still 0 is a refusal -- turn it into rc, with
-** no response data, so every caller sees it where it already looks.
+** The routine reports its own refusals (bad parameter list, no free
+** request block, server going away) through R15 and leaves the UFSCALL
+** untouched.  A refusal is turned into rc, with no response data, so every
+** caller sees it where it already looks.
 ** ============================================================ */
 static int
-libufs_issue(UFSSSOB *ufsssob)
+libufs_issue(UFSCALL *ufscall)
 {
-    SSOB  ssob;
-    SSIB  ssib;
-    int   r15;
+    int r;
 
-    memset(&ssib, 0, sizeof(ssib));
-    memcpy(ssib.SSIBID,   "SSIB", 4);
-    ssib.SSIBLEN = (unsigned short)sizeof(ssib);
-    memcpy(ssib.SSIBSSNM, UFSD_SSNAME, 4);
-
-    memset(&ssob, 0, sizeof(ssob));
-    memcpy(ssob.SSOBID, SSOBID_EYE, 4);
-    ssob.SSOBLEN  = (unsigned short)sizeof(ssob);
-    ssob.SSOBFUNC = (unsigned short)UFSD_SSOBFUNC;
-    ssob.SSOBSSIB = &ssib;
-    ssob.SSOBRETN = 0;
-    ssob.SSOBINDV = ufsssob;
-
-    r15 = iefssreq(&ssob);
-    if (r15 == SSRTOK && ssob.SSOBRETN != 0 && ufsssob->rc == UFSD_RC_OK) {
-        ufsssob->rc       = ssob.SSOBRETN;
-        ufsssob->data_len = 0;
+    r = libufs_transport(ufscall);
+    if (r < 0) return r;
+    if (r != 0 && ufscall->rc == UFSD_RC_OK) {
+        ufscall->rc       = r;
+        ufscall->data_len = 0;
     }
-    return r15;
+    return LIBUFS_TOK;
 }
 
 /* Flag a handle as failed.  ferror() reports the code, so it is never 0. */
@@ -110,7 +169,7 @@ fp_fail(UFSFILE *fp, int rc)
 static int
 path_req(unsigned func, unsigned token, const char *path)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned pathlen;
 
     if (!path || path[0] == '\0') return UFSD_RC_INVALID;
@@ -118,15 +177,15 @@ path_req(unsigned func, unsigned token, const char *path)
     pathlen = strlen(path);
     if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) return UFSD_RC_INVALID;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = func;
-    ufsssob.token    = token;
-    ufsssob.data_len = pathlen + 1U;
-    memcpy(ufsssob.data, path, pathlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = func;
+    ufscall.token    = token;
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK) return -1;
-    return ufsssob.rc;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) return -1;
+    return ufscall.rc;
 }
 
 /* ============================================================
@@ -144,17 +203,17 @@ static void
 release_req(unsigned func, unsigned token,
             unsigned handle, unsigned handle_len)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = func;
-    ufsssob.token    = token;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = func;
+    ufscall.token    = token;
     if (handle_len == 4U)
-        *(unsigned *)ufsssob.data = handle;
-    ufsssob.data_len = handle_len;
+        *(unsigned *)ufscall.data = handle;
+    ufscall.data_len = handle_len;
 
-    libufs_issue(&ufsssob);
+    libufs_issue(&ufscall);
 }
 
 /* ============================================================
@@ -164,30 +223,30 @@ release_req(unsigned func, unsigned token,
 UFS *
 ufsnew(void)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     UFS     *ufs;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_SESS_OPEN;
-    ufsssob.token    = 0;
-    ufsssob.data_len = 0;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_SESS_OPEN;
+    ufscall.token    = 0;
+    ufscall.data_len = 0;
 
-    if (libufs_issue(&ufsssob) != SSRTOK)        return NULL;
-    if (ufsssob.rc != UFSD_RC_OK)                return NULL;
-    if (ufsssob.data_len < (unsigned)sizeof(unsigned)) return NULL;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK)        return NULL;
+    if (ufscall.rc != UFSD_RC_OK)                return NULL;
+    if (ufscall.data_len < (unsigned)sizeof(unsigned)) return NULL;
 
     ufs = (UFS *)calloc(1, sizeof(UFS));
     if (!ufs) {
         /* SESS_OPEN already took one of the server's finite session
         ** slots.  Give it back -- nothing else ever will, the token
         ** only existed in the response we are about to discard. */
-        release_req(UFSREQ_SESS_CLOSE, *(unsigned *)ufsssob.data, 0U, 0U);
+        release_req(UFSREQ_SESS_CLOSE, *(unsigned *)ufscall.data, 0U, 0U);
         return NULL;
     }
 
     memcpy(ufs->eye,      "LIBUFSUFS", 8);
-    ufs->token        = *(unsigned *)ufsssob.data;
+    ufs->token        = *(unsigned *)ufscall.data;
     ufs->create_perm  = 0755U;
     ufs->last_rc      = UFSD_RC_OK;
     memcpy(ufs->cwd.eye,  "LIBCWD  ", 8);
@@ -200,7 +259,7 @@ ufsnew(void)
 void
 ufsfree(UFS **ufs_pp)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     UFS     *ufs;
 
     if (!ufs_pp || !*ufs_pp) return;
@@ -208,13 +267,13 @@ ufsfree(UFS **ufs_pp)
     ufs = *ufs_pp;
     if (memcmp(ufs->eye, "LIBUFSUFS", 8) != 0) return;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_SESS_CLOSE;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = 0;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_SESS_CLOSE;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = 0;
 
-    libufs_issue(&ufsssob); /* best-effort: ignore R15 */
+    libufs_issue(&ufscall); /* best-effort: ignore R15 */
 
     ufs->token = 0;
     free(ufs);
@@ -352,34 +411,34 @@ ufs_signoff(UFS *ufs)
 int
 ufs_setuser(UFS *ufs, const char *userid, const char *group)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned len;
 
     if (!ufs || !userid) return UFSD_RC_INVALID;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_SETUSER;
-    ufsssob.token    = ufs->token;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_SETUSER;
+    ufscall.token    = ufs->token;
 
     /* data[0..8]: userid (max 8 chars + NUL) */
     len = strlen(userid);
     if (len > 8U) len = 8U;
-    memcpy(ufsssob.data, userid, len);
-    ufsssob.data[len] = '\0';
+    memcpy(ufscall.data, userid, len);
+    ufscall.data[len] = '\0';
 
     /* data[9..17]: group (max 8 chars + NUL, or zero = keep default) */
     if (group && group[0]) {
         len = strlen(group);
         if (len > 8U) len = 8U;
-        memcpy(ufsssob.data + 9, group, len);
-        ufsssob.data[9 + len] = '\0';
+        memcpy(ufscall.data + 9, group, len);
+        ufscall.data[9 + len] = '\0';
     }
-    ufsssob.data_len = 18U;
+    ufscall.data_len = 18U;
 
-    if (libufs_issue(&ufsssob) != SSRTOK) return -1;
-    ufs->last_rc = ufsssob.rc;
-    return ufsssob.rc;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) return -1;
+    ufs->last_rc = ufscall.rc;
+    return ufscall.rc;
 }
 
 /* ============================================================
@@ -460,7 +519,7 @@ static int
 two_path_req(UFS *ufs, unsigned func, const char *oldpath,
              const char *newpath)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned oldlen;
     unsigned newlen;
     int      rc;
@@ -478,15 +537,15 @@ two_path_req(UFS *ufs, unsigned func, const char *oldpath,
         return UFSD_RC_INVALID;
     }
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = func;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = oldlen + newlen + 2U;
-    memcpy(ufsssob.data, oldpath, oldlen + 1U);
-    memcpy(ufsssob.data + oldlen + 1U, newpath, newlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = func;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = oldlen + newlen + 2U;
+    memcpy(ufscall.data, oldpath, oldlen + 1U);
+    memcpy(ufscall.data + oldlen + 1U, newpath, newlen + 1U);
 
-    rc = (libufs_issue(&ufsssob) != SSRTOK) ? -1 : ufsssob.rc;
+    rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
     ufs->last_rc = rc;
     return rc;
 }
@@ -507,7 +566,7 @@ int
 ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
           const mtime64_t *mtime)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned pathlen;
     unsigned flags;
     int      rc;
@@ -525,23 +584,23 @@ ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
     }
 
     flags = 0;
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func  = UFSREQ_UTIME;
-    ufsssob.token = ufs->token;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func  = UFSREQ_UTIME;
+    ufscall.token = ufs->token;
     if (atime != NULL) {
         flags |= UFSD_UTIME_ATIME;
-        memcpy(ufsssob.data + 4, atime, 8);
+        memcpy(ufscall.data + 4, atime, 8);
     }
     if (mtime != NULL) {
         flags |= UFSD_UTIME_MTIME;
-        memcpy(ufsssob.data + 12, mtime, 8);
+        memcpy(ufscall.data + 12, mtime, 8);
     }
-    memcpy(ufsssob.data, &flags, sizeof(flags));
-    memcpy(ufsssob.data + UFSD_UTIME_PATH, path, pathlen + 1U);
-    ufsssob.data_len = UFSD_UTIME_PATH + pathlen + 1U;
+    memcpy(ufscall.data, &flags, sizeof(flags));
+    memcpy(ufscall.data + UFSD_UTIME_PATH, path, pathlen + 1U);
+    ufscall.data_len = UFSD_UTIME_PATH + pathlen + 1U;
 
-    rc = (libufs_issue(&ufsssob) != SSRTOK) ? -1 : ufsssob.rc;
+    rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
     ufs->last_rc = rc;
     return rc;
 }
@@ -549,7 +608,7 @@ ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
 int
 ufs_statfs(UFS *ufs, const char *path, UFSSTATFS *out)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned pathlen;
     unsigned v[7];
 
@@ -565,27 +624,27 @@ ufs_statfs(UFS *ufs, const char *path, UFSSTATFS *out)
         return UFSD_RC_INVALID;
     }
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_STATFS;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = pathlen + 1U;
-    memcpy(ufsssob.data, path, pathlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_STATFS;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK) {
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return -1;
     }
-    if (ufsssob.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufsssob.rc;
-        return ufsssob.rc;
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;
+        return ufscall.rc;
     }
-    if (ufsssob.data_len < UFSD_STATFS_RLEN) {
+    if (ufscall.data_len < UFSD_STATFS_RLEN) {
         ufs->last_rc = UFSD_RC_INVALID;
         return UFSD_RC_INVALID;
     }
 
-    memcpy(v, ufsssob.data, sizeof(v));
+    memcpy(v, ufscall.data, sizeof(v));
     out->bsize   = v[0];
     out->blocks  = v[1];
     out->bfree   = v[2];
@@ -678,22 +737,22 @@ mode_attr(unsigned short mode, char *attr)
 static int
 dirname_long(UFSDDESC *ddesc, unsigned pos, char *name)
 {
-    UFSSSOB ufsssob;
+    UFSCALL ufscall;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func                   = UFSREQ_DIRNAME;
-    ufsssob.token                  = ddesc->token;
-    *(unsigned *)ufsssob.data      = ddesc->rec;
-    *(unsigned *)(ufsssob.data + 4) = pos;
-    ufsssob.data_len               = 8U;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func                   = UFSREQ_DIRNAME;
+    ufscall.token                  = ddesc->token;
+    *(unsigned *)ufscall.data      = ddesc->rec;
+    *(unsigned *)(ufscall.data + 4) = pos;
+    ufscall.data_len               = 8U;
 
-    if (libufs_issue(&ufsssob) != SSRTOK)    return -1;
-    if (ufsssob.rc != UFSD_RC_OK)            return -1;
-    if (ufsssob.data_len < 2U || ufsssob.data_len > UFS_FNAME_MAX + 1U
-        || ufsssob.data[ufsssob.data_len - 1U] != '\0')
+    if (libufs_issue(&ufscall) != LIBUFS_TOK)    return -1;
+    if (ufscall.rc != UFSD_RC_OK)            return -1;
+    if (ufscall.data_len < 2U || ufscall.data_len > UFS_FNAME_MAX + 1U
+        || ufscall.data[ufscall.data_len - 1U] != '\0')
         return -1;
-    memcpy(name, ufsssob.data, ufsssob.data_len);
+    memcpy(name, ufscall.data, ufscall.data_len);
     return 0;
 }
 
@@ -703,48 +762,48 @@ dirname_long(UFSDDESC *ddesc, unsigned pos, char *name)
 static int
 dirread_one(UFSDDESC *ddesc, LIBUFS_DIRCENT *out, char *name)
 {
-    UFSSSOB        ufsssob;
+    UFSCALL        ufscall;
     unsigned       ino;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func              = UFSREQ_DIRREAD;
-    ufsssob.token             = ddesc->token;
-    *(unsigned *)ufsssob.data = ddesc->rec;
-    ufsssob.data_len          = 4U;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func              = UFSREQ_DIRREAD;
+    ufscall.token             = ddesc->token;
+    *(unsigned *)ufscall.data = ddesc->rec;
+    ufscall.data_len          = 4U;
 
-    if (libufs_issue(&ufsssob) != SSRTOK)    return -1;
-    if (ufsssob.rc != UFSD_RC_OK)            return -1;
-    if (ufsssob.data_len < 4U)               return -1;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK)    return -1;
+    if (ufscall.rc != UFSD_RC_OK)            return -1;
+    if (ufscall.data_len < 4U)               return -1;
 
-    ino = *(unsigned *)ufsssob.data;
+    ino = *(unsigned *)ufscall.data;
     if (ino == 0) return 0;  /* end of directory */
 
     memset(out, 0, sizeof(*out));
     out->inode_number = ino;
-    out->filesize     = *(unsigned *)(ufsssob.data + 4);
-    out->mode         = *(unsigned short *)(ufsssob.data + 8);
+    out->filesize     = *(unsigned *)(ufscall.data + 4);
+    out->mode         = *(unsigned short *)(ufscall.data + 8);
 
-    memcpy(name, ufsssob.data + 12, 59);
+    memcpy(name, ufscall.data + 12, 59);
     name[59] = '\0';
 
-    if (ufsssob.data_len >= 80U) {
-        out->nlink = *(unsigned short *)(ufsssob.data + 10);
-        memcpy(&out->mtime, ufsssob.data + 72, 8);
+    if (ufscall.data_len >= 80U) {
+        out->nlink = *(unsigned short *)(ufscall.data + 10);
+        memcpy(&out->mtime, ufscall.data + 72, 8);
     }
-    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN) {
-        memcpy(out->owner, ufsssob.data + 80, 9);
+    if (ufscall.data_len >= UFSD_DIRREAD_RLEN) {
+        memcpy(out->owner, ufscall.data + 80, 9);
         out->owner[8] = '\0';
-        memcpy(out->group, ufsssob.data + 89, 9);
+        memcpy(out->group, ufscall.data + 89, 9);
         out->group[8] = '\0';
     }
     /* A name over 59 characters came cut; the position tells where to ask
     ** for the rest.  If that fails the entry is not shown cut: the listing
     ** fails (the caller sees NULL), as for any other failed read. */
-    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+    if (ufscall.data_len >= UFSD_DIRREAD_RLEN_LONG) {
         unsigned pos;
 
-        memcpy(&pos, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof pos);
+        memcpy(&pos, ufscall.data + UFSD_DIRREAD_RLEN, sizeof pos);
         if (dirname_long(ddesc, pos, name) != 0) return -1;
     }
 
@@ -754,7 +813,7 @@ dirread_one(UFSDDESC *ddesc, LIBUFS_DIRCENT *out, char *name)
 UFSDDESC *
 ufs_diropen(UFS *ufs, const char *path, const char *pattern)
 {
-    UFSSSOB   ufsssob;
+    UFSCALL   ufscall;
     UFSDDESC *ddesc;
     LIBUFS_DIRCENT  *entries;
     char     *names;
@@ -776,18 +835,18 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
     pathlen = strlen(path);
     if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) return NULL;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_DIROPEN;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = pathlen + 1U;
-    memcpy(ufsssob.data, path, pathlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_DIROPEN;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK)    return NULL;
-    if (ufsssob.rc != UFSD_RC_OK)            return NULL;
-    if (ufsssob.data_len < sizeof(int))      return NULL;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK)    return NULL;
+    if (ufscall.rc != UFSD_RC_OK)            return NULL;
+    if (ufscall.data_len < sizeof(int))      return NULL;
 
-    fd = *(int *)ufsssob.data;
+    fd = *(int *)ufscall.data;
     if (fd < 0) return NULL;
 
     ddesc = (UFSDDESC *)calloc(1, sizeof(UFSDDESC));
@@ -886,7 +945,7 @@ ufs_dirread(UFSDDESC *ddesc)
 void
 ufs_dirclose(UFSDDESC **pddesc)
 {
-    UFSSSOB   ufsssob;
+    UFSCALL   ufscall;
     UFSDDESC *ddesc;
 
     if (!pddesc || !*pddesc) return;
@@ -894,14 +953,14 @@ ufs_dirclose(UFSDDESC **pddesc)
     ddesc = *pddesc;
     if (memcmp(ddesc->eye, "LIBUFSDD", 8) != 0) return;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func              = UFSREQ_DIRCLOSE;
-    ufsssob.token             = ddesc->token;
-    *(unsigned *)ufsssob.data = ddesc->rec;
-    ufsssob.data_len          = 4U;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func              = UFSREQ_DIRCLOSE;
+    ufscall.token             = ddesc->token;
+    *(unsigned *)ufscall.data = ddesc->rec;
+    ufscall.data_len          = 4U;
 
-    libufs_issue(&ufsssob);  /* best-effort */
+    libufs_issue(&ufscall);  /* best-effort */
 
     if (ddesc->entries) free(ddesc->entries);
     if (ddesc->names)   free(ddesc->names);
@@ -937,7 +996,7 @@ stat_longname(const char *path, char *name)
 static int
 stat_req(unsigned func, UFS *ufs, const char *path, UFSDLIST *out)
 {
-    UFSSSOB        ufsssob;
+    UFSCALL        ufscall;
     unsigned       pathlen;
     unsigned short mode;
 
@@ -947,49 +1006,49 @@ stat_req(unsigned func, UFS *ufs, const char *path, UFSDLIST *out)
     if (pathlen == 0 || pathlen >= (unsigned)UFSREQ_MAX_INLINE)
         return UFSD_RC_INVALID;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = func;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = pathlen + 1U;
-    memcpy(ufsssob.data, path, pathlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = func;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK) {
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return -1;
     }
-    if (ufsssob.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufsssob.rc;
-        return ufsssob.rc;
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;
+        return ufscall.rc;
     }
-    if (ufsssob.data_len < UFSD_DIRREAD_RLEN) {
+    if (ufscall.data_len < UFSD_DIRREAD_RLEN) {
         ufs->last_rc = UFSD_RC_INVALID;
         return UFSD_RC_INVALID;
     }
 
     memset(out, 0, sizeof(*out));
-    out->inode_number = *(unsigned *)ufsssob.data;
-    out->filesize     = *(unsigned *)(ufsssob.data + 4);
+    out->inode_number = *(unsigned *)ufscall.data;
+    out->filesize     = *(unsigned *)(ufscall.data + 4);
 
-    mode = *(unsigned short *)(ufsssob.data + 8);
+    mode = *(unsigned short *)(ufscall.data + 8);
     mode_attr(mode, out->attr);
 
-    out->nlink = *(unsigned short *)(ufsssob.data + 10);
+    out->nlink = *(unsigned short *)(ufscall.data + 10);
 
-    memcpy(out->name, ufsssob.data + 12, 59);
+    memcpy(out->name, ufscall.data + 12, 59);
     out->name[59] = '\0';
-    if (ufsssob.data_len >= UFSD_DIRREAD_RLEN_LONG) {
+    if (ufscall.data_len >= UFSD_DIRREAD_RLEN_LONG) {
         unsigned token;
 
-        memcpy(&token, ufsssob.data + UFSD_DIRREAD_RLEN, sizeof token);
+        memcpy(&token, ufscall.data + UFSD_DIRREAD_RLEN, sizeof token);
         if (token == UFSD_STAT_NOTOKEN) stat_longname(path, out->name);
     }
 
-    memcpy(&out->mtime, ufsssob.data + 72, 8);
+    memcpy(&out->mtime, ufscall.data + 72, 8);
 
-    memcpy(out->owner, ufsssob.data + 80, 9);
+    memcpy(out->owner, ufscall.data + 80, 9);
     out->owner[8] = '\0';
-    memcpy(out->group, ufsssob.data + 89, 9);
+    memcpy(out->group, ufscall.data + 89, 9);
     out->group[8] = '\0';
 
     ufs->last_rc = UFSD_RC_OK;
@@ -1021,7 +1080,7 @@ ufs_lstat(UFS *ufs, const char *path, UFSDLIST *out)
 int
 ufs_symlink(UFS *ufs, const char *target, const char *path)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned tlen;
     unsigned plen;
 
@@ -1038,20 +1097,20 @@ ufs_symlink(UFS *ufs, const char *target, const char *path)
         return UFSD_RC_INVALID;
     }
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_SYMLINK;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = tlen + 1U + plen + 1U;
-    memcpy(ufsssob.data, target, tlen + 1U);
-    memcpy(ufsssob.data + tlen + 1U, path, plen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_SYMLINK;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = tlen + 1U + plen + 1U;
+    memcpy(ufscall.data, target, tlen + 1U);
+    memcpy(ufscall.data + tlen + 1U, path, plen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK) {
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return -1;
     }
-    ufs->last_rc = ufsssob.rc;
-    return ufsssob.rc;
+    ufs->last_rc = ufscall.rc;
+    return ufscall.rc;
 }
 
 /* Copy the target of the symbolic link `path` into buf (NUL-terminated).
@@ -1061,7 +1120,7 @@ ufs_symlink(UFS *ufs, const char *target, const char *path)
 int
 ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     unsigned pathlen;
 
     if (!ufs) return -1;
@@ -1076,34 +1135,34 @@ ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size)
         return UFSD_RC_INVALID;
     }
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func     = UFSREQ_READLINK;
-    ufsssob.token    = ufs->token;
-    ufsssob.data_len = pathlen + 1U;
-    memcpy(ufsssob.data, path, pathlen + 1U);
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_READLINK;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufsssob) != SSRTOK) {
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return -1;
     }
-    if (ufsssob.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufsssob.rc;
-        return ufsssob.rc;
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;
+        return ufscall.rc;
     }
 
     /* The answer is the target and its NUL; anything else is not ours. */
-    if (ufsssob.data_len < 2U || ufsssob.data_len > (unsigned)UFSREQ_MAX_INLINE
-        || ufsssob.data[ufsssob.data_len - 1U] != '\0') {
+    if (ufscall.data_len < 2U || ufscall.data_len > (unsigned)UFSREQ_MAX_INLINE
+        || ufscall.data[ufscall.data_len - 1U] != '\0') {
         ufs->last_rc = UFSD_RC_INVALID;
         return UFSD_RC_INVALID;
     }
-    if (ufsssob.data_len > size) {
+    if (ufscall.data_len > size) {
         ufs->last_rc = UFSD_RC_NAMETOOLONG;
         return UFSD_RC_NAMETOOLONG;
     }
 
-    memcpy(buf, ufsssob.data, ufsssob.data_len);
+    memcpy(buf, ufscall.data, ufscall.data_len);
     ufs->last_rc = UFSD_RC_OK;
     return UFSD_RC_OK;
 }
@@ -1115,7 +1174,7 @@ ufs_readlink(UFS *ufs, const char *path, char *buf, unsigned size)
 UFSFILE *
 ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     UFSFILE *fp;
     unsigned mode;
     unsigned pathlen;
@@ -1131,32 +1190,32 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
     pathlen = strlen(path);
     if (pathlen > (unsigned)UFSREQ_MAX_INLINE - 1U) return NULL;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func             = UFSREQ_FOPEN;
-    ufsssob.token            = ufs->token;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func             = UFSREQ_FOPEN;
+    ufscall.token            = ufs->token;
     if (4U + pathlen + 1U <= (unsigned)UFSREQ_MAX_INLINE) {
         /* 4 bytes mode + path + NUL */
-        *(unsigned *)ufsssob.data = mode;
-        memcpy(ufsssob.data + 4, path, pathlen + 1U);
-        ufsssob.data_len         = 4U + pathlen + 1U;
+        *(unsigned *)ufscall.data = mode;
+        memcpy(ufscall.data + 4, path, pathlen + 1U);
+        ufscall.data_len         = 4U + pathlen + 1U;
     } else {
         /* A path of 252 to 255 characters: one byte of mode with the top
         ** bit set, then the path without its NUL (ufsd#fil.c, do_fopen). */
-        ufsssob.data[0]          = (char)(0x80U | mode);
-        memcpy(ufsssob.data + 1, path, pathlen);
-        ufsssob.data_len         = 1U + pathlen;
+        ufscall.data[0]          = (char)(0x80U | mode);
+        memcpy(ufscall.data + 1, path, pathlen);
+        ufscall.data_len         = 1U + pathlen;
     }
 
-    if (libufs_issue(&ufsssob) != SSRTOK) {
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return NULL;
     }
-    if (ufsssob.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufsssob.rc;
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;
         return NULL;
     }
-    if (ufsssob.data_len < (unsigned)sizeof(int)) return NULL;
+    if (ufscall.data_len < (unsigned)sizeof(int)) return NULL;
 
     ufs->last_rc = UFSD_RC_OK;
     fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
@@ -1165,14 +1224,14 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
         ** last_rc was set to OK three lines up; leaving it there would
         ** give the caller a NULL return with a success code. */
         release_req(UFSREQ_FCLOSE, ufs->token,
-                    (unsigned)*(int *)ufsssob.data, 4U);
+                    (unsigned)*(int *)ufscall.data, 4U);
         ufs->last_rc = UFSD_RC_IO;
         return NULL;
     }
 
     memcpy(fp->eye, "LIBUFSFP", 8);
     fp->token = ufs->token;
-    fp->fd    = *(int *)ufsssob.data;
+    fp->fd    = *(int *)ufscall.data;
     fp->flags = 0;
     fp->error = 0;
 
@@ -1182,7 +1241,7 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
 void
 ufs_fclose(UFSFILE **fpp)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     UFSFILE *fp;
 
     if (!fpp || !*fpp) return;
@@ -1194,14 +1253,14 @@ ufs_fclose(UFSFILE **fpp)
     if (fp->wbuf_len > 0)
         libufs_wbuf_flush(fp);
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func              = UFSREQ_FCLOSE;
-    ufsssob.token             = fp->token;
-    *(unsigned *)ufsssob.data = (unsigned)fp->fd;
-    ufsssob.data_len          = 4U;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func              = UFSREQ_FCLOSE;
+    ufscall.token             = fp->token;
+    *(unsigned *)ufscall.data = (unsigned)fp->fd;
+    ufscall.data_len          = 4U;
 
-    libufs_issue(&ufsssob); /* best-effort: ignore R15 */
+    libufs_issue(&ufscall); /* best-effort: ignore R15 */
 
     fp->fd = -1;
     free(fp);
@@ -1241,7 +1300,7 @@ ufs_sync(UFS *ufs)
 UINT32
 ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 {
-    UFSSSOB  ufsssob;
+    UFSCALL  ufscall;
     char    *dst;
     unsigned total;
     unsigned done;
@@ -1261,13 +1320,13 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
         want = total - done;
         if (want > LIBUFS_READ_CHUNK) want = LIBUFS_READ_CHUNK;
 
-        memset(&ufsssob, 0, sizeof(ufsssob));
-        memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-        ufsssob.func                    = UFSREQ_FREAD;
-        ufsssob.token                   = fp->token;
-        *(unsigned *)ufsssob.data       = (unsigned)fp->fd;
-        *(unsigned *)(ufsssob.data + 4) = want;
-        ufsssob.data_len                = 8U;
+        memset(&ufscall, 0, sizeof(ufscall));
+        memcpy(ufscall.eye, UFSCALL_EYE, 4);
+        ufscall.func                    = UFSREQ_FREAD;
+        ufscall.token                   = fp->token;
+        *(unsigned *)ufscall.data       = (unsigned)fp->fd;
+        *(unsigned *)(ufscall.data + 4) = want;
+        ufscall.data_len                = 8U;
 
         if (want > LIBUFS_READ_INLINE) {
             /*
@@ -1276,31 +1335,31 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
             ** If the server is short of storage it answers inline instead
             ** (data_len > 4) and leaves buf_ptr alone -- handled below.
             */
-            ufsssob.buf_ptr = dst + done;
-            ufsssob.buf_len = want;
+            ufscall.buf_ptr = dst + done;
+            ufscall.buf_len = want;
         }
 
-        if (libufs_issue(&ufsssob) != SSRTOK) {
+        if (libufs_issue(&ufscall) != LIBUFS_TOK) {
             fp_fail(fp, LIBUFS_RC_SSI);
             break;
         }
-        if (ufsssob.rc != UFSD_RC_OK) {
-            fp_fail(fp, ufsssob.rc);
+        if (ufscall.rc != UFSD_RC_OK) {
+            fp_fail(fp, ufscall.rc);
             break;
         }
-        if (ufsssob.data_len < (unsigned)sizeof(unsigned)) {
+        if (ufscall.data_len < (unsigned)sizeof(unsigned)) {
             /* No byte count came back; the response area still holds
             ** the request (the fd), not an answer. */
             fp_fail(fp, UFSD_RC_INVALID);
             break;
         }
 
-        got = *(unsigned *)ufsssob.data;
+        got = *(unsigned *)ufscall.data;
         if (got == 0) {
             fp->flags |= LIBUFS_F_EOF;
             break;
         }
-        if (ufsssob.data_len > (unsigned)sizeof(unsigned)) {
+        if (ufscall.data_len > (unsigned)sizeof(unsigned)) {
             /*
             ** Inline reply: data_len - 4 bytes in data[4..], whatever
             ** buf_ptr says.  A 4K request answered this way was clamped
@@ -1308,10 +1367,10 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
             ** only a shorter reply is EOF.
             */
             if (want > LIBUFS_READ_INLINE) want = LIBUFS_READ_INLINE;
-            if (got > ufsssob.data_len - (unsigned)sizeof(unsigned))
-                got = ufsssob.data_len - (unsigned)sizeof(unsigned);
+            if (got > ufscall.data_len - (unsigned)sizeof(unsigned))
+                got = ufscall.data_len - (unsigned)sizeof(unsigned);
             if (got > want) got = want;
-            memcpy(dst + done, ufsssob.data + 4, got);
+            memcpy(dst + done, ufscall.data + 4, got);
         } else {
             /* data_len == 4: the router stored 'got' bytes through buf_ptr,
             ** which only a 4K request offered. */
@@ -1337,8 +1396,8 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 UINT32
 ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 {
-    UFSSSOB     ufsssob;
-    const char *src;
+    UFSCALL     ufscall;
+    char       *src;
     unsigned    total;
     unsigned    done;
     unsigned    want;
@@ -1351,7 +1410,7 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
     total = size * nitems;
     if (total == 0) return 0;
 
-    src  = (const char *)ptr;
+    src  = (char *)ptr;
     done = 0;
     inline_until = 0;
 
@@ -1364,25 +1423,25 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
             if (want > LIBUFS_WRITE_INLINE) want = LIBUFS_WRITE_INLINE;
         }
 
-        memset(&ufsssob, 0, sizeof(ufsssob));
-        memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-        ufsssob.func                    = UFSREQ_FWRITE;
-        ufsssob.token                   = fp->token;
-        *(unsigned *)ufsssob.data       = (unsigned)fp->fd;
-        *(unsigned *)(ufsssob.data + 4) = want;
+        memset(&ufscall, 0, sizeof(ufscall));
+        memcpy(ufscall.eye, UFSCALL_EYE, 4);
+        ufscall.func                    = UFSREQ_FWRITE;
+        ufscall.token                   = fp->token;
+        *(unsigned *)ufscall.data       = (unsigned)fp->fd;
+        *(unsigned *)(ufscall.data + 4) = want;
 
         if (want > LIBUFS_WRITE_INLINE) {
-            /* 4K path: pass client buffer pointer to SSI router */
-            ufsssob.buf_ptr  = (void *)(src + done);
-            ufsssob.buf_len  = want;
-            ufsssob.data_len = 8U;  /* fd + count only, data via buf */
+            /* 4K path: pass the client buffer pointer to the SVC routine */
+            ufscall.buf_ptr  = src + done;
+            ufscall.buf_len  = want;
+            ufscall.data_len = 8U;  /* fd + count only, data via buf */
         } else {
-            /* Inline path: data in ufsssob.data[8..] */
-            memcpy(ufsssob.data + 8, src + done, want);
-            ufsssob.data_len = 8U + want;
+            /* Inline path: data in ufscall.data[8..] */
+            memcpy(ufscall.data + 8, src + done, want);
+            ufscall.data_len = 8U + want;
         }
 
-        if (libufs_issue(&ufsssob) != SSRTOK) {
+        if (libufs_issue(&ufscall) != LIBUFS_TOK) {
             /* The request never reached the server, so nothing in the
             ** response block means anything. */
             fp_fail(fp, LIBUFS_RC_SSI);
@@ -1392,10 +1451,10 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
         /* A rejected request comes back with rc and no length, and the
         ** response area still holds the request (the fd): read a count
         ** only if one was sent. */
-        written = (ufsssob.data_len >= (unsigned)sizeof(unsigned))
-                  ? *(unsigned *)ufsssob.data : 0U;
+        written = (ufscall.data_len >= (unsigned)sizeof(unsigned))
+                  ? *(unsigned *)ufscall.data : 0U;
 
-        if (ufsssob.rc == UFSD_RC_INVALID && written == 0
+        if (ufscall.rc == UFSD_RC_INVALID && written == 0
             && want > LIBUFS_WRITE_INLINE) {
             /* The router had no CSA buffer for the 4K path, so do_fwrite
             ** found a count and no data and refused before it wrote
@@ -1407,18 +1466,18 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
             continue;
         }
 
-        if (ufsssob.rc != UFSD_RC_OK) {
+        if (ufscall.rc != UFSD_RC_OK) {
             /* A failed write may still have moved part of the data --
             ** do_fwrite fills the byte count before it returns the rc,
             ** and ufsd_dispatch copies the response back either way.
             ** Dropping it would under-report what is on the disk and
             ** leave the caller's idea of the file position behind the
             ** server's, which owns it (#72). */
-            fp_fail(fp, ufsssob.rc);
+            fp_fail(fp, ufscall.rc);
             done += written;
             break;
         }
-        if (ufsssob.data_len < (unsigned)sizeof(unsigned)) {
+        if (ufscall.data_len < (unsigned)sizeof(unsigned)) {
             fp_fail(fp, UFSD_RC_INVALID);
             break;
         }
@@ -1444,7 +1503,7 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 int
 ufs_ftruncate(UFSFILE *fp, UINT32 length)
 {
-    UFSSSOB ufsssob;
+    UFSCALL ufscall;
 
     if (!fp || fp->fd < 0 || memcmp(fp->eye, "LIBUFSFP", 8) != 0)
         return UFSD_RC_BADFD;
@@ -1454,22 +1513,22 @@ ufs_ftruncate(UFSFILE *fp, UINT32 length)
     if (fp->wbuf_len > 0 && libufs_wbuf_flush(fp) != 0)
         return (fp->flags & LIBUFS_F_ERR) ? fp->error : UFSD_RC_IO;
 
-    memset(&ufsssob, 0, sizeof(ufsssob));
-    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
-    ufsssob.func                    = UFSREQ_FTRUNCATE;
-    ufsssob.token                   = fp->token;
-    *(unsigned *)ufsssob.data       = (unsigned)fp->fd;
-    *(unsigned *)(ufsssob.data + 4) = length;
-    ufsssob.data_len                = 8U;
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func                    = UFSREQ_FTRUNCATE;
+    ufscall.token                   = fp->token;
+    *(unsigned *)ufscall.data       = (unsigned)fp->fd;
+    *(unsigned *)(ufscall.data + 4) = length;
+    ufscall.data_len                = 8U;
 
-    if (libufs_issue(&ufsssob) != SSRTOK) return LIBUFS_RC_SSI;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) return LIBUFS_RC_SSI;
 
     /* What was read ahead may lie past the new end; the size may also have
     ** grown, so an end of file seen before is no longer true. */
     fp->rbuf_pos = 0;
     fp->rbuf_len = 0;
     fp->flags   &= ~LIBUFS_F_EOF;
-    return ufsssob.rc;
+    return ufscall.rc;
 }
 
 /* ============================================================

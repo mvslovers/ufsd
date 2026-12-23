@@ -3,7 +3,7 @@
 
 **UFSD** is a cross-address-space virtual filesystem daemon for IBM MVS 3.8j, running on Hercules-emulated mainframe systems.
 
-It runs as a Started Task (STC) and gives client programs Unix-like filesystem access to BDAM datasets. Communication happens via IEFSSREQ (SVC 34); the `libufs` client library provides a clean C API and serves as a drop-in replacement for [ufs370](https://github.com/mvslovers/ufs370).
+It runs as a Started Task (STC) and gives client programs Unix-like filesystem access to BDAM datasets. Clients call it through one SVC that UFSD installs while it runs (238 unless configured otherwise), so a program does not have to be authorized to use it; the `libufs` client library provides a clean C API and serves as a drop-in replacement for [ufs370](https://github.com/mvslovers/ufs370).
 
 ```
 Client Address Space          UFSD STC Address Space
@@ -12,9 +12,9 @@ Client Address Space          UFSD STC Address Space
     │                             ├─ session table (64 slots)
     ▼                             ├─ global file table (256)
   libufs                          ├─ inode / directory / block I/O
-    │  IEFSSREQ (SVC 34)          └─ BDAM datasets
+    │  SVC 238                    └─ BDAM datasets
     ▼
-  SSI router (UFSDSSIR)
+  SVC routine (UFSDSVC, in CSA, runs in the caller's address space)
     │  CS lock-free queue
     └──── CSA ────────────────▶ UFSD_ANCHOR (request + buffer pools)
 ```
@@ -22,7 +22,7 @@ Client Address Space          UFSD STC Address Space
 ## Known Limitations
 
 - **No per-file permission system.** Access control is mount-level only (RO/RW mode + OWNER restriction). There are no per-file or per-inode permission checks. UFSD 2.0 is to enforce Unix permissions against the caller's identity; see [the 2.0 plan](internals/plan-2.0.md).
-- After `/C UFSD` the ESTAE deliberately retains the SSI registration and CSA; the next `/S UFSD` reclaims them automatically (UFSDCLNP remains the standalone fallback)
+- After `/C UFSD` the ESTAE gives the SVC back at once and deliberately retains the CSA and the subsystem entry that names it; the next `/S UFSD` reclaims them automatically (UFSDCLNP remains the standalone fallback)
 - No hard links or file locking. Symbolic links come with release 2.0.0 (see the _UFSD User's Guide_).
 - Maximum file size: 4 GB − 1 (single and double indirect blocks, from 2.0.0; 4.06 MB before, at the block size 4096)
 - Hard links, long names and permissions are planned in [`internals/plan-2.0.md`](internals/plan-2.0.md) (#204)
