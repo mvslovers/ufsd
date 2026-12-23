@@ -429,9 +429,15 @@ learns by reading: it asks the data set for the first block that would make the
 number of groups too many, and if there is one, finds the size by halving, and
 refuses the layout before the fill phase has written a byte. A file system that
 was on the data set is still there, the run ends with return code 8, and there
-is no #cmd("UFSFMT15E"). Only when the data set cannot be read this way does the
-check wait for the fill phase, which measures the extent by writing zeros; then
-the data set is zeroed when the message appears, and no superblock is written. At the defaults a group of more than 26 MB is refused by
+is no #cmd("UFSFMT15E"). The blocks it asks for are numbered in the block size
+the data set was allocated with, as the guide says it has to be the same as
+#cmd("BLKSIZE"); if it is not, #cmd("UFSFMT") measures the data set in its own
+blocks and converts the size to blocks of #cmd("BLKSIZE"), so that the number in
+the message is an estimate. Only when the data set cannot be read this way (it
+has no block size, or the read ends in an error other than a block that is not
+there) does the check wait for the fill phase, which measures the extent by
+writing zeros; then the data set is zeroed when the message appears, and no
+superblock is written. At the defaults a group of more than 26 MB is refused by
 the first text (its group block does not fit in a block of 4096), and the fill
 refuses an extent of 1048576 blocks or more (#cmd("UFSFMT24E")). A larger disk
 needs #cmd("FRAGSIZE") or #cmd("INODES") changed as well.

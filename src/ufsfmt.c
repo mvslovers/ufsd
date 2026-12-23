@@ -1119,7 +1119,9 @@ probe_disk(const UFSFMT_PARMS *p, UFSFMT_FOUND *found)
 ** past the end of the extent), -1 cannot tell.  Measured on MVS/CE: a block
 ** inside the extent that was never written answers "record not found", a
 ** block past the extent answers "invalid track address" (the exception code
-** is in byte 1 of the ECB, 0x80 and 0x10).
+** is in byte 1 of the ECB, 0x80 and 0x10).  A record of another length than
+** asked for (the tracks were written with another block size) answers
+** "wrong length record", 0x40: the block is there.
 ** ============================================================ */
 static int
 extent_has(DCB *dcb, char *buf, unsigned blksize, unsigned blk)
@@ -1134,7 +1136,7 @@ extent_has(DCB *dcb, char *buf, unsigned blksize, unsigned blk)
         return 1;
     case OSIO_IOERR:
         exc = (decb.decsdecb >> 16) & 0xFFU;
-        if (exc & 0x80U) return 1;
+        if (exc & 0xC0U) return 1;
         if (exc & 0x10U) return 0;
         return -1;
     default:
@@ -1153,6 +1155,12 @@ extent_has(DCB *dcb, char *buf, unsigned blksize, unsigned blk)
 ** about, and a data set that holds that block is refused before a byte is
 ** written; its exact size follows by halving, for the message.
 **
+** A block number counts blocks of the size the data set was allocated with
+** (the DCB the OPEN completes from the JFCB), not of the BLKSIZE of the
+** statements.  The two are the same on a data set allocated as the books
+** say; when they are not, the extent is measured in the blocks of the data
+** set and converted by size (the fill makes it blocks of BLKSIZE).
+**
 ** Best effort, like probe_disk: a data set that cannot be read this way is
 ** not refused here (fill_disk and format_f2 check what they learn).  0 to go
 ** on, 8 when the layout was refused.
@@ -1163,6 +1171,7 @@ extent_check(const UFSFMT_PARMS *p)
     UFSFMT_F2 g;
     DCB      *dcb;
     char     *buf;
+    unsigned  unit;
     unsigned  lo, hi, mid;
     int       has;
     int       rc = 0;
@@ -1190,30 +1199,47 @@ extent_check(const UFSFMT_PARMS *p)
         return 0;
     }
 
-    buf = (char *)calloc(1, p->blksize);
+    unit = (unsigned)dcb->dcbblksi;
+    if (unit < UFSFMT_MIN_BLKSIZE || unit > UFSFMT_MAX_BLKSIZE
+        || unit % UFSFMT_MIN_BLKSIZE) {
+        osdclose(dcb, 1);               /* no block size to read by */
+        return 0;
+    }
+
+    buf = (char *)calloc(1, unit);
     if (!buf) {
         osdclose(dcb, 1);
         return 0;
     }
 
-    /* lo blocks make too many groups: does the data set hold that many? */
-    if (extent_has(dcb, buf, p->blksize, lo - 1U) == 1) {
+    /* lo blocks of BLKSIZE, as blocks of the data set (rounded up) */
+    if (unit != p->blksize)
+        lo = (lo * (p->blksize / UFSFMT_MIN_BLKSIZE)
+              + (unit / UFSFMT_MIN_BLKSIZE) - 1U)
+             / (unit / UFSFMT_MIN_BLKSIZE);
+
+    /* does the data set hold that many? */
+    if (extent_has(dcb, buf, unit, lo - 1U) == 1) {
         hi = lo;
         has = 1;
         while (has == 1 && hi < UFSFMT_BLOCK_LIMIT) {
             lo = hi;                    /* holds lo blocks                  */
             hi = hi > UFSFMT_BLOCK_LIMIT / 2U ? UFSFMT_BLOCK_LIMIT : 2U * hi;
-            has = extent_has(dcb, buf, p->blksize, hi - 1U);
+            has = extent_has(dcb, buf, unit, hi - 1U);
         }
         if (has == 0) {                 /* holds at least lo, fewer than hi */
             while (hi - lo > 1U) {
                 mid = lo + (hi - lo) / 2U;
-                has = extent_has(dcb, buf, p->blksize, mid - 1U);
+                has = extent_has(dcb, buf, unit, mid - 1U);
                 if (has < 0) break;
                 if (has) lo = mid; else hi = mid;
             }
-            if (has >= 0)
+            if (has >= 0) {
+                if (unit != p->blksize)
+                    lo = lo * (unit / UFSFMT_MIN_BLKSIZE)
+                         / (p->blksize / UFSFMT_MIN_BLKSIZE);
                 rc = f2_layout(p, &g, lo, 0);   /* the message, 8 */
+            }
         }
     }
 
