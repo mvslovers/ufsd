@@ -203,17 +203,34 @@ To mount a file system while UFSD runs, give the data set and the path:
 
 #screen(```
 F UFSD,MOUNT DSN=PROJECT.DATA,PATH=/proj,MODE=RW
-F UFSD,MOUNT DSN=IBMUSER.UFSHOME,PATH=/u/ibmuser,MODE=RW,OWNER=IBMUSER
+F UFSD,MOUNT DSN=HERC01.UFSHOME,PATH=/u/herc01,MODE=RW,OWNER=HERC01
 ```)
 
-The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
+The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). The console folds the
+commands to upper case before UFSD reads them, so the answers name the paths
+as #cmd("/PROJ") and #cmd("/U/HERC01"), not as typed. Neither directory is on
+the root disk of the system of the example, so each mount gives the warning
+#cmd("UFSD126W") first (the fourth rule below). Both disks were formatted by
+#cmd("UFSFMT") just before, so the scan of the free list that
+#cmd("UFSD158I") reports (see below) came first, too. Its lines are left out of
+the example:
+
+#screen(raw(read("../ex/ug-ops/mount-case.txt")))
+
+#cmd("MOUNT LIST") shows the two mounts with the upper case paths, next to the
+mounts of the configuration member, which keep their case:
+
+#screen(raw(read("../ex/ug-ops/mount-list-case.txt")))
+
+Four rules apply:
 
 - The path must be absolute (#cmd("UFSD065E")), and nothing may be mounted
   on it already (#cmd("UFSD067E")).
 - The path is folded to upper case, because the console does that to the
-  whole command. A mount point such as #cmd("/u/ibmuser") made from the
-  console is therefore #cmd("/U/IBMUSER"). Use the configuration member for
-  paths with lower case letters.
+  whole command. A mount point such as #cmd("/u/herc01") made from the
+  console is therefore #cmd("/U/HERC01"). Use the configuration member for
+  paths with lower case letters. An #cmd("UNMOUNT") folds its path in the
+  same way (see the end of this section).
 - The mode is read/write only if the value begins with #cmd("RW"). Anything
   else is read only. A file system of format 2 is mounted read/write when it
   can be written, and read only, with #cmd("UFSD164I"), when it cannot
@@ -331,6 +348,24 @@ For a file system of format 2 the same two messages come. Before the
 that it writes says that the disk is clean (@ug-disks-f2-clean):
 
 #screen(raw(read("../ex/ug-ops/unmount-f2.txt")))
+
+The console folds the path of #cmd("UNMOUNT") to upper case, as it does for
+#cmd("MOUNT"). The command #cmd("F UFSD,UNMOUNT PATH=/proj") finds the mount
+that the example above made on #cmd("/PROJ"), and the answer names the path
+in upper case:
+
+#screen(raw(read("../ex/ug-ops/unmount-case.txt")))
+
+*A mount made from the member with a lower case path cannot be unmounted from
+the console.* The member of the example holds
+#cmd("MOUNT DSN(PROJECT.DATA) PATH(/proj) MODE(RW)"). #cmd("MOUNT LIST") shows
+#cmd("/proj"), and the command #cmd("F UFSD,UNMOUNT PATH=/proj") is folded to
+#cmd("/PROJ"), which is another path:
+
+#screen(raw(read("../ex/ug-ops/unmount-lower.txt")))
+
+Stop UFSD to release such a mount, or give the mount point of the member in
+upper case.
 
 The root
 cannot be unmounted (#cmd("UFSD132E")), and a path with nothing mounted on it
