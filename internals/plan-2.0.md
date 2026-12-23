@@ -1036,6 +1036,101 @@ both. Not done, and not asked for here: UFSFMT, `ufsd-utils`, permissions
 server stopped before the close stays allocated on a format 2 disk (`fsck_ffs`
 reclaims it); format 1 reclaims at mount.
 
+### Step B, the consistency check: as built (#238)
+
+A format 2 disk written without soft updates needs a check after a stop that
+was not clean, and until now only `fsck_ffs` on a host could do it. UFSFSCK
+does it on MVS: a **batch program**, `PGM=UFSFSCK`, the counterpart of
+`MODIFY REBUILD`, not an operator command. Three reasons it is not in the
+server: the UFSD module has 800 bytes left of step B and 13,088 for step C (the
+table of #235); a check needs a disk nobody writes, which is what `DISP=OLD`
+gives; and a pass over the whole disk would hold the one dispatcher. So the
+budget of the server, of libufs, of a mount, a session and an open file does not
+move (`tools/mem-budget.py --peaks --check`: every limit holds, `UFSD` 229,488
+as on `main` before, `libufs` 26,816).
+
+**What it checks, and what it repairs** (`src/ufsfsckf.c`, portable C like
+UFSFMT's `ufsfmtf.c`, so a host test runs the same code over image files). Four
+passes over the whole disk, in this order, so that a repair never contradicts a
+later pass:
+
+| Pass | Reads | Finds | Repairs |
+|---|---|---|---|
+| links | every directory, a window of inodes at a time | a wrong link count, an inode no directory names, an entry that names a free inode or one off the disk, an unreadable directory chunk | the link count; a lost file goes to `/lost+found` as `#inode` (an existing directory with room, it is not grown), an inode with no link or no data is freed |
+| inodes | each group's inodes, one group block at a time | an unknown file type, a half-allocated inode, a pointer outside the data area, `di_blocks`, a size that ends before the last block, a directory size that is no multiple of 512; the group's inode map and its directory and free inode counts | `di_blocks`, the inode map and the counts, a half-allocated inode (cleared) |
+| blocks | every inode's pointers into a used map of a window of groups, then each group block | a fragment claimed twice (and by whom), a fragment in use marked free (the dangerous one), a free one marked in use, wrong free block, fragment, run and cylinder counts | the fragment map and the counts, from the inodes |
+| summary | the summary area and the superblock | a wrong summary of a group, wrong totals | both; `fs_clean` is set only when nothing is left |
+
+Not repaired, only reported (return code 8): a fragment two files claim, a block
+pointer outside the disk, a file type that does not exist, an entry that names a
+free inode, a directory nobody names, a size that ends before the blocks, an
+unreadable directory chunk. They are decisions about data, not arithmetic on
+the inodes. Where `fsck_ffs` clears such an inode and frees its blocks, UFSFSCK
+keeps the blocks allocated (a damaged mode or pointer must not free what the
+inode may own); `f2check.py` lists these differences, with the reason. Beyond
+putting lost files into `/lost+found`, directories are not touched.
+
+`REPAIR` writes only what changed (a repair that finds nothing writes no
+record). A disk with cluster maps (`makefs`' default), with rotational
+positions other than one, or a layout the group block does not fit, is checked
+and not repaired; the report says so.
+
+**Storage.** No group's data and no map of the disk is held. The program takes
+one allocation, `7 x block size + work area + 8` (the superblock record, an inode
+block, a group block, a directory or map block and three indirect blocks, then
+the work area, 16 KB unless `WORK(n)` says otherwise), and 16 bytes for each
+group. What `fsck_ffs` keeps for the whole disk (a bit for each fragment, a
+count for each inode) is held a window at a time: the used map of as many whole
+groups as fit the work area (a 16 MB group of 1 KB fragments is 2 KB), or the
+reference counts of as many inodes as fit (17 bits each). A disk larger than the
+window takes more passes over the inode table, never more storage. No static
+data, no stack frame above 624 bytes (`ufsfsckf.c`, `ufsfsck_run`), recursion at
+most three deep (the indirect blocks).
+
+| What | Figure |
+|---|---|
+| UFSFSCK load module (own load module, AC 0) | 115,520 (own objects 38,448, libc370 76,824) |
+| UFSD, libufs, one mount, a session, an open file, the group cache | unchanged |
+| Heap, block size 4096, work area 16 KB, 5 groups | 45,144 asked for (the 45,064 of the one allocation take 12 pages, 49,152, and 80 bytes for the summaries); with `WORK(4)` 32,856 |
+| Region of the job step (measured) | `VIRT 460K` of 512K with `WORK(16)`, 448K with `WORK(4)` |
+| Largest static data area, largest stack frame | none, 624 |
+
+**Measured on MVS** (throwaway container, one CPU, UFSFMT formatted 65 MB: 5
+groups of 16 MB, 10,240 inodes, empty): `CHECK` with `WORK(16)` reads 1,616
+records in 2 passes over the directories and 1 over the blocks, 0.85 s CPU;
+with `WORK(4)` 3,539 records in 6 and 3, 2.01 s CPU, the same findings (none).
+The 40 MB image of two groups: 71 records, 0.09 s. The figures are those of an
+empty disk, where nearly every inode is free: the inode table is read in full
+each pass, the pointers of the files that exist are read each pass over the
+blocks. A disk with 100,000 files is not measured.
+
+**Tests.**
+- `TSTUFSCK` (host, 795 assertions): every layout `TSTUFSFM` writes (block sizes
+  4096 and 8192, fragments of 512 to 4096, groups of 8 to 32 MB, one to 100 MB)
+  is clean, also with the least work area (passes counted); the two `makefs`
+  images are clean; each of 22 damages is found by `CHECK` (nothing written),
+  repaired by `REPAIR` (the repaired image is the original, byte for byte, where
+  the inodes decide), and clean afterwards; what is not decided stays, with
+  RC 8 and a superblock that is not clean.
+- `test/host/f2check.sh`: the same damaged images, `fsck_ffs -n -f` against
+  UFSFSCK: the same classes of findings on every image (the five of the issue:
+  block marked free but used, block used twice, wrong link count, lost inode,
+  wrong group summary), and every image that is repaired completely is clean
+  under `fsck_ffs`. The 37 images that `TSTUFSW2` leaves (written by UFSD
+  itself, after every scenario) are all clean under UFSFSCK. Not comparable:
+  a group block with a wrong magic number, where `fsck_ffs` ends with a
+  segmentation fault.
+- `test/stc/f2check.sh` (throwaway container, the load module, as a job): the
+  makefs images and a disk UFSFMT formats on MVS: `CHECK` finds nothing; seven
+  damaged copies (EBCDIC names): `CHECK` 8, `REPAIR` 4, `CHECK` 0, and `fsck_ffs`
+  calls the downloaded data set clean (the duplicate block: 8, 8, 8).
+
+Not done: a disk written by UFSD on MVS and checked on MVS in one run (the
+host test checks what the same code writes; `f2write.sh` writes on MVS), a disk
+over 100 MB, a real device, a mount of a repaired disk by UFSD. UFSD's own
+message after a stop that was not clean does not name UFSFSCK (that would be
+server code and bytes of the budget).
+
 ### Not measured
 
 - **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
