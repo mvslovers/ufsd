@@ -462,19 +462,18 @@ first code of step B (reading format 2, #233, and the shared group cache, #254).
 `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured on it
 (199,048 and 26,816 bytes).
 
-The code limits are absolute, not a delta over this commit: the step B code
-that the commit already holds was inside the allowance of 40,960 and 4,096
-bytes that the plan set when it measured `b6cce58` (172,944 and 25,000), and
-it is not counted twice. Only `FTRUNCATE` moves the limits, by what it added
-(measured the same way at `829b404`, the commit before its merge: 196,424 and
-26,384; UFSD +2,624, libufs +432). That makes 213,904 + 2,624 = **216,528**
-for the UFSD module and 29,096 + 432 = **29,528** for libufs
-(`LIMIT_UFSD`, `LIMIT_LIBUFS` in the script). Of the allowance, step B has
-used 23,480 of its 28,672 in UFSD (199,048 - 172,944 - 2,624), so 5,192 are
-left for it and 12,288 for step C: 17,480 over the base. If the base moves,
-measure the new commit the same way and replace the Ist column, the SHA here
-and the three base lines in the script together; the limits change only with a
-decision recorded here.
+The code limits are absolute, not a delta over this commit. UFSD: 242,576 bytes
+(`LIMIT_UFSD`), the fixed upper bound the board set for 2.0.0 on 2026-12-23 (see
+"Rules", 1); it is a total (the 172,944 of `b6cce58` plus step B at most 57,344
+plus step C at most 12,288) and does not move with the base commit, so the step
+B code that the commit already holds (#233, #254) is inside it and not counted
+twice. At the base 43,528 bytes are left for the rest of steps B and C
+(242,576 - 199,048). libufs: the allowance of 25,000 + 4,096 that the plan set
+at `b6cce58`, moved only by what `FTRUNCATE` added (measured the same way at
+`829b404`, the commit before its merge: 26,384; libufs +432), so 29,096 + 432 =
+**29,528** (`LIMIT_LIBUFS`). If the base moves, measure the new commit the same
+way and replace the Ist column, the SHA here and the three base lines in the
+script together; the limits change only with a decision recorded here.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
@@ -916,8 +915,8 @@ cache, six format 2 mounts and both shared areas take 107,872 (30,048 +
   the total to 69,632 (+40.3 %, 242,576 bytes). The script checks
   the total; a PR of step B or C states the growth of the module against its
   step's share, and a step that stays below its share does not hand the rest
-  to the next one without a new decision here. The limit is absolute (216,528, with the
-  2,624 of `FTRUNCATE`; see "Ist" above), not a delta over the base commit.
+  to the next one without a new decision here. The UFSD limit is absolute (242,576, the board's
+  figure; see "Ist" above), not a delta over the base commit.
 - **Format 2 mount at most 12 KB with one cached group** is replaced (board,
   2026-12-22): the group cache is one pool for all mounts and the limit of a
   mount is its fixed part, 4,088 bytes in one allocation (4,096 taken). Two
@@ -985,12 +984,12 @@ What the write step costs. The Ist is `main` at f8eded6 (UFSD 199,384, with
 FTRUNCATE); the figures after are the output of `tools/mem-budget.py --peaks
 --check` on the branch. Every limit holds. The code of the UFSD module is
 above the limit the plan first set (213,904) and below the one the board set
-on 2026-12-23 after this measurement: step B up to 57,344 over `BASE_UFSD`,
+on 2026-12-23 after this measurement: step B up to 57,344 over the 172,944 of `b6cce58`,
 step C 12,288 as before, 242,576 in all, **the fixed upper bound for 2.0.0**.
 
 | What | Before | After | Limit |
 |---|---|---|---|
-| UFSD load module | 199,384 | **229,488** (+30,104) | `BASE_UFSD` + 69,632 = 242,576. Step B is 56,544 over `BASE_UFSD`, 800 under its 57,344: **13,088 bytes are left for step C, whose share is 12,288** |
+| UFSD load module | 199,384 | **229,488** (+30,104) | 172,944 (`b6cce58`) + 69,632 = 242,576. Step B is 56,544 over the 172,944 (229,488 - 172,944), 800 under its 57,344: **13,088 bytes are left for step C, whose share is 12,288** |
 | of which, new: allocator `ufsd#u1a.o` | | 9,380 | |
 | inode, block map, truncate, file data, sync `ufsd#u1w.o` | | 12,652 | |
 | directories and symbolic links `ufsd#u1d.o` | | 5,008 | |
