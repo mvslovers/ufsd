@@ -104,8 +104,8 @@ ignores trailing blanks. The answers are console messages.
     [Command], [What it does],
     [#cmd("STATS")], [Counters, free pools, the mounted file systems.],
     [#cmd("SESSIONS")], [The active client sessions.],
-    [#cmd("SESSIONS PRUNE")], [Releases the sessions of address spaces that no
-      longer exist.],
+    [#cmd("SESSIONS PRUNE")], [Releases the sessions whose address space no
+      longer exists or whose job or step no longer runs in it.],
     [#cmd("MOUNT LIST")], [The mounted file systems.],
     [#cmd("MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]")], [Mounts a data set.],
     [#cmd("UNMOUNT PATH=/path")], [Unmounts the file system at that path.],
@@ -173,18 +173,37 @@ and are not counted.
 A session belongs to one client program. #cmd("FDS") is the number of open
 files and the most it may have. The user ID in #cmd("OWNER") is the one that
 the write check of a mount compares (@ug-config-access). If a client ended
-without closing its session, the session stays in the list. #cmd("SESSIONS PRUNE")
-looks for the address spaces that no longer exist and releases their
-sessions, with #cmd("UFSD052I") for each and #cmd("UFSD053I") for the total.
+without closing its session, the session stays in the list.
 
-#note[*A defect* (ufsd\#228): A batch job runs in an initiator address space,
-and the initiator keeps its address space after the job has ended. #cmd("SESSIONS PRUNE")
-does not recognise the session of such a job as stale. This holds for a job that
-ended normally without #cmd("ufsfree"), and for a job that was cancelled or
-abended. #cmd("UFSD053I") then reports 0 sessions released, the session stays in
-the list, and so do its open files, with the blocks of a file that was removed
-while it was open. Only a restart of UFSD frees them: the next mount of the file
-system reclaims the file (#cmd("UFSD160I")).]
+A batch job runs in the address space of an initiator, and the initiator
+keeps that address space when the job ends. Releases before 2.0.0 judged a
+session by its address space alone, and did not release the session of a batch
+job. From release 2.0.0, #cmd("SESSIONS PRUNE") releases a session when
+
+- the address space of the client no longer exists, or another address space
+  has taken its number,
+- the job that opened the session no longer runs in the initiator, because it
+  has ended or was cancelled, or
+- the step that opened the session is over and another step of the job, or
+  another job, runs in the initiator now.
+
+It answers #cmd("UFSD052I") for each session it releases and #cmd("UFSD053I") for
+the total. A session of a step that still runs is not released. A
+started task or a TSO user is judged by its address space only.
+
+The open files of a released session are closed. The blocks of a file that was
+removed while it was open come free then (@ug-libufs-open). UFSD does not
+release a session at the moment the job ends: it looks when the operator enters
+#cmd("SESSIONS PRUNE"), and when a client opens a session from the same address
+space under another job. That open releases the sessions that the earlier job of
+that address space left, and answers with #cmd("UFSD052I") for each, without any
+#cmd("SESSIONS PRUNE") and without #cmd("UFSD053I"). A session that a job left
+behind therefore stays in #cmd("SESSIONS") until one of the two happens.
+
+#note[UFSD tells two steps of a job apart by the step name. Two steps without
+a name look like one step to it. When the first leaves a session and the second
+opens none, the session stays until the job has ended. Then the next
+#cmd("SESSIONS PRUNE"), or the next session open from that initiator, releases it.]
 
 === Mounting and Unmounting <ug-ops-mount>
 

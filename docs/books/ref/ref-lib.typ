@@ -474,17 +474,19 @@ last name is removed, the inode stays, with a link count of 0, and so do its
 blocks, until the last close of the file. The name is free at once. The
 open handles go on reading and writing. The blocks are freed at the last
 #cmd("ufs_fclose") of the file, when the session of the last handle ends with
-#cmd("ufsfree"), or at the next mount of the file system if UFSD stops first
+#cmd("ufsfree"), when UFSD releases the session of a client that is gone
+(@ref-cmd-sessions), or at the next mount of the file system if UFSD stops first
 (@ref-stc-unlinked). Only open files count, those of all sessions
 together\; an open directory does not. The same holds for a
 #cmd("ufs_rename") that replaces a file. Earlier releases freed the blocks at the
 removal, also for a file that was open.
 
-#note[*A defect* (ufsd\#228): The session of a batch program that ends without
-#cmd("ufs_fclose") and #cmd("ufsfree"), or of a cancelled or abended batch job,
-is not released, and #cmd("SESSIONS PRUNE") does not release it (the initiator
-keeps its address space). The blocks of a removed file that was open stay held
-until the first mount of the file system after UFSD has been restarted.]
+#note[The session of a batch program that ends without #cmd("ufs_fclose") and
+#cmd("ufsfree"), or of a cancelled or abended batch job, is not released at the
+moment the job ends. #cmd("SESSIONS PRUNE") releases it, and so does the next
+session open from the same initiator under another job
+(@ref-cmd-sessions). The blocks of a removed file that was open stay held until
+then.]
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),

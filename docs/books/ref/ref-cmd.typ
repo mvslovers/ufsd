@@ -38,7 +38,7 @@ All answers are console messages of the kind #cmd("UFSDnnnx"), listed in
     [Command], [Purpose],
     [#cmd("STATS")], [Counters, pools, mounted file systems (@ref-cmd-stats).],
     [#cmd("SESSIONS")], [The active sessions (@ref-cmd-sessions).],
-    [#cmd("SESSIONS PRUNE")], [Releases sessions of ended address spaces.],
+    [#cmd("SESSIONS PRUNE")], [Releases sessions whose address space or job has ended (@ref-cmd-sessions).],
     [#cmd("MOUNT LIST")], [The mounted file systems (@ref-cmd-mount).],
     [#cmd("MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]")], [Mounts a file system.],
     [#cmd("UNMOUNT PATH=/path")], [Unmounts a file system (@ref-cmd-umount).],
@@ -125,9 +125,40 @@ files and the most a session may have. Without a session table, the answer is
 #cmd("UFSD050I ACTIVE SESSIONS: 0").
 
 #cmd("SESSIONS PRUNE") releases every session whose address space no longer
-exists. It answers with a #cmd("UFSD052I") line for each session it releases,
-and then with #cmd("UFSD053I SESSIONS PRUNE: n STALE SESSION(S) RELEASED"). Any
-other operand gets #cmd("UFSD021E SESSIONS: SYNTAX: ...").
+exists, or, from release 2.0.0, whose job or step no longer runs in it. It answers with a
+#cmd("UFSD052I") line for each session it releases, and then with
+#cmd("UFSD053I SESSIONS PRUNE: n STALE SESSION(S) RELEASED"). Any other operand
+gets #cmd("UFSD021E SESSIONS: SYNTAX: ...").
+
+UFSD judges the owner of a session by what it read when the session was
+opened, and reads again at each #cmd("SESSIONS PRUNE"):
+
+#tab(caption: [When a session is released])[
+  #table(columns: (2.2in, 1fr),
+    [The client], [Released when],
+    [A job in an initiator], [The address space is gone, another address space
+      has its ASID, no job runs in the initiator, another job runs in it, or
+      another step runs in it (the step name differs).],
+    [A started task, a TSO user], [The address space is gone, or another
+      address space has its ASID.],
+  )
+]
+
+A session of a job that still runs in its step is not released. A batch job
+runs in the address space of its initiator, and the initiator keeps that
+address space when the job ends, so the address space alone cannot show the end
+of the job. A job of the same name that is submitted again into the same
+initiator has the same job name and step name as the job before it. #cmd("SESSIONS PRUNE") cannot tell the two
+apart. The open of a session can: it reads the JES job id of the client, and
+an address space runs one job at a time. When a session is opened from an
+address space, UFSD releases the sessions that were opened from that address
+space under another job id. It answers with #cmd("UFSD052I") for each, and not
+with #cmd("UFSD053I"). So the sessions of a job that ended come free at the
+next #cmd("SESSIONS PRUNE") or at the next session open from that initiator,
+not at the moment the job ends.
+
+The files that a released session had open are closed. The last close of a file
+without a name frees its blocks (@ref-lib-remove).
 
 == MOUNT and MOUNT LIST <ref-cmd-mount>
 
@@ -256,7 +287,7 @@ of the session. All four are in hexadecimal.
       (@ref-lim-rc).],
     [0010], [A session was opened.], [0.],
     [0011], [A session was closed.], [0.],
-    [0012], [A session was cleaned up after the end of its address space.], [0.],
+    [0012], [A session was released because its owner is gone.], [0.],
     [00F0], [A damaged request block.], [The return code CORRUPT.],
     [00F1], [An invalid function code.], [The return code BADFUNC.],
     [00F2], [An invalid session token.], [The return code BADSESS.],
