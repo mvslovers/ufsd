@@ -510,8 +510,12 @@ that follow from it, and the script's `vsize()`:
 
 ### Rules
 
-1. **Code**: the UFSD load module grows by at most 40,960 bytes over
-   `BASE_UFSD`; step B at most 28,672, step C at most 12,288.
+1. **Code**: the UFSD load module grows by at most 69,632 bytes over
+   `BASE_UFSD`; step B at most 57,344, step C at most 12,288. The board raised
+   step B from 28,672 on 2026-12-23 (see "Step B, writing format 2: as
+   built") and calls the total, 242,576 bytes at this `BASE_UFSD`, the fixed
+   upper bound for 2.0.0: no further rise is planned, and step C has to
+   stay within its 12,288.
 2. **No static data area and no stack frame above 4,096 bytes** (checked:
    `frame.max`, `data.max`). Today the resident modules have no writable static
    (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
@@ -535,19 +539,19 @@ that follow from it, and the script's `vsize()`:
 
 | Row | Ist | Limit 2.0.0 | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 172,944 (own objects 79,292, libc370 93,284) | `BASE_UFSD` + 40,960 | below |
+| UFSD load module (private region) | 172,944 (own objects 79,292, libc370 93,284) | `BASE_UFSD` + 69,632 | below |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
 | libufs, in every client program | 25,000 (own 13,824) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
 
-How the 40,960 for the UFSD module compares with what is known (bytes):
+How the first limit of 40,960 for the UFSD module compared with what was known (bytes; the limit is 69,632 since 2026-12-23, below):
 
 | Part | Lower bound | Basis |
 |---|---|---|
 | UFS1 allocator: group choice, block and fragment allocation and free, bitmaps, block mapping, mount, group cache | 16,984 | measured, spike part 3, cc370 -O1; spike code |
 | UFS1 directory entries, inode access, the storage layer interface (B.2), format detection | 4,260 | measured analogues in format 1: `ufsd#dir` 2,784, `ufsd#ino` 740, `ufsd#blk` 736 |
 | **Step B, lower bound** | **21,244** | |
-| **Step B, limit** | **28,672** | 7,428 for what the spike left out (cluster maps, truncate to a length, hardening), which it says makes the production allocator larger, without a figure |
+| **Step B, limit** | **28,672**, since 2026-12-23 **57,344** | 7,428 for what the spike left out (cluster maps, truncate to a length, hardening), which it says makes the production allocator larger, without a figure; raised after the measurement of the write step |
 | `/etc/passwd` and `/etc/group` reader, tables (C.4) | 2,588 | measured analogue: the parmlib reader `ufsd#cfg` |
 | Permission check (C.5), identity and `SETUSER` (C.3) | 2,500 | E |
 | `FLOCK` and parked waiters (C.6) | 3,000 | E |
@@ -868,7 +872,7 @@ space of the private region; the script prints this as "Profile"):
 
 | | As built | At the limits (format 2) |
 |---|---|---|
-| UFSD load module | 172,944 | 213,904 |
+| UFSD load module | 172,944 | 242,576 |
 | Session and file tables | 49,152 | 94,208 |
 | 6 mounts (format 2: fixed part) | 5,472 | 30,048 |
 | 8 sessions | 2,560 | 2,560 |
@@ -888,7 +892,9 @@ cache, six format 2 mounts and both shared areas take 107,872 (30,048 +
 - **Code +24 KB** is not enough. What is measured or measurable from the
   existing code sums to 21,244 for step B and 8,088 for step C, 29,332 together
   (24 KB is 24,576), before the part the spike left out. The limit is **+40
-  KB** (40,960, +23.7 %), split by step (28,672 and 12,288). The script checks
+  KB** (40,960, +23.7 %), split by step (28,672 and 12,288); the write step
+  then measured 56,504 for step B alone and the board set step B to 57,344,
+  the total to 69,632 (+40.3 %, 242,576 bytes). The script checks
   the total; a PR of step B or C states the growth of the module against its
   step's share, and a step that stays below its share does not hand the rest
   to the next one without a new decision here.
@@ -957,12 +963,14 @@ phase before it writes every record of the data set once.
 
 What the write step costs. The Ist is `main` at f8eded6 (UFSD 199,384, with
 FTRUNCATE); the figures after are the output of `tools/mem-budget.py --peaks
---check` on the branch. Every limit holds **except the code of the UFSD
-module**.
+--check` on the branch. Every limit holds. The code of the UFSD module is
+above the limit the plan first set (213,904) and below the one the board set
+on 2026-12-23 after this measurement: step B up to 57,344 over `BASE_UFSD`,
+step C 12,288 as before, 242,576 in all, **the fixed upper bound for 2.0.0**.
 
 | What | Before | After | Limit |
 |---|---|---|---|
-| UFSD load module | 199,384 | **229,448** (+30,064) | `BASE_UFSD` + 40,960 = 213,904: **over by 15,544**; step B alone is 56,504 over `BASE_UFSD` against its share of 28,672 |
+| UFSD load module | 199,384 | **229,488** (+30,104) | `BASE_UFSD` + 69,632 = 242,576. Step B is 56,544 over `BASE_UFSD`, 800 under its 57,344: **13,088 bytes are left for step C, whose share is 12,288** |
 | of which, new: allocator `ufsd#u1a.o` | | 9,380 | |
 | inode, block map, truncate, file data, sync `ufsd#u1w.o` | | 12,652 | |
 | directories and symbolic links `ufsd#u1d.o` | | 5,008 | |
@@ -1000,16 +1008,22 @@ group or inode area that does not start on a block, a disk with cluster maps
 (`fs_contigsumsize` above 0: what `makefs` writes by default; UFSFMT writes
 none, and `test/host/data/nocluster.py` takes them out of the test images).
 
-**Requests on format 2.** The host probe of the script runs format 1, so it
-does not show the heap of a format 2 write. By reading the code: `FWRITE`
-holds one block buffer of its own (`ufsd_f2_file_write`) and, inside it,
-`ufsd_f2_ino_write` takes one more for a moment; the indirect buffer and the
-groups are the shared ones. A directory entry (`ufsd_f2_dir_add`) holds a block
-buffer and up to three of the block map walk, and its inode reads one more:
-five at most, within the eight of the limit above. This is a reading, not a
-measurement.
+**Requests on format 2** (the host probe of `tools/mem-budget.py --peaks`
+over the image of `TSTUFSW2`, mounted read/write with the real allocator and
+the caches at their defaults; every `malloc` of the server counted as libc370
+would hand it out; the buffers of the two caches are taken at the mount,
+outside any request). Asked for, and in pages: `FWRITE` 4,160 (8,192), one
+block buffer, also across the double indirect block and while the tail of a
+file moves; `FOPEN` that creates a file and enters its name 8,320 (16,384),
+two (the directory block, and the inode read for the type of the entry; the
+directory grew past its first block during the run); `MKDIR`, `RMDIR`,
+`REMOVE` (also of a file with a double indirect tree), `RENAME`, `LINK`,
+`SYMLINK`, `UTIME`, `FTRUNCATE` (shorter, then longer) 4,160 (8,192); `FREAD`
+of a file that needs the double indirect block 16,640 (32,768), four, as on
+format 1. The largest is the read, 16,640, within the eight buffers (33,280)
+of the limit above: the write path needs at most two.
 
-**Tests.** `TSTUFSW2` (host, 202 assertions): the groups, summaries and totals
+**Tests.** `TSTUFSW2` (host, 208 assertions): the groups, summaries and totals
 against the bitmaps and the inodes after every scenario (including FTRUNCATE
 to nine lengths, shorter and longer), and `fsck_ffs`
 (`test/host/f2fsck.sh`) over the 32 images the scenarios leave: all clean, and

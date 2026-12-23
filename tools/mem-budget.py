@@ -88,7 +88,7 @@ BASE_LIBUFS = 25000
 # The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
 # not exceed its value.  The figure names are the keys of figures().
 LIMITS = {
-    K_UFSD:              BASE_UFSD + 40960,    # step B +28 KB, step C +12 KB
+    K_UFSD:              BASE_UFSD + 57344 + 12288,  # step B +56 KB (board, 2026-12-23), step C +12 KB
     "code.libufs":       BASE_LIBUFS + 4096,
     K_SLOT:              556 + 72,             # identity: uid, gid, 16 groups
     K_UFS:               320,
@@ -106,6 +106,7 @@ LIMITS = {
     K_BUFPOOL:           65664,
     K_TRACE:             4160,
     "request.peak.max":  8 * 4160,             # eight block buffers
+    "request.peak.f2":   8 * 4160,             # the same, measured on a format 2 disk (write path)
     "bc.default.vm":     9 * 4096,             # 8 buffers: nine pages, one allocation
     "bc.max.vm":         65 * 4096,            # 64 buffers: 65 pages
     # Format 2: the fixed part of one mount, and the one cache of all mounts
@@ -521,6 +522,145 @@ main(void)
 """
 
 
+PROBE2_C = r"""
+/* The same for a format 2 disk: the image of TSTUFSW2 (4 KB blocks, 1 KB
+** fragments, 8 MB) mounted read/write with the real allocator, block buffer
+** and group cache (8 and 8 slots, the defaults).  The buffers of the two
+** caches are taken at the mount, outside any request. */
+#include <mbtcheck.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "libufs.h"
+#include "ufsd.h"
+#include "ufsfmt.h"
+#include <ibm/mvs/iefssobh.h>
+#include <mvs/subsys.h>
+
+#define TOKEN 1U
+#define BSZ   4096U
+#include "ufsrig.h"
+
+extern void mb_report(const char *);
+
+static unsigned char *g_img;
+static unsigned       g_nrec;
+static UFSD_DISK      g_disk;
+
+int ufsd_blk_read(UFSD_DISK *d, unsigned s, void *b)
+{ (void)d; if (s >= g_nrec) return UFSD_RC_IO; memcpy(b, g_img + (size_t)s * BSZ, BSZ); return UFSD_RC_OK; }
+int ufsd_blk_write(UFSD_DISK *d, unsigned s, void *b)
+{ (void)d; if (s >= g_nrec) return UFSD_RC_IO; memcpy(g_img + (size_t)s * BSZ, b, BSZ); return UFSD_RC_OK; }
+void wtof(const char *t, ...) { (void)t; }
+
+static int
+load(const char *name)
+{
+    char cmd[256]; FILE *fp; size_t cap = 0, len = 0, n;
+    snprintf(cmd, sizeof cmd, "gzip -dc test/host/data/%s", name);
+    fp = popen(cmd, "r");
+    if (!fp) return 0;
+    for (;;) {
+        if (len + 65536U > cap) { cap = cap ? cap * 2U : 1U << 20; g_img = (unsigned char *)realloc(g_img, cap); }
+        n = fread(g_img + len, 1, 65536U, fp);
+        if (n == 0) break;
+        len += n;
+    }
+    pclose(fp);
+    g_nrec = (unsigned)(len / BSZ);
+    return len != 0;
+}
+
+#define BIG   (4600U * 1024U)      /* past the single indirect range at 4 KB */
+
+int
+main(void)
+{
+    UFS *ufs;
+    UFSFILE *fp;
+    UFSDDESC *dd;
+    UFSDLIST st;
+    unsigned char *buf = (unsigned char *)malloc(4096U);
+    char path[80], tgt[64];
+    unsigned off, i;
+
+    (void)rig_superblock;
+    if (!load("ufs1-wtest.img.gz")) return 2;
+    memset(&g_disk, 0, sizeof g_disk);
+    g_disk.blksize = BSZ; g_disk.flags = UFSD_DISK_OPEN; g_disk.format = (unsigned char)UFSD_FMT_2;
+    g_disk.mount_mode = UFSD_MOUNT_RW;
+    strcpy(g_disk.mountpath, "/");
+    if (ufsd_fs_mount(&g_disk) != UFSD_RC_OK) return 3;
+    memset(&g_stc, 0, sizeof g_stc);
+    g_stc.ndisks = 1; g_stc.disks[0] = &g_disk;
+    g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
+    if (ufsd_fs_attach(&g_stc, &g_disk) != UFSD_RC_OK) return 4;
+    rig_session();
+    strcpy(g_sess.owner, "1000"); strcpy(g_sess.group, "100");
+    ufs = ufsnew();
+    if (!ufs) return 5;
+    memset(buf, 0x5A, 4096U);
+
+    ufs_remove(ufs, "/huge.bin");                    /* room */
+    for (i = 0; i < 300U; i++) {
+        snprintf(path, sizeof path, "/many/entry-%03u-xxxxxxxxxx", i);
+        ufs_remove(ufs, path);
+    }
+    ufs_rmdir(ufs, "/many");
+    ufs_mkdir(ufs, "/w");
+    ufs_mkdir(ufs, "/w/a");
+    ufs_mkdir(ufs, "/w/b");
+    /* a file that reaches the double indirect block, written 4096 at a time */
+    fp = ufs_fopen(ufs, "/w/a/big", "w");
+    if (fp) {
+        for (off = 0; off < BIG; off += 4096U)
+            if (ufs_fwrite(buf, 1, 4096U, fp) < 4096U) break;
+        ufs_fclose(&fp);
+    }
+    /* small appends: the tail of a file moves */
+    fp = ufs_fopen(ufs, "/w/a/tail", "w");
+    for (i = 0; fp && i < 40U; i++) { ufs_fwrite(buf, 1, 300U, fp); ufs_fsync(fp); }
+    if (fp) {
+        ufs_ftruncate(fp, 5000U);
+        ufs_ftruncate(fp, 90000U);
+        ufs_fclose(&fp);
+    }
+    /* a directory that grows past its first block: every entry is a FOPEN */
+    for (i = 0; i < 120U; i++) {
+        snprintf(path, sizeof path, "/w/b/entry-%04u-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i);
+        fp = ufs_fopen(ufs, path, "w");
+        if (fp) { ufs_fwrite(buf, 1, 100U, fp); ufs_fclose(&fp); }
+    }
+    ufs_link(ufs, "/w/a/tail", "/w/a/hard");
+    ufs_symlink(ufs, "tail", "/w/a/fast");
+    memset(tgt, 'q', 63); tgt[63] = 0;
+    ufs_symlink(ufs, tgt, "/w/a/slow");
+    ufs_utime(ufs, "/w/a/tail", NULL, NULL);
+    ufs_stat(ufs, "/w/a/big", &st);
+    dd = ufs_diropen(ufs, "/w/b", NULL);
+    if (dd) { while (ufs_dirread(dd) != NULL) {} ufs_dirclose(&dd); }
+    fp = ufs_fopen(ufs, "/w/a/big", "r");
+    if (fp) { while (ufs_fread(buf, 1, 4096U, fp) > 0) {} ufs_fclose(&fp); }
+    ufs_rename(ufs, "/w/a/tail", "/w/b/tail");
+    ufs_rename(ufs, "/w/a", "/w/c");
+    ufs_remove(ufs, "/w/c/big");                    /* the double indirect tree */
+    ufs_remove(ufs, "/w/c/hard");
+    ufs_remove(ufs, "/w/c/fast");
+    ufs_remove(ufs, "/w/c/slow");
+    for (i = 0; i < 120U; i++) {
+        snprintf(path, sizeof path, "/w/b/entry-%04u-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i);
+        ufs_remove(ufs, path);
+    }
+    ufs_remove(ufs, "/w/b/tail");
+    ufs_rmdir(ufs, "/w/b");
+    ufs_rmdir(ufs, "/w/c");
+    ufsfree(&ufs);
+    mb_report("f2");
+    return 0;
+}
+"""
+
+
 def peaks(tmp):
     """Heap high-water mark per request code, from a host build of the real
     file layer (the sources of test TSTUFSBA) over a RAM volume."""
@@ -539,6 +679,17 @@ def peaks(tmp):
         ["-Dasm(x)=", "-I", "test/host/include", "-I", "test/host",
          probe, shim] + srcs + wraps + ["-o", exe])
     out = run([exe])
+    # format 2: the real write path of ufsd#u1*.c over an image (TSTUFSW2)
+    with open(os.path.join(ROOT, "mbt.toml"), "rb") as f:
+        srcs2 = tomllib.load(f)["test"]["TSTUFSW2"]["sources"]
+    srcs2 = [x for x in srcs2 if not x.startswith("test/")]
+    probe2 = os.path.join(tmp, "mbprobe2.c")
+    open(probe2, "w").write(PROBE2_C)
+    exe2 = os.path.join(tmp, "mbprobe2")
+    run(["gcc", "-std=gnu99", "-O1", "-w"] + INCLUDES +
+        ["-Dasm(x)=", "-I", "test/host/include", "-I", "test/host",
+         probe2, shim] + srcs2 + wraps + ["-o", exe2])
+    out += run([exe2])
     names = {}
     for m in re.finditer(r"#define\s+UFSREQ_(\w+)\s+0x([0-9A-Fa-f]+)U",
                          open(os.path.join(ROOT, "include", H_UFSD)).read()):
@@ -551,6 +702,8 @@ def peaks(tmp):
             nm = names.get(code, "0x%02X" % code)
             if m.group(1) == "scan":
                 nm += "+scan"
+            elif m.group(1) == "f2":
+                nm += "+f2"
             res[nm] = {"calls": int(m.group(3)), "peak": int(m.group(4)),
                        "allocs": int(m.group(5)), "pages": int(m.group(6))}
     return res
@@ -882,6 +1035,9 @@ def measure(tmp, with_peaks):
     if pk:
         f["request.peak.max"] = max(v["peak"] for k, v in pk.items()
                                     if "+scan" not in k)
+        f2 = [v["peak"] for k, v in pk.items() if k.endswith("+f2")]
+        if f2:
+            f["request.peak.f2"] = max(f2)
     return {"mod": mod, "sz": sz, "f": f, "frames": frames, "data": data,
             "sites": alloc_sites(), "pk": pk}
 
@@ -892,7 +1048,7 @@ def print_peaks(pk):
     print("  asked for = heap(); pages = address space (vsize()); "
           "+scan: the volume had no free chain")
     for name, v in sorted(pk.items(), key=lambda kv: -kv[1]["peak"]):
-        if v["peak"] > 4160 or name in ("FOPEN", "MKDIR", "STAT"):
+        if v["peak"] > 4160 or name in ("FOPEN", "MKDIR", "STAT") or name.endswith("+f2"):
             print("  %-12s calls %5d  asked %6d in %d allocation(s), pages %6d"
                   % (name, v["calls"], v["peak"], v["allocs"], v["pages"]))
     print("  every other request: one block buffer, 4160 asked, 8192 pages")
