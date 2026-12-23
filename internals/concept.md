@@ -98,6 +98,10 @@ UFSD solves this by running the filesystem as a Subsystem Started Task (STC) wit
 
 ## 4. SSI Router (ufsd#ssi.c)
 
+> **Gone in 2.0** (plan-2.0 step C1): the SSI router and the subsystem `UFS1`
+> were replaced by an SVC routine in assembler (`asm/ufsdsvc.asm`); see
+> `internals/svc-transport.md`.  This section describes 1.x.
+
 Runs in the **client address space**. Contains **zero business logic**.
 
 **Phase 1 (enqueue + wake):**

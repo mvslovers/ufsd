@@ -611,11 +611,11 @@ what the address space grows by; V)
 | Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 (measured: 16 x 64 = 1,024, `mount.table.all`) |
 | `UFSDPRM` as read at start | stack local, 3,064 | stack local `UFSD_CONFIG` 72 (limit 128); the statements one heap table of at most 63 x 188 = 11,904 (12,288), freed before the first request |
 | CSA: anchor | 192 | 192 |
-| CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 376 = 12,096: the identity (72) is stamped into the request |
+| CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 392 = 12,608: the identity (72) is stamped into the request; +8 the JES job id of a session open (#228), +8 the ECB and the state the SVC routine needs (C1, #287) |
 | CSA: 16 buffers of 4,100 | 65,664 | 65,664 |
 | CSA: trace ring | 4,160 | 4,160 |
 | CSA: router or SVC routine | 28,240 | at most 4,096 |
-| **CSA total** | **108,048** | **86,208** |
+| **CSA total** | **108,048** | **86,720** |
 
 Page rounding in CSA (subpool 241) was not measured; the figures are what
 `getmain` is asked for. The startup banner of the image's UFSD 1.4.0 says
@@ -1172,6 +1172,46 @@ host test checks what the same code writes; `f2write.sh` writes on MVS), a disk
 over 100 MB, a real device, a mount of a repaired disk by UFSD. UFSD's own
 message after a stop that was not clean does not name UFSFSCK (that would be
 server code and bytes of the budget).
+
+### Step C1, the SVC transport: as built (#287)
+
+The transport of C.1 and C.2, and nothing of C.3 to C.7: no identity, no
+permission check, no lock, no mount change. `internals/svc-transport.md` is the
+reference; what differs from what the plan above says, and why:
+
+- **The SSCT stays, as `UFS2`, without an SSVT.** The plan removes the SSI and
+  says a client of 1.x "finds no subsystem `UFS1`", but a client has to learn the
+  SVC number (`SVC NUMBER()`) and the next start has to find an orphan after an
+  abend. Both are one SSCT carrying the anchor, as in oftpd. Nothing is routed
+  through it.
+- **The ECB the caller waits on is in the request block (CSA), not "the caller's
+  ECB".** A WAIT in key 0 on an address the caller named is a store into any
+  storage at the caller's choice. `UFSREQ` gained `ecb` and `state`.
+- **The server wakes the parked callers** (stop, ESTAE, reclaim) by walking the
+  pool by `state`; the routine has no timed wait.
+- **The routine decides before it claims.** A range the caller's key refuses is
+  touched in the caller's key, which is the `0C4` of C.10, with nothing claimed;
+  a range that is only not in real storage is made present and passes (the first
+  version refused it: `TPROT` answers CC 3).
+- **The abend path shuts the door in this order:** `ACTIVE` off, the slot back,
+  the parked callers told; measured, see the document.
+- **Memory.** `UFSDSSIR` (28,552 bytes of CSA on `main` at this step, 28,240
+  in the table above) is replaced by `UFSDSVC` (1,568). A request block grew
+  from 304 to 312 bytes with the JES job id of a session open (#228, in `main`
+  before this step) and to 320 with `ecb` and `state`; the limit of
+  `csa.reqpool` in `tools/mem-budget.py` and the row of the table above are
+  32 x (304 + 8 + 8 + 72), the two 8s being the only change to that table, and
+  the CSA total limit follows (86,720). `csa.total` is 81,888 (108,616 on
+  `main` before this step); `code.UFSD` is 235,048 (limit 242,576) and
+  `code.libufs` 27,040 (limit 29,528).
+- **Done when (C.10), the transport's part:** an unauthorized program opens a
+  session and does I/O (`LIBUFTST`, batch and TSO); a key 8 caller pointing
+  into key 0 storage gets `0C4` in its own task and UFSD keeps running
+  (`TSTUFSSV`); the slot is restored after a stop, after an abend of the
+  server, after a cancel and after an orphan that still holds it
+  (`test/stc/svcslot.sh`); a client of 1.x fails cleanly at open. The security
+  review of the routine is open; the points it should start from are in
+  section 5 of `svc-transport.md`.
 
 ### Not measured
 

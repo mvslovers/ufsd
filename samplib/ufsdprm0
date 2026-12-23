@@ -1,6 +1,11 @@
 
 /* SYS2.PARMLIB(UFSDPRM0) */
 
+/* The SVC clients reach UFSD through, 200 to 255.  Taken when UFSD is ready,
+   given back at stop; UFSD refuses to start if the slot is not free.  238 if
+   this statement is left out. */
+# SVC      NUMBER(238)
+
 /* Root filesystem - the dataset must already exist (see docs/disk-setup.md) */
 ROOT     DSN(UFSD.ROOT)
 

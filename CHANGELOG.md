@@ -39,9 +39,10 @@ lists carry the mark and `UFSD158I` does not appear again.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
-  a `SESS_OPEN` (ufsd#228). The pool of 32 blocks takes 256 bytes more CSA. Only UFSD and
-  UFSDSSIR, always from one install, use that layout; `libufs` and its clients do not see
-  it. The session table in the server's heap grows by 32 bytes a slot.
+  a `SESS_OPEN` (ufsd#228), and to 320 with the SVC transport (below). The pool of 32
+  blocks takes 512 bytes more CSA. Only UFSD and UFSDSVC, always from one install, use that
+  layout; `libufs` and its clients do not see it. The session table in the server's heap
+  grows by 32 bytes a slot.
 - The text of the help line for `SESSIONS PRUNE` (`UFSD020I`) says "ADDRESS SPACE OR JOB ENDED".
 - **Up to 64 file systems can be mounted, the root included** (ufsd#291). The limit was
   16, and the 16th `MOUNT` statement of the member already failed with
@@ -54,6 +55,17 @@ lists carry the mark and `UFSD158I` does not appear again.
   that grows with the statements and is freed before the first request; it used to read
   it into a stack local of 3,072 bytes, which would have been 12,088 at 64. A system with
   too little storage for that table stops at start with the new message `UFSD107E`.
+- **Clients reach UFSD through an SVC, not through the subsystem interface**
+  (ufsd#287). UFSD installs SVC 238 when it starts (`SVC NUMBER(n)` in the
+  parameter library names another, 200 to 255), checks that the slot is free,
+  and gives it back when it stops, when it abends and when it is cancelled.
+  A program no longer has to be authorized to open a session and use it: the
+  routine reads and writes the caller's storage in the caller's own storage key,
+  so a program can only name storage it may use itself, and a pointer into
+  storage it may not use ends the calling task with `S0C4` and not UFSD. The
+  load module `UFSDSSIR` (28,240 bytes of common storage) is replaced by
+  `UFSDSVC` (1,568 bytes). The subsystem is now `UFS2`, a name and nothing
+  else. See "Read this first".
 
 ### Fixed
 
@@ -63,6 +75,14 @@ lists carry the mark and `UFSD158I` does not appear again.
 
 ### Read this first
 
+- **Relink every program that uses `libufs` with the `libufs` of this release,
+  and install `UFSD`, `UFSDSVC` and `UFSDCLNP` together.** A program linked with
+  an older `libufs` finds no subsystem `UFS1` and fails at its first call
+  (`ufsnew()` returns `NULL`, nothing else happens); a new `libufs` finds no
+  `UFS2` in front of an older `UFSD` and fails the same way. `UFSDSSIR` is no
+  longer part of the product. SVC 238 must be free: UFSD refuses to start when
+  the slot holds anything but the system's invalid-SVC entry (`UFSD168E`), and
+  `SVC NUMBER(n)` picks another one.
 - **Coming from 1.5.0, 1.5.1 or 1.5.2, the first read/write mount scans the
   file system, as it does in 1.5.3; you do not run `F UFSD,REBUILD`.** The free
   list of a disk that those releases wrote has no end mark. It is rebuilt once,

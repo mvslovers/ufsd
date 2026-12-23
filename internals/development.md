@@ -123,8 +123,23 @@ mbt check           # run every available suite (host first, then MVS)
 ```
 
 `mbt test --mvs` deploys to a separate `…TESTLIB` and prints a per-test pass/fail
-matrix. `LIBUFTST` needs a running UFSD: it drives the server through the
-SSI. Run only selected tests with `mbt test --mvs --only LIBUFTST`.
+matrix. `LIBUFTST` and `TSTUFSSV` need a running UFSD and run unauthorized, which
+is the point: they drive the server through the SVC. `TSTUFSAB` abends the
+running server and does nothing without `PARM='KILL'`. Run only selected tests
+with `mbt test --mvs -only LIBUFTST`. What they run against is the server that is
+running, so put the build into the started task first (`swap_in` of
+`test/stc/stclib.sh`, or `test/stc/svcslot.sh`, which does it).
+
+**The SVC slot after a stop, a cancel, an abend and an orphan:
+`test/stc/svcslot.sh`.** It reads the SVC table back with `TSTUFSSV
+PARM='PEEK 238'` (an unauthorized batch job) before and after each end of the
+server, with callers hammering the SVC (`PARM='HAMMER n'`), and compares it with
+what UFSD found in the slot (`UFSD167I`). The abend is made by `TSTUFSAB`, which
+corrupts a pointer in the anchor and asks for a file open; the orphan that still
+holds the slot, which `FORCE` would leave (this system has no `FORCE`), is made
+by `TSTUFSAB PARM='ORPHAN'` from a cancelled server. Throwaway container only,
+run locally (loopback); it starts initiators 4 to 6 for the callers. Build the
+test library first: `mbt test --mvs -only TSTUFSSV -only TSTUFSAB`.
 
 **Live check that no block is handed out twice: `TSTUFSBV`.** `TSTUFSBA` runs the
 property of #169 on the host against a RAM volume; `TSTUFSBV` runs it against the
@@ -165,7 +180,7 @@ It reads the container from the environment (`MBT_TARGET_*`), never from
 
 ### Cross-Address-Space Communication
 
-UFSD runs as a Started Task in its own address space. Clients (HTTPD, FTPD, batch programs) communicate with it through a lock-free CSA queue and the MVS Subsystem Interface (SSI):
+UFSD runs as a Started Task in its own address space. Clients (HTTPD, FTPD, batch programs) communicate with it through a lock-free CSA queue and an SVC that UFSD installs (238 by default; `internals/svc-transport.md`):
 
 ```
 Client Address Space          UFSD STC Address Space
@@ -174,19 +189,19 @@ Client Address Space          UFSD STC Address Space
     │                             ├─ session table (64 slots)
     ▼                             ├─ global file table (256)
   libufs (client stub)            ├─ inode / directory / block I/O
-    │  IEFSSREQ (SVC 34)          └─ BDAM datasets (via DYNALLOC)
+    │  SVC 238                    └─ BDAM datasets (via DYNALLOC)
     ▼
-  SSI router (UFSDSSIR)
+  SVC routine (UFSDSVC, in CSA, type 3, the caller's key)
     │  CS lock-free enqueue
     │  __xmpost to wake server
-    │  WAIT on stack ECB
+    │  WAIT on the ECB in the request block
     └──── CSA ────────────────▶ UFSD_ANCHOR
-                                  ├─ Request Pool (32 × ~296B)
+                                  ├─ Request Pool (32 × 312 B)
                                   ├─ Buffer Pool (16 × 4K)
                                   └─ Trace Ring (256 × 16B)
 ```
 
-No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses IEFSSREQ (SVC 34) for routing, CS instructions for lock-free queuing, `__xmpost` (CVT0PT01) for cross-AS POST, and WAIT (SVC 1) on a key-8 stack ECB.
+No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses SVC 238 (UFSD's own, installed at start) to enter supervisor state in the caller's address space, CS and CDS instructions for lock-free queuing, `__xmpost` (CVT0PT01) for cross-AS POST, and WAIT (SVC 1) in supervisor state on the ECB in the request block.
 
 ### Source Modules
 
@@ -197,8 +212,11 @@ No Cross-Memory Services (PC/PT) are available on S/370. The IPC uses IEFSSREQ (
 | UFSD#CFG | `src/ufsd#cfg.c` | 245 | Parmlib parser |
 | UFSD#CSA | `src/ufsd#csa.c` | 225 | CSA allocation, request pool |
 | UFSD#BUF | `src/ufsd#buf.c` | 78 | 4K buffer pool (CS lock-free) |
-| UFSD#SCT | `src/ufsd#sct.c` | 159 | SSCT/SSVT registration |
-| UFSD#SSI | `src/ufsd#ssi.c` | 436 | SSI thin router (runs in client AS) |
+| UFSD#SCT | `src/ufsd#sct.c` | 82 | SSCT registration (a directory, no SSVT) |
+| UFSDSVC | `asm/ufsdsvc.asm` | 649 | SVC routine (runs in the caller's AS, loaded into CSA) |
+| UFSD#SVC | `src/ufsd#svc.c` | 228 | Load the routine, take the SVC slot |
+| UFSD#SVR | `src/ufsd#svr.c` | 159 | Give the slot back, wake the parked callers |
+| UFSD#CAL | `src/ufsd#cal.c` | 37 | Is a caller's address space still there |
 | UFSD#RQ | `src/ufsd#rq.c`, `src/ufsd#rqc.c` | 109 | Request queue: client push, server pop, the CS |
 | UFSD#QUE | `src/ufsd#que.c` | 274 | Dequeue, dispatch routing |
 | UFSD#SES | `src/ufsd#ses.c` | 434 | Session management |

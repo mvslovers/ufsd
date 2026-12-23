@@ -9,10 +9,19 @@ Phase history and plan: `internals/concept.md` (changes table, section 14).
 ## Architecture in 30 Seconds
 
 UFSD is an MVS Started Task (STC) that owns all BDAM disk I/O. Clients
-(HTTPD, batch, TSO) communicate via IEFSSREQ (SVC 34) through an SSI
-thin router. Requests flow through a lock-free CSA queue (CS instruction); the request and buffer free pools are CDS-protected (head + tag, ABA-safe).
-Cross-AS POST uses `__xmpost` (CVT0PT01), not SVC 2. Client ECBs live on
-the caller's stack (key-8), not in CSA (key-0).
+(HTTPD, FTPD, batch, TSO) call it through **one SVC**, 238 unless the
+configuration says otherwise (`SVC NUMBER()`), which UFSD installs at start and
+gives back at stop, in its ESTAE and at the reclaim of an orphan. The routine
+(`asm/ufsdsvc.asm`, module UFSDSVC, 1.5 KB in CSA) runs in the caller's address
+space, copies the parameter list and the transfer buffer in and out in the
+**caller's** storage key, and never touches caller storage in key 0. An
+unauthorized program can use it. Requests flow through a lock-free CSA queue
+(CS instruction); the request and buffer free pools are CDS-protected (head +
+tag, ABA-safe). Cross-AS POST uses `__xmpost` (CVT0PT01), not SVC 2. The
+caller's ECB is in its request block in CSA (the routine WAITs on it in
+supervisor state). The SSI of 1.x is gone; the SSCT `UFS2` is only a
+directory (the client finds the anchor and the SVC number by it), with no SSVT.
+Read `internals/svc-transport.md` before you touch any of this.
 
 UFSD reimplements disk I/O directly (not linking ufs370 library) because
 `__wsaget()` and DCB management in ufs370 are address-space-local.
@@ -22,7 +31,8 @@ UFSD reimplements disk I/O directly (not linking ufs370 library) because
 | Before you … | read |
 |---|---|
 | answer an architecture question, change a control block or the design | `internals/concept.md` |
-| touch cross-AS POST/WAIT/ECB code | `internals/cross-as-reference.md` |
+| touch the SVC routine, the SVC slot, the stop or the ESTAE | `internals/svc-transport.md` |
+| touch cross-AS POST/WAIT/ECB code | `internals/cross-as-reference.md` (1.x history), `internals/svc-transport.md` |
 | cut a release, touch `[smp]`, pick an FMID | `internals/releasing.md`, then `~/repos/mvs/.workspace/context/smp.md` |
 | change the upgrade or removal path | `docs/installation.md` section 10, `docs/uninstall.md` |
 
@@ -32,12 +42,21 @@ These are hard-won from implementation. Violating them causes abends:
 
 1. **Cross-AS POST:** Use `__xmpost(ascb, ecb_ptr, code)` from supervisor state.
    `ecb_post` (SVC 2) → S102 cross-AS. `POST` from supervisor → S202.
-2. **Client ECB:** Must be local stack variable (key-8). CSA ECB (key-0) → X'201'.
-3. **SSI entry:** `void ufsdssir(void)` — extract R1=SSOB via inline asm.
-   C plist convention does NOT apply. R1 is raw SSOB pointer.
+2. **Client ECB:** the routine WAITs in supervisor state on the ECB inside the
+   request block (`UFSREQ.ecb`, CSA, key 0): that is legal there. A WAIT from
+   problem state on a key-0 ECB is X'201', so the WAIT stays in the routine,
+   and an ECB the caller names is never waited on (it would be a key-0 store
+   at an address the caller picks).
+3. **SVC routine entry:** `asm/ufsdsvc.asm` is assembler on purpose: type 3,
+   R1 = the caller's parameter list (UFSCALL), supervisor state, key 0, in the
+   caller's task. No C runtime, no writable static; its one word of data is the
+   anchor address at entry + 4. Any change to UFSD_ANCHOR, UFSREQ, UFSBUF or
+   UFSCALL needs the EQUs of the assembler and the asserts of `src/ufsd#svc.c`
+   moved with it (`tools/check-svc-mirror.py` checks them).
 4. **ESTAE is mandatory.** Without it, abend leaves SSCT registered → blocks restart until IPL.
 5. **CSA writes from dispatch functions:** Never. All CSA writes go through
    `ufsd_dispatch`'s key-0 window. Dispatch functions write to stack-local `resp_data[]`.
+   The routine WAITs on `UFSREQ.ecb` in CSA, never on an ECB the caller named.
 6. **4K buffer pattern:** `do_fread`/`do_fwrite` use heap staging buffers.
    `ufsd_dispatch` copies to/from CSA UFSBUF in key-0. The staging pointer is
    passed via `resp_data[4..7]`.
@@ -49,6 +68,11 @@ These are hard-won from implementation. Violating them causes abends:
    the value in `UFSD_STC` (a `main()` local, key 8, reachable through
    `anchor->server_stc`), on the heap, or in CSA behind the key-0 window.
    `tools/check-module-data.py` enforces this and runs in CI.
+8. **Give the SVC slot back first.** A slot nobody gave back is unavailable to
+   every program until the next IPL. `ufsd_svc_close()` (ESTAE) and
+   `ufsd_svc_restore()` take no lock, issue no message and do no wait; keep it
+   so. The order matters and was measured: ACTIVE off, then the slot back, then
+   wake the parked callers (`internals/svc-transport.md`).
 
 ## Build
 
@@ -62,9 +86,12 @@ mbt deploy          # -> UFSD.DEV.LINKLIB (touches MVS)
 `python3 tools/check-module-data.py` checks constraint 7 against `mbt.toml`.
 `python3 tools/check-storage-layer.py` checks that the request files reach the
 disk only through `include/ufsdfs.h`.
+`python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
+the C structures it reads.
 
 **libufs host tests:** `client/libufs.c` builds on the host unchanged; the test
-supplies its own `iefssreq()` (the only MVS call) and scripts the answers. To
+supplies its own `libufs_transport()` (find UFSD, issue the SVC: the only MVS
+step) and scripts the answers. To
 add a case, extend `test/host/tstlibuf.c` (helpers `s_transport`, `s_refused`,
 `s_rc`, `s_resp`, ...); the libc370/IBM headers it needs are type-only stand-ins
 in `test/host/include/`.
@@ -80,8 +107,11 @@ in `test/host/include/`.
 | UFSD#BUF | `src/ufsd#buf.c` | CSA buffer pool alloc/free |
 | UFSD#POL | `src/ufsd#pol.c` | CDS pool pop/push on head + tag (portable, host-tested) |
 | UFSD#CDS | `src/ufsd#cds.c` | The CDS instruction under the pool core |
-| UFSD#SCT | `src/ufsd#sct.c` | SSCT registration |
-| UFSDSSIR | `src/ufsd#ssi.c` | SSI thin router |
+| UFSD#SCT | `src/ufsd#sct.c` | SSCT registration (a directory, no SSVT) |
+| UFSDSVC | `asm/ufsdsvc.asm` | The SVC routine, loaded into CSA (assembler) |
+| UFSD#SVC | `src/ufsd#svc.c` | Load the routine, take the SVC slot; asserts the layouts the assembler reads |
+| UFSD#SVR | `src/ufsd#svr.c` | Give the slot back, wake the parked callers (stop, ESTAE, reclaim; host-tested, TSTUFSVR) |
+| UFSD#CAL | `src/ufsd#cal.c` | Is a caller's address space still there (CVT, ASVT) |
 | UFSD#RQ | `src/ufsd#rq.c`, `src/ufsd#rqc.c` | Request queue: CS push / server take (portable, host-tested; `rqc` is the CS) |
 | UFSD#QUE | `src/ufsd#que.c` | Dequeue + dispatch |
 | UFSD#SES | `src/ufsd#ses.c` | Session management |
