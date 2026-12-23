@@ -242,7 +242,8 @@ sources = ["test/host/tstufsw2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#sbl.c", "src/ufsd#ino.c", "src/ufsd#bmp.c",
-           "src/ufsd#fs.c", "src/ufsd#u1.c"]
+           "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
 # codes, and an open file that outlives its last name. The fixture of TSTUFSBA with
