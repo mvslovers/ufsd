@@ -293,6 +293,29 @@ INT32    ufs_fgetc(UFSFILE *file)                               asm("UFS#FGTC");
 ** handle stays usable after a refusal. */
 int      ufs_ftruncate(UFSFILE *fp, UINT32 length)              asm("UFS#FTRN");
 
+/* Lock the whole of an open file, advisory (flock(2) in the manner of BSD).
+** op is UFS_LOCK_SH (any number of handles may hold it together), UFS_LOCK_EX
+** (one handle, and no shared lock besides) or UFS_LOCK_UN (release), with
+** UFS_LOCK_NB added to SH or EX to not wait.  A lock belongs to the handle:
+** it ends with ufs_fclose, with ufsfree, and when the program's address space
+** ends.  Locking a handle that already holds a lock converts it: without
+** UFS_LOCK_NB the old lock is given up while the call waits, with it a refusal
+** leaves the old lock as it was.  Only handles that ask are held back; a
+** program that does not call ufs_flock is not stopped.  Pending writes of the
+** handle go to the server before a release or a downgrade, so that the next
+** holder sees them.  Bytes read ahead by ufs_fgetc before the lock are not
+** refreshed.
+** Returns UFSD_RC_OK, UFSD_RC_WOULDBLOCK (UFS_LOCK_NB and the file is locked
+** by another handle), UFSD_RC_NOREQ (too many calls already wait),
+** UFSD_RC_BUSY (another call of this handle waits), UFSD_RC_BADFD (the handle
+** was closed while the call waited), or UFSD_RC_INVALID (op is not one of the
+** above).  A waiting call returns when the lock is granted. */
+#define UFS_LOCK_SH     1U
+#define UFS_LOCK_EX     2U
+#define UFS_LOCK_NB     4U
+#define UFS_LOCK_UN     8U
+int      ufs_flock(UFSFILE *fp, unsigned op)                    asm("UFS#FLCK");
+
 /* Stat (metadata lookup without open) */
 int      ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)          asm("UFS#STAT");
 

@@ -192,6 +192,16 @@ serve(UFSCALL *u)
     rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
     g_stc.busy = 0U;
 
+    /* A FLOCK that waits: the dispatcher does not answer it.  The request
+    ** block stays with its parker until the includer's post function (the
+    ** table's) answers it and frees it. */
+    if (rc == UFSD_RC_PARKED) {
+        u->rc       = rc;
+        u->data_len = 0;
+        free(req->buf);
+        return SSRTOK;
+    }
+
     u->rc       = rc;
     u->data_len = 0;
     if (u->func == UFSREQ_FREAD && rc == UFSD_RC_OK && rlen == 4U) {

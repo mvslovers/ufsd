@@ -22,7 +22,8 @@
 ** ufsd_sess_close  - validate token, release slot
 ** ufsd_sess_list   - WTO for each active session (SESSIONS cmd)
 ** ufsd_sess_find   - validate token and caller, return UFSD_SESSION * or NULL
-** ufsd_sess_cleanup - release the sessions whose owner is gone (SESSIONS PRUNE)
+** ufsd_sess_cleanup - release the sessions whose owner is gone (SESSIONS PRUNE,
+**                     and the look a FLOCK takes at the owners, ufsdflk.h)
 **
 ** Who owns a session (#228): the open records the ASCB of the client, and for
 ** a batch job ASCBJBNI with the job and step name of its CSCB, and the JES job
@@ -102,8 +103,13 @@ sess_release(UFSD_ANCHOR *anchor, UFSD_SESSION *sess, unsigned slot)
 {
     int j;
 
+    /* The address space is gone: a FLOCK of this session that waits has
+    ** nobody to be answered to.  Its files' locks end with the close below. */
+    (void)ufsd_flk_abandon(anchor, sess->token);
+
     for (j = 0; j < UFSD_MAX_FD; j++) {
         if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
+            ufsd_flk_close(anchor, sess->fd_table[j].gfile_idx);
             (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
             sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
             sess->fd_table[j].flags     = 0;
@@ -390,6 +396,7 @@ ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
     ** inode for the next mount to reclaim. */
     for (j = 0; j < UFSD_MAX_FD; j++) {
         if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
+            ufsd_flk_close(anchor, sess->fd_table[j].gfile_idx);
             (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
             sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
             sess->fd_table[j].flags     = 0;

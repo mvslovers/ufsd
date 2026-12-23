@@ -31,5 +31,11 @@
 #define UFSD_RC_PERM        84   /* operation not permitted (EPERM)  */
 #define UFSD_RC_MLINK       88   /* too many links (EMLINK)          */
 #define UFSD_RC_BUSY        92   /* in use (EBUSY): a mount point    */
+#define UFSD_RC_WOULDBLOCK  96   /* FLOCK without waiting: the file is locked
+                                 ** by another open file (EWOULDBLOCK)  */
+/* Internal: the server's answer to itself when a FLOCK request was parked
+** (it is answered later, when the lock is released).  No client ever sees
+** this code. */
+#define UFSD_RC_PARKED      100
 
 #endif /* UFSDRC_H */

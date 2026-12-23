@@ -65,6 +65,7 @@
 #include <string.h>
 #include <mvs/apf.h>
 #include <mvs/xmem.h>
+#include <mvs/ecb.h>
 #include <mvs/recovery.h>
 #include <ext/version.h>
 #include <mvs/wto.h>
@@ -362,6 +363,10 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
         ufsd_sess_free(anchor);
         wtof("UFSD046I SESSION TABLE FREED");
     }
+    if (ufsd->flk) {
+        ufsd_flk_destroy(ufsd->flk);
+        ufsd->flk = NULL;
+    }
     ufsd_csa_free(anchor);
     wtof("UFSD096I CSA FREED");
     ufsd_anchor_free(anchor);             /* clears the eye catcher first */
@@ -379,8 +384,9 @@ main(int argc, char **argv)
     COM          *com;
     CIB          *cib;
     UFSREQ      *req;
-    unsigned     *ecblist[3]; /* WAIT ECBLIST: up to 2 entries + sentinel */
+    unsigned     *ecblist[4]; /* WAIT ECBLIST: up to 3 entries + sentinel */
     unsigned      count;
+    int           flk_wait;   /* a FLOCK is parked: wait with a timer */
     int           rc;
     int           apf_at_entry;
     char          vers[24];   /* MBT_VERSION, upper case: UFSD000I+UFSD001I */
@@ -556,6 +562,20 @@ main(int argc, char **argv)
     }
     wtof("UFSD047I GLOBAL FILE TABLE: %u SLOTS", (unsigned)UFSD_MAX_GFILES);
 
+    /* --- Lock table (FLOCK, ufsdflk.h) ----------------------------- */
+    ufsd.flk = ufsd_flk_create(ufsd_flk_post, ufsd_sess_cleanup);
+    if (!ufsd.flk) {
+        wtof("UFSD180E CANNOT ALLOCATE LOCK TABLE");
+        ufsd_gft_free(anchor);
+        ufsd_sess_free(anchor);
+        ufsd_ssi_unload(anchor);
+        ufsd_ssct_free(anchor);
+        ufsd_csa_free(anchor);
+        ufsd_anchor_free(anchor);
+        ufsd.anchor = NULL;
+        return 8;
+    }
+
     /* --- UFS disk init (AP-1d Step 2) ----------------------------- */
     rc = ufsd_ufs_init(&ufsd);
     if (rc != 0) {
@@ -629,34 +649,50 @@ main(int argc, char **argv)
         ** Fall back to 1-second timed WAIT if no ECBs are available.
         */
         count = 0;
-        if (com->comecbpt && anchor) {
-            ecblist[0] = (unsigned *)com->comecbpt;
-            ecblist[1] = (unsigned *)((unsigned)&anchor->server_ecb
-                                      | 0x80000000U);
-            ecblist[2] = NULL;
-            count = 2;
-        } else if (com->comecbpt) {
-            ecblist[0] = (unsigned *)((unsigned)com->comecbpt | 0x80000000U);
-            ecblist[1] = NULL;
-            count = 1;
-        } else if (anchor) {
-            ecblist[0] = (unsigned *)((unsigned)&anchor->server_ecb
-                                      | 0x80000000U);
-            ecblist[1] = NULL;
-            count = 1;
+        if (com->comecbpt)
+            ecblist[count++] = (unsigned *)com->comecbpt;
+        if (anchor)
+            ecblist[count++] = (unsigned *)&anchor->server_ecb;
+
+        /* While a FLOCK is parked, nothing tells the server that the client
+        ** that holds the lock (or the one that waits) has ended: look at the
+        ** owners every UFSD_FLK_SWEEP_HS, with a timer that posts flk_ecb. */
+        flk_wait = (ufsd.flk != NULL && ufsd.flk->nwait > 0U);
+        if (flk_wait) {
+            ufsd.flk_ecb = 0;
+            ecblist[count++] = (unsigned *)&ufsd.flk_ecb;
         }
         if (count) {
+            /* High bit on the LAST pointer marks the end of the list. */
+            ecblist[count - 1] = (unsigned *)((unsigned)ecblist[count - 1]
+                                              | 0x80000000U);
+            ecblist[count] = NULL;
+
             /* server_ecb is in CSA (key 0); WAIT in supervisor state
             ** so MVS can write the "waiting" bit into the ECB.
             ** An authorised task may WAIT on ECBs in supervisor-key
             ** subpools (OS/VS2 SPLS GC28-0683 §WAIT).              */
             unsigned char savekey;
             if (!__super(PSWKEY0, &savekey)) {
-                __asm__("WAIT ECBLIST=(%0)" : : "r"(ecblist));
+                if (flk_wait) {
+                    if (ecb_timed_waitlist((ECB **)ecblist, &ufsd.flk_ecb,
+                                           UFSD_FLK_SWEEP_HS, 0U) < 0) {
+                        /* No timer, so no wait was done: do not spin. */
+                        __asm__("STIMER WAIT,BINTVL==F'100'");
+                        ufsd.flk_ecb = ECB_POSTED_BIT;
+                    }
+                } else {
+                    __asm__("WAIT ECBLIST=(%0)" : : "r"(ecblist));
+                }
                 __prob(savekey, NULL);
             }
         } else {
             __asm__("STIMER WAIT,BINTVL==F'100'");
+        }
+        if (flk_wait && (ufsd.flk_ecb & ECB_POSTED_BIT)) {
+            ufsd.busy = 1U;
+            (void)ufsd_sess_cleanup(anchor);
+            ufsd.busy = 0U;
         }
     }
 

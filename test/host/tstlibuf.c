@@ -2043,6 +2043,147 @@ test_long_names(void)
 }
 
 /* ============================================================
+** FLOCK on the wire (#290)
+** ============================================================ */
+
+static void
+test_flock_wire(void)
+{
+    UFS     *ufs;
+    UFSFILE *fp;
+    UFSFILE  junk;
+
+    printf("\n--- FLOCK on the wire (#290) ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    fp = open_file(ufs, "w");
+    if (fp) {
+        /* fd and op, nothing else */
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX), UFSD_RC_OK, "flock: ok");
+        EXPECT_CALLS(1, "flock");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FLOCK, "flock: function code");
+        CHECK_EQ(UFSREQ_FLOCK, 0x0026U, "flock: the code is 0x0026");
+        CHECK_EQ(g_seen[0].token, TOKEN, "flock: session token");
+        CHECK_EQ(g_seen[0].data_len, 8U, "flock: data_len");
+        CHECK_EQ(get_u32(g_seen[0].data), 7U, "flock: fd");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 2U, "flock: exclusive is 2");
+        CHECK_EQ(ufs_ferror(fp), 0, "flock: no error on the handle");
+
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_SH), UFSD_RC_OK, "flock: shared");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 1U, "flock: shared is 1");
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX | UFS_LOCK_NB), UFSD_RC_OK,
+                 "flock: exclusive, no wait");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 6U, "flock: EX|NB is 6");
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_UN), UFSD_RC_OK, "flock: unlock");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 8U, "flock: unlock is 8");
+
+        /* the op goes to the server as it is: it judges it */
+        begin();
+        s_rc(UFSD_RC_INVALID);
+        CHECK_EQ(ufs_flock(fp, 0U), UFSD_RC_INVALID, "flock: a bad op is the server's INVALID");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 0U, "flock: op 0 sent as it is");
+
+        /* the answers come back as the code, and the handle stays usable */
+        begin();
+        s_rc(UFSD_RC_WOULDBLOCK);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX | UFS_LOCK_NB), UFSD_RC_WOULDBLOCK,
+                 "flock: locked by another handle");
+        CHECK_EQ(ufs_ferror(fp), 0, "flock: WOULDBLOCK is not a sticky error");
+        begin();
+        s_rc(UFSD_RC_NOREQ);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX), UFSD_RC_NOREQ, "flock: too many waiting");
+        begin();
+        s_rc(UFSD_RC_BUSY);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX), UFSD_RC_BUSY, "flock: another call waits");
+        begin();
+        s_rc(UFSD_RC_BADFD);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_EX), UFSD_RC_BADFD, "flock: closed while waiting");
+        CHECK_EQ(ufs_ferror(fp), 0, "flock: BADFD from the server is not sticky either");
+
+        /* the transport fails */
+        begin();
+        s_transport(SSRTDIST);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_SH), -1, "flock: transport failure");
+        begin();
+        s_refused(8);
+        CHECK(ufs_flock(fp, UFS_LOCK_SH) != UFSD_RC_OK, "flock: router refusal");
+
+        /* write-behind goes first, in its own request, so that whoever gets
+        ** the file next reads it */
+        begin();
+        ufs_fputc('a', fp);
+        ufs_fputc('b', fp);
+        CHECK_EQ(g_ncall, 0, "flock: fputc sends nothing yet");
+        s_ok_u32(2U);
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_UN), UFSD_RC_OK, "flock: unlock with pending bytes");
+        EXPECT_CALLS(2, "unlock after fputc");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FWRITE, "flock: the pending bytes are written first");
+        CHECK_EQ(get_u32(g_seen[0].data + 4), 2U, "flock: both bytes");
+        CHECK_EQ(g_seen[1].func, UFSREQ_FLOCK, "flock: then the unlock");
+        CHECK_EQ(fp->wbuf_len, 0U, "flock: write-behind buffer empty");
+
+        /* a failed flush stops the call */
+        begin();
+        ufs_fputc('c', fp);
+        s_rc(UFSD_RC_NOSPACE);
+        CHECK(ufs_flock(fp, UFS_LOCK_UN) != UFSD_RC_OK, "flock: the flush fails");
+        EXPECT_CALLS(1, "flock after a failed flush");
+        CHECK_EQ(g_seen[0].func, UFSREQ_FWRITE, "flock: only the write was sent");
+
+        close_file(&fp);
+    }
+
+    /* read-ahead is not touched: the bytes already read are the caller's */
+    fp = open_file(ufs, "r");
+    if (fp) {
+        fp->rbuf_pos = 3U;
+        fp->rbuf_len = 10U;
+        begin();
+        s_ok_u32(0U);
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_SH), UFSD_RC_OK, "flock: reading handle");
+        CHECK_EQ(fp->rbuf_len, 10U, "flock: read-ahead kept");
+        CHECK_EQ(fp->rbuf_pos, 3U, "flock: read position kept");
+        close_file(&fp);
+    }
+
+    /* no handle, a handle that is not one */
+    begin();
+    CHECK_EQ(ufs_flock(NULL, UFS_LOCK_SH), UFSD_RC_BADFD, "flock: no handle");
+    memset(&junk, 0, sizeof junk);
+    junk.fd = 7;
+    CHECK_EQ(ufs_flock(&junk, UFS_LOCK_SH), UFSD_RC_BADFD, "flock: no eye catcher");
+    memcpy(junk.eye, "LIBUFSFP", 8);
+    junk.fd = -1;
+    CHECK_EQ(ufs_flock(&junk, UFS_LOCK_SH), UFSD_RC_BADFD, "flock: closed handle");
+    CHECK_EQ(g_ncall, 0, "flock: nothing sent");
+
+    /* a handle that failed earlier refuses, with that error */
+    fp = open_file(ufs, "w");
+    if (fp) {
+        fp->flags |= LIBUFS_F_ERR;
+        fp->error  = UFSD_RC_IO;
+        begin();
+        CHECK_EQ(ufs_flock(fp, UFS_LOCK_SH), UFSD_RC_IO, "flock: sticky error is returned");
+        CHECK_EQ(g_ncall, 0, "flock: and nothing is sent");
+        fp->flags &= ~LIBUFS_F_ERR;
+        close_file(&fp);
+    }
+
+    close_session(&ufs);
+}
+
+/* ============================================================
 ** FTRUNCATE on the wire (#214)
 ** ============================================================ */
 
@@ -2190,6 +2331,7 @@ main(void)
     test_names_wire();
     test_long_names();
     test_ftruncate_wire();
+    test_flock_wire();
 
     CHECK_EQ(g_badcall, 0, "every UFSCALL libufs built was well formed");
 

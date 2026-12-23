@@ -228,6 +228,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_FREAD:
     case UFSREQ_FWRITE:
     case UFSREQ_FTRUNCATE:
+    case UFSREQ_FLOCK:
     case UFSREQ_MKDIR:
     case UFSREQ_RMDIR:
     case UFSREQ_CHGDIR:
@@ -259,6 +260,14 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
         if (ufsd_cg_release(anchor->server_stc))
             wtof("UFSD166E A CYLINDER GROUP WAS STILL HELD AT THE END OF"
                  " A REQUEST (FUNC=%04X)", (unsigned)req->func);
+
+        /* A FLOCK that has to wait is answered when the lock is granted
+        ** (ufsd_flk_post): no result and no post now.  The request block
+        ** stays with the client, who sits in the router on its own ECB. */
+        if (rc == UFSD_RC_PARKED) {
+            ufsd_trace(anchor, UFSD_T_FLKPARK, req->session_token, 0);
+            return;
+        }
         break;
 
     default:

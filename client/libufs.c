@@ -1532,6 +1532,45 @@ ufs_ftruncate(UFSFILE *fp, UINT32 length)
 }
 
 /* ============================================================
+** ufs_flock
+**
+** FLOCK: fd and op (UFS_LOCK_*).  The server holds the call until the lock is
+** granted when it has to wait, so this blocks in the router like any other
+** request; the answer is the server's code.  Pending write-behind bytes go
+** first, so that whoever gets the file next reads what this handle wrote.
+** The handle is otherwise left as it was.
+** ============================================================ */
+
+typedef char libufs_lock_ops_match[
+    (UFS_LOCK_SH == UFSD_LOCK_SH && UFS_LOCK_EX == UFSD_LOCK_EX
+     && UFS_LOCK_NB == UFSD_LOCK_NB && UFS_LOCK_UN == UFSD_LOCK_UN) ? 1 : -1];
+
+int
+ufs_flock(UFSFILE *fp, unsigned op)
+{
+    UFSSSOB ufsssob;
+
+    if (!fp || fp->fd < 0 || memcmp(fp->eye, "LIBUFSFP", 8) != 0)
+        return UFSD_RC_BADFD;
+    if (fp->flags & LIBUFS_F_ERR) return fp->error;
+    if (fp->wbuf_len > LIBUFS_PUTC_BUFSZ) return UFSD_RC_INVALID;
+
+    if (fp->wbuf_len > 0 && libufs_wbuf_flush(fp) != 0)
+        return (fp->flags & LIBUFS_F_ERR) ? fp->error : UFSD_RC_IO;
+
+    memset(&ufsssob, 0, sizeof(ufsssob));
+    memcpy(ufsssob.eye, UFSSSOB_EYE, 4);
+    ufsssob.func                    = UFSREQ_FLOCK;
+    ufsssob.token                   = fp->token;
+    *(unsigned *)ufsssob.data       = (unsigned)fp->fd;
+    *(unsigned *)(ufsssob.data + 4) = op;
+    ufsssob.data_len                = 8U;
+
+    if (libufs_issue(&ufsssob) != SSRTOK) return LIBUFS_RC_SSI;
+    return ufsssob.rc;
+}
+
+/* ============================================================
 ** Character / line I/O  (built on ufs_fread / ufs_fwrite)
 ** ============================================================ */
 
