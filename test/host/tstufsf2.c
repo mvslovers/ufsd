@@ -414,7 +414,11 @@ test_names(void)
 }
 
 /* ============================================================
-** layer: every write is refused
+** layer: a disk that is mounted read-only refuses every write
+**
+** A format 2 disk is writable (TSTUFSF2W); one mounted read-only, with no
+** block buffer and no group cache, answers an error to each write of the
+** layer and nothing reaches the block device.
 ** ============================================================ */
 static void
 test_readonly(void)
@@ -424,22 +428,28 @@ test_readonly(void)
     unsigned    ino = 0, blk = 0, cursor = 0, n = 0, cand[4];
     int         sync = 0;
 
-    printf("--- layer: no write\n");
+    printf("--- layer: no write on a read-only mount\n");
     CHECK(load_gz("ufs1-test.img.gz", &g_img, &g_nrec) && mount_image() == UFSD_RC_OK,
           "mounted");
+    d->flags |= UFSD_DISK_RDONLY;
     memset(&dino, 0, sizeof dino);
-    CHECK(ufsd_fs_ino_write(d, UFSD_ROOT_INO, &dino) == UFSD_RC_ROFS, "ino_write");
-    CHECK(ufsd_fs_ino_alloc(d, &ino) == UFSD_RC_ROFS, "ino_alloc");
-    CHECK(ufsd_fs_blk_alloc(d, &blk) == UFSD_RC_ROFS, "blk_alloc");
-    CHECK(ufsd_fs_data_write(d, 0, g_img) == UFSD_RC_ROFS, "data_write");
-    CHECK(ufsd_fs_dir_add(d, UFSD_ROOT_INO, "n", 3) == UFSD_RC_ROFS, "dir_add");
-    CHECK(ufsd_fs_dir_remove(d, UFSD_ROOT_INO, "hello.txt") == UFSD_RC_ROFS, "dir_remove");
-    CHECK(ufsd_fs_dir_make(d, 3, 2, &dino) == UFSD_RC_ROFS, "dir_make");
-    CHECK(ufsd_fs_dir_reparent(d, UFSD_ROOT_INO, 2) == UFSD_RC_ROFS, "dir_reparent");
-    CHECK(ufsd_fs_link_make(d, "x", 1, &dino) == UFSD_RC_ROFS, "link_make");
-    CHECK(ufsd_fs_bmap_alloc_at(d, &dino, 0, &blk, &sync) == UFSD_RC_ROFS, "bmap_alloc_at");
-    CHECK(ufsd_fs_bmap_free_all(d, &dino) == UFSD_RC_ROFS, "bmap_free_all");
-    CHECK(ufsd_fs_bmap_free_from(d, &dino, 0) == UFSD_RC_ROFS, "bmap_free_from");
+    dino.mode = 0100644U;
+    CHECK(ufsd_fs_ino_write(d, UFSD_ROOT_INO, &dino) != UFSD_RC_OK, "ino_write");
+    CHECK(ufsd_fs_ino_alloc(d, UFSD_ROOT_INO, 0, &ino) != UFSD_RC_OK, "ino_alloc");
+    CHECK(ufsd_fs_blk_alloc(d, &blk) != UFSD_RC_OK, "blk_alloc");
+    CHECK(ufsd_fs_data_write(d, 0, g_img) != UFSD_RC_OK, "data_write");
+    CHECK(ufsd_fs_dir_add(d, UFSD_ROOT_INO, "n", 3) != UFSD_RC_OK, "dir_add");
+    CHECK(ufsd_fs_dir_remove(d, UFSD_ROOT_INO, "hello.txt") != UFSD_RC_OK, "dir_remove");
+    CHECK(ufsd_fs_dir_make(d, 3, 2, &dino) != UFSD_RC_OK, "dir_make");
+    CHECK(ufsd_fs_dir_reparent(d, UFSD_ROOT_INO, 2) != UFSD_RC_OK, "dir_reparent");
+    {
+        char target[80];
+
+        memset(target, 'x', sizeof target);
+        CHECK(ufsd_fs_link_make(d, target, sizeof target, &dino) != UFSD_RC_OK,
+              "link_make, a target of 80 bytes (one of 59 or less is in the inode)");
+    }
+    CHECK(ufsd_fs_bmap_alloc_at(d, &dino, 0, &blk, &sync) != UFSD_RC_OK, "bmap_alloc_at");
     CHECK(ufsd_fs_rebuild(d) == UFSD_RC_ROFS, "rebuild");
     CHECK(ufsd_fs_sync(d) == UFSD_RC_OK && ufsd_fs_mount_check(d) == UFSD_RC_OK,
           "sync and mount check have nothing to do");

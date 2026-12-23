@@ -7,7 +7,9 @@
 # only one of the two runs the script once for each, the second time on the
 # same OUTDIR: a step whose tool is missing is skipped, and the script says so.
 # OUTDIR gets tree/, ufs1-test.img (8 MB, one cylinder group), ufs1-multi.img
-# (40 MB, two groups) and ufs1-test.manifest, one line per object:
+# (40 MB, two groups), ufs1-wtest.img and ufs1-wmulti.img (the same two with the
+# cluster maps taken out, nocluster.py: the images the write tests start from,
+# TSTUFSW2 and test/stc/f2write.sh) and ufs1-test.manifest, one line per object:
 #
 #   type  mode(octal)  uid  gid  size  crc32(hex)  path
 #
@@ -21,6 +23,8 @@
 #   ufs1-test.img.gz, ufs1-multi.img.gz                   the ASCII ones (TSTUFSF2)
 #   ufs1-test.ebcdic.img.gz, ufs1-multi.ebcdic.img.gz     the EBCDIC ones (TSTUFSLS,
 #                                                         test/stc/f2read.sh)
+#   ufs1-wtest.img.gz, ufs1-wmulti.img.gz                 the ASCII ones (TSTUFSW2)
+#   ufs1-wtest.ebcdic.img.gz, ufs1-wmulti.ebcdic.img.gz   the EBCDIC ones (f2write.sh)
 # The EBCDIC images get one more step, ebcdicdots.py: makefs writes "." and ".."
 # as ASCII, and UFSD on MVS looks for the EBCDIC ones.
 #
@@ -115,9 +119,18 @@ if command -v makefs >/dev/null 2>&1; then
 else
     echo "mkufs1img: no makefs, image not built" >&2
 fi
+# The write tests start from images without cluster maps: UFSD does not keep
+# them, and mounts a disk that has them read-only.
+if command -v python3 >/dev/null 2>&1; then
+    for n in test multi; do
+        [ -f "$out/ufs1-$n.img" ] || continue
+        cp "$out/ufs1-$n.img" "$out/ufs1-w$n.img"
+        python3 -I "$(dirname "$0")/nocluster.py" "$out/ufs1-w$n.img"
+    done
+fi
 # makefs writes "." and ".." as ASCII; for the EBCDIC images they are rewritten
 if [ "$ebcdic" = ebcdic ] && command -v python3 >/dev/null 2>&1; then
-    for f in "$out/ufs1-test.img" "$out/ufs1-multi.img"; do
+    for f in "$out/ufs1-test.img" "$out/ufs1-multi.img" "$out/ufs1-wtest.img" "$out/ufs1-wmulti.img"; do
         [ -f "$f" ] && python3 -I "$(dirname "$0")/ebcdicdots.py" "$f"
     done
 fi

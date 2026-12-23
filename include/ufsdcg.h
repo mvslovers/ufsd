@@ -172,6 +172,10 @@ int  ufsd_cg_flush(UFSD_DISK *disk)                                  asm("UFSD@C
 ** filesystem is mounted. */
 void *ufsd_cg_ibuf(const UFSD_STC *stc)                              asm("UFSD@CGI");
 
+/* The same buffer, found through a mount that uses the cache (disk->cg);
+** NULL for a mount that does not. */
+void *ufsd_cg_dibuf(const UFSD_DISK *disk)                           asm("UFSD@CGB");
+
 /* The counters of the cache of stc; all zero when there is none. */
 void  ufsd_cg_stat(const UFSD_STC *stc, UFSD_CGSTAT *out)            asm("UFSD@CGS");
 

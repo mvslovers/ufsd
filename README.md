@@ -110,4 +110,5 @@ The on-disk format is derived from the Unix V7 filesystem, with code originally 
 
 ## License
 
-See [LICENSE](LICENSE) for details.
+See [LICENSE](LICENSE) for details. Parts that follow the 4.4BSD Fast File System
+are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
