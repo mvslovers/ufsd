@@ -64,17 +64,28 @@ messages(const char *id)
     return n;
 }
 
+/* Append a line to the parmlib; the text starts again when g_len is 0. */
+static void
+text(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    g_len += (unsigned)vsnprintf(g_text + g_len, sizeof g_text - g_len, fmt, ap);
+    va_end(ap);
+}
+
 /* A parmlib: the root and n MOUNT statements /mNN of data set TEST.DSNNN. */
 static void
 parmlib(unsigned n)
 {
     unsigned i;
 
-    g_len = (unsigned)sprintf(g_text, "ROOT DSN(TEST.ROOT)\n");
+    g_len = 0;
+    text("ROOT DSN(TEST.ROOT)\n");
     for (i = 0; i < n; i++)
-        g_len += (unsigned)sprintf(g_text + g_len,
-                    "MOUNT DSN(TEST.DS%03u) PATH(/m%02u) MODE(RW) OWNER(U%u)\n",
-                    i + 1U, i + 1U, i + 1U);
+        text("MOUNT DSN(TEST.DS%03u) PATH(/m%02u) MODE(RW) OWNER(U%u)\n",
+             i + 1U, i + 1U, i + 1U);
     g_nmsg = 0;
 }
 
@@ -120,9 +131,9 @@ test_limit(void)
     CHECK_EQ(cfg.nmounts, 63U, "63 statements are kept");
     CHECK_EQ(messages("UFSD101W"), 7U, "each of the other 7 is refused");
     CHECK(strstr(g_msg[0], "(MAX 63)") != NULL, "the message names the limit");
-    CHECK(strcmp(cfg.mounts[0].path, "/m01") == 0
+    CHECK(cfg.mounts != NULL && strcmp(cfg.mounts[0].path, "/m01") == 0
           && strcmp(cfg.mounts[0].dsname, "TEST.DS001") == 0, "the first is the first");
-    CHECK(strcmp(cfg.mounts[62].path, "/m63") == 0
+    CHECK(cfg.mounts != NULL && strcmp(cfg.mounts[62].path, "/m63") == 0
           && strcmp(cfg.mounts[62].dsname, "TEST.DS063") == 0
           && cfg.mounts[62].mode == UFSD_MOUNT_RW
           && strcmp(cfg.mounts[62].owner, "U63") == 0, "the last is the 63rd");
@@ -135,20 +146,21 @@ test_refused(void)
     UFSD_CONFIG cfg;
 
     printf("=== a statement that is refused takes no entry\n");
-    g_len = (unsigned)sprintf(g_text,
-        "ROOT DSN(TEST.ROOT)\n"
-        "MOUNT PATH(/a)\n"
-        "MOUNT DSN(TEST.B)\n"
-        "MOUNT DSN(TEST.C) PATH(/c)\n");
+    g_len = 0;
+    text("ROOT DSN(TEST.ROOT)\n"
+         "MOUNT PATH(/a)\n"
+         "MOUNT DSN(TEST.B)\n"
+         "MOUNT DSN(TEST.C) PATH(/c)\n");
     g_nmsg = 0;
     CHECK_EQ(ufsd_cfg_read(&cfg), 0, "the parmlib is read");
     CHECK_EQ(cfg.nmounts, 1U, "one statement is good");
-    CHECK(strcmp(cfg.mounts[0].path, "/c") == 0, "it is the last one");
+    CHECK(cfg.mounts != NULL && strcmp(cfg.mounts[0].path, "/c") == 0, "it is the last one");
     CHECK(messages("UFSD102W") == 1U && messages("UFSD103W") == 1U, "the others are said");
     ufsd_cfg_free(&cfg);
 
     printf("=== no root\n");
-    g_len = (unsigned)sprintf(g_text, "MOUNT DSN(TEST.C) PATH(/c)\n");
+    g_len = 0;
+    text("MOUNT DSN(TEST.C) PATH(/c)\n");
     g_nmsg = 0;
     CHECK_EQ(ufsd_cfg_read(&cfg), 8, "a parmlib without a ROOT is refused");
     CHECK(cfg.mounts == NULL && cfg.nmounts == 0, "and nothing is left to free");

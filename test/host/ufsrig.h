@@ -78,6 +78,48 @@ rig_superblock(UFSD_SB *sb, const UFSFMT_GEOM *g)
     for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g->freeinode[i];
 }
 
+/* A format 1 volume of nblk blocks of bsz bytes, zeroed in img, formatted the way
+** UFSFMT does it: the free chain, the root inode and directory, the superblock.
+** Returns the result of ufsfmt_geometry(), UFSFMT_GEOM_OK when it is written. */
+static inline int
+rig_format1(unsigned char *img, unsigned nblk, unsigned bsz)
+{
+    UFSFMT_GEOM  g;
+    UFSD_DINODE *root;
+    UFSD_DIRENT *de;
+    struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
+    unsigned     b, cs;
+    int          rc = ufsfmt_geometry(&g, nblk, bsz, 50.0);
+
+    if (rc != UFSFMT_GEOM_OK) return rc;
+
+    memset(img + (size_t)UFSFMT_ILIST_SECTOR * bsz, 0xFF, 2U * UFSFMT_INODE_SIZE);
+
+    cs = g.datablock_start;
+    memset(&ch, 0, sizeof ch);
+    for (b = g.chain_start; b < g.total_blocks; b++) {
+        ch.blk[ch.n++] = b;
+        if (ch.n == UFSFMT_MAX_FREEBLOCK || b + 1U == g.total_blocks) {
+            memcpy(img + (size_t)cs * bsz, &ch, sizeof ch);
+            cs = ch.blk[0];
+            memset(&ch, 0, sizeof ch);
+        }
+    }
+
+    root = (UFSD_DINODE *)(img + (size_t)UFSFMT_ILIST_SECTOR * bsz + UFSFMT_INODE_SIZE);
+    memset(root, 0, sizeof *root);
+    root->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
+    root->nlink    = 2;
+    root->filesize = 2U * UFSFMT_DIRENT_SIZE;
+    root->addr[0]  = g.root_block;
+    de = (UFSD_DIRENT *)(img + (size_t)g.root_block * bsz);
+    de[0].ino = UFSFMT_ROOT_INO;  strcpy(de[0].name, ".");
+    de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
+
+    rig_superblock((UFSD_SB *)(img + bsz), &g);
+    return UFSFMT_GEOM_OK;
+}
+
 /* A client session at the root of disk 0: the file table, the anchor that
 ** points to g_stc, the libufs state and the server's session. */
 static void

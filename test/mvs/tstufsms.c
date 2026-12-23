@@ -39,7 +39,8 @@
 static unsigned
 free_private(void)
 {
-    void    *last = NULL, *p;
+    void    *last = NULL;
+    void    *p;
     unsigned n = 0;
 
     while ((p = malloc(CHUNK)) != NULL) {
@@ -93,8 +94,10 @@ int
 main(void)
 {
     static UFSD_STC stc;
-    char            dsn[45], path[8];
-    unsigned        i, before;
+    char            dsn[45];
+    char            path[8];
+    unsigned        i;
+    unsigned        before;
 
     printf("TSTUFSMS: the private area under 64 mounts\n");
 
@@ -114,8 +117,8 @@ main(void)
     report(1);
 
     for (i = 1; i <= NMOUNT; i++) {
-        sprintf(dsn, "IBMUSER.UFS64.D%02u", i);
-        sprintf(path, "/m%02u", i);
+        snprintf(dsn, sizeof dsn, "IBMUSER.UFS64.D%02u", i);
+        snprintf(path, sizeof path, "/m%02u", i);
         CHECK(ufsd_disk_mount_dyn(&stc, dsn, path, UFSD_MOUNT_RW, "") == 0, "a mount");
         if (i == 1U || i == 8U || i == 16U || i == 32U || i == 48U || i == NMOUNT)
             report(i + 1U);

@@ -27,58 +27,11 @@
 #include <mvs/apf.h>
 
 #include "libufs.h"
+#include "../patutil.h"
 
 #define OK       UFSD_RC_OK
 #define NMOUNT   63U
 #define FSIZE    5000U
-
-static unsigned char
-pat(unsigned seed, unsigned off)
-{
-    return (unsigned char)((off * 7U + (off >> 9) * 31U + seed * 13U + 1U) & 0xFF);
-}
-
-static int
-put_file(UFS *ufs, const char *path, unsigned seed)
-{
-    UFSFILE      *fp = ufs_fopen(ufs, path, "w");
-    unsigned char b[1000];
-    unsigned      off = 0, n, k;
-    int           ok = (fp != NULL);
-
-    while (ok && off < FSIZE) {
-        n = FSIZE - off;
-        if (n > sizeof b) n = (unsigned)sizeof b;
-        for (k = 0; k < n; k++) b[k] = pat(seed, off + k);
-        if (ufs_fwrite(b, 1, n, fp) != n) ok = 0;
-        off += n;
-    }
-    if (fp) ufs_fclose(&fp);
-    return ok;
-}
-
-static int
-verify_file(UFS *ufs, const char *path, unsigned seed)
-{
-    UFSFILE      *fp = ufs_fopen(ufs, path, "r");
-    UFSDLIST      st;
-    unsigned char b[1000];
-    unsigned      off = 0, n, k;
-    int           ok = (fp != NULL);
-
-    if (ok && (ufs_stat(ufs, path, &st) != OK || st.filesize != FSIZE)) ok = 0;
-    while (ok && off < FSIZE) {
-        n = FSIZE - off;
-        if (n > sizeof b) n = (unsigned)sizeof b;
-        if (ufs_fread(b, 1, n, fp) != n) { ok = 0; break; }
-        for (k = 0; k < n; k++)
-            if (b[k] != pat(seed, off + k)) { ok = 0; break; }
-        off += n;
-    }
-    if (ok && ufs_fread(b, 1, 1, fp) != 0) ok = 0;
-    if (fp) ufs_fclose(&fp);
-    return ok;
-}
 
 int
 main(int argc, char **argv)
@@ -86,7 +39,10 @@ main(int argc, char **argv)
     UFS      *ufs;
     UFSSTATFS fs;
     UFSDLIST  st;
-    unsigned  i, n1 = 0, n2 = 0, good = 0;
+    unsigned  i;
+    unsigned  n1 = 0;
+    unsigned  n2 = 0;
+    unsigned  good = 0;
     int       again;
     char      path[24];
 
@@ -110,25 +66,25 @@ main(int argc, char **argv)
     printf("MX MODE %s\n", again ? "VERIFY" : "WRITE");
 
     for (i = 1; i <= NMOUNT; i++) {
-        sprintf(path, "/m%02u", i);
+        snprintf(path, sizeof path, "/m%02u", i);
         CHECK(ufs_statfs(ufs, path, &fs) == OK, "a mount answers STATFS");
         if (fs.namemax == 255U) n2++;
         else if (fs.namemax == 59U) n1++;
         CHECK((fs.namemax == 255U) == ((i & 1U) != 0U),
               "an odd mount is format 2, an even one format 1");
         if (again) continue;
-        sprintf(path, "/m%02u/data", i);
-        CHECK(put_file(ufs, path, i), "a file is written");
-        sprintf(path, "/m%02u/sub", i);
+        snprintf(path, sizeof path, "/m%02u/data", i);
+        CHECK(pat_put(ufs, path, i, FSIZE), "a file is written");
+        snprintf(path, sizeof path, "/m%02u/sub", i);
         CHECK(ufs_mkdir(ufs, path) == OK, "a directory is made");
     }
     printf("MX FORMAT1 %u\n", n1);
     printf("MX FORMAT2 %u\n", n2);
 
     for (i = 1; i <= NMOUNT; i++) {
-        sprintf(path, "/m%02u/data", i);
-        if (verify_file(ufs, path, i)) good++;
-        sprintf(path, "/m%02u/sub", i);
+        snprintf(path, sizeof path, "/m%02u/data", i);
+        if (pat_verify(ufs, path, i, FSIZE)) good++;
+        snprintf(path, sizeof path, "/m%02u/sub", i);
         CHECK(ufs_stat(ufs, path, &st) == OK && st.attr[0] == 'd', "the directory is there");
     }
     printf("MX READBACK %u\n", good);
