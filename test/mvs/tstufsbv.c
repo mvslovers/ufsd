@@ -253,6 +253,8 @@ main(int argc, char **argv)
         printf("TSTUFSBV: ufsnew() failed -- UFSD running?\n");
         return 8;
     }
+    /* HOME is writable for its owner only; the image's IBMUSER, as in TSTUFSNV. */
+    (void)ufs_setuser(ufs, "IBMUSER", "SYS1");
 
     if (ufs_stat(ufs, HOME, &st) != UFSD_RC_OK) {
         CHECK(0, HOME " is mounted");
