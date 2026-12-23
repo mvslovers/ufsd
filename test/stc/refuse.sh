@@ -4,9 +4,9 @@
 # STC test: a server that does not read format 2 refuses a format 2 (4.4BSD
 # UFS1) data set cleanly (plan-2.0 B.3, #236).  It runs on whatever build has
 # been deployed, and prints what the console says; the build that matters for
-# the claim "UFSD 1.7.0 refuses it" is the 1.7.0 line, and a build that reads
-# format 2 (2.0.0) is not expected to refuse the first two images -- use
-# --reads-format-2 for it (see below).
+# the claim "a UFSD that does not read format 2 refuses it" is the 1.5.x
+# line, and a build that reads format 2 (2.0.0) is not expected to refuse the
+# first two images -- use --reads-format-2 for it (see below).
 #
 # Four images are made, each as its own data set, byte for byte; the first
 # three from internals/spike-ufs1/q2-tools/data/ufs1-be.img.gz (makefs,

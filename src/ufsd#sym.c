@@ -7,7 +7,7 @@
 ** A symbolic link is an inode of type UFSD_IFLNK whose data -- the first
 ** block, addr[0] -- is the target string, filesize bytes without a NUL.
 ** The target is never checked when the link is made.  The disk format does
-** not change: a 1.6 UFSD reads such an inode as a file of that size.
+** not change: a 1.5 UFSD reads such an inode as a file of that size.
 **
 ** Wire formats (req->data[] / resp_data[]):
 **   SYMLINK   req: [0..]=target(NUL-term), then path(NUL-term)

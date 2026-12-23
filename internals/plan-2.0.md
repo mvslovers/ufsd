@@ -15,12 +15,13 @@ without bringing a filesystem of its own:
   cannot forge;
 - callers that need no APF authorization.
 
-The work comes in four steps. Step A changes no disk format and ships first.
-Steps B and C make UFSD 2.0.0. Step D waits for a Unix layer that wants it.
+The work comes in four steps. Step A changes no disk format and is built first.
+Steps A, B and C all ship as UFSD 2.0.0: there is no release 1.6.0 or 1.7.0 in
+between (board, 2026-12-22). Step D waits for a Unix layer that wants it.
 
 | Step | Content | Disk format | Release |
 |---|---|---|---|
-| A | New requests, double indirect blocks, larger directories | unchanged | 1.7.0 |
+| A | New requests, double indirect blocks, larger directories | unchanged | 2.0.0 |
 | B | Disk format 2 is 4.4BSD UFS1, after a spike; UFSFMT writes format 2 by default | new | 2.0.0 |
 | C | SVC transport replaces the SSI; identity from the caller's ACEE; permissions; file locks; 64 mounts | unchanged by C | 2.0.0 |
 | D | mount, unmount and the mount list as requests | unchanged | after 2.0.0, on demand |
@@ -30,10 +31,10 @@ The disk format today is described in [`ufsdisk-spec.md`](ufsdisk-spec.md)
 
 ---
 
-## Step A — requests and sizes on format 1 (1.7.0)
+## Step A — requests and sizes on format 1 (2.0.0)
 
-Nothing in step A changes what is on disk, so a disk written by 1.7.0 still
-mounts on 1.6.x, with one exception named under A.2.
+Nothing in step A changes what is on disk, so a disk written by 2.0.0 still
+mounts on 1.5.x, with one exception named under A.2.
 
 ### A.1 New requests
 
@@ -81,7 +82,7 @@ remove and the free block scan:
 | 8 KB | 16.1 MB | 4 GB (capped by the 32-bit `filesize`) |
 
 A disk keeps format 1. A **file** larger than the single indirect range is
-the exception mentioned above: UFSD 1.6.x and older read it only up to that
+the exception mentioned above: UFSD 1.5.x and older read it only up to that
 range. The release notes say so, and `ufsd-utils` learns to read the double
 indirect block in the same release.
 
@@ -193,15 +194,16 @@ the boot block and the word at bytes 9564 to 9567, for example
 `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=0000 CHECK=0000, NO UFS1 MAGIC:
 BYTES 9564-9567=00000000)`; a block that cannot be read says so instead.
 
-**UFSD 1.7.0 refuses format 2, measured.** 1.x takes a disk for format 1 only
+**A UFSD before 2.0.0 refuses format 2, measured.** 1.x takes a disk for format 1 only
 when its first word is `0002 FFFD`; it does not know the UFS1 magic. The
-refusal was measured on a build of the 1.7.0 line (`main` at `4c25c92`, before
-the storage layer, banner `UFSD 1.6.0-DEV (4C25C92)`) in a throwaway container,
+refusal was measured on a development build of `main` (at `4c25c92`, before
+the storage layer, banner `UFSD 1.6.0-DEV (4C25C92)`), which reads format 1 only
+like the 1.5.x line, in a throwaway container,
 with the spike's makefs image (2 MiB, 512 records of 4096 bytes) as three data
 sets and 64 KiB of zeros as a fourth, each mounted read-only and read/write by `F UFSD,MOUNT` and started as
 the root file system:
 
-| boot area of the image | what 1.7.0 does |
+| boot area of the image | what that build does |
 |---|---|
 | all zero, as UFSFMT leaves it and `makefs` writes it | `UFSD044E ... (TYPE=0000)`; as root `UFSD061E`, UFSD ends itself |
 | 8192 bytes of data (a boot area in use) | `UFSD044E ... (TYPE=BDFD)`; the same |
@@ -211,10 +213,10 @@ the root file system:
 In every case UFSD went on with its other disks (mount) or ended without an
 abend (root), nothing abended, and the data set read back byte-identical (the
 SHA-256 of the data set equals the one of the image). The spike's measurement
-on 1.6 held. The third row is the only one that rests on something other
+held. The third row is the only one that rests on something other
 than the boot word: the superblock of format 1 is looked for in record 1,
 which a UFS1 boot area leaves at zero. No UFSFMT change is needed: UFSFMT
-leaves the boot area of a format 2 disk at zero, which 1.7.0 refuses, and a
+leaves the boot area of a format 2 disk at zero, which a UFSD before 2.0.0 refuses, and a
 boot block that a BSD tool writes would have to begin with `0002 FFFD` *and*
 leave a valid format 1 superblock in record 1 to be misread. `test/stc/refuse.sh`
 repeats the measurement on any build.
@@ -266,7 +268,8 @@ needs a second image anyway.
 ### B.7 Done when
 
 - UFSD 2.0.0 mounts format 1 and format 2 disks side by side.
-- UFSD 1.7.0 refuses a format 2 data set (measured).
+- A UFSD that has no format 2 refuses a format 2 data set (measured with the
+  tree before step B, UFSD044E).
 - An image written by UFSD on MVS, downloaded unchanged, passes `fsck_ffs`
   after a test run that creates, grows, truncates, renames and removes files
   and directories.
@@ -452,10 +455,25 @@ requirement of this plan. This section fixes what 2.0.0 may cost, in bytes,
 next to what UFSD costs today. **Every PR of step B and C quotes the output of
 `tools/mem-budget.py --peaks --check` against it, and QA checks the quote.**
 
-**Ist** is `main` at b6cce58 (`mbt.toml` 1.6.0-dev: all of step A except
-`FTRUNCATE`). When 1.7.0 is tagged, the script is run on the tag, the Ist
-column is replaced and so are `BASE_UFSD` and `BASE_LIBUFS` at the top of the
-script; the code limits are written as a delta to them.
+**Ist** is `main` at `7755f3eb388dd30fd77901db43a560279ea6be93` (`BASE_COMMIT` in
+`tools/mem-budget.py`): all of step A, `FTRUNCATE` (#214) included, and the
+first code of step B (reading format 2, #233, and the shared group cache, #254).
+2.0.0 ships A, B and C together, so no tag stands for the Ist. The script's
+`BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured on it
+(199,048 and 26,816 bytes).
+
+The code limits are absolute, not a delta over this commit. UFSD: 242,576 bytes
+(`LIMIT_UFSD`), the fixed upper bound the board set for 2.0.0 on 2026-12-23 (see
+"Rules", 1); it is a total (the 172,944 of `b6cce58` plus step B at most 57,344
+plus step C at most 12,288) and does not move with the base commit, so the step
+B code that the commit already holds (#233, #254) is inside it and not counted
+twice. At the base 43,528 bytes are left for the rest of steps B and C
+(242,576 - 199,048). libufs: the allowance of 25,000 + 4,096 that the plan set
+at `b6cce58`, moved only by what `FTRUNCATE` added (measured the same way at
+`829b404`, the commit before its merge: 26,384; libufs +432), so 29,096 + 432 =
+**29,528** (`LIMIT_LIBUFS`). If the base moves, measure the new commit the same
+way and replace the Ist column, the SHA here and the three base lines in the
+script together; the limits change only with a decision recorded here.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
@@ -510,12 +528,12 @@ that follow from it, and the script's `vsize()`:
 
 ### Rules
 
-1. **Code**: the UFSD load module grows by at most 69,632 bytes over
-   `BASE_UFSD`; step B at most 57,344, step C at most 12,288. The board raised
-   step B from 28,672 on 2026-12-23 (see "Step B, writing format 2: as
-   built") and calls the total, 242,576 bytes at this `BASE_UFSD`, the fixed
-   upper bound for 2.0.0: no further rise is planned, and step C has to
-   stay within its 12,288.
+1. **Code**: the UFSD load module is at most 242,576 bytes (`LIMIT_UFSD`), the
+   fixed upper bound the board set for 2.0.0 on 2026-12-23: the 172,944 of
+   `b6cce58` plus step B at most 57,344 plus step C at most 12,288. The limit is
+   a total and does not move with the base commit: step B code that the base
+   already holds (#233, #254, #235) and `FTRUNCATE` (+2,624) are inside it. No
+   further rise is planned, and step C has to stay within its 12,288.
 2. **No static data area and no stack frame above 4,096 bytes** (checked:
    `frame.max`, `data.max`). Today the resident modules have no writable static
    (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
@@ -539,10 +557,10 @@ that follow from it, and the script's `vsize()`:
 
 | Row | Ist | Limit 2.0.0 | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 172,944 (own objects 79,292, libc370 93,284) | `BASE_UFSD` + 69,632 | below |
+| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 242,576 (`LIMIT_UFSD`, set by the board) | below |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
-| libufs, in every client program | 25,000 (own 13,824) | `BASE_LIBUFS` + 4,096 | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
+| libufs, in every client program | 26,816 (own 15,520) | 29,528 (`LIMIT_LIBUFS`: 29,096 + 432 for `FTRUNCATE`) | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
 
 How the first limit of 40,960 for the UFSD module compared with what was known (bytes; the limit is 69,632 since 2026-12-23, below):
 
@@ -872,14 +890,14 @@ space of the private region; the script prints this as "Profile"):
 
 | | As built | At the limits (format 2) |
 |---|---|---|
-| UFSD load module | 172,944 | 242,576 |
+| UFSD load module | 199,048 | 242,576 |
 | Session and file tables | 49,152 | 94,208 |
 | 6 mounts (format 2: fixed part) | 5,472 | 30,048 |
 | 8 sessions | 2,560 | 2,560 |
 | One write in flight | 49,152 | 65,536 |
 | Block buffer, shared (format 2 only) | 0 | 36,864 |
 | Group cache, shared (format 2 only) | 0 | 40,960 |
-| **Sum** | **279,280** | **484,080** |
+| **Sum** | **305,384** | **486,704** |
 
 CSA, client storage and system storage come on top. The mounts were the large
 step (79,200 at the limits with one cached group each, 103,776 with two);
@@ -897,7 +915,8 @@ cache, six format 2 mounts and both shared areas take 107,872 (30,048 +
   the total to 69,632 (+40.3 %, 242,576 bytes). The script checks
   the total; a PR of step B or C states the growth of the module against its
   step's share, and a step that stays below its share does not hand the rest
-  to the next one without a new decision here.
+  to the next one without a new decision here. The UFSD limit is absolute (242,576, the board's
+  figure; see "Ist" above), not a delta over the base commit.
 - **Format 2 mount at most 12 KB with one cached group** is replaced (board,
   2026-12-22): the group cache is one pool for all mounts and the limit of a
   mount is its fixed part, 4,088 bytes in one allocation (4,096 taken). Two
@@ -917,8 +936,8 @@ holds.
 
 | What | Before | After | Limit |
 |---|---|---|---|
-| UFSD load module | 178,376 | 190,464 (+12,088: `ufsd#u1.o` 7,824, the rest the dispatch in `ufsdfs.h`, `DIRNAME`, longer names) | `BASE_UFSD` + 28,672 for step B in all |
-| libufs, in every client | 25,000 | 26,312 (+1,312) | `BASE_LIBUFS` + 4,096 |
+| UFSD load module | 178,376 | 190,464 (+12,088: `ufsd#u1.o` 7,824, the rest the dispatch in `ufsdfs.h`, `DIRNAME`, longer names) | 28,672 for step B in all (of the 40,960) |
+| libufs, in every client | 25,000 | 26,312 (+1,312) | 29,528 (`LIMIT_LIBUFS`) |
 | One format 1 mount | 912 | 912 (`UFSD_DISK` 732, still 768 as allocated) | 912 |
 | One format 2 mount | not there | 976: the 912 and `UFSD_F2`, 56 bytes (64 as allocated) | 12,288 with one cached group, plus the 912 |
 | One session, one open file (server) | 876; 32 | the same | no growth |
@@ -965,12 +984,12 @@ What the write step costs. The Ist is `main` at f8eded6 (UFSD 199,384, with
 FTRUNCATE); the figures after are the output of `tools/mem-budget.py --peaks
 --check` on the branch. Every limit holds. The code of the UFSD module is
 above the limit the plan first set (213,904) and below the one the board set
-on 2026-12-23 after this measurement: step B up to 57,344 over `BASE_UFSD`,
+on 2026-12-23 after this measurement: step B up to 57,344 over the 172,944 of `b6cce58`,
 step C 12,288 as before, 242,576 in all, **the fixed upper bound for 2.0.0**.
 
 | What | Before | After | Limit |
 |---|---|---|---|
-| UFSD load module | 199,384 | **229,488** (+30,104) | `BASE_UFSD` + 69,632 = 242,576. Step B is 56,544 over `BASE_UFSD`, 800 under its 57,344: **13,088 bytes are left for step C, whose share is 12,288** |
+| UFSD load module | 199,384 | **229,488** (+30,104) | 172,944 (`b6cce58`) + 69,632 = 242,576. Step B is 56,544 over the 172,944 (229,488 - 172,944), 800 under its 57,344: **13,088 bytes are left for step C, whose share is 12,288** |
 | of which, new: allocator `ufsd#u1a.o` | | 9,380 | |
 | inode, block map, truncate, file data, sync `ufsd#u1w.o` | | 12,652 | |
 | directories and symbolic links `ufsd#u1d.o` | | 5,008 | |
@@ -1085,7 +1104,7 @@ Step D starts when a Unix layer that will use it is ready to.
 | `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |
-| Version | Step A: 1.7.0. Steps B and C: 2.0.0 |
+| Version | Steps A, B and C: 2.0.0, one release (board, 2026-12-22) |
 | Storage | The limits of "Memory budget"; every PR of steps B and C quotes `tools/mem-budget.py --peaks --check` |
 | Group cache and indirect block buffer of format 2 | One for all mounts, a start parameter `CGBUF(n)` (1 to 64, default 8), no group reserved for a mount; a mount's own limit is its fixed part (board, 2026-12-22) |
 

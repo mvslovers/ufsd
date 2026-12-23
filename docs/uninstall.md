@@ -13,11 +13,12 @@ upgrade routes use it too.
 > Its `docs/installation.md` says to run `RESTORE` and then `REJECT`. Both are
 > refused once the FMID has been accepted, which the install job of that archive
 > does in the same run as the APPLY. Every archive from 1.2.1 on points here
-> instead. From 1.6.0 on the accept is a job of its own, and what that changes
+> instead. From 2.0.0 on the accept is a job of its own, and what that changes
 > is described [at the end of this document](#why-restore-and-reject-do-not-work).
 
-> **Did you install a development build of `main`?** Its FMID is `TUFS160`, which
-> none of the jobs below names. Go to
+> **Did you install a development build of `main`?** Its FMID is `TUFS200` (a
+> build of 1.6.0-dev carries `TUFS160`), which none of the jobs below
+> names. Go to
 > [the section on development builds](#you-installed-a-development-build-with-a-later-fmid)
 > first.
 
@@ -543,8 +544,10 @@ library.
 ## You installed a development build with a later FMID
 
 A development build of `main` is packaged under the FMID of the release that
-`main` is heading for. A build of 1.6.0-dev carries `TUFS160`, although 1.6.0 is
-not released. If you installed such a package by SMP, the system holds an id
+`main` is heading for. A build of 2.0.0-dev carries `TUFS200`, although 2.0.0 is
+not released. (Until `main` was set to 2.0.0, a build of it was 1.6.0-dev and
+carried `TUFS160`; the example below was measured with such a build, so read
+`TUFS160` there for the id of your build.) If you installed such a package by SMP, the system holds an id
 that no release of this document knows. Neither the dummy function of step 2 nor
 the lists of step 3 name it, so it stays in both zones, and it still owns the
 load modules. Install a release only after you have cleaned it up as described
@@ -860,7 +863,7 @@ Those are yours to delete.
 
 ## Why `RESTORE` and `REJECT` do not work
 
-Worth knowing, because the messages point away from the cause. Since 1.6.0 the
+Worth knowing, because the messages point away from the cause. Since 2.0.0 the
 install job ends after the `APPLY`, and the `ACCEPT` is the accept job's step.
 So the answer depends on which of the two jobs has run.
 
@@ -939,6 +942,6 @@ The `ACCEPT` fills the distribution library, which is the base a later
 module rather than revert it, because there would be no previous level to go
 back to. The price is what this document is about: once the FMID has been
 accepted, `RESTORE` refuses it and `REJECT` fails (on the system where this was
-measured). Since 1.6.0 you take that step yourself, after you have tried the
+measured). Since 2.0.0 you take that step yourself, after you have tried the
 product, with the accept job. The dummy function `TUFSDEL` and the `UCLIN` of
 step 3, as described above, are what take it out again, accepted or not.

@@ -126,5 +126,8 @@ Client: `client/libufs.c` (stub library — includes ufs_stat), `client/libufsts
 
 `[smp] prefix = "TUFS"`; mbt derives the FMID and its `DELETE` from the
 version (1.5.0 -> `TUFS150`, deleting `TUFS140`). A patch release, and the
-minor after one, need explicit `fmid`/`delete` -- read `internals/releasing.md`
+minor after one, need explicit `fmid`/`delete`: 2.0.0 (`TUFS200`) sets
+`delete = ["TUFS153", "TUFS152", "TUFS151", "TUFS150"]`, every 1.5.x (board,
+2026-12-23: SMP deletes only what the list names, so the upgrade is direct from
+any 1.5.x). Read `internals/releasing.md`
 before any release.
