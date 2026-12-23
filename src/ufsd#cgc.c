@@ -29,6 +29,7 @@
 ** ufsd_cg_get      ufsd_cg_put       one group, held
 ** ufsd_cg_release  the end-of-request guard
 ** ufsd_cg_flush    write what changed
+** ufsd_cg_discard  drop what changed, unwritten (the abend path)
 ** ufsd_cg_ibuf     the indirect buffer
 ** ufsd_cg_stat     the counters
 */
@@ -394,6 +395,31 @@ ufsd_cg_flush(UFSD_DISK *disk)
     d = disk_find(cg, disk);
     if (d && d->lost) rc = UFSD_RC_IO;
     return rc;
+}
+
+/* ============================================================
+** ufsd_cg_discard
+**
+** The groups of disk are dropped, the changed ones without a write, and the
+** group in hand with them.  A request that did not finish left them half
+** changed (a bitmap taken, the directory entry not yet written), and the disk
+** must not get that.
+** ============================================================ */
+void
+ufsd_cg_discard(UFSD_DISK *disk)
+{
+    UFSD_CGCACHE *cg;
+    unsigned      i;
+
+    if (!disk || !disk->cg) return;
+    cg = disk->cg;
+
+    for (i = 0; i < cg->nbuf; i++)
+        if (cg->slot[i].disk == disk) {
+            if (cg->held == (int)i) cg->held = -1;
+            cg->slot[i].disk  = NULL;
+            cg->slot[i].dirty = 0;
+        }
 }
 
 /* ============================================================

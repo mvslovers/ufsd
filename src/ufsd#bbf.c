@@ -19,6 +19,7 @@
 ** ufsd_bc_read     ufsd_bc_write     whole records
 ** ufsd_bc_update   part of a record
 ** ufsd_bc_flush    ufsd_bc_forget    write what changed / drop a freed block
+** ufsd_bc_discard  drop what changed, unwritten (the abend path)
 ** ufsd_bc_stat     the counters
 */
 
@@ -350,6 +351,24 @@ ufsd_bc_forget(UFSD_DISK *disk, unsigned sector)
         disk->bc->slot[f].disk  = NULL;
         disk->bc->slot[f].dirty = 0;
     }
+}
+
+/* The records of disk are dropped, the changed ones without a write (see
+** ufsd_cg_discard). */
+void
+ufsd_bc_discard(UFSD_DISK *disk)
+{
+    UFSD_BCACHE *bc;
+    unsigned     i;
+
+    if (!disk || !disk->bc) return;
+    bc = disk->bc;
+
+    for (i = 0; i < bc->nbuf; i++)
+        if (bc->slot[i].disk == disk) {
+            bc->slot[i].disk  = NULL;
+            bc->slot[i].dirty = 0;
+        }
 }
 
 void

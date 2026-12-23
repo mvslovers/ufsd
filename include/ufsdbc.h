@@ -125,6 +125,10 @@ int  ufsd_bc_flush(UFSD_DISK *disk)                                  asm("UFSD@B
 /* The block is free again: drop its copy without writing it. */
 void ufsd_bc_forget(UFSD_DISK *disk, unsigned sector)                asm("UFSD@BCG");
 
+/* Drop every record of disk, the changed ones without writing them (a
+** request that did not finish; the abend path, #272). */
+void ufsd_bc_discard(UFSD_DISK *disk)                                asm("UFSD@BCK");
+
 /* The counters of the buffer disk uses; all zero when it uses none. */
 void ufsd_bc_stat(const UFSD_DISK *disk, UFSD_BCSTAT *out)           asm("UFSD@BCS");
 

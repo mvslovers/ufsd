@@ -259,6 +259,10 @@ struct ufsd_stc {
     ** cg_max is CGBUF(), 0 = default. */
     UFSD_CGCACHE   *cgcache;
     unsigned        cg_max;
+    /* 1 while the main task is inside a request or an operator command.
+    ** The ESTAE routine reads it: what a request that did not finish left
+    ** in the caches of a format 2 disk is not written (#272). */
+    unsigned        busy;
 };
 
 /* ============================================================
@@ -796,7 +800,7 @@ unsigned      ufsd_sess_cleanup(UFSD_ANCHOR *anchor)               asm("UFSD@SCU
 
 /* ufsd#ini.c (AP-1d Step 2) */
 int           ufsd_ufs_init(UFSD_STC *stc)                          asm("UFSD@UNI");
-void          ufsd_ufs_term(UFSD_STC *stc)                          asm("UFSD@UNT");
+void          ufsd_ufs_term(UFSD_STC *stc, int abend)                  asm("UFSD@UNT");
 
 /* ufsd#ini.c -- dynamic mount/unmount (DYNALLOC) */
 int           ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,

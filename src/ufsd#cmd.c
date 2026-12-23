@@ -347,6 +347,12 @@ cmd_rebuild(UFSD_STC *ufsd)
             wtof("UFSD072I REBUILD: SKIPPING %.8s (READ-ONLY)", d->ddname);
             continue;
         }
+        if (UFSD_IS_F2(d)) {
+            /* No free list to rebuild: the allocator keeps bitmaps, and the
+            ** check of them is fsck_ffs (#272). */
+            wtof("UFSD072I REBUILD: SKIPPING %.8s (FORMAT 2)", d->ddname);
+            continue;
+        }
         wtof("UFSD073I REBUILD: SCANNING %.8s ...", d->ddname);
         rc = ufsd_fs_rebuild(d);
         if (rc == UFSD_RC_OK) {

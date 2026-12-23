@@ -18,6 +18,7 @@
 ** ufsd_f2_data_write      a whole block                       (UFSD@U1D)
 ** ufsd_f2_sync            counters, summaries, records        (UFSD@U1G)
 ** ufsd_f2_close           sync, and mark the mount clean      (UFSD@U10)
+** ufsd_f2_abort           the abend path: never clean         (UFSD@U18)
 ** ufsd_f2_attach          the storage a read/write mount needs (UFSD@U11)
 **
 ** The contract of ufsd_f2_balloc, which the check of #230 found missing from
@@ -915,6 +916,28 @@ ufsd_f2_close(UFSD_DISK *disk)
         f->dirty = 1U;
     }
     return ufsd_f2_sync(disk);
+}
+
+/* The abend path (the ESTAE routine, or a failure to enter supervisor state):
+** the mount is NOT marked clean, so that fsck_ffs does not skip it.  When a
+** request did not finish (inflight), what it changed is only in the group
+** cache, the block buffer and the counters: all of it is dropped, because the
+** state is half way (a bitmap taken, the directory entry not yet written) and
+** the disk must not get it.  The disk then holds the state of the last
+** request that finished, with "not clean" as the mount left it.  Without a
+** request in flight everything finished is on the disk already; it is
+** written again for the case a write failed before. */
+int
+ufsd_f2_abort(UFSD_DISK *disk, int inflight)
+{
+    UFSD_F2 *f = disk->f2;
+
+    if (!f || (disk->flags & UFSD_DISK_RDONLY)) return UFSD_RC_OK;
+    if (!inflight) return ufsd_f2_sync(disk);
+    ufsd_cg_discard(disk);
+    ufsd_bc_discard(disk);
+    f->dirty = 0U;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================

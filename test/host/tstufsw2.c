@@ -35,6 +35,7 @@
 */
 
 #include <mbtcheck.h>
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,23 @@ static unsigned       g_writes;
 static unsigned       g_reads;
 static UFSD_DISK      g_disk;
 static unsigned       g_fail_after;     /* writes until the device fails, 0 = never */
+static unsigned       g_stop_at;        /* the I/O that is an abend, 0 = never */
+static unsigned       g_io_count;
+static unsigned char *g_snap;           /* the image at the moment of the abend */
+static jmp_buf        g_abend_jmp;
+
+/* An abend in the middle of a request: the call that is the g_stop_at-th I/O
+** never returns, as the stack of an ESTAE does not.  The image is kept as it
+** is at that moment: what the abend path writes shows against it. */
+static void
+io_hook(void)
+{
+    if (g_stop_at != 0U && ++g_io_count == g_stop_at) {
+        g_stop_at = 0U;
+        memcpy(g_snap, g_img, (size_t)g_nrec * BSZ);
+        longjmp(g_abend_jmp, 1);
+    }
+}
 
 /* ============================================================
 ** The block device
@@ -68,6 +86,7 @@ int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
+    io_hook();
     g_reads++;
     if (sector >= g_nrec) return UFSD_RC_IO;
     memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
@@ -78,6 +97,7 @@ int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
+    io_hook();
     if (sector >= g_nrec) return UFSD_RC_IO;
     if (g_fail_after != 0U && --g_fail_after == 0U) return UFSD_RC_IO;
     g_writes++;
@@ -121,14 +141,23 @@ static UFS     *g_ufsh;
 static unsigned g_big;          /* the 40 MB image: room for the big cases */
 
 /* Mounts the image as a writable format 2 disk, with a session at its root. */
+static int mount_image(unsigned bufs, unsigned cgbufs);
+
 static int
 mount_rw(const char *gz, unsigned bufs, unsigned cgbufs)
 {
-    int rc;
-
     free(g_img);
     g_img = NULL;
     if (!load_gz(gz, &g_img, &g_nrec)) return 0;
+    return mount_image(bufs, cgbufs);
+}
+
+/* The same, over the image that is in storage. */
+static int
+mount_image(unsigned bufs, unsigned cgbufs)
+{
+    int rc;
+
     memset(&g_disk, 0, sizeof g_disk);
     g_disk.blksize    = BSZ;
     g_disk.flags      = UFSD_DISK_OPEN;
@@ -967,6 +996,119 @@ run_all(const char *what, const char *gz, const char *tag)
     dump_image("final");
 }
 
+
+/* ============================================================
+** abend: a request that does not finish must leave the disk "not clean" and
+** the cache it had changed unwritten (#272)
+**
+** The image is mounted, a file is written and the mount is closed: the image
+** says clean.  Then, for every I/O n of a request, the image is mounted
+** again, the request is run and stopped at its n-th I/O (a longjmp: the
+** stack of the request is gone, as it is after an abend), and what the ESTAE
+** path does follows: ufsd_fs_abort, the buffers detached.  The image must be
+** what it was at the moment of the abend, and must not say "clean".
+** ============================================================ */
+static unsigned
+clean_byte(void)
+{
+    return g_img[F2_SB_AT + SB_CLEAN];
+}
+
+static void
+abend_teardown(void)
+{
+    (void)ufsd_fs_abort(&g_disk, (int)g_stc.busy);
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
+/* The requests that are stopped: each does a change that is first in the
+** group cache and the block buffer, and reaches the disk at the end. */
+static void
+abend_victim(unsigned v)
+{
+    switch (v) {
+    case 0: (void)put_file(g_ufsh, "/ab/new", 5, 100000, 4096); break;
+    case 1: (void)ufs_mkdir(g_ufsh, "/ab/dir"); break;
+    case 2: (void)ufs_remove(g_ufsh, "/ab/old"); break;
+    default: (void)ufs_rename(g_ufsh, "/ab/old", "/ab/moved"); break;
+    }
+}
+
+static void
+test_abend(const char *gz)
+{
+    unsigned char *pristine;
+    unsigned       v, n, runs = 0, dirty_runs = 0, bad_clean = 0, bad_image = 0;
+    unsigned       idle_ok = 0;
+    UFSD_BCSTAT    bs;
+    UFSD_CGSTAT    cs;
+
+    printf("--- abend\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    CHECK(clean_byte() == 0U, "the mount marked the disk not clean");
+    CHECK(ufs_mkdir(g_ufsh, "/ab") == UFSD_RC_OK, "mkdir /ab");
+    CHECK(put_file(g_ufsh, "/ab/old", 3, 60000, 4096), "a file that exists before the request");
+    unmount_rw();
+    CHECK(clean_byte() == 1U, "a normal close marks the disk clean");
+    pristine = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    g_snap   = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(pristine, g_img, (size_t)g_nrec * BSZ);
+
+    for (v = 0; v < 4U; v++) {
+        for (n = 1; n < 400U; n++) {
+            memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+            if (!mount_image(4U, 2U)) { CHECK(0, "mounted again"); break; }
+            g_io_count = 0U;
+            g_stop_at  = n;
+            if (setjmp(g_abend_jmp) == 0) {
+                abend_victim(v);
+                g_stop_at = 0U;
+                if (g_stc.busy == 0U) {         /* the request ended before I/O n */
+                    unmount_rw();
+                    break;
+                }
+            }
+            /* here: the abend.  What is in the buffers right now: */
+            g_stop_at = 0U;
+            ufsd_bc_stat(&g_disk, &bs);
+            ufsd_cg_stat(&g_stc, &cs);
+            if (bs.dirty != 0U || cs.dirty != 0U) dirty_runs++;
+            runs++;
+            abend_teardown();
+            if (clean_byte() != 0U) bad_clean++;
+            if (memcmp(g_img, g_snap, (size_t)g_nrec * BSZ) != 0) bad_image++;
+            g_stc.busy = 0U;
+        }
+    }
+    CHECK(runs > 40U, "the requests were stopped at many different I/Os");
+    CHECK(dirty_runs > 10U, "many of them with changes in the group cache or the block buffer");
+    CHECK(bad_clean == 0U, "after an abend the disk is never marked clean");
+    CHECK(bad_image == 0U, "the abend path writes nothing the request had only in storage");
+    printf("  %u abends, %u with changes waiting in the caches\n", runs, dirty_runs);
+
+    /* an abend with no request in flight: the work of the finished requests
+    ** is on the disk, and the disk is still not clean */
+    memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+    CHECK(mount_image(4U, 2U), "mounted again");
+    CHECK(ufs_mkdir(g_ufsh, "/ab/idle") == UFSD_RC_OK, "mkdir /ab/idle");
+    abend_teardown();
+    CHECK(clean_byte() == 0U, "an abend between requests leaves the disk not clean");
+    memcpy(g_snap, g_img, (size_t)g_nrec * BSZ);
+    CHECK(mount_image(4U, 2U), "mounted after the abend (as the next start does)");
+    {
+        UFSDLIST st;
+
+        idle_ok = (ufs_stat(g_ufsh, "/ab/idle", &st) == UFSD_RC_OK);
+    }
+    CHECK(idle_ok, "the finished request is on the disk");
+    unmount_rw();
+    free(pristine);
+    free(g_snap);
+    g_snap = NULL;
+}
+
 /* A disk with cluster maps (what makefs writes) is not written. */
 static void
 test_clusters(void)
@@ -984,6 +1126,7 @@ main(void)
 {
     (void)rig_superblock;           /* the rig formats format 1 volumes; not used here */
     test_clusters();
+    test_abend("ufs1-wtest.img.gz");
     run_all("one cylinder group", "ufs1-wtest.img.gz", "one");
     run_all("two cylinder groups", "ufs1-wmulti.img.gz", "two");
     return mbt_test_summary("TSTUFSW2");
