@@ -84,10 +84,9 @@ several keywords may share a line. The rules are those of UFSFMT:
     [#cmd("REPAIR")], [], [off], [Write what the inodes decide
       (@ref-fsck-repair). The mark of the superblock is set to clean only when
       nothing is left.],
-    [#cmd("WORK")], [Digits only, 1 to 1024 (kilobytes)], [16],
-      [The work area (@ref-fsck-storage). The statement accepts 1 to 1024, but
-      the program needs 4 at least: #cmd("WORK 1") to #cmd("WORK 3") end with
-      #cmd("UFSFSC150E") and return code 12.],
+    [#cmd("WORK")], [Digits only, 4 to 1024 (kilobytes)], [16],
+      [The work area (@ref-fsck-storage). A value below 4 or above 1024 ends
+      with #cmd("UFSFSC024E") and return code 12.],
     [#cmd("DDNAME")], [1 to 8 characters (A to Z, 0 to 9, @, #sym.hash, \$), not
       starting with a digit], [#cmd("DISKFILE")],
       [The DD statement of the data set to check.],
@@ -364,7 +363,7 @@ The messages of UFSFSCK go to one of two files:
       finding #cmd("UFSFSC200W") to #cmd("UFSFSC241W"), #cmd("UFSFSC221I"),
       #cmd("UFSFSC151W"), and #cmd("UFSFSC016I") and #cmd("UFSFSC099I") of
       #cmd("VERBOSE"). #cmd("QUIET") suppresses the informational ones.],
-    [#cmd("SYSTERM")], [The warnings #cmd("UFSFSC009W") and #cmd("UFSFSC014W") and
+    [#cmd("SYSTERM")], [The warning #cmd("UFSFSC009W") and
       the errors #cmd("UFSFSC011E") to #cmd("UFSFSC025E") of the statements and the
       job. #cmd("QUIET") never suppresses them.],
   )

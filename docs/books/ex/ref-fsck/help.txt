@@ -19,7 +19,7 @@ REPAIR   --                  off       Repair the bitmaps and counts of the
                                        lost files into /lost+found, free
                                        unlinked inodes; mark the file system
                                        clean when nothing is left
-WORK     1-1024 (KB)         16        Work area: the used map of some groups
+WORK     4-1024 (KB)         16        Work area: the used map of some groups
                                        or the reference counts of some inodes
                                        at a time.  A larger area means fewer
                                        passes over the disk, never more
