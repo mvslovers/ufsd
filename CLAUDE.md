@@ -85,6 +85,7 @@ in `test/host/include/`.
 | UFSD#RQ | `src/ufsd#rq.c`, `src/ufsd#rqc.c` | Request queue: CS push / server take (portable, host-tested; `rqc` is the CS) |
 | UFSD#QUE | `src/ufsd#que.c` | Dequeue + dispatch |
 | UFSD#SES | `src/ufsd#ses.c` | Session management |
+| UFSD#OWN | `src/ufsd#own.c` | Is the owner of a session still there: ASCB, CSCB of the job, JES job id (portable, host-tested, TSTUFSOW); `include/ufsdown.h` |
 | UFSD#INI | `src/ufsd#ini.c` | Disk init (TIOT, BDAM) |
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |
 | UFSD#BBF | `src/ufsd#bbf.c` | Block buffer for partial-block updates (format 2; portable, host-tested, TSTUFSBC); `include/ufsdbc.h` |
