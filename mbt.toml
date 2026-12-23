@@ -2,7 +2,7 @@ schema = 3
 
 [project]
 name = "ufsd"
-version = "1.5.3-dev"
+version = "1.5.3"
 kind = "application"
 
 [toolchain]
@@ -186,6 +186,15 @@ sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c",
            "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsfmtg.c"]
 
+# TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
+# real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
+# only the block device and wtof() are stand-ins. Host-only (mvs = false): needs
+# the stand-in headers and its own stubs.
+[test.TSTUFSMK]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsmk.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
+
 # TSTUFSRC — the same guard on real control blocks (CVT/ASVT/PSA), which
 # only the target has. Reads storage; registers nothing.
 [test.TSTUFSRC]
@@ -297,7 +306,7 @@ readme = "docs/installation.md"
 # so every 1.5.x is TUFS150. Each id is spent exactly once, and each release
 # deletes the one before it -- that is what `prefix` below derives. A patch is
 # meant to become a PTF against its minor's FMID once mbt builds PTFs; until
-# then a patch release needs an explicit `fmid` of its own (1.5.2 as TUFS152),
+# then a patch release needs an explicit `fmid` of its own (1.5.3 as TUFS153),
 # and the next minor an explicit `delete` naming that id. No version component
 # may ever exceed 9: a 7-character id has no room for a second digit, so at
 # patch 9 the next release is a new minor. ufsd 1.3.10 cannot be expressed and
@@ -317,14 +326,22 @@ readme = "docs/installation.md"
 # Only a system that skipped a release runs the UCLIN fallback first, with the
 # libraries left in place (docs/installation.md, section 10).
 #
+# 1.5.3 deletes every release of the 1.5.x line, not only its predecessor: it
+# is the fix for a loss of data in 1.5.0 to 1.5.2, and a system that is still
+# on TUFS150 or TUFS151 must get it with the ordinary install job. With only
+# TUFS152 in the list, SMP answers NOT SEL for every module on such a system,
+# ends the job with RC 00 and leaves the old server in place (measured).
+# With all three, an upgrade ends the APPLY with RC 04 (HMA2461), as every
+# upgrade does.
+#
 # The T keeps clear of IBM's FMID namespace, which on MVS 3.8j is E??nnnn
 # (EBB1102 is MVS itself). Never TMVS... or another name MVS/CE and TK5
 # already use for applied usermods (TMVS804, TJES801, TNIP800, ...). A test
 # install needs a throwaway id *and* throwaway module names -- a throwaway id
 # alone just measures the ownership wall above.
 prefix = "TUFS"  # FMID and delete follow from the version
-fmid = "TUFS152"                # 1.5.2 is a patch: its own id until mbt builds PTFs
-delete = ["TUFS151"]            # the level this one replaces
+fmid = "TUFS153"                # 1.5.3 is a patch: its own id until mbt builds PTFs
+delete = ["TUFS152", "TUFS151", "TUFS150"]  # the whole 1.5.x line, see above
 prereq = []                     # no [dependencies]; RAKF is a *runtime* one
 accept_fmid = true              # accept the FMID once so a PTF can be RESTOREd
 lklib = "UFSD.UFSDLOAD"         # staging: what the load XMIT is received into

@@ -490,6 +490,13 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     if (mode == UFSD_MOUNT_RO)
         disk->flags |= UFSD_DISK_RDONLY;
 
+    /* A free list without the end mark (built by 1.5.2 or earlier) is
+    ** rebuilt once, here, on a read/write mount (#201).  A failed scan has
+    ** said so on the console (UFSD159W) and left the volume as it was; the
+    ** disk mounts either way and its next allocation scans again, so the
+    ** code is not needed here. */
+    (void)ufsd_sb_mount_check(disk);
+
     /* Record where this filesystem hangs in the tree (issue #52).
     ** Resolved once, here, while the parent is still the longest
     ** matching mount: do_dirread reads the table once per directory

@@ -6,6 +6,58 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
+## 1.5.3 (not yet released)
+
+A release of fixes. The disk format, the `libufs` interface and the control
+blocks in common storage do not change. Two console messages are new:
+`UFSD158I` and `UFSD159W`.
+
+### Read this first
+
+- **Upgrade; do not run `F UFSD,REBUILD` on 1.5.0, 1.5.1 or 1.5.2.** After a
+  `REBUILD`, or after a write that found the list of free blocks empty, those
+  releases can give blocks to a second file that other files are using, and
+  the next writes overwrite them (see the table below). Nothing is reported.
+  Install this release first.
+- **One install job takes a system on 1.5.0, 1.5.1 or 1.5.2 to this
+  release.** Stop UFSD, run the install job, start UFSD. This release's
+  `DELETE` names `TUFS152`, `TUFS151` and `TUFS150`, so no `UCLIN` is needed
+  when a release was skipped. The `APPLY` ends with return code 04 (`HMA2461`),
+  as on every upgrade; that is expected. A system on 1.4.0 or older
+  still follows the guide's section 10.
+- **The first read/write mount after the upgrade scans the file system; you do
+  not run `F UFSD,REBUILD`.** The free list of this release ends with an end
+  mark. A list without the mark is rebuilt, once, at the first read/write
+  mount, by the same scan as `F UFSD,REBUILD`, and the disk carries the mark
+  afterwards. Each such mount says `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
+  END MARK, REBUILT (FREEBLK=n)`. If the scan fails, `UFSD159W` says so and the
+  file system is mounted all the same (if the scan itself failed, nothing has
+  been written; if only the write of the superblock failed, the list in memory
+  is complete but the disk may not carry the mark; either way the next mount
+  scans again; run `F UFSD,REBUILD` once the cause is gone). A read-only mount
+  never scans and never writes. The scan takes as long as a `REBUILD` of that
+  file system, so the first start after the upgrade can take longer on a large
+  disk. A disk that `UFSFMT` has formatted gets the scan at its first
+  read/write mount too, because the utility does not write the mark.
+- After a scan of this release the free list names only blocks that no file
+  uses, and it stays that way while the list is used up. **Files that already
+  share a block stay damaged** (see 1.5.2): UFSD cannot tell which files are
+  affected. Compare the files with a copy, or write them again.
+
+### Fixed
+
+| Before | Now |
+|---|---|
+| After the free list had been rebuilt by a scan (`F UFSD,REBUILD`, or a write that found the list empty), its last entry was the lowest free block of the disk. On a disk formatted by UFSFMT that block can be a chain block from format time, still intact because no file has written to it, and it names the free blocks that followed it at format time. When a write emptied the list, UFSD read that block as a chain and put the blocks it names back on the free list, although files had taken them since, some of them right after the scan. The next writes overwrote those files. A block freed into an empty list could do the same when its first words happened to look like a chain: a count of 1 to 51 followed by numbers below the size of the disk. In a test with 4096-byte blocks, a REBUILD on a freshly formatted disk followed by 200 files of 32 KB gave 2 blocks to two files each; a REBUILD after 20 files gave 9. | A list built by a scan, and a block freed into an empty list, end the way the original Unix free list does: with a 0 as the last entry. UFSD reads the 0 as "no chain block follows" and scans the inodes again instead of reading the block before it as a chain. Only a chain block written at format time is read as a chain. After a scan the list holds up to 50 blocks instead of 51. |
+| A disk whose free list ended without that mark kept the flaw above until someone ran `F UFSD,REBUILD` again. | The first read/write mount rebuilds such a list once and writes the mark (`UFSD158I`). |
+| `UFSFMT` accepted every `BLKSIZE` that is a multiple of 512 from 512 to 8192. A disk formatted with 1536, 2560, 3072, 3584, 4608, 5120, 5632, 6144, 6656, 7168 or 7680 could never be mounted: the superblock keeps only the base-2 logarithm of the block size, and UFSD refuses the mount with `UFSD062E` and `UFSD124E`. The format ended with return code 0 and no warning. | `UFSFMT` ends with `UFSFMT01E BLKSIZE n MUST BE A POWER OF TWO FROM 512 TO 8192` and return code 8 before it writes the disk. The valid sizes are 512, 1024, 2048, 4096 and 8192 and behave as before. A disk that was already formatted with another size is not changed: reformat it with one of the five sizes. |
+
+The free list fix was tested with the test of 1.5.2 extended by a REBUILD on a
+fresh disk, a free list that had run empty, a REBUILD after 20 files followed
+by removals and 40 more files, and a full disk on which a removed file's first
+block names the blocks of another file. Before the fix 2, 2, 9 and 5 blocks
+were given out twice; after it none, and every block reads back as written.
+
 ## 1.5.2 (not yet released)
 
 A release of one fix. Nothing is added to the interface.

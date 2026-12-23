@@ -159,6 +159,10 @@ check_rejects(void)
 
     CHECK_EQ(ufsfmt_geometry(&g, 256U, 4000U, 10.0), UFSFMT_GEOM_BLKSIZE,
              "reject: block size not a multiple of 512");
+    CHECK_EQ(ufsfmt_geometry(&g, 256U, 3072U, 10.0), UFSFMT_GEOM_BLKSIZE,
+             "reject: 3072, a multiple of 512 but not a power of two");
+    CHECK_EQ(ufsfmt_geometry(&g, 256U, 1536U, 10.0), UFSFMT_GEOM_BLKSIZE,
+             "reject: 1536, a multiple of 512 but not a power of two");
     CHECK_EQ(ufsfmt_geometry(&g, 256U, 256U, 10.0), UFSFMT_GEOM_BLKSIZE,
              "reject: block size below 512");
     CHECK_EQ(ufsfmt_geometry(&g, 256U, 16384U, 10.0), UFSFMT_GEOM_BLKSIZE,
@@ -173,6 +177,36 @@ check_rejects(void)
              "reject: empty dataset");
     CHECK_EQ(ufsfmt_geometry(NULL, 256U, 4096U, 10.0), UFSFMT_GEOM_ARG,
              "reject: NULL geometry");
+
+    /* Every multiple of 512 up to 8192 that is not a power of two is
+    ** refused; the five powers of two are accepted with the matching
+    ** shift (the superblock stores only log2 of the block size). */
+    {
+        unsigned bs;
+        int      refused = 1;
+        int      accepted = 1;
+        int      shifted = 1;
+
+        for (bs = 512U; bs <= 8192U; bs += 512U) {
+            int pow2 = (bs & (bs - 1U)) == 0U;
+            int rc   = ufsfmt_geometry(&g, 4096U, bs, 10.0);
+
+            if (pow2) {
+                unsigned want = 0U;
+                unsigned n;
+
+                for (n = bs; n > 1U; n >>= 1)
+                    want++;
+                if (rc != UFSFMT_GEOM_OK) accepted = 0;
+                if (g.blksize_shift != want) shifted = 0;
+            } else if (rc != UFSFMT_GEOM_BLKSIZE) {
+                refused = 0;
+            }
+        }
+        CHECK(refused, "reject: every non-power-of-two multiple of 512");
+        CHECK(accepted, "accept: 512 1024 2048 4096 8192");
+        CHECK(shifted, "accept: blksize_shift is log2 of the block size");
+    }
 
     /* A rejected call must leave nothing behind that looks usable: a
     ** caller that ignores the return code has to fail loudly, not

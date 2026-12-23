@@ -72,7 +72,7 @@ struct ufsfmt_geom {
 /* ufsfmt_geometry return codes */
 #define UFSFMT_GEOM_OK        0
 #define UFSFMT_GEOM_ARG       1   /* NULL geom                           */
-#define UFSFMT_GEOM_BLKSIZE   2   /* blksize out of range / not mult 512 */
+#define UFSFMT_GEOM_BLKSIZE   2   /* blksize not 512,1024,..8192         */
 #define UFSFMT_GEOM_PCT       3   /* inode percentage out of range       */
 #define UFSFMT_GEOM_TOOSMALL  4   /* not enough blocks for a filesystem  */
 
@@ -81,6 +81,8 @@ struct ufsfmt_geom {
 **
 ** Derive the complete geometry of a filesystem of total_blocks
 ** blocks of blksize bytes, reserving inode_pct percent for inodes.
+** blksize must be a power of two from 512 to 8192: the superblock
+** keeps only its log2, and UFSD refuses a mount otherwise.
 ** Fills *g and returns UFSFMT_GEOM_OK, or leaves *g zeroed and
 ** returns one of the codes above.
 ** ============================================================ */

@@ -24,6 +24,10 @@
 //* 3390.  UFSFMT formats whatever the primary extent actually
 //* provides and reports the real count as UFSFMT26I.
 //*
+//* BLKSIZE must be a power of two from 512 to 8192 (512, 1024, 2048,
+//* 4096 or 8192).  UFSFMT refuses any other value with UFSFMT01E,
+//* because UFSD cannot mount a disk formatted with one.
+//*
 //* ------------------------------------------------------------------
 //* SPACE planning (BLKSIZE=4096, INODES=10.0)
 //*
