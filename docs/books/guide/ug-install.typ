@@ -37,10 +37,10 @@ five files, without the accept job, and its install job also accepted.)
   #table(columns: (2.7in, 1fr),
     [File], [What it is],
     [#cmd("README.md")], [The installation guide as a text file.],
-    [#cmd("ufsd-2.0.0-load.xmit")], [The four load modules, in a form that
+    [#cmd("ufsd-2.0.0-load.xmit")], [The five load modules, in a form that
       TSO RECEIVE reads.],
     [#cmd("ufsd-2.0.0-samplib.xmit")], [The sample library: two
-      procedures, a configuration pattern and a format job.],
+      procedures, a configuration pattern, a format job and a check job.],
     [#cmd("ufsd-2.0.0-alloc.jcl")], [Allocates the data sets SMP installs
       into. Run once.],
     [#cmd("ufsd-2.0.0-inst.jcl")], [The job #cmd("UFSDINS"): receives both
@@ -51,8 +51,8 @@ five files, without the accept job, and its install job also accepted.)
   )
 ]
 
-The load modules are #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP") and
-#cmd("UFSFMT"). When the installation is done, they are here:
+The load modules are #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"),
+#cmd("UFSFMT") and #cmd("UFSFSCK"). When the installation is done, they are here:
 
 #deflist(width: 1.6in,
   [#cmd("UFSD.LINKLIB")], [The load modules. The #cmd("STEPLIB") points here.],
@@ -228,8 +228,8 @@ and the step ends with return code 0:
 #screen(raw(read("../ex/ug-install/apply-new.txt")))
 
 The step then prints more reports; the screen shows the first. The status
-#cmd("TUFS151 DELETED") of the screen (it is #cmd("TUFS153 DELETED") in release 2.0.0)
-also appears on a new installation, because the SYSMOD names that id in its
+lines #cmd("DELETED") of the screen (the ids of every release 1.5.x) also appear
+on a new installation, because the SYSMOD names those ids in its
 #cmd("DELETE") operand. The
 #cmd("ACCEPT") step of the accept job has the same messages for the library
 #cmd("AUFSDLOD") (@ug-install-accept).
@@ -270,8 +270,8 @@ allocation job, or in ISPF 3.4. The job lists the directory:
 
 #screen(raw(read("../ex/ug-install/members.txt")))
 
-The members #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP") and
-#cmd("UFSFMT") must all be there. The first number behind each name is the
+The members #cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT")
+and #cmd("UFSFSCK") must all be there. The first number behind each name is the
 place of the member on the volume and differs from library to library.
 
 If the list is empty although the job said success, the #cmd("APPLY") printed
@@ -303,6 +303,8 @@ Copy these members from #cmd("UFSD.SAMPLIB"):
     [#cmd("UFSDPRM0")], [a PARMLIB], [Yes, see below.],
     [#cmd("UFSFMT")], [wherever you keep JCL; it is a job, not a procedure],
       [The data set name and the size (@ug-disks).],
+    [#cmd("UFSFSCK")], [wherever you keep JCL; it is a job, not a procedure],
+      [The data set name (@ug-recover-f2).],
   )
 ]
 
@@ -405,7 +407,7 @@ the same data sets as the install job.
     [#cmd("GUARD")], [#cmd("LIST CDS SYSMOD()") of the FMID. Ends with RC 0
       when the function is applied, with RC 4 when it is not. Only RC 0 goes
       on.],
-    [#cmd("ACCEPT")], [Copies the four modules into #cmd("UFSD.AUFSDLOD") and
+    [#cmd("ACCEPT")], [Copies the five modules into #cmd("UFSD.AUFSDLOD") and
       makes this level the base that the #cmd("RESTORE") of a later PTF returns
       to.],
     [#cmd("CLEANUP")], [Scratches the staging library
@@ -450,7 +452,7 @@ the function as #cmd("REC APP ACC RGN") after the accept job, and finds nothing
 before it.
 
 Until the accept job has run, the staging library is on the system, and
-#cmd("RESTORE") works on a first install: it deletes the four modules from
+#cmd("RESTORE") works on a first install: it deletes the five modules from
 #cmd("UFSD.LINKLIB") and takes the FMID out of the target zone. After an upgrade
 it does not work, because SMP refuses to restore a function that deletes
 another one, whether the accept job has run or not (@ug-remove-why). After a
@@ -464,7 +466,7 @@ scratched the staging library, and the #cmd("ACCEPT") step names it:
 #cmd("GUARD") ends with RC 0, no step after it runs, and the second run changes
 nothing.
 
-Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the four members
+Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the five members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the
 #cmd("LIST") of the FMID shows #cmd("REC APP ACC").
 
@@ -654,7 +656,7 @@ whether the SYSMOD is applied, and runs through (@ug-install-accept).
 Check the members, not the condition codes. For each module the two messages
 #cmd("HMA2240") (the old module is deleted) and #cmd("HMA2380") (the new one is
 copied) show that the upgrade happened. List the members of #cmd("UFSD.LINKLIB")
-as in @ug-install-verify. All four modules must be there.
+as in @ug-install-verify. All five modules must be there (release 2.0.0 and later).
 
 If SMP meets an element that it does not own, it prints #cmd("NOT SEL"),
 copies nothing and still ends with RC 00 and #cmd("HMA2270 ... SUCCESSFULLY COMPLETED"). That is an install that reports success and changes nothing.

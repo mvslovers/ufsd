@@ -60,14 +60,15 @@ of the system, follow section 11.
 | File | What it is |
 |------|------------|
 | `README.md` | this guide |
-| `ufsd-<version>-load.xmit` | the four load modules, as a TSO RECEIVE-ready XMIT |
-| `ufsd-<version>-samplib.xmit` | the sample library: procedures, config pattern, format job |
+| `ufsd-<version>-load.xmit` | the load modules (five from release 2.0.0), as a TSO RECEIVE-ready XMIT |
+| `ufsd-<version>-samplib.xmit` | the sample library: procedures, config pattern, format job, check job |
 | `ufsd-<version>-alloc.jcl` | allocates the datasets SMP installs into — **run once** |
 | `ufsd-<version>-inst.jcl` | receives everything and applies it; ends after the `APPLY` — repeatable |
 | `ufsd-<version>-accept.jcl` | accepts the function once you have tried it, and scratches the staging library — submit **after** the install job, once |
 
 The load modules are `UFSD` (the server), `UFSDSSIR` (the SSI router),
-`UFSDCLNP` (recovery utility) and `UFSFMT` (disk format utility).
+`UFSDCLNP` (recovery utility), `UFSFMT` (disk format utility) and, from release
+2.0.0, `UFSFSCK` (consistency check and repair of a disk of format 2).
 
 The separate release asset `ufsd-<version>-lib.tar.gz` is **not** part of this
 archive and is not needed to install UFSD — it is for building client programs
@@ -299,7 +300,8 @@ bottom with an empty library. ISPF 3.4 does it, or submit this:
 //
 ```
 
-`UFSD`, `UFSDSSIR`, `UFSDCLNP` and `UFSFMT` must all be there.
+`UFSD`, `UFSDSSIR`, `UFSDCLNP`, `UFSFMT` and (release 2.0.0 and later) `UFSFSCK`
+must all be there.
 
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
@@ -326,7 +328,7 @@ editing, because it names the same data sets as the install job.
 | Step | What it does |
 |------|--------------|
 | `GUARD` | `LIST CDS SYSMOD(<fmid>)`: ends RC 00 when the function is applied, RC 04 when it is not. Only RC 00 goes on |
-| `ACCEPT` | copies the four modules into `UFSD.AUFSDLOD`, the distribution library, and makes this level the base that the `RESTORE` of a later PTF returns to |
+| `ACCEPT` | copies the load modules into `UFSD.AUFSDLOD`, the distribution library, and makes this level the base that the `RESTORE` of a later PTF returns to |
 | `CLEANUP` | scratches the staging library `UFSD.UFSDLOAD`, only when `GUARD` and `ACCEPT` both ended RC 00 |
 
 **Why it is a job of its own.** `ACCEPT` is the point without a way back: SMP
@@ -347,7 +349,7 @@ What the two jobs leave behind:
 | `UFSD.UFSDLOAD` (staging library) | present | scratched |
 
 Until the accept job has run, the function is `REC APP`, the staging library is
-there, and `RESTORE` works **on a first install**: it deletes the four modules
+there, and `RESTORE` works **on a first install**: it deletes the load modules
 from `UFSD.LINKLIB` and takes `<fmid>` out of the target zone. It does not work
 after an upgrade. A function that deletes another one is refused by `RESTORE`
 with `HMA2452 ** SYSMOD <fmid> SELECTED FOR RESTORE DELETES SYSMODS`, whether
@@ -410,6 +412,7 @@ Copy from `UFSD.SAMPLIB`:
 | `UFSDCLNP` | the same PROCLIB | likewise |
 | `UFSDPRM0` | a PARMLIB | **yes — see below** |
 | `UFSFMT` | anywhere you keep JCL; it is a job, not a procedure | dataset name and size, step 7 |
+| `UFSFSCK` | the same; a job too (release 2.0.0 and later) | dataset name; see the _UFSD User's Guide_, chapter 7, "Checking a Disk of Format 2" |
 
 `SYS2.PROCLIB` is the usual home for the two procedures.
 
@@ -737,7 +740,7 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
 In an upgrade, the element reports that follow can show `NOT SEL` next to
 `TUFS151 DELETED`. That is normal; what shows that the upgrade happened is the
 pair `HMA2240` and `HMA2380` for each module, and the member list of
-`UFSD.LINKLIB` from step 5, which must show all four modules. A `NOT SEL` *in place of*
+`UFSD.LINKLIB` from step 5, which must show every module (five from release 2.0.0). A `NOT SEL` *in place of*
 `HMA2380` is the failure described next.
 
 If SMP meets an element it does not own it prints `NOT SEL` instead, copies

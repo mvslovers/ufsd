@@ -562,7 +562,7 @@ Check the block size of the data set and the image (@ug-config-failure).
 #idx("format 2", "clean flag")
 #idx("fs_clean")
 The superblock of a disk of format 2 has a flag that says whether the disk was
-closed properly. #cmd("fsck_ffs") reads it, and so does UFSD.
+closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
 
 - When UFSD mounts the disk read/write, it sets the flag to *not clean* and
   writes the superblock at once. The flag stays so as long as the disk is
@@ -579,7 +579,7 @@ closed properly. #cmd("fsck_ffs") reads it, and so does UFSD.
 - If the server ends without running any shutdown, for instance when the system
   fails while the disk is mounted, the flag stays *not clean* too.
 - A disk that was not clean at the mount stays not clean: UFSD puts back only
-  what it set itself. A disk that was not clean is checked with #cmd("fsck_ffs")
+  what it set itself. A disk that was not clean is checked with #cmd("UFSFSCK")
   before it is trusted again (@ug-recover-f2).
 - A mount read only does not write the flag, or anything else.
 
@@ -599,7 +599,7 @@ differ:
   disk (#cmd("UFSD072I ... (READ-ONLY)")). A disk of format 2 that is mounted
   read/write has no free list to rebuild: #cmd("REBUILD") skips it as well, with
   #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"), and changes nothing.
-  #cmd("fsck_ffs") checks the disk (@ug-recover-f2).
+  #cmd("UFSFSCK") checks the disk (@ug-recover-f2).
 - *A name has up to 255 characters,* not 59, and a file or a directory with such
   a name can be made. A path still has at most 255 characters, so a file with a
   long name is reached through the directory it is in (@ug-libufs-f2).
@@ -634,7 +634,8 @@ differ:
   reads the data set as ASCII does not see them as dots. UFSD stores the name of
   a new file as it receives it, and a client sends EBCDIC, so a disk that UFSD
   wrote has EBCDIC names and dots in every directory it made.
-  #cmd("fsck_ffs") does not accept them (@ug-recover-f2).
+  #cmd("fsck_ffs") does not accept them (@ug-recover-f2-host), and #cmd("UFSFSCK"),
+  which runs on MVS, does.
 - *The contents are what the disk holds.* UFSD does not convert the bytes of a
   file either, so a text file from a host is ASCII on MVS.
 - *The times* of a file are those of its inode, with their fractions. UFSD gives

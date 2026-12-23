@@ -23,7 +23,8 @@ would scratch the libraries that the new release installs into.
   #table(columns: (1.6in, 1fr),
     [Item], [Name],
     [FMID], [#cmd("TUFS200")],
-    [Load modules], [#cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT")],
+    [Load modules], [#cmd("UFSD"), #cmd("UFSDSSIR"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
+      #cmd("UFSFSCK")],
     [Target library], [#cmd("UFSD.LINKLIB")],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],
     [Sample library], [#cmd("UFSD.SAMPLIB")],
@@ -64,6 +65,13 @@ add two ids to every list in this chapter: #cmd("TUFS153") (release 1.5.3) and
 #cmd("TUFS200") (release 2.0.0). They go into the #cmd("DELETE") operand of
 #cmd("TUFSDEL") (on its second line, which has room) and into the #cmd("DEL") and #cmd("LIST")
 statements of the #cmd("UCLIN") jobs. The removal has not been run again with these two ids.
+
+*The screens show four load modules.* Release 2.0.0 has a fifth, #cmd("UFSFSCK"),
+which belongs to #cmd("TUFS200"). Wherever a statement or a screen of this chapter
+names #cmd("UFSFMT") (the #cmd("DEL MOD") and #cmd("DEL LMOD") statements of
+@ug-remove-uclin, the member lists), #cmd("UFSFSCK") is there too, and the
+owner of both is #cmd("TUFS200"), not #cmd("TUFS152"). The removal of
+#cmd("UFSFSCK") has not been run.
 
 == Step 1: Stop the Server <ug-remove-stop>
 

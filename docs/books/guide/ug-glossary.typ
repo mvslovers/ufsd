@@ -75,6 +75,8 @@ its own.
   [UFSD], [The started task and subsystem that serves the file systems.],
   [UFSFMT], [The utility that formats a data set as a _file system_
     (@ug-disks-format).],
+  [UFSFSCK], [The utility that checks a _file system_ of _format 2_ and
+    repairs what the inodes decide (@ug-recover-f2).],
   [XMIT], [The format of a data set that was unloaded with TRANSMIT. The
     load modules and the sample library of the release are XMIT files
     (@ug-install-upload).],
