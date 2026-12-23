@@ -344,6 +344,15 @@ written*: the data set is as it was. The messages go to #cmd("SYSTERM"). A line
 of #cmd("SYSTERM") has room for about 130 characters, and a longer message
 continues on the next line.
 
+One refusal comes later. A data set that would get more than 240 groups is found
+out only after #cmd("UFSFMT") has zeroed it, because the size of the data set is
+known only then. #cmd("UFSFMT") ends with the return code 8 and the third text of
+#cmd("UFSFMT105E"), without #cmd("UFSFMT15E"), and writes no superblock: the data
+set is zeroed and is no file system. At the defaults (groups of 16 MB) that is a
+data set of more than 3840 MB. Give the #cmd("GROUPSIZE") that the message names,
+or a larger one, and run the job again. The Reference has the message (the
+appendix "Messages") and the limits (the chapter "The UFSFMT Utility").
+
 A job of an earlier release, which has #cmd("OWNER") or #cmd("GROUP") and no
 #cmd("FORMAT"), meets this at its first run on release 2.0.0. The default has
 become format 2, and format 2 has no names:
