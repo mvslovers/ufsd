@@ -953,6 +953,75 @@ the root, the superblock. On a disk of 100 MB (25,600 records, 7 groups) that is
 18 record writes (host test, `TSTUFSFM`), 6 on a disk of one group; the fill
 phase before it writes every record of the data set once.
 
+### Step B, writing format 2: as built (#235)
+
+What the write step costs. The Ist is `main` at f8eded6 (UFSD 199,384, with
+FTRUNCATE); the figures after are the output of `tools/mem-budget.py --peaks
+--check` on the branch. Every limit holds **except the code of the UFSD
+module**.
+
+| What | Before | After | Limit |
+|---|---|---|---|
+| UFSD load module | 199,384 | **229,448** (+30,064) | `BASE_UFSD` + 40,960 = 213,904: **over by 15,544**; step B alone is 56,504 over `BASE_UFSD` against its share of 28,672 |
+| of which, new: allocator `ufsd#u1a.o` | | 9,380 | |
+| inode, block map, truncate, file data, sync `ufsd#u1w.o` | | 12,652 | |
+| directories and symbolic links `ufsd#u1d.o` | | 5,008 | |
+| mount (`ufsd#u1.o`: group summaries, more fields; the read code is unchanged) | 8,624 | 8,472 | |
+| the rest: `ufsd#fs.o` +1,016 (the format 1 file write moved there), `ufsd#fil.o` +544, `ufsd#ini.o` +364, `ufsd#que.o` +124 | | about 2,050 | |
+| libufs, in every client | 26,384 | 26,384 | `BASE_LIBUFS` + 4,096 |
+| One format 2 mount | 976 | 1,104 (`UFSD_F2` 196 and 16 a group, 64 as allocated, plus 912) | 4,088 as one allocation, plus 912 |
+| One session, one open file, a block buffer, the group cache | | no change | |
+| Largest stack frame | 3,376 | 3,376 | 4,096 |
+| Largest static data area | 4 | 4 | 4,096 |
+
+**Why the code is larger than the plan said.** The lower bound of 21,244 for
+step B was the spike's allocator (16,984, measured with the groups in host
+byte order) and analogues of format 1 for the rest. What the spike did not
+contain is most of what a server needs: writing the inode with times and owner,
+the block map with its undo, truncate to a length, the file write, the
+directory operations, symbolic links, the summaries and the superblock at
+sync. cc370 turns what the spike measured into more code once every field is
+read and written big-endian from a buffer: a field of a group or an inode is
+one load on MVS (`f2_get32` in `ufsdf2.h` is a plain load there; 40 bytes of
+code a field when it is assembled from bytes, which saved 5,800 bytes in this
+change), but the arithmetic on fragments, the divisions the compiler cannot
+turn into shifts and the error paths remain. What was done to keep it down:
+the write modules take the block size as the constant 4,096 (the group cache
+needs it anyway), fragment arithmetic is shifts, the time conversion and the
+owner parsing are functions that are not inlined, and BSD's rotation of a big
+file through the groups (`fs_maxbpg`) and its switch between time and space
+optimization are left out (placement quality, not correctness). The two
+largest remaining items are the block map with its undo path (`bal_*`, 3,900)
+and `ufsd_f2_ino_write` (1,300).
+
+**What a read/write mount refuses**, and mounts read-only instead with
+`UFSD164I`: a block size other than 4,096, a group block above 4,096 bytes, a
+group or inode area that does not start on a block, a disk with cluster maps
+(`fs_contigsumsize` above 0: what `makefs` writes by default; UFSFMT writes
+none, and `test/host/data/nocluster.py` takes them out of the test images).
+
+**Requests on format 2.** The host probe of the script runs format 1, so it
+does not show the heap of a format 2 write. By reading the code: `FWRITE`
+holds one block buffer of its own (`ufsd_f2_file_write`) and, inside it,
+`ufsd_f2_ino_write` takes one more for a moment; the indirect buffer and the
+groups are the shared ones. A directory entry (`ufsd_f2_dir_add`) holds a block
+buffer and up to three of the block map walk, and its inode reads one more:
+five at most, within the eight of the limit above. This is a reading, not a
+measurement.
+
+**Tests.** `TSTUFSW2` (host, 202 assertions): the groups, summaries and totals
+against the bitmaps and the inodes after every scenario (including FTRUNCATE
+to nine lengths, shorter and longer), and `fsck_ffs`
+(`test/host/f2fsck.sh`) over the 32 images the scenarios leave: all clean, and
+`fsck_ffs -y -f` twice on the image after the unmount changes nothing. On MVS
+(`test/stc/f2write.sh`, throwaway container, one CPU): `TSTUFSWR` writes two
+disks through the running server, both are unmounted, downloaded unchanged
+(with `.` and `..` made ASCII for `fsck_ffs`), and `fsck_ffs -n -f` is clean on
+both. Not done, and not asked for here: UFSFMT, `ufsd-utils`, permissions
+(step C). An inode that lost its last name while a file was open and the
+server stopped before the close stays allocated on a format 2 disk (`fsck_ffs`
+reclaims it); format 1 reclaims at mount.
+
 ### Not measured
 
 - **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
