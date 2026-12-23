@@ -43,6 +43,17 @@ lists carry the mark and `UFSD158I` does not appear again.
   UFSDSSIR, always from one install, use that layout; `libufs` and its clients do not see
   it. The session table in the server's heap grows by 32 bytes a slot.
 - The text of the help line for `SESSIONS PRUNE` (`UFSD020I`) says "ADDRESS SPACE OR JOB ENDED".
+- **Up to 64 file systems can be mounted, the root included** (ufsd#291). The limit was
+  16, and the 16th `MOUNT` statement of the member already failed with
+  `UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)`. The member may now hold 63 `MOUNT`
+  statements; the 64th and later ones get `UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS
+  (MAX 63)`. File systems of format 1 and 2 can be mixed; those of format 2 share the
+  one group cache of `CGBUF(n)`, which can be smaller than the number of mounts. Each
+  mount costs 912 bytes of the server's storage, 1,104 for a format 2 file system, and
+  16 of them are the entry in the table of mounts. UFSD reads `UFSDPRM` into a heap table
+  that grows with the statements and is freed before the first request; it used to read
+  it into a stack local of 3,072 bytes, which would have been 12,088 at 64. A system with
+  too little storage for that table stops at start with the new message `UFSD107E`.
 
 ### Fixed
 

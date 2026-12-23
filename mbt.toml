@@ -218,6 +218,29 @@ sources = ["test/host/tstufssl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFS64 -- 64 mounted filesystems, format 1 and 2 mixed (#291). libufs writes and
+# reads a file and a directory on each of 64 RAM volumes (the odd ones format 2, all of
+# them sharing a group cache of 4 buffers), closes the mounts, mounts the same images
+# again and reads everything back. Only iefssreq() and the block device are stand-ins.
+# Host-only (mvs = false): needs the stand-in headers and its own stubs.
+[test.TSTUFS64]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufs64.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#sym.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
+           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsfmtf.c", "src/ufsd#fs.c",
+           "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSCF -- the parmlib reader with 63 MOUNT statements (#291). src/ufsd#cfg.c is
+# included whole with fopen() redirected to an in-memory parmlib: the table of statements
+# grows as they come, the 64th mount is refused with UFSD101W, a refused statement takes
+# no entry. Host-only (mvs = false): it redirects fopen() and needs fmemopen().
+[test.TSTUFSCF]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # redirects fopen(), needs fmemopen()
+sources = ["test/host/tstufscf.c"]
+
 # TSTUFSF2 -- reading a format 2 (4.4BSD UFS1) disk (plan-2.0 step B, #233). Images
 # makefs wrote (test/host/data, gzipped, made by mkufs1img.sh) are read through the
 # storage layer and through libufs and the request code, against the manifest of the

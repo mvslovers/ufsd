@@ -178,7 +178,7 @@ struct ufsd_dirent {
 #define UFSD_MOUNT_RO     0x00U
 #define UFSD_MOUNT_RW     0x01U
 
-#define UFSD_MAX_DISKS    16           /* max mounted filesystems   */
+#define UFSD_MAX_DISKS    64           /* max mounted filesystems, root included */
 
 struct ufsd_disk {
     char           ddname[9];       /* DD name + NUL (generated)     */
@@ -201,7 +201,8 @@ struct ufsd_disk {
 ** AP-3a: Parmlib Configuration
 ** ============================================================ */
 
-#define UFSD_CFG_MAX_MOUNTS  16
+/* MOUNT statements: the root takes one of the UFSD_MAX_DISKS slots. */
+#define UFSD_CFG_MAX_MOUNTS  (UFSD_MAX_DISKS - 1)
 
 struct ufsd_mount_cfg {
     char     dsname[45];     /* dataset name                */
@@ -216,7 +217,9 @@ struct ufsd_config {
     unsigned         blkbufs;         /* BLKBUF(): block buffers, 0 = default */
     unsigned         cgbufs;          /* CGBUF(): group buffers, 0 = default  */
     unsigned         nmounts;
-    UFSD_MOUNT_CFG   mounts[UFSD_CFG_MAX_MOUNTS];
+    unsigned         mcap;            /* entries mounts[] has room for        */
+    UFSD_MOUNT_CFG  *mounts;          /* heap, grown as statements are read;
+                                      ** ufsd_cfg_free() gives it back       */
 };
 
 /* ============================================================
@@ -814,6 +817,7 @@ int           ufsd_disk_umount(UFSD_STC *stc,
 
 /* ufsd#cfg.c (AP-3a) -- parmlib configuration */
 int           ufsd_cfg_read(UFSD_CONFIG *cfg)                        asm("UFSD@CFR");
+void          ufsd_cfg_free(UFSD_CONFIG *cfg)                        asm("UFSD@CFF");
 
 /* ufsd#blk.c (AP-1e) -- BDAM block I/O */
 int  ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)      asm("UFSD@BRD");

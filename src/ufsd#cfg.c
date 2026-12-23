@@ -8,11 +8,13 @@
 **   MOUNT  DSN(USER.HOME)      PATH(/u/USER) MODE(RW) OWNER(USER)
 **
 ** ufsd_cfg_read   read config from DD:UFSDPRM
+** ufsd_cfg_free   give back the MOUNT statements it kept
 */
 
 #include "ufsd.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <ctype.h>
 #include <mvs/wto.h>
 
@@ -132,6 +134,47 @@ cgbuf_bound(unsigned n)
 }
 
 /* ============================================================
+** ufsd_cfg_free
+**
+** The MOUNT statements are kept on the heap, 188 bytes each, so that the
+** configuration is not a stack local that grows with the mount limit.
+** ============================================================ */
+void
+ufsd_cfg_free(UFSD_CONFIG *cfg)
+{
+    if (!cfg) return;
+    free(cfg->mounts);
+    cfg->mounts  = NULL;
+    cfg->mcap    = 0;
+    cfg->nmounts = 0;
+}
+
+/* ============================================================
+** cfg_room
+**
+** Room for one more MOUNT statement: the table starts at 8 entries and
+** doubles up to UFSD_CFG_MAX_MOUNTS, so a small parmlib costs little.
+** Returns 1 when mounts[nmounts] can be written, 0 when there is no storage.
+** ============================================================ */
+static int
+cfg_room(UFSD_CONFIG *cfg)
+{
+    UFSD_MOUNT_CFG *tab;
+    unsigned        cap;
+
+    if (cfg->nmounts < cfg->mcap) return 1;
+
+    cap = cfg->mcap ? cfg->mcap * 2U : 8U;
+    if (cap > (unsigned)UFSD_CFG_MAX_MOUNTS) cap = (unsigned)UFSD_CFG_MAX_MOUNTS;
+
+    tab = (UFSD_MOUNT_CFG *)realloc(cfg->mounts, cap * sizeof *tab);
+    if (!tab) return 0;
+    cfg->mounts = tab;
+    cfg->mcap   = cap;
+    return 1;
+}
+
+/* ============================================================
 ** ufsd_cfg_read
 **
 ** Read DD:UFSDPRM and parse into UFSD_CONFIG.
@@ -144,6 +187,7 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
     char  line[512];
     int   in_comment;
     int   ioerr;
+    int   nostor = 0;
     char  val[256];
     char *p;
 
@@ -217,6 +261,12 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
                 continue;
             }
 
+            if (!cfg_room(cfg)) {
+                wtof("UFSD107E PARMLIB: NO STORAGE FOR THE MOUNT STATEMENTS");
+                nostor = 1;
+                break;
+            }
+
             m = &cfg->mounts[cfg->nmounts];
             memset(m, 0, sizeof(*m));
             m->mode = UFSD_MOUNT_RO;  /* default */
@@ -260,13 +310,20 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
 
     fclose(fp);
 
+    if (nostor) {
+        ufsd_cfg_free(cfg);
+        return 8;
+    }
+
     if (ioerr) {
         wtof("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE");
+        ufsd_cfg_free(cfg);
         return 8;
     }
 
     if (cfg->root_dsname[0] == '\0') {
         wtof("UFSD105W PARMLIB: ROOT STATEMENT MISSING");
+        ufsd_cfg_free(cfg);
         return 8;
     }
 
