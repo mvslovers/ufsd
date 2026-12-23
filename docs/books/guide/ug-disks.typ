@@ -448,10 +448,6 @@ the disk (#cmd("UFSD124E")) if one of these holds:
   0 sectors or 0 cylinders for a group\;
 - the superblock or the summaries of the groups cannot be read.
 
-#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not refuse a layout of more than
-240 groups. It formats the data set, and UFSD refuses it at the first mount. At
-the defaults the limit is a data set of 3840 MB.]
-
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
 and Disk Format").

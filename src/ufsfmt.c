@@ -250,7 +250,9 @@ static const char *help_text[] = {
 " ",
 "A combination that cannot be laid out is refused with a message before",
 "the dataset is touched (UFSFMT105E): a group block must fit in one",
-"block, so a large group needs fewer inodes or a larger fragment.",
+"block, so a large group needs fewer inodes or a larger fragment, and",
+"the dataset may not hold more than 240 groups (the most UFSD mounts),",
+"so a large dataset needs a larger GROUPSIZE.",
 " ",
 "Example",
 "//FORMAT   EXEC PGM=UFSFMT",
@@ -280,7 +282,8 @@ static void report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g,
                    const char *dsn);
 static int  check_statements(const UFSFMT_PARMS *p);
 static double f2_inode_pct(const UFSFMT_PARMS *p);
-static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks);
+static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
+                      int early);
 static int  format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
                       char *dsn);
 static void report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g,
@@ -1616,16 +1619,18 @@ f2_inode_pct(const UFSFMT_PARMS *p)
 **
 ** The layout of format 2 on this many blocks, or the message that says why
 ** not; 0 or 8.  Before the fill it runs on a block count far above any
-** extent, which checks everything but the size of the data set.
+** extent, which checks everything but the size of the data set (early: the
+** number of groups is of the real extent only, so it is not checked).
 ** ============================================================ */
 static int
-f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
+f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, int early)
 {
     unsigned nbpi = f2_nbpi(p);
     int rc;
 
     rc = ufsfmt_f2_geometry(g, blocks, p->blksize, p->fragsize,
                             p->groupsize, nbpi);
+    if (rc == UFSFMT_F2_TOOMANY && early) rc = UFSFMT_F2_OK;
     switch (rc) {
     case UFSFMT_F2_OK:
         return 0;
@@ -1654,6 +1659,13 @@ f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
             "A GROUP OF %u MB MORE THAN 32767 INODES, OR AN INODE TABLE "
             "THAT LEAVES NO ROOM FOR DATA -- GIVE FEWER INODES OR A "
             "SMALLER GROUPSIZE\n", nbpi, f2_inode_pct(p), p->groupsize);
+        break;
+    case UFSFMT_F2_TOOMANY:
+        err("UFSFMT105E GROUPSIZE %u GIVES %u GROUPS ON %u BLOCKS OF %u "
+            "BYTES, MORE THAN THE %u THAT UFSD MOUNTS -- GIVE A GROUPSIZE "
+            "OF AT LEAST %u\n",
+            p->groupsize, g->ncg, blocks, p->blksize, UFSFMT_F2_MAX_GROUPS,
+            (g->ncyl + UFSFMT_F2_MAX_GROUPS - 1U) / UFSFMT_F2_MAX_GROUPS);
         break;
     case UFSFMT_F2_TOOSMALL:
         err("UFSFMT27E DATASET TOO SMALL: %u BLOCKS OF %u BYTES CANNOT "
@@ -1700,7 +1712,7 @@ check_statements(const UFSFMT_PARMS *p)
         if (!rc) {
             UFSFMT_F2 g;
 
-            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT);
+            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT, 1);
         }
     } else {
         for (i = 0; i < sizeof f2only / sizeof f2only[0]; i++)
@@ -1753,7 +1765,7 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
     DCB          *dcb;
     int           rc;
 
-    rc = f2_layout(p, g, blocks);
+    rc = f2_layout(p, g, blocks, 0);
     if (rc) return rc;
 
     if (p->verbose)

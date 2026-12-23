@@ -285,6 +285,10 @@ f2_size(UFSFMT_F2 *g)
         nrcg--;                         /* the last group is too small      */
         g->ncyl = nrcg * g->cpg;
     }
+    if (nrcg > UFSFMT_F2_MAX_GROUPS) {
+        g->ncg = nrcg;                  /* what the message names           */
+        return UFSFMT_F2_TOOMANY;
+    }
     g->ncg    = nrcg;
     g->size   = g->ncyl * cyl_frags;
     g->cssize = roundup(nrcg * F2_CSUM_BYTES, g->fsize);
@@ -318,9 +322,13 @@ ufsfmt_f2_geometry(UFSFMT_F2 *g, unsigned nrec, unsigned bsize,
     if (rc == UFSFMT_F2_OK) rc = f2_size(g);
     if (rc != UFSFMT_F2_OK) {
         unsigned need = g->cgsize;
+        unsigned ncg  = rc == UFSFMT_F2_TOOMANY ? g->ncg : 0U;
+        unsigned ncyl = rc == UFSFMT_F2_TOOMANY ? g->ncyl : 0U;
 
         memset(g, 0, sizeof(*g));
         g->cgsize = need;               /* what the message names           */
+        g->ncg    = ncg;
+        g->ncyl   = ncyl;
     }
     return rc;
 }
