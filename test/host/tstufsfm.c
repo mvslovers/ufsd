@@ -542,6 +542,51 @@ test_group_limit(void)
 }
 
 /* ============================================================
+** The first extent that is too big (ufsd#273)
+**
+** UFSFMT reads the data set for this block before it writes a byte: it is
+** the first number of records that ufsfmt_f2_geometry refuses as too many.
+** ============================================================ */
+static void
+test_toomany_from(void)
+{
+    static const struct { unsigned gmb; unsigned maxrec; } t[] = {
+        { 16U, 1048576U }, { 1U, 1048576U }, { 2U, 1048576U },
+        { 4U, 1048576U }, { 256U, 1048576U }
+    };
+    UFSFMT_F2 g;
+    unsigned i;
+
+    printf("--- first extent that is too big\n");
+    for (i = 0U; i < sizeof t / sizeof t[0]; i++) {
+        unsigned n = ufsfmt_f2_toomany_from(t[i].maxrec, 4096, 1024, t[i].gmb,
+                                            8192);
+        char what[80];
+
+        snprintf(what, sizeof what, "groups of %u MB: %u blocks is the first",
+                 t[i].gmb, n);
+        if (n == 0U) {
+            /* none: even the most blocks give a layout that UFSD mounts */
+            CHECK(ufsfmt_f2_geometry(&g, t[i].maxrec, 4096, 1024, t[i].gmb,
+                                     8192) != UFSFMT_F2_TOOMANY, what);
+            continue;
+        }
+        CHECK_EQ(ufsfmt_f2_geometry(&g, n, 4096, 1024, t[i].gmb, 8192),
+                 UFSFMT_F2_TOOMANY, what);
+        CHECK(ufsfmt_f2_geometry(&g, n - 1U, 4096, 1024, t[i].gmb, 8192)
+              != UFSFMT_F2_TOOMANY, "and one block less is not too many");
+    }
+    CHECK_EQ(ufsfmt_f2_toomany_from(983040U, 4096, 1024, 16U, 8192), 0U,
+             "no more than 3840 MB of 16 MB groups: none is too big");
+    CHECK(ufsfmt_f2_toomany_from(1048576U, 4096, 1024, 16U, 8192) > 983040U,
+          "of 16 MB groups it takes more than 3840 MB");
+    CHECK_EQ(ufsfmt_f2_toomany_from(1048576U, 4096, 1024, 1U, 8192) > 61440U,
+             1, "of 1 MB groups it takes more than 240 MB");
+    CHECK_EQ(ufsfmt_f2_toomany_from(1048576U, 3000, 1024, 16U, 8192), 0U,
+             "a layout refused for another reason: none");
+}
+
+/* ============================================================
 ** A failing disk: nothing is called a success
 ** ============================================================ */
 /* the first failing write of 1..total that is not reported as a failed write, or
@@ -624,6 +669,7 @@ main(void)
     printf("TSTUFSFM: UFSFMT writes format 2\n");
     test_geometry();
     test_group_limit();
+    test_toomany_from();
     for (unsigned i = 0; i < sizeof vols / sizeof vols[0]; i++)
         volume(&vols[i]);
     test_failures();

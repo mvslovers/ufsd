@@ -39,11 +39,12 @@ lists carry the mark and `UFSD158I` does not appear again.
 - `UFSFMT` refuses a format 2 layout of more than 240 groups (ufsd#273): UFSD
   mounts at most 240 (`UFSD124E`), and `UFSFMT` used to format such a disk with
   return code 0. It ends with `UFSFMT105E GROUPSIZE n GIVES n GROUPS ... GIVE A
-  GROUPSIZE OF AT LEAST n` and return code 8, and writes no superblock. At the
-  defaults 240 groups are 983,040 blocks of 4096 bytes (3840 MB); a data set of
-  up to 983,295 blocks still gives 240 groups, because a last group that is too
-  small is dropped, and 983,296 blocks are refused. With `GROUPSIZE 1` the limit
-  is about 240 MB. The limit of UFSD is unchanged.
+  GROUPSIZE OF AT LEAST n` and return code 8, before it writes a byte: it reads
+  the data set to learn its size, so a file system that was on it is still there.
+  At the defaults 240 groups are 983,040 blocks of 4096 bytes (3840 MB); a data
+  set of up to 983,295 blocks still gives 240 groups, because a last group that
+  is too small is dropped, and 983,296 blocks are refused. With `GROUPSIZE 1` the
+  limit is about 240 MB. The limit of UFSD is unchanged.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of

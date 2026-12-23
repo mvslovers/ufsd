@@ -134,6 +134,19 @@ int ufsfmt_f2_geometry(UFSFMT_F2 *g, unsigned nrec, unsigned bsize,
                                                                    asm("UFSFMF#G");
 
 /* ============================================================
+** ufsfmt_f2_toomany_from
+**
+** The fewest records, up to maxrec, for which ufsfmt_f2_geometry refuses the
+** layout with UFSFMT_F2_TOOMANY; 0 when no number of records up to maxrec
+** does (or the layout is refused for another reason).  A data set holds the
+** records 0..n-1: it is refused when it holds this many, which a read of
+** record (this - 1) can tell without writing a byte.
+** ============================================================ */
+unsigned ufsfmt_f2_toomany_from(unsigned maxrec, unsigned bsize, unsigned fsize,
+                                unsigned group_mb, unsigned nbpi)
+                                                                   asm("UFSFMF#L");
+
+/* ============================================================
 ** Disk access
 **
 ** One block (one BDAM record) at a time, rec counted from 0; both return 0

@@ -334,6 +334,37 @@ ufsfmt_f2_geometry(UFSFMT_F2 *g, unsigned nrec, unsigned bsize,
 }
 
 /* ============================================================
+** ufsfmt_f2_toomany_from
+**
+** The number of groups does not fall as the records grow (a last group too
+** small to stand is left out, and one more record never makes it so), so the
+** first number of records that gives too many is found by halving.
+** ============================================================ */
+unsigned
+ufsfmt_f2_toomany_from(unsigned maxrec, unsigned bsize, unsigned fsize,
+                       unsigned group_mb, unsigned nbpi)
+{
+    UFSFMT_F2 g;
+    unsigned lo = 1U;               /* not refused as too many, or unknown  */
+    unsigned hi = maxrec;           /* refused as too many                  */
+
+    if (maxrec < 2U) return 0U;
+    if (ufsfmt_f2_geometry(&g, hi, bsize, fsize, group_mb, nbpi)
+        != UFSFMT_F2_TOOMANY)
+        return 0U;
+    while (hi - lo > 1U) {
+        unsigned mid = lo + (hi - lo) / 2U;
+
+        if (ufsfmt_f2_geometry(&g, mid, bsize, fsize, group_mb, nbpi)
+            == UFSFMT_F2_TOOMANY)
+            hi = mid;
+        else
+            lo = mid;
+    }
+    return hi;
+}
+
+/* ============================================================
 ** The superblock
 **
 ** The fields UFS1 and its tools use; the rest of struct fs is zero (the
