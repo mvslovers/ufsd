@@ -43,6 +43,18 @@ struct ufsd_owner {
     char            jobid[8];   /* JES job id (SSIBJBID); all zero: unknown  */
 };
 
+/* How many requests of an address space were refused for the session they
+** named (UFSD_RC_BADSESS), #313.  A short table, the address spaces that
+** were refused most kept when it is full. */
+#define UFSD_BADSESS_SLOTS  16U
+#define UFSD_BADSESS_FIRST  5U      /* report at this many, then at each double */
+
+typedef struct ufsd_badsess UFSD_BADSESS;
+struct ufsd_badsess {
+    unsigned        asid;       /* address space; 0: slot unused             */
+    unsigned        count;      /* refusals so far                           */
+};
+
 /* ============================================================
 ** ufsd_owner_gone
 **
@@ -81,5 +93,29 @@ int ufsd_owner_gone(const UFSD_OWNER *rec, const UFSD_OWNER *now)
 int ufsd_owner_superseded(const UFSD_OWNER *rec, unsigned ascb,
                           const char *jobid)
     UFSD_OWN_EXTNAME("UFSD@OWS");
+
+/* ============================================================
+** ufsd_owner_otherjob
+**
+** Does the job id a request carries differ from the one recorded for the
+** session (#313)?  An address space can run more than one job over its
+** lifetime, so the ASCB and the ASID alone name the address space and not the
+** job.  Needs a job id on both sides: an all-zero id is unknown, and then the
+** address space alone decides.  Returns 1 if both are known and differ, else
+** 0.
+** ============================================================ */
+int ufsd_owner_otherjob(const UFSD_OWNER *rec, const char *jobid)
+    UFSD_OWN_EXTNAME("UFSD@OOJ");
+
+/* ============================================================
+** ufsd_badsess_note
+**
+** One more request of address space `asid` was refused.  Counts it in `tab`
+** (`n` slots) and returns the count when it is time to say so (at
+** UFSD_BADSESS_FIRST, then each time it has doubled), else 0.  An unassigned
+** ASID (0) is not counted.
+** ============================================================ */
+unsigned ufsd_badsess_note(UFSD_BADSESS *tab, unsigned n, unsigned asid)
+    UFSD_OWN_EXTNAME("UFSD@OBN");
 
 #endif /* UFSDOWN_H */

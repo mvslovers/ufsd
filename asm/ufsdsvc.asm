@@ -273,17 +273,15 @@ BUFOK    DS    0H
          L     R0,RBXDLEN(,R13)
          ST    R0,REQDLEN(,R7)
 *---------------------------------------------------------------------*
-* A session open also carries the caller's JES job id (#228): a batch
+* Every request carries the caller's JES job id (#228, #313): a batch
 * job runs in the address space of its initiator, which outlives the
 * job, so the ASCB cannot tell the server the job is gone and the job
-* id can. It is private storage of the caller (TCB, JSCB, SSIB: system
+* id can; the server compares it with the one the session was opened
+* under. It is private storage of the caller (TCB, JSCB, SSIB: system
 * control blocks the caller cannot move), readable here because this
 * runs in the caller's address space. Every pointer is checked, and a
 * missing link leaves the id zero: the server then judges by the ASCB
 * and the CSCB alone.
-         L     R0,RBXFUNC(,R13)
-         C     R0,=A(FSOPEN)
-         BNE   JOBDONE
          SLR   R4,R4
          L     R4,PSATOLD(,R4)       caller TCB
          L     R4,TCBJSCB(,R4)

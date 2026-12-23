@@ -65,7 +65,52 @@ ufsd_owner_superseded(const UFSD_OWNER *rec, unsigned ascb, const char *jobid)
         return 0;
     if (ascb == 0U || rec->ascb != ascb)
         return 0;
+    return ufsd_owner_otherjob(rec, jobid);
+}
+
+int
+ufsd_owner_otherjob(const UFSD_OWNER *rec, const char *jobid)
+{
+    if (!rec || !jobid)
+        return 0;
     if (!jobid_known(rec->jobid) || !jobid_known(jobid))
         return 0;
     return memcmp(rec->jobid, jobid, sizeof(rec->jobid)) != 0;
+}
+
+unsigned
+ufsd_badsess_note(UFSD_BADSESS *tab, unsigned n, unsigned asid)
+{
+    unsigned i, use, q;
+
+    if (!tab || n == 0U || asid == 0U)
+        return 0;
+
+    /* The slot of this address space, else a free one, else the one with the
+    ** fewest refusals (a counter that is already high stays). */
+    use = n;
+    for (i = 0; i < n; i++) {
+        if (tab[i].count != 0U && tab[i].asid == asid) {
+            use = i;
+            break;
+        }
+    }
+    if (use == n) {
+        use = 0;
+        for (i = 1; i < n; i++) {
+            if (tab[i].count < tab[use].count)
+                use = i;
+        }
+        tab[use].asid  = asid;
+        tab[use].count = 0U;
+    }
+
+    if (tab[use].count != 0xFFFFFFFFU)
+        tab[use].count++;
+
+    /* UFSD_BADSESS_FIRST times a power of two */
+    if (tab[use].count % UFSD_BADSESS_FIRST != 0U)
+        return 0;
+    q = tab[use].count / UFSD_BADSESS_FIRST;
+    return (q & (q - 1U)) == 0U ? tab[use].count : 0U;
 }

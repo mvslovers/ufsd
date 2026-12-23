@@ -177,6 +177,16 @@ one's token and file descriptor, and every request must be answered `UFSD_RC_BAD
 (16) and change nothing in the first job's session. Throwaway container only, run as
 `sesprune.sh`.
 
+The binding to the job (#313) is host-tested the same way: `TSTUFSSE` covers the
+same address space under another job id (refused), the same job id (accepted)
+and an unknown id on either side (the address space decides), and the count of
+refusals per address space; `TSTUFSOW` covers the two helpers in `src/ufsd#own.c`.
+`test/stc/sesjob.sh` runs the case on the started task: a job leaves its session
+and ends, the next job in the same initiator presents that token and file
+descriptor (`TSTUFSSO` with `LEFT` and `STOLEN`), and every request must be
+answered `UFSD_RC_BADSESS` (16) and change nothing in the session. Throwaway
+container only, run as `sesbind.sh`.
+
 After several deploys the DEV library's directory is full and `mbt deploy`
 says so without failing: add `--reallocate`, and check the commit in the
 `UFSD000I` line the script prints.

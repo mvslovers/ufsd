@@ -30,6 +30,19 @@
 **                   "TSTUFSSO FOREIGN name=rc".  All sixteen (UFSD_RC_BADSESS)
 **                   on a server that binds a session to its address space.
 **
+** And the two jobs of test/stc/sesjob.sh (#313), a session belongs to the job
+** as well as to the address space: two jobs that run one after the other in
+** the same initiator, so in the same address space.
+**
+**   LEFT            opens a session and a file, prints "TSTUFSSO TOKEN=hhhhhhhh
+**                   FD=n" and ends normally, without closing either.
+**   STOLEN,tok,fd   the next job in the initiator, without a session of its
+**                   own: it presents that token and fd in the same requests as
+**                   FOREIGN, and prints "TSTUFSSO STOLEN name=rc" for each.  All
+**                   sixteen (UFSD_RC_BADSESS) on a server that binds a session
+**                   to its job; it then tries FCLOSE and SESS_CLOSE with them,
+**                   which must change nothing in the other job's session.
+**
 ** The file is made in /u/ibmuser, the working area of a standard UFSD.  The
 ** one block count that matters is printed as "TSTUFSSO BFREE=n" at the start
 ** and "TSTUFSSO USED=n" after the file is written: the blocks the file holds.
@@ -129,24 +142,25 @@ own_session(UFS *ufs)
     return 0;
 }
 
-/* The job in another address space.  Its own session is open; it presents
-** the other job's token, and fd, in the places where it would present its
-** own. */
+/* Present the token and the fd of another job's session in the places where
+** a program would present its own: STATFS, SETUSER, a write to and a read from
+** the file.  `ufs` is any handle; its token is changed for the time and put
+** back.  Prints "TSTUFSSO <tag> name=rc". */
 static int
-foreign_session(UFS *ufs, unsigned tok, int fd)
+present_token(UFS *ufs, unsigned tok, int fd, const char *tag)
 {
     UFSSTATFS sf;
     UFSFILE  *fp;
-    UFS      *other;
     unsigned  mine = ufs->token;
     char      buf[50];
     int       rc;
 
     ufs->token = tok;
     rc = ufs_statfs(ufs, HOME, &sf);
-    printf("TSTUFSSO FOREIGN statfs=%d\n", rc);
+    printf("TSTUFSSO %s statfs=%d\n", tag, rc);
     rc = ufs_setuser(ufs, "MALLORY", "SYS1");
-    printf("TSTUFSSO FOREIGN setuser=%d\n", rc);
+    printf("TSTUFSSO %s setuser=%d\n", tag, rc);
+    ufs->token = mine;
 
     fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
     if (!fp) return 8;
@@ -156,12 +170,44 @@ foreign_session(UFS *ufs, unsigned tok, int fd)
     memset(buf, 'X', sizeof buf);
     (void)ufs_fwrite(buf, 1, sizeof buf, fp);
     ufs_fsync(fp);
-    printf("TSTUFSSO FOREIGN fwrite=%d\n", fp->error);
+    printf("TSTUFSSO %s fwrite=%d\n", tag, fp->error);
     fp->error = 0;
     fp->flags = 0;
     (void)ufs_fread(buf, 1, sizeof buf, fp);
-    printf("TSTUFSSO FOREIGN fread=%d\n", fp->error);
+    printf("TSTUFSSO %s fread=%d\n", tag, fp->error);
     free(fp);                          /* no fclose: it hides the answer   */
+    return 0;
+}
+
+/* A handle that has no session of its own, only the token of another. */
+static UFS *
+handle_of(unsigned tok)
+{
+    UFS *h = (UFS *)calloc(1, sizeof(UFS));
+
+    if (!h) return NULL;
+    memcpy(h->eye, "LIBUFSUFS", 8);
+    h->token       = tok;
+    h->create_perm = 0755U;
+    memcpy(h->cwd.eye, "LIBCWD  ", 8);
+    h->cwd.path[0] = '/';
+    h->cwd.path[1] = '\0';
+    return h;
+}
+
+/* The job in another address space.  Its own session is open; it presents
+** the other job's token, and fd, in the places where it would present its
+** own. */
+static int
+foreign_session(UFS *ufs, unsigned tok, int fd)
+{
+    UFSFILE  *fp;
+    UFS      *other;
+    unsigned  mine = ufs->token;
+    int       rc;
+
+    rc = present_token(ufs, tok, fd, "FOREIGN");
+    if (rc) return rc;
 
     /* ufs_fclose and ufsfree ignore the answer; what they did shows in the
     ** other job.  Close the fd and the session with the other token, then
@@ -183,6 +229,26 @@ foreign_session(UFS *ufs, unsigned tok, int fd)
     return 0;
 }
 
+/* The job that leaves a session and a file open and ends. */
+static int
+left_session(UFS *ufs)
+{
+    UFSFILE *fp;
+    char     buf[OWNMSG];
+
+    (void)ufs_remove(ufs, BINDFILE);
+    fp = ufs_fopen(ufs, BINDFILE, "w");
+    if (!fp) {
+        printf("TSTUFSSO: cannot create %s\n", BINDFILE);
+        return 8;
+    }
+    memset(buf, 'O', sizeof buf);
+    if (ufs_fwrite(buf, 1, sizeof buf, fp) != sizeof buf) return 8;
+    ufs_fsync(fp);
+    printf("TSTUFSSO TOKEN=%08X FD=%d\n", ufs->token, fp->fd);
+    return 0;                          /* no ufs_fclose(), no ufsfree()    */
+}
+
 int
 main(int argc, char **argv)
 {
@@ -201,6 +267,29 @@ main(int argc, char **argv)
         printf("TSTUFSSO: APF setup failed, RC=%d\n", rc);
         return 8;
     }
+    if (strncmp(mode, "STOLEN,", 7) == 0) {
+        char    *end;
+        unsigned tok = (unsigned)strtoul(mode + 7, &end, 16);
+        int      fd  = (*end == ',') ? atoi(end + 1) : -1;
+        UFS     *h   = handle_of(tok);
+
+        if (!h) return 8;
+        rc = present_token(h, tok, fd, "STOLEN");
+        if (rc) return rc;
+        {                              /* FCLOSE and SESS_CLOSE, answers ignored */
+            UFSFILE *fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
+
+            if (!fp) return 8;
+            memcpy(fp->eye, "LIBUFSFP", 8);
+            fp->token = tok;
+            fp->fd    = fd;
+            ufs_fclose(&fp);
+        }
+        ufsfree(&h);
+        printf("TSTUFSSO STOLEN done\n");
+        return 0;
+    }
+
     ufs = ufsnew();
     if (!ufs) {
         printf("TSTUFSSO: ufsnew() failed -- UFSD running?\n");
@@ -220,6 +309,11 @@ main(int argc, char **argv)
         int      fd  = (*end == ',') ? atoi(end + 1) : -1;
 
         return foreign_session(ufs, tok, fd);
+    }
+
+    if (strcmp(mode, "LEFT") == 0) {
+        rc = left_session(ufs);
+        return rc;
     }
 
     if (strcmp(mode, "FREE") == 0) {
