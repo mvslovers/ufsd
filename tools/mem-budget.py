@@ -49,6 +49,16 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+
+def _max_disks():
+    """UFSD_MAX_DISKS, the slots of the table of mounted filesystems."""
+    with open(os.path.join(ROOT, "include", "ufsd.h")) as fh:
+        m = re.search(r"^#define\s+UFSD_MAX_DISKS\s+(\d+)", fh.read(), re.M)
+    return int(m.group(1))
+
+
+MAX_DISKS = _max_disks()
+
 def heap(n):
     """Bytes libc370 malloc()/calloc()/getmain() takes from MVS for n bytes."""
     return (n + 8 + 63) & ~63
@@ -113,6 +123,9 @@ LIMITS = {
     K_DISK:              768,
     K_DCB:               128,
     K_TABLE:             16,
+    "mount.table.all":   64 * 16,              # 64 mounts in UFSD_STC (plan, C.7)
+    "start.config.stack": 128,                 # UFSD_CONFIG: not the table of statements
+    "start.config.table": 11904,               # 63 x 188 asked for, heap, start-up only
     "mount.total.f2":    912 + 12288,          # format 2, one cached group (as one allocation)
     "dir.client.per_entry": 112,               # "no growth", names apart
     K_ANCHOR:            192,
@@ -783,11 +796,15 @@ def figures(mod, sz):
     f["mount.f2"] = heap(sz["UFSD_F2"])
     f["mount.total.f2"] = f[K_MTOTAL] + f["mount.f2"]
     f["f2.mounts64.vm"] = 64 * (f["f2.fixed.vm"] + f[K_MTOTAL]) + f["cgc.default.vm"]
-    # the start-up read of UFSDPRM: a stack local of ufsd_ufs_init
-    f["start.config.now"] = sz["UFSD_CONFIG"]
-    f["start.config.at64"] = (sz["UFSD_CONFIG"]
-                              - 16 * sz["UFSD_MOUNT_CFG"]
-                              + 64 * sz["UFSD_MOUNT_CFG"])
+    # the table of mounted filesystems inside UFSD_STC (a local of main()):
+    # disks[] and mountpt[], one entry each for every slot
+    f["mount.table.all"] = MAX_DISKS * f[K_TABLE]
+    # the start-up read of UFSDPRM: UFSD_CONFIG is a stack local of
+    # ufsd_ufs_init, the MOUNT statements are one heap table (grown 8, 16, 32,
+    # at most UFSD_MAX_DISKS - 1 entries) that is freed before the first request
+    f["start.config.stack"] = sz["UFSD_CONFIG"]
+    f["start.config.table"] = heap((MAX_DISKS - 1) * sz["UFSD_MOUNT_CFG"])
+    f["start.config.table.vm"] = vsize((MAX_DISKS - 1) * sz["UFSD_MOUNT_CFG"])
 
     # One session
     f[K_SLOT] = sz["UFSD_SESSION"]                 # preallocated, 64 slots
@@ -935,10 +952,13 @@ def report(mod, sz, f, frames, data, sites):
         if n < 512:
             break
         p("  %6d  %-22s %s" % (n, os.path.basename(src), fn))
-    p("  ufsd_ufs_init reads UFSDPRM into a stack local UFSD_CONFIG: %d bytes now,"
-      % f["start.config.now"])
-    p("  %d bytes with 64 mounts (the frame grows by the same)"
-      % f["start.config.at64"])
+    p("  ufsd_ufs_init reads UFSDPRM into a stack local UFSD_CONFIG: %d bytes;"
+      % f["start.config.stack"])
+    p("  its %d MOUNT statements are one heap table: %d bytes asked for, %d address space,"
+      % (MAX_DISKS - 1, f["start.config.table"], f["start.config.table.vm"]))
+    p("  freed before the first request")
+    p("  the table of mounts in UFSD_STC (a main() local): %d bytes for %d mounts"
+      % (f["mount.table.all"], MAX_DISKS))
     p("")
     p("== Data areas >= 256 bytes (DS XLn in the assembler output) ==")
     big = [d for d in data if d[0] >= 256]

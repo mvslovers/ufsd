@@ -98,52 +98,18 @@ sector(VOL *v, unsigned s)
 static void
 format(VOL *v, const char *mountpath, unsigned mode)
 {
-    UFSFMT_GEOM  g;
-    UFSD_DINODE *root;
-    UFSD_DIRENT *de;
-    UFSD_SB     *sb;
-    struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
-    unsigned     b, cs;
-    int          rc;
-
     free(v->img);
     v->img = (unsigned char *)calloc(NBLK, BLKSIZE);
 
-    rc = ufsfmt_geometry(&g, NBLK, BLKSIZE, 50.0);
-    CHECK_EQ(rc, UFSFMT_GEOM_OK, "geometry of the test volume");
-
-    memset(sector(v, UFSFMT_ILIST_SECTOR), 0xFF, 2U * UFSFMT_INODE_SIZE);
-
-    cs = g.datablock_start;
-    memset(&ch, 0, sizeof ch);
-    for (b = g.chain_start; b < g.total_blocks; b++) {
-        ch.blk[ch.n++] = b;
-        if (ch.n == UFSFMT_MAX_FREEBLOCK || b + 1U == g.total_blocks) {
-            memcpy(sector(v, cs), &ch, sizeof ch);
-            cs = ch.blk[0];
-            memset(&ch, 0, sizeof ch);
-        }
-    }
-
-    root = (UFSD_DINODE *)(sector(v, UFSFMT_ILIST_SECTOR) + UFSFMT_INODE_SIZE);
-    memset(root, 0, sizeof *root);
-    root->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    root->nlink    = 2;
-    root->filesize = 2U * UFSFMT_DIRENT_SIZE;
-    root->addr[0]  = g.root_block;
-    de = (UFSD_DIRENT *)sector(v, g.root_block);
-    de[0].ino = UFSFMT_ROOT_INO;  strcpy(de[0].name, ".");
-    de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
-
-    sb = (UFSD_SB *)sector(v, 1U);
-    rig_superblock(sb, &g);
+    CHECK_EQ(rig_format1(v->img, NBLK, BLKSIZE), UFSFMT_GEOM_OK,
+             "geometry of the test volume");
 
     memset(&v->disk, 0, sizeof v->disk);
     v->disk.blksize    = BLKSIZE;
     v->disk.flags      = UFSD_DISK_OPEN;
     v->disk.mount_mode = mode;
     strcpy(v->disk.mountpath, mountpath);
-    memcpy(&v->disk.sb, sb, sizeof *sb);
+    memcpy(&v->disk.sb, sector(v, 1U), sizeof v->disk.sb);
 }
 
 static UFS *

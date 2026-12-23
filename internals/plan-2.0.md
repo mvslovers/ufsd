@@ -408,12 +408,35 @@ Advisory locks on whole files, in the manner of `flock()`:
 ### C.7 Mounts
 
 The limit of 16 mounted filesystems, the root included, rises to 64, the
-number of sessions. A mounted format 1 filesystem costs 912 bytes, so 64 of
-them cost 58,368; a format 2 one adds at most 4,096, and its cylinder groups
-come from the one cache of all mounts, so 64 of them cost 320,512 and the cache
-(Memory budget). The limit also reaches `UFSDPRM`: UFSD reads it into a stack
-local that is 3,064 bytes at 16 mounts and would be 12,088 at 64; it moves to
-the heap or is read mount by mount, because no stack frame may pass 4 KB.
+number of sessions: `UFSD_MAX_DISKS` is 64, and the member may hold 63 `MOUNT`
+statements (`UFSD_CFG_MAX_MOUNTS`, one less, so that the root and the
+statements fill the table; at 16 the 16th statement was read and its mount
+failed). A mounted format 1 filesystem costs 912 bytes, so 64 of them cost
+58,368; a format 2 one adds at most 4,096, and its cylinder groups come from
+the one cache of all mounts, so 64 of them cost 320,512 and the cache (Memory
+budget). The table of mounts (`disks[]` and `mountpt[]`, 16 bytes an entry, from
+`sizeof` by cc370) is 1,024 bytes inside the `UFSD_STC` that `main()` holds.
+
+`UFSDPRM` was read into a stack local that was 3,064 bytes at 16 mounts and
+would be 12,088 at 64, and no stack frame may pass 4 KB. `UFSD_CONFIG` is now 72
+bytes (the root, the two buffer bounds, a count and a pointer), and the `MOUNT`
+statements are one heap table that grows 8, 16, 32, 63 entries as they are read
+(188 bytes each, 11,904 asked for at the limit) and is freed before the first
+request. A refused statement takes no entry; no storage ends the start with
+`UFSD107E`. The largest frame of the server is now 1,312 bytes (`main()`, with
+the table of mounts); it was 3,376, `ufsd_ufs_init`.
+
+Measured (throwaway container, `test/stc/mount64.sh`; 63 data sets of 1 to 2 MB,
+the odd ones format 2 with groups of 1 MB, `CGBUF(4)`): the server's own mount
+function called 64 times in a batch step took 122,880 bytes of the free private
+area (30 pages, 1,951 bytes a mount on average, the cache of 4 groups included),
+1,260 bytes of the TIOT and 96 bytes of LSQA for each DEB (6,048 for 63); all of
+it comes back at the unmount. Disks of a few megabytes have 2 to 4 groups, so
+the format 2 fixed part is a quarter of the 4,096 the budget keeps for a large
+disk. Started with a parmlib of the root and 63 mounts, UFSD says
+`UFSD040I 64 FILESYSTEM(S) MOUNTED`, a file of 5,000 bytes and a directory on
+every mount read back as the mount's own, and still do after a stop and a start.
+The root needs a free inode for each mount point it holds.
 
 ### C.8 Memory
 
@@ -537,8 +560,8 @@ that follow from it, and the script's `vsize()`:
 2. **No static data area and no stack frame above 4,096 bytes** (checked:
    `frame.max`, `data.max`). Today the resident modules have no writable static
    (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
-   and the largest frame is 3,368 bytes (`ufsd_ufs_init`, which holds
-   `UFSD_CONFIG`).
+   and the largest frame is 1,312 bytes (`main`, which holds the table of
+   mounts; `ufsd_ufs_init` held the 3,072 bytes of `UFSD_CONFIG` until #291).
 3. **Format 2 holds cylinder group data, bitmaps and buffers only when a
    request needs them, and in one place for all mounts**: per mount only the
    fixed part stays (the in-core superblock and 16 bytes per group, the
@@ -585,8 +608,8 @@ what the address space grows by; V)
 | Global file table, 256 entries | 256 x 32 = 8,192 (12,288) | 256 x 40 = 10,240 (12,288): +4 position, +4 lock state |
 | Lock table (C.6) | none | at most 4,080 (4,096) |
 | User and group tables (C.4) | none | one allocation of at most 36,856 (36,864): 1,024 users x 16, 256 groups x 16, at most 4,094 memberships x 4 |
-| Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 |
-| `UFSDPRM` as read at start | stack local, 3,064 | at most 4,096, so not a stack local of 64 entries (12,088) |
+| Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 (measured: 16 x 64 = 1,024, `mount.table.all`) |
+| `UFSDPRM` as read at start | stack local, 3,064 | stack local `UFSD_CONFIG` 72 (limit 128); the statements one heap table of at most 63 x 188 = 11,904 (12,288), freed before the first request |
 | CSA: anchor | 192 | 192 |
 | CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 376 = 12,096: the identity (72) is stamped into the request |
 | CSA: 16 buffers of 4,100 | 65,664 | 65,664 |
@@ -1153,8 +1176,10 @@ server code and bytes of the budget).
 ### Not measured
 
 - **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
-  Whoever opens the first PR of C.7 measures it: 64 mounts of a test disk, the
-  free private area before and after.
+  Measured in the first PR of C.7 (#291), on test disks of 1 to 2 MB: 64
+  mounts take 122,880 bytes of the free private area, 1,260 bytes of the TIOT
+  and 96 bytes of LSQA a DEB (see C.7). Not measured: a large format 2 disk,
+  where the fixed part is up to 4,096 bytes a mount.
 - **Real storage** (frames in use) as against address space: the figures above are
   address space; a page that is never touched costs no frame, and the 64-byte
   spill of a 4,160-byte block makes both of its pages touched.

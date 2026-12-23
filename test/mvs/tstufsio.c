@@ -173,6 +173,10 @@ cfg_cases(void)
     CHECK_EQ(cfg.nmounts, 1, "cfg good: both statements parsed (1 MOUNT)");
     CHECK(strcmp(cfg.root_dsname, "TEST.ROOT") == 0,
           "cfg good: ROOT parsed");
+    CHECK(cfg.mounts != NULL && strcmp(cfg.mounts[0].path, "/u/test") == 0,
+          "cfg good: the MOUNT statement is kept");
+    ufsd_cfg_free(&cfg);
+    CHECK(cfg.mounts == NULL && cfg.nmounts == 0, "cfg good: ufsd_cfg_free gives it back");
     free_dd("UFSDPRM");
 
     CHECK(read_dd("UFSDPRM", &bad) == 0, "cfg: broken DD allocated");

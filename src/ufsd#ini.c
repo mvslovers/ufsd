@@ -652,6 +652,7 @@ ufsd_ufs_init(UFSD_STC *stc)
                              UFSD_MOUNT_RW, "");
     if (rc != 0) {
         wtof("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN");
+        ufsd_cfg_free(&cfg);
         return 8;
     }
 
@@ -705,6 +706,9 @@ ufsd_ufs_init(UFSD_STC *stc)
             wtof("UFSD123W CANNOT MOUNT DSN=%s ON %s",
                  m->dsname, m->path);
     }
+
+    /* The statements are not needed again */
+    ufsd_cfg_free(&cfg);
 
     /* Root is now RO for clients — all mountpoints are created */
     root->mount_mode = UFSD_MOUNT_RO;
