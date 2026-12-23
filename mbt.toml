@@ -452,6 +452,16 @@ host = false          # MVS-only: drives the server through the SSI
 parm = { batch = "SKIP", tso = "SKIP" }
 sources = ["test/mvs/tstufsso.c", "client/libufs.c"]
 
+# TSTUFSLK — whole-file locks against a running server (#290). Without a parameter:
+# two sessions of one job (conflict, unlock, close of the file, close of the session).
+# With one (LOCKEND, HOLD, FOR, TRY, WAIT): the jobs test/stc/flock.sh submits, which
+# test waiting and the end of a client's address space. Needs a running UFSD and the
+# working area /u/ibmuser.
+[test.TSTUFSLK]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SSI
+sources = ["test/mvs/tstufslk.c", "client/libufs.c"]
+
 [test.TSTUFSDB]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SVC
