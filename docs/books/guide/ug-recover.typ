@@ -71,8 +71,8 @@ messages, between the start banner and the allocation of the new storage:
 #screen(raw(read("../ex/ug-recover/reclaim.txt")))
 
 The reclaim reads the anchor of an earlier release as well. The anchor of
-the releases 1.4.0 and 1.5.0 is 132 bytes long, that of the releases 1.5.1 and 1.5.2 is
-152 bytes (@ug-install-from151), and the reclaim handles either. The screen above
+the releases 1.4.0 and 1.5.0 is 132 bytes long, that of the releases 1.5.1, 1.5.2 and 1.5.3 is
+152 bytes (@ug-install-from15), and the reclaim handles either. The screen above
 is the start of release 1.5.2 after a cancelled server of release 1.5.0. A
 server of release 1.4.0 was reclaimed by the start of release 1.5.1 in an
 earlier test; its anchor has the same layout as the one of 1.5.0, which was

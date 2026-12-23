@@ -44,6 +44,9 @@ not appear above appear only in some cases.
     [#cmd("UFSD035I")], [The SSI router is loaded into the common storage.],
     [#cmd("UFSD045I"), #cmd("UFSD047I")], [The session table and the table of
       open files.],
+    [#cmd("UFSD070I"), #cmd("UFSD076I"), #cmd("UFSD158I") or #cmd("UFSD159W")],
+      [Only before the #cmd("UFSD060I") of a read/write file system whose list of
+      free blocks has no end mark: the scan and its result (@ug-ops-mount).],
     [#cmd("UFSD060I")], [One line for each file system mounted.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
     [#cmd("UFSD001I")], [UFSD is ready for clients.],
@@ -206,8 +209,8 @@ list until it is mounted read/write. The root is mounted read/write at the start
 checked like the others. An empty list is left alone: the first write that needs a block
 scans anyway.
 
-The example is the first start of release 1.5.3 on three file systems whose lists an
-earlier release had built. The root is scanned, too, although #cmd("MOUNT LIST") shows
+The example is the first start of release 1.5.3 on three file systems whose lists a
+#cmd("REBUILD") of release 1.5.2 had built. The root is scanned, too, although #cmd("MOUNT LIST") shows
 it as #cmd("RO") afterwards:
 
 #screen(raw(read("../ex/ug-ops/mount-scan.txt")))
@@ -224,7 +227,9 @@ If the scan fails, the message is #cmd("UFSD159W") and the file system is mounte
 same. If the scan itself fails, the list stays empty and nothing is written. If only the
 write of the superblock fails, the list in memory is complete, but the disk may not carry the
 mark. In both cases the next mount scans again. Remove the cause and enter
-#cmd("F UFSD,REBUILD"). The Reference lists both messages.
+#cmd("F UFSD,REBUILD"). The Reference lists both messages. A failed scan was not
+provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
+one in the source.
 
 #note[UFSD does not check whether the data set is mounted already. It compares
 only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
