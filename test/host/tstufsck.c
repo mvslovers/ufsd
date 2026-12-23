@@ -564,6 +564,7 @@ damage_suite(const char *img, int multi)
     CHECK_EQ(g_writes, 0U, "a check writes nothing");
     CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_CLEAN, "REPAIR on a clean disk: RC 0");
     CHECK(memcmp(g_img, g_orig, img_bytes()) == 0, "REPAIR on a clean disk changes nothing");
+    CHECK_EQ(g_writes, 0U, "and writes no record");
 
     hello = lookup("hello.txt");
     blk   = lookup("blk.bin");

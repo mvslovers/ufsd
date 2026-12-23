@@ -219,6 +219,7 @@ struct ck {
     unsigned       dupl[NDUP];
     unsigned       ndup, dupmore;
     unsigned       io_err;
+    unsigned       sbdirty;          /* the superblock record changed      */
     unsigned       keepleaks;        /* inodes with damaged pointers: free no block */
 };
 
@@ -1471,6 +1472,7 @@ pass_summary(CK *c)
                 p32(sb + SB_CSTOTAL64 + 8U * i + 4U, sum[i]);
             }
         }
+        c->sbdirty = 1U;
     }
     return 0;
 }
@@ -1691,11 +1693,12 @@ ufsfsck_run(const UFSFSCK_IO *io, unsigned nrec, unsigned bsize,
             say(&c, "UFSFSC102I SUPERBLOCK MARKED %s",
                 want ? "CLEAN" : "NOT CLEAN");
             c.clean = want;
+            c.sbdirty = 1U;
         } else if (!c.repair && !c.clean) {
             say(&c, "UFSFSC101I THE SUPERBLOCK IS MARKED NOT CLEAN (THE DISK "
                     "WAS NOT UNMOUNTED)");
         }
-        if (c.repair && wr(&c, c.sbrec, c.sbb)) goto ioerr;
+        if (c.repair && c.sbdirty && wr(&c, c.sbrec, c.sbb)) goto ioerr;
     }
     res->clean = c.clean;
     res->left = res->found - res->repaired;

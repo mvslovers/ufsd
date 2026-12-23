@@ -100,6 +100,15 @@ reus = true
 ac = 0
 sources = ["src/ufsfmt.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
 
+# UFSFSCK — consistency check and repair of a format 2 disk (batch, unauthorized: plain
+# BDAM I/O, the counterpart of MODIFY REBUILD; plan-2.0 step B, #238). src/ufsfsckf.c is
+# the portable core the host test runs.
+[module.UFSFSCK]
+rent = false          # as UFSFMT: the DD statements and SYSIN are read at start
+reus = true
+ac = 0
+sources = ["src/ufsfsck.c", "src/ufsfsckf.c"]
+
 # ── Tests ────────────────────────────────────────────────
 # Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
 [tests]
