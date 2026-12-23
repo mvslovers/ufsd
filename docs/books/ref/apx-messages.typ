@@ -140,7 +140,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD050I ACTIVE SESSIONS: 0")], [The answer to SESSIONS when UFSD has no session table. Nothing follows.],
     [#cmd("UFSD050I ACTIVE SESSIONS: n")], [The answer to SESSIONS. One UFSD051I follows for each active session.],
     [#cmd("UFSD051I   #n TOKEN=token ASID=asid OWNER=owner GROUP=group FDS=open/max")], [One session. The owner and the group are the names the client gave, or (none). FDS is the number of open files and the most the session may have (64).],
-    [#cmd("UFSD052I CLEANUP: SESSION #n TOKEN=token ASID=asid (owner) RELEASED")], [SESSIONS PRUNE released a session whose address space no longer exists.],
+    [#cmd("UFSD052I CLEANUP: SESSION #n TOKEN=token ASID=asid (owner) RELEASED")], [UFSD released a session whose owner is gone: its address space no longer exists, or its job or step no longer runs in it. SESSIONS PRUNE does this, and so does the open of a session from the same address space under another JES job id, which releases the sessions of the earlier job, without SESSIONS PRUNE and without UFSD053I.],
     [#cmd("UFSD053I SESSIONS PRUNE: n STALE SESSION(S) RELEASED")], [The total of SESSIONS PRUNE.],
   )
 ]
