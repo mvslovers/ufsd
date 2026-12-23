@@ -1,0 +1,66 @@
+//UFSFSCK  JOB (ACCT),'UFSFSCK',CLASS=A,MSGCLASS=H
+//*
+//* UFSFSCK - Check, and repair, a format 2 UFS370 filesystem
+//*
+//* The counterpart of F UFSD,REBUILD for a format 2 disk (4.4BSD UFS1).
+//* A format 2 disk has no free list to rebuild; what a stop that was
+//* not clean (an abend, a crash, an IPL) can leave on it is a
+//* bitmap that disagrees with the inodes, a count that is wrong, a
+//* file no directory names.  UFSFSCK reads the whole disk and sets
+//* right what the inodes decide.  Run it after such a stop, before
+//* the disk is mounted again.
+//*
+//* The data set must be DISP=OLD, and UFSD must not have it mounted:
+//* stop the mount (F UFSD,UNMOUNT PATH=...) or stop UFSD first.  A
+//* check of a disk that is being written reports what has not been
+//* written yet.
+//*
+//* Step 1 reports and changes nothing.  Return code 0: the disk is
+//* consistent.  8: it is not, and the report says how.
+//*
+//* Step 2 repairs.  Return code 0: nothing was wrong.  4: everything
+//* that was wrong is repaired, and the disk is marked clean.  8:
+//* something is left, and the report says what: a fragment two files
+//* claim, a block pointer that points outside the disk, a file type
+//* that does not exist, a directory entry that names a free inode, a
+//* directory no directory names.  Those are not the program's to
+//* decide; the disk stays marked "not clean".  Files that no directory
+//* names are put into /lost+found as #inode when the disk has one with
+//* room (make it with the mkdir request before the disk is needed);
+//* an inode with no link, or no data, is freed.
+//*
+//* WORK is the work area in kilobytes (16 when omitted).  A disk of
+//* more groups or inodes than the area holds is read in more passes;
+//* the report says how many.  A larger area is fewer passes, never
+//* different findings.  The program takes the area, seven blocks and
+//* 16 bytes for each group of the disk; the report (UFSFSC090I) says
+//* what it took.
+//*
+//* A disk with cluster maps, or with rotational tables other than
+//* UFSD writes, is checked and not repaired.
+//*
+//* Comments use slash-star and star-slash, and must not start in
+//* column 1 of an instream SYSIN.  PARM= is not supported.
+//*
+//CHECK    EXEC PGM=UFSFSCK
+//STEPLIB  DD  DISP=SHR,DSN=@LINKLIB@
+//DISKFILE DD  DISP=OLD,DSN=IBMUSER.UFSHOME
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=*
+//SYSIN    DD  *
+   CHECK
+/*
+//*
+//* Remove the comment from the next step to repair.
+//*
+//*REPAIR   EXEC PGM=UFSFSCK
+//*STEPLIB  DD  DISP=SHR,DSN=@LINKLIB@
+//*DISKFILE DD  DISP=OLD,DSN=IBMUSER.UFSHOME
+//*SYSPRINT DD  SYSOUT=*
+//*SYSTERM  DD  SYSOUT=*
+//*SYSUDUMP DD  SYSOUT=*
+//*SYSIN    DD  *
+//*   REPAIR
+//*/*
+//

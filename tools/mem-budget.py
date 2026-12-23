@@ -4,7 +4,7 @@
 What it measures (everything on the host, no MVS needed)
 --------------------------------------------------------
 Code       Length of every load module, from `ld370 --map`: UFSD, UFSDSSIR
-           (loaded into CSA), UFSDCLNP, UFSFMT, and the client library
+           (loaded into CSA), UFSDCLNP, UFSFMT, UFSFSCK, and the client library
            (client/libufs.o, linked into every consumer).  Split into UFSD's
            own objects and what autocall pulls from libc370.
 Control    sizeof() of every control block, as cc370 lays it out: a probe
@@ -738,6 +738,7 @@ def figures(mod, sz):
     f["code.UFSDSSIR"] = mod["UFSDSSIR"]["length"]
     f["code.UFSDCLNP"] = mod["UFSDCLNP"]["length"]
     f["code.UFSFMT"] = mod["UFSFMT"]["length"]
+    f["code.UFSFSCK"] = mod["UFSFSCK"]["length"]
     f["code.libufs"] = mod["libufs"]["length"]
 
     # Start-up allocations (UFSD private region)
@@ -872,7 +873,7 @@ def report(mod, sz, f, frames, data, sites):
     out = []
     p = out.append
     p("== Code (bytes, ld370 --map) ==")
-    for n in ("UFSD", "UFSDSSIR", "UFSDCLNP", "UFSFMT", "libufs"):
+    for n in ("UFSD", "UFSDSSIR", "UFSDCLNP", "UFSFMT", "UFSFSCK", "libufs"):
         m = mod[n]
         p("  %-9s %8d  (own objects %d, libc370 %d)"
           % (n, m["length"], m["own"], m["lib"]))

@@ -100,6 +100,15 @@ reus = true
 ac = 0
 sources = ["src/ufsfmt.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
 
+# UFSFSCK — consistency check and repair of a format 2 disk (batch, unauthorized: plain
+# BDAM I/O, the counterpart of MODIFY REBUILD; plan-2.0 step B, #238). src/ufsfsckf.c is
+# the portable core the host test runs.
+[module.UFSFSCK]
+rent = false          # as UFSFMT: the DD statements and SYSIN are read at start
+reus = true
+ac = 0
+sources = ["src/ufsfsck.c", "src/ufsfsckf.c"]
+
 # ── Tests ────────────────────────────────────────────────
 # Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
 [tests]
@@ -230,6 +239,18 @@ sources = ["test/host/tstufsw2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSCK -- UFSFSCK checks and repairs a format 2 disk (plan-2.0 step B, #238). The
+# portable core src/ufsfsckf.c runs over the images UFSFMT writes (every layout of
+# TSTUFSFM) and over the makefs images of test/host/data, and over copies of those
+# damaged one kind at a time by an editor of the test: each is checked (nothing is
+# written), repaired (what the inodes decide is put back to the byte) and checked
+# again. UFSCK_DUMP=dir keeps the images for fsck_ffs (test/host/f2check.sh).
+# Host-only (mvs = false): needs gzip(1).
+[test.TSTUFSCK]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs gzip(1) and the images of test/host/data
+sources = ["test/host/tstufsck.c", "src/ufsfsckf.c", "src/ufsfmtf.c"]
 
 # TSTUFSFM -- UFSFMT writes format 2 (plan-2.0 step B.5, #237). src/ufsfmtf.c formats RAM
 # volumes of several sizes, block sizes, fragment sizes and group sizes; an audit of the image
