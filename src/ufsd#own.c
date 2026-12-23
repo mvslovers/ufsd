@@ -81,12 +81,18 @@ ufsd_owner_otherjob(const UFSD_OWNER *rec, const char *jobid)
 unsigned
 ufsd_badsess_note(UFSD_BADSESS *tab, unsigned n, unsigned asid)
 {
-    unsigned i, use, q;
+    unsigned i;
+    unsigned use;
+    unsigned q;
 
     if (!tab || n == 0U || asid == 0U)
         return 0;
 
-    /* The slot of this address space, else a free one, else the one with the
+    /* The table is not serialized: two server tasks refusing at the same time
+    ** may lose a count or share a slot.  It only drives a trace entry, so an
+    ** off-by-one there is harmless; no decision depends on it.
+    **
+    ** The slot of this address space, else a free one, else the one with the
     ** fewest refusals (a counter that is already high stays). */
     use = n;
     for (i = 0; i < n; i++) {

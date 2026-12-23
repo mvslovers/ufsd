@@ -46,7 +46,7 @@
 set -uo pipefail
 
 swap=1
-[ "${1:-}" = "--no-swap" ] && swap=0
+[[ "${1:-}" == "--no-swap" ]] && swap=0
 
 here=$(cd "$(dirname "$0")" && pwd)
 fail=0
@@ -62,9 +62,11 @@ BADSESS=16
 
 # job_jcl NAME PARM   the JCL of one TSTUFSSO job
 job_jcl() {
+    local name=$1 parm=$2
+
     cat <<JCL
-//$1 JOB (ACCT),'SESJOB',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
-//S01      EXEC PGM=TSTUFSSO,PARM='$2',REGION=8M
+//$name JOB (ACCT),'SESJOB',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+//S01      EXEC PGM=TSTUFSSO,PARM='$parm',REGION=8M
 //STEPLIB  DD DSN=$testlib,DISP=SHR
 //         DD DSN=UFSD.DEV.LINKLIB,DISP=SHR
 //SYSPRINT DD SYSOUT=*
@@ -77,16 +79,16 @@ JCL
 # run NAME PARM    one job, to its end; the SYSPRINT lines are in $tmp/NAME.out,
 # "STATUS RETCODE" in $tmp/NAME.rc
 run() {
-    local name=$1 resp jobname jobid st i
-    job_jcl "$1" "$2" > "$tmp/$1.jcl"
+    local name=$1 parm=$2 resp jobname jobid st i
+    job_jcl "$name" "$parm" > "$tmp/$name.jcl"
     resp=$(curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" -H "Content-Type: text/plain" \
-           --data-binary @"$tmp/$1.jcl" -X PUT "$mvsmf/restjobs/jobs") || die "could not submit $1"
-    jobname=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["jobname"])' "$resp") || die "no job name for $1"
-    jobid=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["jobid"])' "$resp") || die "no job id for $1"
+           --data-binary @"$tmp/$name.jcl" -X PUT "$mvsmf/restjobs/jobs") || die "could not submit $name"
+    jobname=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["jobname"])' "$resp") || die "no job name for $name"
+    jobid=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["jobid"])' "$resp") || die "no job id for $name"
     for ((i = 0; i < 150; i++)); do
         st=$(curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$mvsmf/restjobs/jobs/$jobname/$jobid" |
              python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"], d.get("retcode"))')
-        case "$st" in OUTPUT*) break ;; esac
+        case "$st" in OUTPUT*) break ;; *) ;; esac
         sleep 1
     done
     case "$st" in OUTPUT*) ;; *) die "$jobname did not end" ;; esac
@@ -95,7 +97,7 @@ run() {
       python3 -c 'import json,sys
 for f in json.load(sys.stdin): print(f["id"], f["ddname"])' |
     while read -r id dd; do
-        [ "$dd" = SYSPRINT ] || continue
+        [[ "$dd" == SYSPRINT ]] || continue
         curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" \
             "$mvsmf/restjobs/jobs/$jobname/$jobid/files/$id/records" >> "$tmp/$name.out"
     done
@@ -105,7 +107,11 @@ for f in json.load(sys.stdin): print(f["id"], f["ddname"])' |
 }
 
 # out_value FILE KEY   the value of "KEY=value" in a job's output
-out_value() { sed -n "s/.*[ ]$2=\([0-9A-Za-z]*\).*/\1/p" "$1" | head -1; }
+out_value() {
+    local file=$1 key=$2
+
+    sed -n "s/.*[ ]$key=\([0-9A-Za-z]*\).*/\1/p" "$file" | head -1
+}
 
 # abends   how many console lines name an abend
 abends() { console "" | grep -a -c "ABEND"; }
@@ -137,17 +143,17 @@ prune() {
 # the dump holds for the address space.  The trace ring is not cleared by a
 # restart of UFSD, so a run counts what it adds.
 rept() {
-    local n0
+    local asid=$1 n0
     n0=$(count "UFSD080I TRACE DUMP")
     console "/F UFSD,TRACE DUMP" 1 >/dev/null
     wait_for "UFSD080I TRACE DUMP" $((n0 + 1)) 20 || die "no answer to TRACE DUMP"
     sleep 2
-    console "" | awk '/UFSD080I/ { n = 0; next } /UFSD081I/ && /F=00F3 RC=0005 SESS=0000'"$1"'/ { n++ } END { print n + 0 }'
+    console "" | awk '/UFSD080I/ { n = 0; next } /UFSD081I/ && /F=00F3 RC=0005 SESS=0000'"$asid"'/ { n++ } END { print n + 0 }'
 }
 
 # ---- the build under test ------------------------------------------------
 
-if [ "$swap" = 1 ]; then
+if [[ "$swap" == 1 ]]; then
     swap_in
 fi
 echo "== running build"
@@ -157,7 +163,7 @@ echo "== TSTUFSSO into the test library"
 mbt build --tests >/dev/null 2>&1 || die "mbt build --tests failed"
 mbt test --mvs --only TSTUFSSO --target env > "$tmp/mbt.txt" 2>&1 || { tail -15 "$tmp/mbt.txt"; die "mbt test failed"; }
 testlib=$(sed -n 's/.*Test library: *\([A-Z0-9.]*\).*/\1/p' "$tmp/mbt.txt" | head -1)
-[ -n "$testlib" ] || die "no test library in the mbt output"
+[[ -n "$testlib" ]] || die "no test library in the mbt output"
 echo "   $testlib"
 
 echo "== one initiator runs every job"
@@ -178,7 +184,7 @@ run SESLEFT LEFT
 check "the job ended with CC 0000" "OUTPUT CC 0000" "$(cat "$tmp/SESLEFT.rc")"
 tok=$(out_value "$tmp/SESLEFT.out" TOKEN)
 fd=$(out_value "$tmp/SESLEFT.out" FD)
-[ -n "$tok" ] && [ -n "$fd" ] || die "SESLEFT printed no token and fd"
+[[ -n "$tok" && -n "$fd" ]] || die "SESLEFT printed no token and fd"
 n=$(sessions)
 check "its session is listed" 1 "$n"
 check "with its file open" 1 "$(sed -n 's/.*FDS=\([0-9]*\)\/.*/\1/p' "$tmp/sessions.txt" | tail -1)"
@@ -213,5 +219,5 @@ echo "== E: the console"
 check "no abend" 0 "$(( $(abends) - a0 ))"
 check "no UFSD error message" 0 "$(( $(console "" | grep -a -c -E 'UFSD[0-9]{3}E') - e0 ))"
 
-[ "$fail" = 0 ] && echo "== all checks passed" || echo "== a check FAILED"
+[[ "$fail" == 0 ]] && echo "== all checks passed" || echo "== a check FAILED"
 exit "$fail"

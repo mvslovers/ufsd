@@ -195,7 +195,9 @@ static void
 check_badsess(void)
 {
     UFSD_BADSESS tab[3];
-    unsigned     i, said[8], nsaid = 0U;
+    unsigned     i;
+    unsigned     said[8];
+    unsigned     nsaid = 0U;
 
     memset(tab, 0, sizeof(tab));
     for (i = 1U; i <= 41U; i++) {

@@ -275,19 +275,21 @@ main(int argc, char **argv)
 
         if (!h) return 8;
         rc = present_token(h, tok, fd, "STOLEN");
-        if (rc) return rc;
-        {                              /* FCLOSE and SESS_CLOSE, answers ignored */
+        if (!rc) {                     /* FCLOSE and SESS_CLOSE, answers ignored */
             UFSFILE *fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
 
-            if (!fp) return 8;
-            memcpy(fp->eye, "LIBUFSFP", 8);
-            fp->token = tok;
-            fp->fd    = fd;
-            ufs_fclose(&fp);
+            if (!fp) {
+                rc = 8;
+            } else {
+                memcpy(fp->eye, "LIBUFSFP", 8);
+                fp->token = tok;
+                fp->fd    = fd;
+                ufs_fclose(&fp);
+            }
         }
         ufsfree(&h);
-        printf("TSTUFSSO STOLEN done\n");
-        return 0;
+        if (!rc) printf("TSTUFSSO STOLEN done\n");
+        return rc;
     }
 
     ufs = ufsnew();
