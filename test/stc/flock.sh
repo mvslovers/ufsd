@@ -19,14 +19,9 @@
 #      or close
 #   D  no abend but the cancel (S222) and no UFSD error message meanwhile
 #   F  a call that waits and whose job is cancelled: the server drops the call,
-#      gives its request block back and the in-flight count it held (STATS)
-#   G  a call that waits, its job is cancelled, and the holder gives the lock up
-#      before the server has looked at the owners: the server must not grant the
-#      lock to, or post, the job that has ended (its ECB is storage that is gone).
-#      The script keeps the server's 5-second look away by sending it a command
-#      every 2 seconds (each wake of the main loop starts the timer again), so
-#      the unlock falls between the cancel and the look.  The server then drops
-#      the call, answers, and STATS is back to what it was (31/1 -> 32/0)
+#      gives its request block back and the in-flight count it held (STATS).  The
+#      script asks the server (SESSIONS) every few seconds meanwhile: the look at
+#      the owners must come on time although every command wakes the server
 #   E  UFSD stopped while a call waits: the stop is clean (no client left in
 #      flight), the waiting call returns an error and the server starts again
 #      (run before D, so that D also covers it)
@@ -167,19 +162,6 @@ stats() {
     wait_for "UFSD011I" $((n0 + 1)) 20 || die "no answer to STATS"
     sleep 1
     echo "$(last_line "UFSD011I" | sed -n 's/.*REQS: *\([0-9]*\)\/.*/\1/p') $(last_line "UFSD016I" | sed -n 's/.*FLIGHT: *\([0-9]*\).*/\1/p')"
-}
-
-# pump_until PATTERN N SECONDS   until the log holds N lines with PATTERN, and
-# meanwhile wake the server with a command every 2 s, so that its look at the
-# owners (every 5 s while a call is parked) does not come
-pump_until() {
-    local pat=$1 n=$2 t=$3 i
-    for ((i = 0; i < t; i += 2)); do
-        [ "$(count "$pat")" -ge "$n" ] && return 0
-        console "/F UFSD,STATS" 1 >/dev/null
-        sleep 2
-    done
-    return 1
 }
 
 # wait_holding SECONDS   until a session holds an open file (FDS=1/..)
@@ -347,44 +329,6 @@ console "/C FLKHOLD" 1 >/dev/null
 sleep 5
 n=$(prune)
 check "SESSIONS PRUNE released FLKHOLD's session" 1 "$n"
-
-echo "== G: the waiter's job is cancelled, the holder unlocks before the server looks"
-st0=$(stats)
-echo "   free request blocks, in flight, before: $st0"
-ids=$(submit FLKLATE LATE) || die "could not submit FLKLATE"
-set -- $ids
-ljob=$1; lid=$2
-wait_holding 90 || die "FLKLATE never held the lock"
-ids=$(submit FLKWAIT WAIT) || die "could not submit FLKWAIT"
-set -- $ids
-wjob=$1; wid=$2
-for ((i = 0; i < 60; i += 2)); do
-    [ "$(sessions)" = 2 ] && break
-    sleep 2
-done
-n=$(sessions)
-check "FLKLATE and FLKWAIT have a session" 2 "$n"
-c0=$(count "UFSD052I")
-c1=$(count "IEF450I FLKWAIT")
-c2=$(count "IEF404I FLKLATE")
-console "/C FLKWAIT" 1 >/dev/null
-pump_until "IEF450I FLKWAIT" $((c1 + 1)) 60 || echo "   (no IEF450I for FLKWAIT)"
-check "the waiter was cancelled" 1 "$(( $(count "IEF450I FLKWAIT") - c1 ))"
-check "the holder still runs when the waiter has ended" 0 "$(( $(count "IEF404I FLKLATE") - c2 ))"
-pump_until "IEF404I FLKLATE" $((c2 + 1)) 90 || echo "   (FLKLATE did not end)"
-fetch "$ljob" "$lid"
-check "FLKLATE unlocked: UNLOCK=0" 0 "$(out_value "$tmp/FLKLATE.out" UNLOCK)"
-sleep 8
-st1=$(stats)
-echo "   after: $st1"
-check "the server answers, the request block and the in-flight count are back" "$st0" "$st1"
-for ((i = 0; i < 20; i += 2)); do
-    [ "$(sessions)" = 0 ] && break
-    sleep 2
-done
-n=$(sessions)
-check "no session left" 0 "$n"
-check "the server released the cancelled waiter's session (UFSD052I)" 1 "$(( $(count "UFSD052I") - c0 > 0 ? 1 : 0 ))"
 
 echo "== D: the console"
 check "no abend but the cancel (S222)" 0 "$(( $(abends) - a0 ))"

@@ -271,9 +271,12 @@ struct ufsd_stc {
     unsigned        svc_no;
     /* The parked FLOCK requests (ufsdflk.h): one allocation, made at start.
     ** flk_ecb is posted by the timer that makes the server look again at
-    ** the owners of the sessions while a request is parked. */
+    ** the owners of the sessions while a request is parked; flk_due is the
+    ** time() of the next look, kept apart from the timer so that requests and
+    ** operator commands, each of which wakes the loop, do not push it back. */
     UFSD_FLKTAB    *flk;
     ECB             flk_ecb;
+    unsigned        flk_due;
     /* 1 while the main task is inside a request or an operator command.
     ** The ESTAE routine reads it: what a request that did not finish left
     ** in the caches of a format 2 disk is not written (#272). */

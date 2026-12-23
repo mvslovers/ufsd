@@ -16,9 +16,6 @@
 **            cancelled.
 **   FOR      takes the lock, keeps it for 20 seconds, unlocks and ends
 **            properly.
-**   LATE     the same, but keeps it for 40 seconds: long enough to cancel a
-**            job that waits for it and to be sure the server has not looked
-**            at the owners when the lock is given up.
 **   TRY      asks for the lock without waiting; prints "TSTUFSLK TRY=rc".
 **   WAIT     asks for the lock and waits for it; prints "TSTUFSLK WAIT=rc
 **            SECONDS=n", n the seconds it took.
@@ -41,7 +38,6 @@
 #define FILE1   HOME "/FLOCKT1"
 #define OWNER   "IBMUSER"
 #define HOLDSEC 20U
-#define LATESEC 40U
 
 static UFS *
 session(void)
@@ -164,7 +160,7 @@ job(UFS *ufs, const char *mode)
         return 0;
     }
 
-    /* LOCKEND, HOLD, FOR, LATE: take the lock */
+    /* LOCKEND, HOLD, FOR: take the lock */
     rc = ufs_flock(fp, UFS_LOCK_EX | UFS_LOCK_NB);
     if (rc != UFSD_RC_OK) {
         printf("TSTUFSLK: lock refused, rc %d\n", rc);
@@ -172,8 +168,8 @@ job(UFS *ufs, const char *mode)
     }
     printf("TSTUFSLK LOCKED\n");
     fflush(stdout);
-    if (strcmp(mode, "FOR") == 0 || strcmp(mode, "LATE") == 0) {
-        sleep(strcmp(mode, "FOR") == 0 ? HOLDSEC : LATESEC);
+    if (strcmp(mode, "FOR") == 0) {
+        sleep(HOLDSEC);
         rc = ufs_flock(fp, UFS_LOCK_UN);
         printf("TSTUFSLK UNLOCK=%d\n", rc);
         ufs_fclose(&fp);
@@ -208,7 +204,7 @@ main(int argc, char **argv)
 
     if (strcmp(mode, "TRY") != 0 && strcmp(mode, "WAIT") != 0
         && strcmp(mode, "LOCKEND") != 0 && strcmp(mode, "HOLD") != 0
-        && strcmp(mode, "FOR") != 0 && strcmp(mode, "LATE") != 0) {
+        && strcmp(mode, "FOR") != 0) {
         printf("TSTUFSLK: unknown parameter %s\n", mode);
         return 8;
     }

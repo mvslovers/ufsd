@@ -63,6 +63,7 @@
 #include "ufsd.h"
 #include <ctype.h>
 #include <string.h>
+#include <time.h>
 #include <mvs/apf.h>
 #include <mvs/xmem.h>
 #include <mvs/ecb.h>
@@ -387,6 +388,7 @@ main(int argc, char **argv)
     unsigned     *ecblist[4]; /* WAIT ECBLIST: up to 3 entries + sentinel */
     unsigned      count;
     int           flk_wait;   /* a FLOCK is parked: wait with a timer */
+    unsigned      flk_now;    /* time() of this pass, while one is parked */
     int           rc;
     int           apf_at_entry;
     char          vers[24];   /* MBT_VERSION, upper case: UFSD000I+UFSD001I */
@@ -650,6 +652,7 @@ main(int argc, char **argv)
         ** Fall back to 1-second timed WAIT if no ECBs are available.
         */
         count = 0;
+        flk_now = 0U;
         if (com->comecbpt)
             ecblist[count++] = (unsigned *)com->comecbpt;
         if (anchor)
@@ -657,9 +660,14 @@ main(int argc, char **argv)
 
         /* While a FLOCK is parked, nothing tells the server that the client
         ** that holds the lock (or the one that waits) has ended: look at the
-        ** owners every UFSD_FLK_SWEEP_HS, with a timer that posts flk_ecb. */
+        ** owners every UFSD_FLK_SWEEP_HS, with a timer that posts flk_ecb.
+        ** The look is due at flk_due, not that long after the last wake:
+        ** a request or a command every few seconds must not postpone it. */
         flk_wait = (ufsd.flk != NULL && ufsd.flk->nwait > 0U);
         if (flk_wait) {
+            flk_now = (unsigned)time(NULL);
+            if (ufsd.flk_due == 0U)
+                ufsd.flk_due = flk_now + UFSD_FLK_SWEEP_HS / 100U;
             ufsd.flk_ecb = 0;
             ecblist[count++] = (unsigned *)&ufsd.flk_ecb;
         }
@@ -677,7 +685,9 @@ main(int argc, char **argv)
             if (!__super(PSWKEY0, &savekey)) {
                 if (flk_wait) {
                     if (ecb_timed_waitlist((ECB **)ecblist, &ufsd.flk_ecb,
-                                           UFSD_FLK_SWEEP_HS, 0U) < 0) {
+                                           ufsd.flk_due > flk_now
+                                           ? (ufsd.flk_due - flk_now) * 100U
+                                           : 1U, 0U) < 0) {
                         /* No timer, so no wait was done: do not spin. */
                         __asm__("STIMER WAIT,BINTVL==F'100'");
                         ufsd.flk_ecb = ECB_POSTED_BIT;
@@ -690,10 +700,13 @@ main(int argc, char **argv)
         } else {
             __asm__("STIMER WAIT,BINTVL==F'100'");
         }
-        if (flk_wait && (ufsd.flk_ecb & ECB_POSTED_BIT)) {
+        if (!flk_wait) {
+            ufsd.flk_due = 0U;
+        } else if ((unsigned)time(NULL) >= ufsd.flk_due) {
             ufsd.busy = 1U;
             (void)ufsd_sess_cleanup(anchor);
             ufsd.busy = 0U;
+            ufsd.flk_due = 0U;      /* the next pass sets the next look */
         }
     }
 

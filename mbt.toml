@@ -409,7 +409,7 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
            "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
-           "src/ufsd#fil.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
+           "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
            "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
 
 # TSTUFSDI — double indirect blocks, the block-range truncation helper and

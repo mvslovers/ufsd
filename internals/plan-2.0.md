@@ -606,7 +606,7 @@ How the first limit of 40,960 for the UFSD module compared with what was known (
 | **Step B, limit** | **28,672**, since 2026-12-23 **57,344** | 7,428 for what the spike left out (cluster maps, truncate to a length, hardening), which it says makes the production allocator larger, without a figure; raised after the measurement of the write step |
 | `/etc/passwd` and `/etc/group` reader, tables (C.4) | 2,588 | measured analogue: the parmlib reader `ufsd#cfg` |
 | Permission check (C.5), identity and `SETUSER` (C.3) | 2,500 | E |
-| `FLOCK` and parked waiters (C.6) | 3,000 | E; built in #290: +4,336 (UFSD 231,584 to 235,920), of which the check that the owner of a waiter is still there is 480 |
+| `FLOCK` and parked waiters (C.6) | 3,000 | E; built in #290: +4,952 (UFSD 232,336 to 237,288), of which the check that the owner of a waiter is still there is 480 and the due time of the look at the owners 680 |
 | **Step C, lower bound** | **8,088** | |
 | **Step C, limit** | **12,288** | 4,200 reserve |
 
