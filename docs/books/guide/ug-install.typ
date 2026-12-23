@@ -575,6 +575,40 @@ A file that has a hole (@ug-libufs-stdio, #cmd("ufs_ftruncate")) is a smaller
 matter. The disk mounts on an earlier release, but there the read of the file
 ends at the first hole, as at the end of the file.
 
+=== After the Upgrade to 2.0.0: Format 2 <ug-install-format2>
+
+#idx("upgrade")
+#idx("format 2", "upgrade")
+#idx("UFSFMT", "default format")
+Release 2.0.0 adds a second format for the disks (@ug-disks-f2), and an upgrade
+changes nothing on the disks you have. Every disk of the earlier releases is a
+disk of format 1. UFSD 2.0.0 mounts it and reads and writes it as before, and nothing
+is left to do after the upgrade: no #cmd("UFSFMT"), no conversion. Two things
+are new.
+
+- *#cmd("UFSFMT") writes format 2 unless it is told #cmd("FORMAT 1").* A job
+  that formats a new disk and has no #cmd("FORMAT") statement makes a disk of format 2.
+  A job of an earlier release that has #cmd("OWNER") or #cmd("GROUP") is refused at
+  its first run, with #cmd("UFSFMT104E") and the return code 8, and nothing is written
+  (@ug-disks-format-f2-refused). Put #cmd("FORMAT 1") into the job to keep the old
+  result, or take #cmd("OWNER") and #cmd("GROUP") out and give #cmd("UID") and
+  #cmd("GID") to make a disk of format 2. The job of the sample library
+  (#cmd("UFSD.SAMPLIB(UFSFMT)")) has #cmd("FORMAT 1") and formats the root of the
+  server as format 1.
+- *A disk of format 1 can be converted* to format 2 on a host, with
+  #cmd("ufsd-utils") from its release 2.0.0. @ug-disks-convert describes the steps. The
+  data set of the old disk is not changed by them.
+
+Going back is another matter. A release before 2.0.0 does not know format 2. It
+refuses a data set of format 2 with #cmd("UFSD044E") and writes nothing to it. A
+file system of the member that it refuses is left out, and the server goes on with
+the others (#cmd("UFSD123W")). If the refused file system is the root, the server
+stops with #cmd("UFSD061E") and the return code 8. Before you run an earlier
+release again, take every disk of format 2 out of the member, or the server
+that is started does not mount it. Your disks of format 1 are mounted by every
+release, with the limits of @ug-install-large. There is no tool that converts a
+disk of format 2 into format 1 (@ug-disks-convert).
+
 === From 1.5.3 <ug-install-from153>
 
 An upgrade from the release just before is the steps in @ug-install-upload

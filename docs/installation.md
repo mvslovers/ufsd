@@ -649,6 +649,19 @@ in memory is complete, but the disk may not carry the mark. Either way the next 
 scans again: remove the cause and enter `F UFSD,REBUILD`. Files that already share a
 block stay damaged (see 1.5.2 in `CHANGELOG.md`).
 
+**Release 2.0.0 adds disk format 2, and changes nothing on the disks you have.**
+Every disk of the earlier releases is a disk of format 1, which UFSD 2.0.0 mounts and
+writes as before; nothing is left to do after the upgrade. Two things are new.
+`UFSFMT` writes format 2 unless its `SYSIN` says `FORMAT 1`, so a job that has
+`OWNER` or `GROUP` and no `FORMAT` ends with return code 8 and `UFSFMT104E` and writes
+nothing; put `FORMAT 1` into it, or use `UID` and `GID`. And `ufsd-utils` from its
+release 2.0.0 converts an image of format 1 into one of format 2 (_UFSD User's Guide_,
+chapter 3, "Converting a Disk of Format 1"). Going back is another matter: a release
+before 2.0.0 does not know format 2 and refuses such a data set with `UFSD044E`; as a
+mount, UFSD goes on with its other disks, as the root, it ends with `UFSD061E` and
+return code 8. Take every disk of format 2 out of the member before you run an earlier
+release. There is no tool that converts format 2 back into format 1.
+
 An upgrade from the immediately preceding release is **step 3 and step 5, and
 then the accept job** (step 5, [The accept job](#the-accept-job)), and nothing
 else. The dataset names do

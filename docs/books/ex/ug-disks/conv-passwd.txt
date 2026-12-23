@@ -1,0 +1,2 @@
+root:x:0:0:root:/:/bin/sh
+ibmuser:x:1001:200:IBMUSER:/u/ibmuser:/bin/sh

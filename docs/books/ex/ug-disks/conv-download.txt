@@ -1,0 +1,9 @@
+$ curl -s -u USER:PASSWORD -H "X-CSRF-ZOSMF-HEADER: 1" \
+>   -H "X-IBM-Data-Type: binary" -o format1.img \
+>   http://mvs.example:8080/zosmf/restfiles/ds/IBMUSER.WEB.DISK
+$ wc -c format1.img
+10485760 format1.img
+$ ufsd-utils info format1.img
+Image:           format1.img
+Format:          1 (UFS370 v1)
+Block size:      4096 bytes

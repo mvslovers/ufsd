@@ -1,0 +1,3 @@
+$ ufsd-utils convert format1.img format2.img
+Converting format1.img to format2.img
+error: no uid or gid for group STAFF, owner IBMUSER; add them to the passwd and group files, or map them to nobody (65534)

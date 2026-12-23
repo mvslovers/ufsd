@@ -379,6 +379,29 @@ fragments of #cmd("fs_fsize") bytes. UFSD reads every number from the bytes of
 the block, one byte at a time, so that nothing depends on how a structure is
 laid out.
 
+#idx("ufsd-utils", "format 2")
+*The tools.* Four programs deal with a disk of format 2. UFSD writes it when the
+mount is read/write (@ref-lim-format2-write). The others are:
+
+#tab(caption: [The tools for a disk of format 2])[
+  #table(columns: (1.3in, 1fr),
+    [Tool], [What it does],
+    [#cmd("UFSFMT")], [On MVS. Formats a data set as format 2, which is its default
+      (@ref-fmt). The groups of its disks are cut into cylinders of 1 MB, and a
+      group is #cmd("GROUPSIZE") cylinders. The disk has no cluster maps.],
+    [#cmd("ufsd-utils")], [On a host, from its release 2.0.0. #cmd("create") writes an
+      image of format 2 unless it is told #cmd("--format 1"). #cmd("convert") reads
+      an image of format 1 and writes a new one of format 2 (_UFSD User's Guide_,
+      "Converting a Disk of Format 1"). The tool makes one cylinder of every group.
+      It writes the names #cmd(".") and #cmd("..") of a directory in ASCII
+      (ufsd\#275).],
+    [#cmd("fsck_ffs")], [On a host, of NetBSD, on a copy of the data set. It checks a
+      disk (_UFSD User's Guide_, "Checking a Disk of Format 2"). UFSD has no check
+      of its own and no repair for a disk of format 2: #cmd("REBUILD") refuses it
+      (@ref-lim-format2-write).],
+  )
+]
+
 *How UFSD finds the format.* It reads block 0 first. If the type and its
 complement of the boot block of format 1 are right, the disk is of format 1.
 Otherwise it looks at the four bytes at byte 9564 of the data set: if they are
@@ -397,14 +420,16 @@ with their offsets in the superblock in decimal:
     [24], [#cmd("fs_old_cgoffset")], [The stagger of the groups, used to find the start of a group.],
     [28], [#cmd("fs_old_cgmask")], [Used with the offset above. A start of a group that is not a multiple of #cmd("fs_frag") makes the mount read only (#cmd("UFSD164I")).],
     [40], [#cmd("fs_old_dsize")], [The data fragments of the file system. If it is 0, UFSD takes the low word of the field at 1092.],
-    [44], [#cmd("fs_ncg")], [The number of cylinder groups. 0 is refused.],
+    [44], [#cmd("fs_ncg")], [The number of cylinder groups. 0 is refused, and so is a number above 240, the most groups that a mount holds summaries for.],
     [48], [#cmd("fs_bsize")], [The block size. It must be the record size of the data set, a power of two, and at least 4096.],
     [52], [#cmd("fs_fsize")], [The fragment size. It must be the block size divided by #cmd("fs_frag"), and at least 512.],
     [56], [#cmd("fs_frag")], [Fragments in a block: 1, 2, 4 or 8.],
     [60], [#cmd("fs_minfree")], [The percentage of the data blocks that a write must leave free. See @ref-lim-format2-write.],
     [120], [#cmd("fs_inopb")], [Inodes in a block. It must be the block size divided by 128.],
-    [152], [#cmd("fs_old_csaddr")], [The fragment address of the summaries of the groups. If it is 0, UFSD takes the low word of the field at 1100.],
-    [160], [#cmd("fs_cgsize")], [The size of a group block. A value above 4096 makes the mount read only (#cmd("UFSD164I")).],
+    [152], [#cmd("fs_old_csaddr")], [The fragment address of the summaries of the groups. If it is 0, UFSD takes the low word of the field at 1100. 0 is refused.],
+    [156], [#cmd("fs_cssize")], [The size of the summaries of the groups. A value below 16 bytes for each group is refused.],
+    [160], [#cmd("fs_cgsize")], [The size of a group block. A value above the block size is refused.],
+    [172, 180], [#cmd("fs_old_spc"), #cmd("fs_old_cpg")], [The sectors and the cylinders of a group. 0 is refused for either.],
     [184], [#cmd("fs_ipg")], [Inodes in a group. 0 is refused.],
     [188], [#cmd("fs_fpg")], [Fragments in a group. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
     [196, 200], [#cmd("fs_cstotal")], [The free whole blocks and the free inodes of the whole file system, for #cmd("STATFS") and #cmd("STATS"). A read/write mount keeps them current and writes them (@ref-lim-format2-write).],
@@ -492,7 +517,7 @@ of a group, inodes). It has no cluster maps, no move to another group after
 buffer of 4096 bytes, a block in one block buffer. The mount is read only, with
 #cmd("UFSD164I"), when the block size is not 4096, when the start of a group or
 its group block is not on a block of the data set (#cmd("fs_old_cgoffset"),
-#cmd("fs_old_cgmask"), #cmd("fs_cblkno")), when #cmd("fs_cgsize") is above 4096,
+#cmd("fs_old_cgmask"), #cmd("fs_cblkno")),
 when #cmd("fs_contigsumsize") is above 0, or when the storage for the buffers is
 not there. When the mount is read/write and #cmd("fs_clean") is not 0, UFSD sets
 it to 0 and writes the superblock at once.

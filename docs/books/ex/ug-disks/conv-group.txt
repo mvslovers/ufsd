@@ -1,0 +1,2 @@
+root:x:0:
+staff:x:200:ibmuser
