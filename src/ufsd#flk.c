@@ -50,9 +50,8 @@ flk_conflict(const UFSD_ANCHOR *anchor, unsigned gidx, unsigned want)
 {
     const UFSD_GFILE *me = &anchor->gfiles[gidx];
     const UFSD_GFILE *g;
-    unsigned          i;
 
-    for (i = 0; i < anchor->max_gfiles; i++) {
+    for (unsigned i = 0; i < anchor->max_gfiles; i++) {
         g = &anchor->gfiles[i];
         if (i == gidx || !(g->flags & UFSD_GF_USED)) continue;
         if (!(g->flags & UFSD_GF_LOCKED)) continue;
@@ -66,9 +65,7 @@ flk_conflict(const UFSD_ANCHOR *anchor, unsigned gidx, unsigned want)
 static int
 flk_find(const UFSD_FLKTAB *t, unsigned gidx)
 {
-    unsigned i;
-
-    for (i = 0; i < t->nwait; i++)
+    for (unsigned i = 0; i < t->nwait; i++)
         if (t->wait[i].gidx == gidx) return (int)i;
     return -1;
 }

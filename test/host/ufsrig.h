@@ -28,6 +28,7 @@ static UFSD_ANCHOR  g_anchor;
 static UFSD_SESSION g_sess;
 static UFSD_UFS     g_ufs;
 static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
+static UFSREQ      *g_rig_parked;       /* the FLOCK request that waits, if any */
 
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
@@ -196,8 +197,9 @@ serve(UFSCALL *u)
     ** block stays with its parker until the includer's post function (the
     ** table's) answers it and frees it. */
     if (rc == UFSD_RC_PARKED) {
-        u->rc       = rc;
-        u->data_len = 0;
+        g_rig_parked = req;
+        u->rc        = rc;
+        u->data_len  = 0;
         free(req->buf);
         return SSRTOK;
     }

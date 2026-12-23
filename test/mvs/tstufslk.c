@@ -52,8 +52,10 @@ session(void)
 static void
 test_one_job(void)
 {
-    UFS     *a, *b;
-    UFSFILE *fa, *fb;
+    UFS     *a;
+    UFS     *b;
+    UFSFILE *fa;
+    UFSFILE *fb;
 
     a = session();
     b = session();
@@ -129,7 +131,8 @@ static int
 job(UFS *ufs, const char *mode)
 {
     UFSFILE *fp;
-    time_t   t0, t1;
+    time_t   t0;
+    time_t   t1;
     int      rc;
 
     fp = ufs_fopen(ufs, FILEJOB, "a");

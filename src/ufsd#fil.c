@@ -1006,7 +1006,7 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** answered UFSD_RC_PARKED, which tells the dispatcher not to post the client.
 ** ============================================================ */
 static int
-do_flock(UFSD_ANCHOR *anchor, UFSD_SESSION *sess, UFSREQ *req)
+do_flock(UFSD_ANCHOR *anchor, const UFSD_SESSION *sess, UFSREQ *req)
 {
     int      fd;
     unsigned gidx;
