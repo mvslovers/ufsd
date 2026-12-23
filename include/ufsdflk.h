@@ -13,7 +13,7 @@
 **     open file.  The conflict test walks the file table.
 **   - A request that has to wait is parked in the lock table, the one
 **     allocation of this header (UFSD_STC.flk, made at start): 16 waiters of
-**     12 bytes and a 20-byte header, 212 bytes asked for.  Each parked request
+**     12 bytes and a 20-byte header, 216 bytes asked for.  Each parked request
 **     keeps its request block in CSA, so the limit leaves half of the 32
 **     blocks to the requests that release locks; the 17th waiting FLOCK is
 **     answered UFSD_RC_NOREQ.
@@ -32,6 +32,12 @@
 **     conflicts or waits, the server's own look at the owners: `sweep`
 **     below); its parked requests are dropped without a post
 **     (ufsd_flk_abandon), because there is nobody to post to.
+**   A client can end while its request is parked and before the server has
+**   looked: the ECB it waits on is storage of that address space (or of a job
+**   step that is gone).  So a lock that frees is not granted to a waiter, and
+**   a waiter whose file is closed is not told BADFD, until `alive` says the
+**   owner of its session is there; such a waiter stays parked (or is dropped
+**   without a post) and the next sweep removes it.
 **
 ** Waiters are served in the order they arrived, each when it no longer
 ** conflicts; a waiter that still conflicts does not hold back a later one.
@@ -73,6 +79,10 @@ typedef void (*UFSD_FLKPOST)(UFSD_ANCHOR *anchor, UFSREQ *req, int rc);
 ** has ended (ufsd_sess_cleanup).  Returns the number released. */
 typedef unsigned (*UFSD_FLKSWEEP)(UFSD_ANCHOR *anchor);
 
+/* Is the owner of the session `token` still there?  Reads only, releases
+** nothing.  A waiter whose owner is gone is not granted and not posted. */
+typedef int (*UFSD_FLKALIVE)(UFSD_ANCHOR *anchor, unsigned token);
+
 struct ufsd_flkwait {
     UFSREQ         *req;            /* the parked request                   */
     unsigned        token;          /* its session                          */
@@ -87,11 +97,13 @@ struct ufsd_flktab {
                                     ** oldest first                        */
     UFSD_FLKPOST    post;
     UFSD_FLKSWEEP   sweep;          /* NULL = never look                    */
+    UFSD_FLKALIVE   alive;          /* NULL = every owner is there          */
     UFSD_FLKWAIT    wait[UFSD_FLK_MAXWAIT];
-};                                  /* 212 bytes                            */
+};                                  /* 216 bytes                            */
 
 /* The table: one allocation. NULL when storage is short. */
-UFSD_FLKTAB *ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep)       asm("UFSD@LKI");
+UFSD_FLKTAB *ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep,
+                             UFSD_FLKALIVE alive)                           asm("UFSD@LKI");
 void         ufsd_flk_destroy(UFSD_FLKTAB *tab)                             asm("UFSD@LKF");
 
 /* Run a FLOCK of the open file `gidx` for `req`.  Returns UFSD_RC_OK (the

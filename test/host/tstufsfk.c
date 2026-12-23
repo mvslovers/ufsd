@@ -39,7 +39,7 @@ start(void)
     UFS *ufs = start_work(512U, 400U, 1, 50.0);
 
     g_nposts = 0;
-    if (ufs != NULL) g_stc.flk = ufsd_flk_create(fk_post, NULL);
+    if (ufs != NULL) g_stc.flk = ufsd_flk_create(fk_post, NULL, NULL);
     return ufs;
 }
 
@@ -238,7 +238,7 @@ test_bad_requests(void)
     g_stc.flk = NULL;
     CHECK_EQ(srv_flock_raw(a->fd, UFSD_LOCK_SH, 8U), UFSD_RC_NOTIMPL,
              "no table: not implemented");
-    g_stc.flk = ufsd_flk_create(fk_post, NULL);
+    g_stc.flk = ufsd_flk_create(fk_post, NULL, NULL);
 
     ufs_fclose(&a);
     finish(&ufs);

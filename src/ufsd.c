@@ -563,7 +563,8 @@ main(int argc, char **argv)
     wtof("UFSD047I GLOBAL FILE TABLE: %u SLOTS", (unsigned)UFSD_MAX_GFILES);
 
     /* --- Lock table (FLOCK, ufsdflk.h) ----------------------------- */
-    ufsd.flk = ufsd_flk_create(ufsd_flk_post, ufsd_sess_cleanup);
+    ufsd.flk = ufsd_flk_create(ufsd_flk_post, ufsd_sess_cleanup,
+                               ufsd_sess_alive);
     if (!ufsd.flk) {
         wtof("UFSD180E CANNOT ALLOCATE LOCK TABLE");
         ufsd_gft_free(anchor);

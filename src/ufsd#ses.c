@@ -24,6 +24,7 @@
 ** ufsd_sess_find   - validate token and caller, return UFSD_SESSION * or NULL
 ** ufsd_sess_cleanup - release the sessions whose owner is gone (SESSIONS PRUNE,
 **                     and the look a FLOCK takes at the owners, ufsdflk.h)
+** ufsd_sess_alive   - is the owner of one session still there (no release)
 **
 ** Who owns a session (#228): the open records the ASCB of the client, and for
 ** a batch job ASCBJBNI with the job and step name of its CSCB, and the JES job
@@ -538,4 +539,24 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
     }
 
     return cleaned;
+}
+
+/* ============================================================
+** ufsd_sess_alive
+**
+** Is the owner of the session `token` still there?  The same test as
+** ufsd_sess_cleanup, for one session, and nothing is released.  A token
+** that no longer names an active session is not alive.
+** ============================================================ */
+int
+ufsd_sess_alive(UFSD_ANCHOR *anchor, unsigned token)
+{
+    UFSD_SESSION *sess;
+    UFSD_OWNER    now;
+
+    sess = ufsd_sess_find(anchor, token);
+    if (!sess) return 0;
+
+    owner_read(sess->client_asid, &sess->who, &now);
+    return !ufsd_owner_gone(&sess->who, &now);
 }

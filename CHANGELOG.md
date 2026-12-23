@@ -49,7 +49,8 @@ lists carry the mark and `UFSD158I` does not appear again.
   the new code `UFSD_RC_WOULDBLOCK` (96). The server notices an address space
   that has ended when a lock conflicts and, every 5 seconds, while a call is
   parked: it then releases the session as `SESSIONS PRUNE` does (`UFSD052I`).
-  The lock table is one allocation of 212 bytes at start; a held lock takes no
+  A call whose job has ended is never granted the lock or answered in between.
+  The lock table is one allocation of 216 bytes at start; a held lock takes no
   storage of its own. There are no byte-range locks.
 
 ### Changed

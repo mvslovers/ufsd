@@ -37,6 +37,11 @@ static unsigned g_nposts;
 static unsigned g_sweeps;
 static int      g_dead = -1;
 
+/* What `alive` says: the sessions whose bit is set in g_gone have ended but
+** the server has not looked yet. */
+static unsigned g_gone;
+static unsigned g_alive_calls;
+
 static void
 t_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)
 {
@@ -61,6 +66,14 @@ t_sweep(UFSD_ANCHOR *anchor)
         return 1U;
     }
     return 0U;
+}
+
+static int
+t_alive(UFSD_ANCHOR *anchor, unsigned token)
+{
+    (void)anchor;
+    g_alive_calls++;
+    return !(g_gone & (1U << (token & 0xFFFFU)));
 }
 
 /* Entry i of table t names file (disk 0, inode ino). */
@@ -88,10 +101,12 @@ setup(UFSD_GFILE *table, unsigned n)
     g_anchor.gfiles     = table;
     g_anchor.max_gfiles = n;
     g_anchor.server_stc = &g_stc;
-    g_stc.flk           = ufsd_flk_create(t_post, t_sweep);
+    g_stc.flk           = ufsd_flk_create(t_post, t_sweep, t_alive);
     g_nposts = 0;
     g_sweeps = 0;
     g_dead   = -1;
+    g_gone   = 0;
+    g_alive_calls = 0;
 }
 
 /* The usual table: 0, 1 and 3 are the same file; 2 is another; 4 is a
@@ -337,6 +352,56 @@ test_look_at_owners(void)
 }
 
 static void
+test_client_ended_while_parked(void)
+{
+    /* The client of a parked request ended and the server has not looked
+    ** yet: its ECB is storage that is gone.  Nothing may be granted to it
+    ** or posted to it; the next sweep drops it. */
+    setup_small();
+    lock(0, UFSD_LOCK_EX, 0);                    /* session 0x10000 holds */
+    lock(1, UFSD_LOCK_EX, 1);                    /* 0x10001 waits         */
+    g_gone = 1U << 1;                            /* ... and has ended     */
+    lock(0, UFSD_LOCK_UN, 0);
+    CHECK(g_nposts == 0, "unlock: the ended waiter is not posted");
+    CHECK(held(1) == 0, "unlock: and does not get the lock");
+    CHECK(waiting() == 1, "it stays parked until the sweep");
+    CHECK(ufsd_flk_abandon(&g_anchor, 0x10001U) == 1 && g_nposts == 1
+          && g_post_req[0] == &g_req[1] && g_post_rc[0] == UFSD_FLK_ABANDON,
+          "the sweep drops it without a post to the client");
+
+    /* a live waiter behind it is served, the ended one is skipped */
+    setup_small();
+    lock(0, UFSD_LOCK_EX, 0);
+    lock(1, UFSD_LOCK_EX, 1);                    /* 0x10001, ended        */
+    lock(3, UFSD_LOCK_SH, 2);                    /* 0x10002, there        */
+    g_gone = 1U << 1;
+    lock(0, UFSD_LOCK_UN, 0);
+    CHECK(g_nposts == 1 && g_post_req[0] == &g_req[2]
+          && g_post_rc[0] == UFSD_RC_OK && held(3) == UFSD_GF_LSHARED
+          && held(1) == 0, "the live waiter is granted past the ended one");
+
+    /* close of the file of an ended waiter: no BADFD post to a dead ECB */
+    setup_small();
+    lock(0, UFSD_LOCK_EX, 0);
+    lock(1, UFSD_LOCK_EX, 1);
+    g_gone = 1U << 1;
+    ufsd_flk_close(&g_anchor, 1);
+    CHECK(g_nposts == 1 && g_post_req[0] == &g_req[1]
+          && g_post_rc[0] == UFSD_FLK_ABANDON && waiting() == 0,
+          "closing the file of an ended waiter answers ABANDON, not BADFD");
+
+    /* no way to look: every owner is taken to be there */
+    setup_small();
+    ufsd_flk_destroy(g_stc.flk);
+    g_stc.flk = ufsd_flk_create(t_post, t_sweep, NULL);
+    lock(0, UFSD_LOCK_EX, 0);
+    lock(1, UFSD_LOCK_EX, 1);
+    lock(0, UFSD_LOCK_UN, 0);
+    CHECK(g_nposts == 1 && g_post_rc[0] == UFSD_RC_OK && held(1)
+          == UFSD_GF_LEXCL, "without `alive` a waiter is granted as before");
+}
+
+static void
 test_limit(void)
 {
     unsigned n;
@@ -386,7 +451,7 @@ test_errors(void)
     ufsd_flk_close(&g_anchor, 0);
     CHECK(ufsd_flk_abandon(&g_anchor, 1U) == 0,
           "no table: close and abandon are harmless");
-    CHECK(ufsd_flk_create(NULL, NULL) == NULL,
+    CHECK(ufsd_flk_create(NULL, NULL, NULL) == NULL,
           "a table needs its post function");
 }
 
@@ -400,6 +465,7 @@ main(void)
     test_close();
     test_session_end();
     test_look_at_owners();
+    test_client_ended_while_parked();
     test_limit();
     test_errors();
     return mbt_test_summary("TSTUFSFL");

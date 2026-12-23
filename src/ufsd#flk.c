@@ -80,8 +80,19 @@ flk_remove(UFSD_FLKTAB *t, unsigned i)
     memmove(&t->wait[i], &t->wait[i + 1], (t->nwait - i) * sizeof(t->wait[0]));
 }
 
+/* Is the owner of the session of waiter `w` still there?  Without a way to
+** look, yes. */
+static int
+flk_alive(UFSD_ANCHOR *anchor, const UFSD_FLKTAB *t, const UFSD_FLKWAIT *w)
+{
+    return t->alive == NULL || t->alive(anchor, w->token);
+}
+
 /* A lock was given up: grant the waiters that can have theirs now, oldest
-** first, and answer them.  Cheap when nobody waits. */
+** first, and answer them.  A waiter whose client has ended is neither
+** granted nor posted (its ECB is storage of an address space or a job step
+** that is gone): it stays parked and the next sweep drops it.  Cheap when
+** nobody waits. */
 static void
 flk_wake(UFSD_ANCHOR *anchor, UFSD_FLKTAB *t)
 {
@@ -94,6 +105,10 @@ flk_wake(UFSD_ANCHOR *anchor, UFSD_FLKTAB *t)
             i++;
             continue;
         }
+        if (!flk_alive(anchor, t, &t->wait[i])) {
+            i++;
+            continue;
+        }
         flk_set(&anchor->gfiles[t->wait[i].gidx], t->wait[i].want);
         req = t->wait[i].req;
         flk_remove(t, i);
@@ -102,7 +117,7 @@ flk_wake(UFSD_ANCHOR *anchor, UFSD_FLKTAB *t)
 }
 
 UFSD_FLKTAB *
-ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep)
+ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep, UFSD_FLKALIVE alive)
 {
     UFSD_FLKTAB *t;
 
@@ -112,6 +127,7 @@ ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep)
     memcpy(t->eye, "UFSDFLK_", 8);
     t->post  = post;
     t->sweep = sweep;
+    t->alive = alive;
     return t;
 }
 
@@ -183,6 +199,7 @@ ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)
     UFSD_FLKTAB *t;
     UFSREQ      *req;
     int          i;
+    int          rc;
 
     t = flk_tab(anchor);
     if (!t || gidx >= anchor->max_gfiles) return;
@@ -190,8 +207,10 @@ ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)
     i = flk_find(t, gidx);
     if (i >= 0) {
         req = t->wait[i].req;
+        rc  = flk_alive(anchor, t, &t->wait[i]) ? UFSD_RC_BADFD
+                                                : UFSD_FLK_ABANDON;
         flk_remove(t, (unsigned)i);
-        t->post(anchor, req, UFSD_RC_BADFD);
+        t->post(anchor, req, rc);
     }
     flk_set(&anchor->gfiles[gidx], 0U);
     flk_wake(anchor, t);
