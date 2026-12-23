@@ -12,7 +12,7 @@
 //*   on its own changes nothing that is running.
 //*
 //*   There is no hot activation. UFSD is the running program
-//*   itself, and it __loadhi's UFSDSSIR into CSA at startup --
+//*   itself, and it __loadhi's UFSDSVC into CSA at startup --
 //*   both only change on a stop/start cycle.
 //*
 //* BEFORE YOU SUBMIT
@@ -76,6 +76,6 @@
 //SYSIN    DD *
   COPY INDD=((IN,R)),OUTDD=OUT
   SELECT MEMBER=UFSD
-  SELECT MEMBER=UFSDSSIR
+  SELECT MEMBER=UFSDSVC
   SELECT MEMBER=UFSDCLNP
 /*

@@ -410,7 +410,7 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
            "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
            "src/ufsd#fil.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
-           "src/ufsd#cds.c", "src/ufsfmtg.c"]
+           "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
 
 # TSTUFSDI — double indirect blocks, the block-range truncation helper and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:

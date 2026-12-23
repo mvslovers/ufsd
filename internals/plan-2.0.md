@@ -1202,7 +1202,7 @@ reference; what differs from what the plan above says, and why:
   `csa.reqpool` in `tools/mem-budget.py` and the row of the table above are
   32 x (304 + 8 + 8 + 72), the two 8s being the only change to that table, and
   the CSA total limit follows (86,720). `csa.total` is 81,912 (108,616 on
-  `main` before this step); `code.UFSD` is 235,128 (limit 242,576) and
+  `main` before this step); `code.UFSD` is 235,840 (limit 242,576) and
   `code.libufs` 27,040 (limit 29,528).
 - **Done when (C.10), the transport's part:** an unauthorized program opens a
   session and does I/O (`LIBUFTST`, batch and TSO); a key 8 caller pointing
