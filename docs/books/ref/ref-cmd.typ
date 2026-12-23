@@ -290,7 +290,8 @@ of the session. All four are in hexadecimal.
     [0012], [A session was released because its owner is gone.], [0.],
     [00F0], [A damaged request block.], [The return code CORRUPT.],
     [00F1], [An invalid function code.], [The return code BADFUNC.],
-    [00F2], [An invalid session token.], [The return code BADSESS.],
+    [00F2], [An invalid session token, or the token of a session that another
+      address space opened.], [The return code BADSESS.],
   )
 ]
  The ending of the header is lower
