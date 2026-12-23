@@ -396,7 +396,8 @@ Start UFSD from the console:
 
 A start that went well ends with #cmd("UFSD001I ... READY"). The set of
 lines depends on your configuration. This is the console of a system with
-three file systems:
+three file systems. The hash in #cmd("UFSD000I") is the commit of the build the
+screen was taken from\; your console shows the commit of your build:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 
@@ -506,8 +507,8 @@ Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the four members
 
 *What was measured, and with what.* The screens and the statements of this
 section were measured on TK5 test containers with a package of 1.5.3 that was
-built locally from the sources of the release with mbt 3.0.1, the version that
-the release workflow uses (FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")): a first
+built from the sources of the release with the toolchain that the release
+workflow pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1; FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")): a first
 install, upgrades from 1.5.0 and from 1.5.2, the accept job after each, a second
 run, the accept job after a #cmd("RESTORE"), and a #cmd("RESTORE") before and
 after the accept. Not measured: the accept job on MVS/CE, and the package that

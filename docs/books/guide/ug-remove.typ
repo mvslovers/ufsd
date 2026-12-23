@@ -514,8 +514,9 @@ removes the FMID in ways that do not need the PTS.
 
 *What this was measured with.* The statements about the two states and the
 screens of the #cmd("RESTORE") were measured on TK5 test containers (HMASMP LVL
-04.48) with a package of 1.5.3 built locally from the sources of the release
-(FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")), with mbt 3.0.1
+04.48) with a package of 1.5.3 built from the sources of the release with the
+toolchain that the release workflow pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1\;
+FMID #cmd("TUFS153"), #cmd("DELETE(TUFS152,TUFS151,TUFS150)")), with mbt 3.0.1
 (accept job with #cmd("GUARD")) and, for the #cmd("REJECT") on an upgrade and the
 second #cmd("RESTORE"), with mbt 3.0.0-rc5 (accept job without it). The package
 that the tagged release builds was not measured.

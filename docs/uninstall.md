@@ -681,7 +681,8 @@ not need the PTS.
 
 **What this was measured with.** The statements about the two states were
 measured on TK5 test containers (HMASMP LVL 04.48) with a package of 1.5.3 built
-locally from the sources of the release (`FMID TUFS153`,
+from the sources of the release with the toolchain that the release workflow
+pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1; `FMID TUFS153`,
 `DELETE(TUFS152,TUFS151,TUFS150)`), with mbt 3.0.1 (accept job with `GUARD`) and,
 for the `REJECT` on an upgrade and the second `RESTORE`, with mbt 3.0.0-rc5
 (accept job without it). The package that the tagged release builds was not
