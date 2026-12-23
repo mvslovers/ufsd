@@ -818,6 +818,31 @@ test_truncate(UFS *ufs)
     settle("truncate-open");
 }
 
+/* A file with two single indirect blocks under the double indirect block
+** (over 8,437,760 bytes at 4096 bytes a block): the cut and the remove free
+** the second level, which the 4.4 MB file (one child) does not reach. */
+static void
+test_two_children(UFS *ufs)
+{
+    UFSDLIST st;
+    unsigned ino;
+
+    if (!g_big) return;
+    printf("--- two single indirect blocks under the double indirect block\n");
+    memset(&st, 0, sizeof st);
+    CHECK(put_file(ufs, "/x/d", 13, 9500000, 8192) && ufs_stat(ufs, "/x/d", &st) == UFSD_RC_OK,
+          "a file of 9500000");
+    ino = st.inode_number;
+    CHECK(layer_trunc("/x/d", ino, 2000000) == UFSD_RC_OK && verify_file(ufs, "/x/d", 13, 2000000, 0, 0),
+          "cut to 2000000: the prefix stays");
+    settle("two-children-cut");
+    CHECK(put_file(ufs, "/x/e", 14, 9500000, 8192), "another file of 9500000");
+    settle("two-children-made");
+    CHECK(ufs_remove(ufs, "/x/e") == UFSD_RC_OK && ufs_remove(ufs, "/x/d") == UFSD_RC_OK,
+          "remove of both");
+    settle("two-children-removed");
+}
+
 /* ============================================================
 ** holes
 ** ============================================================ */
@@ -934,6 +959,7 @@ run_all(const char *what, const char *gz, const char *tag)
     test_tree(g_ufsh);
     test_names(g_ufsh);
     test_truncate(g_ufsh);
+    test_two_children(g_ufsh);
     test_holes(g_ufsh);
     test_fill(g_ufsh);
     unmount_rw();

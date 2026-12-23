@@ -603,6 +603,11 @@ ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned first,
         *blocks -= bsz / 512U;
         ptr_put(ib, i, 0U);
         ch = 1;
+        /* The node is read again after the next child, so the zeroed
+        ** pointer must be on disk by then. */
+        if (level > 1U
+            && ufsd_bc_write(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
+            return UFSD_RC_IO;
     }
     for (i = 0U; i < n && ptr_get(ib, i) == 0U; i++) ;
     *empty = (i == n);
