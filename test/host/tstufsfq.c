@@ -117,6 +117,13 @@ wtof(const char *text, ...)
     (void)text;
 }
 
+int
+ufsd_cg_release(UFSD_STC *stc)
+{
+    (void)stc;
+    return 0;
+}
+
 void
 ufsd_trace(UFSD_ANCHOR *anchor, unsigned short func, unsigned token,
            unsigned short rc)
