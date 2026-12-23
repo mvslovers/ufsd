@@ -231,6 +231,17 @@ uploads it as a data set. The result is the same format as that of
 #cmd("ufsd-utils") and not in this book. A disk of format 2, which a host tool
 writes in the form of 4.4BSD, is the subject of the next section.
 
+#idx("ufsd-utils")
+#idx("double indirect block")
+Up to its release 1.0.2, #cmd("ufsd-utils") wrote and read a file only through
+the single indirect block and a directory only through its 16 direct blocks, and
+it refused more (#cmd("file too large"), #cmd("directory full")). From release
+2.0.0, on a disk of format 1 it uses the double indirect block, which UFSD
+follows too (@ug-install-large), reads and makes symbolic links
+(#cmd("ufsd-utils ln -s")) and renames (#cmd("ufsd-utils mv")). An image that
+holds such a file or directory must not be mounted by a UFSD release that
+does not follow the double indirect block.
+
 == Disks of Format 2 <ug-disks-f2>
 
 #idx("format 2")

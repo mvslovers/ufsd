@@ -159,6 +159,14 @@ so it can give them to other files. Do not mount a file system that holds such a
 file or directory with an earlier release. Remove the file or the directory
 first.]
 
+#idx("ufsd-utils")
+The host tool ufsd-utils makes such files and directories, too: from its release
+2.0.0 it writes and reads the double indirect block on a disk of format 1, as
+UFSD does, and it also uses the triple indirect block, which UFSD does not follow (on
+format 1 a file reaches it only at a block size below 4096, past the range of
+the double indirect block). Earlier releases of ufsd-utils refused a
+file past the single indirect block and a directory past 16 blocks.
+
 === Holes in a File <ref-lim-hole>
 
 #idx("hole")
