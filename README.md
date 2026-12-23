@@ -50,7 +50,7 @@ Each mounted filesystem lives in a BDAM dataset, and there are two ways to creat
 - **On MVS**, with the `UFSFMT` batch utility. No host toolchain, nothing to upload — allocate the dataset and format it in a single job (`samplib/ufsfmt`). This is the route for the root disk and for any empty filesystem.
 - **On a host**, with [`ufsd-utils`](https://github.com/mvslovers/ufsd-utils), when the disk should arrive with content already on it: create an image, fill it with `cp -r`, then upload.
 
-Both produce the same on-disk layout. See [docs/disk-setup.md](docs/disk-setup.md) for the host route. `UFSFMT` is described in the _UFSD User's Guide_ (ML05-0001), chapter 3, "Creating Disks".
+`UFSFMT` writes disk format 2 (4.4BSD UFS1) unless `FORMAT 1` is given in its `SYSIN`; `ufsd-utils` writes format 1 (the V7 layout). See [docs/disk-setup.md](docs/disk-setup.md) for the host route. `UFSFMT` is described in the _UFSD User's Guide_ (ML05-0001), chapter 3, "Creating Disks".
 
 ### Starting and Stopping
 

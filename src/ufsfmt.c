@@ -4,6 +4,11 @@
 ** root disk can be created on MVS itself, with no host toolchain and no
 ** HTTPD/mvsMF/ufsd-utils chain in the way.
 **
+** Two disk formats (plan-2.0, B.5).  Format 2, the default, is the
+** 4.4BSD UFS1 layout, written by src/ufsfmtf.c; format 1, the V7 layout
+** every UFSD before 2.0.0 reads, is written only when SYSIN says
+** FORMAT 1.  The listing says which one was written.
+**
 **   //FORMAT   EXEC PGM=UFSFMT
 **   //STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
 **   //DISKFILE DD  DISP=OLD,DSN=your.ufs.dataset
@@ -34,8 +39,13 @@
 **   boot      boot block -- the commit point
 **   report    what was built, and the MOUNT statement for it
 **
+** Format 2 runs probe and fill the same way, then writes all of it in one
+** call (ufsfmt_f2_write): the group blocks, the summary area, the root,
+** and last the superblock, which is what UFSD recognises the disk by.
+**
 ** Message numbers
 **   01-19   startup, parameters, reformat protection
+**   100-119 format 2 parameters and layout
 **   20-39   initialize (fill)
 **   40-59   format
 **   60-79   root directory
@@ -45,6 +55,13 @@
 **   02E INODES invalid               42E cannot open DD for UPDATE
 **   03E DDNAME invalid               43E cannot allocate buffer
 **   04E OWNER/GROUP invalid          44E boot block write failed
+**   18I format written               100E FORMAT invalid
+**                                    101E UID/GID invalid
+**                                    102E FRAGSIZE invalid
+**                                    103E GROUPSIZE invalid
+**                                    104E statement of the other format
+**                                    105E layout refused (nothing written)
+**                                    106E format 2 write failed
 **   05E/W already a UFS filesystem   45E inode block write failed
 **   06I   volume size                46E chain block write failed
 **   07I   created                    47W free block count mismatch
@@ -82,6 +99,7 @@
 #include <ibm/mvs/dcbd.h>
 #include <ibm/mvs/iefjfcbn.h>
 #include <mvs/dd.h>
+#include "ufsfmtf.h"
 
 /* Build stamp, same source as the server banner (ufsd.c): mbt generates
 ** buildstamp.h at every build, so MBT_VERSION is the project version and
@@ -127,6 +145,12 @@ struct ufsfmt_parms {
     char     group[9];
     unsigned blksize;
     double   inode_pct;
+    unsigned format;                /* 1 or 2                              */
+    unsigned uid;                   /* format 2: owner of the root         */
+    unsigned gid;
+    unsigned fragsize;              /* format 2: bytes of a fragment       */
+    unsigned groupsize;             /* format 2: megabytes of a group      */
+    unsigned seen;                  /* the KW_ bits the SYSIN carried      */
     int      force;
     int      quiet;
     int      verbose;
@@ -144,6 +168,11 @@ struct ufsfmt_parms {
 #define KW_QUIET    0x0040U
 #define KW_VERBOSE  0x0080U
 #define KW_HELP     0x0100U
+#define KW_FORMAT   0x0200U
+#define KW_UID      0x0400U
+#define KW_GID      0x0800U
+#define KW_FRAGSIZE 0x1000U
+#define KW_GROUPSIZE 0x2000U
 
 /* The keywords that stand alone; everything else is followed by a value. */
 #define KW_FLAGS    (KW_FORCE | KW_QUIET | KW_VERBOSE | KW_HELP)
@@ -156,6 +185,7 @@ struct ufsfmt_parms {
 typedef struct ufsfmt_found UFSFMT_FOUND;
 struct ufsfmt_found {
     int       is_ufs;
+    unsigned  format;               /* 1 or 2                              */
     unsigned  blksize;
     unsigned  volume_size;
     mtime64_t create_time;
@@ -166,7 +196,8 @@ static const char *help_text[] = {
 "UFSFMT -- UFS370 disk format utility",
 " ",
 "Formats a BDAM dataset as a UFS370 filesystem with an empty root",
-"directory, ready to be mounted by the UFSD started task.",
+"directory, ready to be mounted by the UFSD started task.  Format 2",
+"(4.4BSD UFS1) is written unless FORMAT 1 is given.",
 " ",
 "Control statements are read from SYSIN.  PARM= is not supported.",
 "Each keyword may appear at most once; a repeated keyword is an",
@@ -175,11 +206,19 @@ static const char *help_text[] = {
 "start in column 1 of an instream SYSIN.  Columns 73-80 are ignored.",
 " ",
 "Keyword   Value                    Default   Meaning",
-"BLKSIZE   power of 2, 512-8192     4096      Block size in bytes",
+"FORMAT    1 or 2                   2         Disk format; 1 is the V7 layout",
+"BLKSIZE   power of 2, 512-8192     4096      Block size in bytes (format 2:",
+"                                                 4096 or 8192)",
 "DDNAME    DD name                  DISKFILE  DD of dataset to format",
-"INODES    1.0-50.0                 10.0      Percent of blocks for inodes",
-"OWNER     1-8 characters           (none)    Root directory owner",
-"GROUP     1-8 characters           (none)    Root directory group",
+"INODES    1.0-50.0                 10.0      Percent of space for inodes",
+"                                   (format 2: 1.5625, an inode for each",
+"                                   8192 bytes, when not given)",
+"OWNER     1-8 characters           (none)    Root directory owner (format 1)",
+"GROUP     1-8 characters           (none)    Root directory group (format 1)",
+"UID       0-4294967294             0         Root directory owner (format 2)",
+"GID       0-4294967294             0         Root directory group (format 2)",
+"FRAGSIZE  512-4096, power of 2     1024      Fragment size in bytes (format 2)",
+"GROUPSIZE 1-64                     16        Cylinder group size in MB (format 2)",
 "FORCE     --                       off       Overwrite an existing UFS",
 "QUIET     --                       off       Suppress messages and report",
 "VERBOSE   --                       off       Extra per-phase messages",
@@ -201,11 +240,17 @@ static const char *help_text[] = {
 "An existing UFS370 filesystem is not overwritten unless FORCE is",
 "given.  The dataset must be allocated DISP=OLD.",
 " ",
-"Without OWNER and GROUP the root directory is left unowned.  The",
-"fields are metadata: who may write to the filesystem is decided by",
-"OWNER() on the UFSD parmlib MOUNT statement, not by them.  Give",
-"OWNER here when you want the disk to carry the name of the userid",
-"it is being handed to.",
+"Without OWNER and GROUP the root directory of a format 1 disk is left",
+"unowned.  The fields are metadata: who may write to the filesystem is",
+"decided by OWNER() on the UFSD parmlib MOUNT statement, not by them.",
+"Give OWNER here when you want the disk to carry the name of the userid",
+"it is being handed to.  A format 2 disk has numbers, not names: UID and",
+"GID (both 0 unless given).  OWNER and GROUP are refused on format 2, UID,",
+"GID, FRAGSIZE and GROUPSIZE on format 1; nothing is written then.",
+" ",
+"A combination that cannot be laid out is refused with a message before",
+"the dataset is touched (UFSFMT105E): a group block must fit in one",
+"block, so a large group needs fewer inodes or a larger fragment.",
 " ",
 "Example",
 "//FORMAT   EXEC PGM=UFSFMT",
@@ -233,6 +278,15 @@ static int  write_boot(DCB *dcb, const UFSFMT_GEOM *g, mtime64_t now,
                        char *buf);
 static void report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g,
                    const char *dsn);
+static int  check_statements(const UFSFMT_PARMS *p);
+static double f2_inode_pct(const UFSFMT_PARMS *p);
+static int  f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks);
+static int  format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks,
+                      char *dsn);
+static void report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g,
+                      const char *dsn);
+static void probe_f2(DCB *dcb, char *buf, unsigned blksize,
+                     UFSFMT_FOUND *found);
 
 static DCB *disk_open(const char *ddname);
 static void disk_close(DCB *dcb);
@@ -309,6 +363,9 @@ main(int argc, char **argv)
     strcpy(p.ddname, "DISKFILE");
     p.blksize   = 4096U;
     p.inode_pct = 10.0;
+    p.format    = 2U;
+    p.fragsize  = UFSFMT_F2_DEF_FSIZE;
+    p.groupsize = UFSFMT_F2_DEF_GROUP_MB;
 
     /* PARM= is deliberately unsupported.  Say so rather than letting a
     ** job that was migrated from PGM=FORMAT format with the defaults
@@ -331,17 +388,36 @@ main(int argc, char **argv)
         return 4;
     }
 
+    /* what a statement means depends on the format, so this runs after
+    ** the whole of SYSIN is read; a layout that cannot be written is
+    ** refused here, before the dataset is touched */
+    if (!rc) rc = check_statements(&p);
+
     if (rc) {
         err("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED\n");
         return 8;
     }
 
+    if (p.format == 2U)
+        msg("UFSFMT18I Format 2 (4.4BSD UFS1): block size %u, fragment "
+            "size %u, group size %u MB\n",
+            p.blksize, p.fragsize, p.groupsize);
+    else
+        msg("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is "
+            "format 2\n");
+
     if (p.verbose) {
-        msg("UFSFMT16I DDNAME=%s BLKSIZE=%u INODES=%.1f "
-            "OWNER=%s GROUP=%s%s\n",
-            p.ddname, p.blksize, p.inode_pct,
-            ufsfmt_owner_text(p.owner), ufsfmt_owner_text(p.group),
-            p.force ? " FORCE" : "");
+        if (p.format == 2U)
+            msg("UFSFMT16I FORMAT=2 DDNAME=%s BLKSIZE=%u FRAGSIZE=%u "
+                "GROUPSIZE=%u INODES=%.4f UID=%u GID=%u%s\n",
+                p.ddname, p.blksize, p.fragsize, p.groupsize,
+                f2_inode_pct(&p), p.uid, p.gid, p.force ? " FORCE" : "");
+        else
+            msg("UFSFMT16I FORMAT=1 DDNAME=%s BLKSIZE=%u INODES=%.1f "
+                "OWNER=%s GROUP=%s%s\n",
+                p.ddname, p.blksize, p.inode_pct,
+                ufsfmt_owner_text(p.owner), ufsfmt_owner_text(p.group),
+                p.force ? " FORCE" : "");
         msg("UFSFMT19I PARAMETERS ACCEPTED\n");
     }
 
@@ -356,10 +432,10 @@ main(int argc, char **argv)
         ** the job log whether or not the job went on to succeed. */
         if (p.force)
             err("UFSFMT05W OVERWRITING AN EXISTING UFS370 FILESYSTEM "
-                "(FORCE SPECIFIED)\n");
+                "OF FORMAT %u (FORCE SPECIFIED)\n", found.format);
         else
             err("UFSFMT05E DATASET ALREADY CONTAINS "
-                "A UFS370 FILESYSTEM\n");
+                "A UFS370 FILESYSTEM OF FORMAT %u\n", found.format);
 
         if (found.volume_size)
             err("UFSFMT06I   Volume size . . . %u blocks "
@@ -396,6 +472,16 @@ main(int argc, char **argv)
 
     msg("UFSFMT26I Initialized %u blocks (%.2f MB)\n",
         blocks, fmt_mb(blocks, p.blksize));
+
+    /* --- format 2: the layout, the write and the report in one --- */
+    if (p.format == 2U) {
+        UFSFMT_F2 g2;
+
+        rc = format_f2(&p, &g2, blocks, dsn);
+        if (p.verbose)
+            msg("UFSFMT99I UFSFMT ENDING WITH RC=%d\n", rc);
+        return rc;
+    }
 
     /* --- geometry ------------------------------------------------- */
     rc = ufsfmt_geometry(&g, blocks, p.blksize, p.inode_pct);
@@ -511,6 +597,11 @@ kw_lookup(const char *tok)
     if (strcmp(tok, "QUIET")   == 0) return KW_QUIET;
     if (strcmp(tok, "VERBOSE") == 0) return KW_VERBOSE;
     if (strcmp(tok, "HELP")    == 0) return KW_HELP;
+    if (strcmp(tok, "FORMAT")  == 0) return KW_FORMAT;
+    if (strcmp(tok, "UID")     == 0) return KW_UID;
+    if (strcmp(tok, "GID")     == 0) return KW_GID;
+    if (strcmp(tok, "FRAGSIZE") == 0) return KW_FRAGSIZE;
+    if (strcmp(tok, "GROUPSIZE") == 0) return KW_GROUPSIZE;
     return KW_NONE;
 }
 
@@ -569,6 +660,85 @@ valid_number(const char *tok, int allow_dot)
 }
 
 /* ============================================================
+** valid_u32
+**
+** A decimal number of at most 32 bits, digits only.  strtoul() on a
+** 32-bit unsigned long wraps silently; 4294967296 would be 0, and a
+** root owner of 0 nobody asked for.
+** ============================================================ */
+static int
+valid_u32(const char *tok, unsigned *out)
+{
+    unsigned v;
+    unsigned d;
+
+    if (!valid_number(tok, 0)) return 0;
+    v = 0;
+    for (int i = 0; tok[i]; i++) {
+        d = (unsigned)(tok[i] - '0');
+        if (v > (0xFFFFFFFFU - d) / 10U) return 0;
+        v = v * 10U + d;
+    }
+    *out = v;
+    return 1;
+}
+
+/* ============================================================
+** apply_f2_value
+**
+** The values of the statements that came with format 2 (FORMAT, UID, GID,
+** FRAGSIZE, GROUPSIZE).  Returns 0, or 8 on a rejected value.
+** ============================================================ */
+static int
+apply_f2_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
+{
+    switch (kw) {
+    case KW_FORMAT:
+        if (strcmp(tok, "1") != 0 && strcmp(tok, "2") != 0) {
+            err("UFSFMT100E FORMAT VALUE \"%s\" MUST BE 1 OR 2\n", tok);
+            return 8;
+        }
+        p->format = (unsigned)(tok[0] - '0');
+        return 0;
+
+    case KW_UID:
+    case KW_GID: {
+        unsigned v;
+        const char *what = (kw == KW_UID) ? "UID" : "GID";
+
+        /* 4294967295 is the "no such user" of BSD; not a root owner */
+        if (!valid_u32(tok, &v) || v == 0xFFFFFFFFU) {
+            err("UFSFMT101E %s VALUE \"%s\" MUST BE A NUMBER FROM 0 TO "
+                "4294967294\n", what, tok);
+            return 8;
+        }
+        if (kw == KW_UID) p->uid = v;
+        else p->gid = v;
+        return 0;
+    }
+
+    case KW_FRAGSIZE:
+        if (!valid_u32(tok, &p->fragsize) || p->fragsize == 0U) {
+            err("UFSFMT102E FRAGSIZE VALUE \"%s\" IS NOT A NUMBER OF "
+                "BYTES\n", tok);
+            return 8;
+        }
+        return 0;
+
+    case KW_GROUPSIZE:
+        if (!valid_u32(tok, &p->groupsize) || p->groupsize == 0U) {
+            err("UFSFMT103E GROUPSIZE VALUE \"%s\" IS NOT A NUMBER OF "
+                "MEGABYTES\n", tok);
+            return 8;
+        }
+        return 0;
+
+    default:
+        return 8;
+    }
+}
+
+/* ============================================================
 ** apply_value
 **
 ** Apply the value token of a keyword that takes one.
@@ -592,6 +762,13 @@ apply_value(UFSFMT_PARMS *p, unsigned kw, const char *tok)
             return 8;
         }
         return 0;
+
+    case KW_FORMAT:
+    case KW_UID:
+    case KW_GID:
+    case KW_FRAGSIZE:
+    case KW_GROUPSIZE:
+        return apply_f2_value(p, kw, tok);
 
     case KW_INODES:
         if (!valid_number(tok, 1)) {
@@ -724,6 +901,7 @@ parse_sysin(UFSFMT_PARMS *p)
                 continue;
             }
             seen |= kw;
+            p->seen = seen;
 
             switch (kw) {
             case KW_FORCE:   p->force   = 1; break;
@@ -892,12 +1070,16 @@ probe_disk(const UFSFMT_PARMS *p, UFSFMT_FOUND *found)
     hdr = (unsigned short *)buf;
     if (hdr[0] != (unsigned short)UFSFMT_DISK_TYPE_UFS
         || (unsigned)(hdr[0] + hdr[1]) != 0xFFFFU) {
+        /* not format 1: format 2 has no boot block, its superblock holds
+        ** the magic */
+        probe_f2(dcb, buf, blksize, found);
         free(buf);
         osdclose(dcb, 1);
         return;
     }
 
     found->is_ufs  = 1;
+    found->format  = 1U;
     found->blksize = hdr[2] ? (unsigned)hdr[2] : blksize;
 
     if ((unsigned char)buf[UFSFMT_BOOT_VERSION] >= UFSFMT_BOOT_V1) {
@@ -916,6 +1098,42 @@ probe_disk(const UFSFMT_PARMS *p, UFSFMT_FOUND *found)
     free(buf);
     osdclose(dcb, 1);
     return;
+}
+
+/* ============================================================
+** probe_f2
+**
+** Is there a format 2 superblock?  The magic is the last field of the
+** superblock, at byte 9564 of the disk (plan-2.0, B.3); like the server
+** this reads by byte offset, so the record size does not matter, but a
+** record under 4096 bytes holds no format 2 disk.  buf is one record.
+** ============================================================ */
+static void
+probe_f2(DCB *dcb, char *buf, unsigned blksize, UFSFMT_FOUND *found)
+{
+    const unsigned char *sb;
+    unsigned fsize;
+    unsigned size;
+
+    if (blksize < UFSFMT_F2_MIN_BSIZE) return;
+    if (block_read(dcb, buf, blksize, 8192U / blksize)) return;
+
+    sb = (const unsigned char *)buf + 8192U % blksize;
+    if ((((unsigned)sb[1372] << 24) | ((unsigned)sb[1373] << 16)
+         | ((unsigned)sb[1374] << 8) | (unsigned)sb[1375]) != 0x00011954U)
+        return;
+
+    found->is_ufs  = 1;
+    found->format  = 2U;
+    found->blksize = blksize;
+
+    /* fs_size, in fragments of fs_fsize bytes, as blocks of this data set */
+    size  = ((unsigned)sb[36] << 24) | ((unsigned)sb[37] << 16)
+          | ((unsigned)sb[38] << 8) | (unsigned)sb[39];
+    fsize = ((unsigned)sb[52] << 24) | ((unsigned)sb[53] << 16)
+          | ((unsigned)sb[54] << 8) | (unsigned)sb[55];
+    if (fsize != 0U && fsize <= blksize)
+        found->volume_size = size / (blksize / fsize);
 }
 
 /* ============================================================
@@ -1354,6 +1572,7 @@ report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g, const char *dsn)
     printf(" \n");
     printf("UFSFMT80I Format summary\n");
     printf("UFSFMT81I   Dataset . . . . . %s\n", dsn[0] ? dsn : p->ddname);
+    printf("UFSFMT87I   Format  . . . . . 1 (V7)\n");
     printf("UFSFMT82I   Block size  . . . %u\n", g->blksize);
     printf("UFSFMT83I   Total blocks  . . %-14u(%.2f MB)\n",
            g->total_blocks, fmt_mb(g->total_blocks, g->blksize));
@@ -1371,4 +1590,251 @@ report(const UFSFMT_PARMS *p, const UFSFMT_GEOM *g, const char *dsn)
         ufsfmt_mount_stmt(stmt, sizeof(stmt), dsn, p->owner);
         printf("UFSFMT91I   %s\n", stmt);
     }
+}
+
+/* ============================================================
+** Format 2
+** ============================================================ */
+
+/* One inode for each nbpi bytes is 12800 / nbpi percent of the space (an
+** inode is 128 bytes); INODES says it the other way round. */
+static unsigned
+f2_nbpi(const UFSFMT_PARMS *p)
+{
+    if (!(p->seen & KW_INODES)) return UFSFMT_F2_DEF_NBPI;
+    return (unsigned)(12800.0 / p->inode_pct + 0.5);
+}
+
+static double
+f2_inode_pct(const UFSFMT_PARMS *p)
+{
+    return 12800.0 / (double)f2_nbpi(p);
+}
+
+/* ============================================================
+** f2_layout
+**
+** The layout of format 2 on this many blocks, or the message that says why
+** not; 0 or 8.  Before the fill it runs on a block count far above any
+** extent, which checks everything but the size of the data set.
+** ============================================================ */
+static int
+f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks)
+{
+    unsigned nbpi = f2_nbpi(p);
+    int rc;
+
+    rc = ufsfmt_f2_geometry(g, blocks, p->blksize, p->fragsize,
+                            p->groupsize, nbpi);
+    switch (rc) {
+    case UFSFMT_F2_OK:
+        return 0;
+    case UFSFMT_F2_BSIZE:
+        err("UFSFMT01E BLKSIZE %u: FORMAT 2 TAKES 4096 OR 8192\n",
+            p->blksize);
+        break;
+    case UFSFMT_F2_FSIZE:
+        err("UFSFMT102E FRAGSIZE %u MUST BE A POWER OF TWO FROM 512, NOT "
+            "LARGER THAN BLKSIZE %u AND AT MOST 8 FRAGMENTS TO A BLOCK\n",
+            p->fragsize, p->blksize);
+        break;
+    case UFSFMT_F2_GROUP:
+        err("UFSFMT103E GROUPSIZE %u MUST BE FROM %u TO %u\n",
+            p->groupsize, UFSFMT_F2_MIN_GROUP_MB, UFSFMT_F2_MAX_GROUP_MB);
+        break;
+    case UFSFMT_F2_NOFIT:
+        err("UFSFMT105E GROUPSIZE %u WITH FRAGSIZE %u AND ONE INODE FOR "
+            "EACH %u BYTES NEEDS A GROUP BLOCK OF %u BYTES, MORE THAN THE "
+            "BLOCK OF %u -- GIVE A SMALLER GROUPSIZE, A LARGER FRAGSIZE "
+            "OR FEWER INODES\n",
+            p->groupsize, p->fragsize, nbpi, g->cgsize, p->blksize);
+        break;
+    case UFSFMT_F2_INODES:
+        err("UFSFMT105E ONE INODE FOR EACH %u BYTES (INODES %.4f) GIVES "
+            "A GROUP OF %u MB MORE THAN 32767 INODES, OR AN INODE TABLE "
+            "THAT LEAVES NO ROOM FOR DATA -- GIVE FEWER INODES OR A "
+            "SMALLER GROUPSIZE\n", nbpi, f2_inode_pct(p), p->groupsize);
+        break;
+    case UFSFMT_F2_TOOSMALL:
+        err("UFSFMT27E DATASET TOO SMALL: %u BLOCKS OF %u BYTES CANNOT "
+            "HOLD A FILESYSTEM (FORMAT 2 NEEDS AT LEAST ONE MEGABYTE "
+            "CYLINDER AND ITS TABLES)\n", blocks, p->blksize);
+        break;
+    default:
+        err("UFSFMT48E GEOMETRY REJECTED (RC=%d)\n", rc);
+        break;
+    }
+    return 8;
+}
+
+/* ============================================================
+** check_statements
+**
+** What a statement means depends on the format, so this runs after the
+** whole of SYSIN is read.  A statement of the other format is an error, not
+** something to ignore: a job written for format 1 that now meets the
+** default must say so before it formats anything.
+** ============================================================ */
+static int
+check_statements(const UFSFMT_PARMS *p)
+{
+    static const struct { unsigned kw; const char *name; } f1only[] = {
+        { KW_OWNER, "OWNER" }, { KW_GROUP, "GROUP" }
+    };
+    static const struct { unsigned kw; const char *name; } f2only[] = {
+        { KW_UID, "UID" }, { KW_GID, "GID" },
+        { KW_FRAGSIZE, "FRAGSIZE" }, { KW_GROUPSIZE, "GROUPSIZE" }
+    };
+    unsigned i;
+    int rc = 0;
+
+    if (p->format == 2U) {
+        for (i = 0; i < sizeof f1only / sizeof f1only[0]; i++)
+            if (p->seen & f1only[i].kw) {
+                err("UFSFMT104E %s IS A STATEMENT OF FORMAT 1; FORMAT 2 "
+                    "IS WRITTEN (THE DEFAULT) AND TAKES UID AND GID -- "
+                    "GIVE FORMAT 1 TO WRITE THE OLD FORMAT\n",
+                    f1only[i].name);
+                rc = 8;
+            }
+        if (!rc) {
+            UFSFMT_F2 g;
+
+            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT);
+        }
+    } else {
+        for (i = 0; i < sizeof f2only / sizeof f2only[0]; i++)
+            if (p->seen & f2only[i].kw) {
+                err("UFSFMT104E %s IS A STATEMENT OF FORMAT 2; FORMAT 1 "
+                    "WAS ASKED FOR\n", f2only[i].name);
+                rc = 8;
+            }
+    }
+    return rc;
+}
+
+/* ============================================================
+** The BDAM end of ufsfmt_f2_write: one record, one block.
+** ============================================================ */
+typedef struct f2disk F2DISK;
+struct f2disk {
+    DCB      *dcb;
+    unsigned  blksize;
+};
+
+static int
+f2_read(void *arg, unsigned rec, void *buf)
+{
+    const F2DISK *d = (const F2DISK *)arg;
+
+    return block_read(d->dcb, (char *)buf, d->blksize, rec);
+}
+
+static int
+f2_write(void *arg, unsigned rec, void *buf)
+{
+    const F2DISK *d = (const F2DISK *)arg;
+
+    return block_write(d->dcb, (char *)buf, d->blksize, rec);
+}
+
+/* ============================================================
+** format_f2
+**
+** The layout for the extent the fill phase found, the write, the report.
+** Returns the return code of the step.
+** ============================================================ */
+static int
+format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
+{
+    F2DISK        d;
+    UFSFMT_F2_IO  io;
+    time64_t      now;
+    DCB          *dcb;
+    int           rc;
+
+    rc = f2_layout(p, g, blocks);
+    if (rc) return rc;
+
+    if (p->verbose)
+        msg("UFSFMT40I FORMATTING DD %s AS A FORMAT 2 FILESYSTEM: %u "
+            "GROUPS OF %u FRAGMENTS, %u INODES EACH\n",
+            p->ddname, g->ncg, g->fpg, g->ipg);
+
+    dcb = disk_open(p->ddname);
+    if (!dcb) return 8;
+
+    d.dcb     = dcb;
+    d.blksize = p->blksize;
+    io.read   = f2_read;
+    io.write  = f2_write;
+    io.arg    = &d;
+
+    time64(&now);
+    rc = ufsfmt_f2_write(g, &io, (unsigned)__64_to_u32(&now), p->uid, p->gid);
+    disk_close(dcb);
+
+    switch (rc) {
+    case 0:
+        break;
+    case UFSFMT_F2_ENOMEM:
+        err("UFSFMT43E CANNOT ALLOCATE THE BUFFERS OF FORMAT 2\n");
+        return 8;
+    case UFSFMT_F2_EREAD:
+        err("UFSFMT106E READ OF BLOCK %u FAILED\n", g->bad_rec);
+        return 8;
+    default:
+        err("UFSFMT106E WRITE OF BLOCK %u FAILED\n", g->bad_rec);
+        return 8;
+    }
+
+    if (p->verbose)
+        msg("UFSFMT65I ROOT INODE %u, DATA FRAGMENT %u\n",
+            UFSFMT_F2_ROOT_INO, g->root_frag);
+    msg("UFSFMT71I Root directory created, uid=%u, gid=%u, mode=0%o\n",
+        p->uid, p->gid, UFSFMT_F2_ROOT_MODE);
+
+    report_f2(p, g, dsn);
+    return 0;
+}
+
+/* ============================================================
+** report_f2
+**
+** The summary of a format 2 disk.  The parmlib line has no OWNER(): a
+** format 2 disk is owned by numbers, and who may write to it is the mount's
+** business.
+** ============================================================ */
+static void
+report_f2(const UFSFMT_PARMS *p, const UFSFMT_F2 *g, const char *dsn)
+{
+    unsigned unused;
+
+    if (s_quiet) return;
+
+    printf(" \n");
+    printf("UFSFMT80I Format summary\n");
+    printf("UFSFMT81I   Dataset . . . . . %s\n", dsn[0] ? dsn : p->ddname);
+    printf("UFSFMT87I   Format  . . . . . 2 (4.4BSD UFS1)\n");
+    printf("UFSFMT82I   Block size  . . . %u\n", g->bsize);
+    printf("UFSFMT88I   Fragment size . . %u\n", g->fsize);
+    printf("UFSFMT83I   Total blocks  . . %-14u(%.2f MB)\n",
+           g->size / g->frag, fmt_mb(g->size / g->frag, g->bsize));
+    printf("UFSFMT89I   Groups  . . . . . %-14u(%u MB each, %u inodes each)\n",
+           g->ncg, g->cpg, g->ipg);
+    printf("UFSFMT84I   Inodes  . . . . . %-14u(%u free)\n",
+           g->ncg * g->ipg, g->nifree);
+    printf("UFSFMT85I   Data blocks . . . %-14u(%u free blocks and %u free "
+           "fragments)\n", g->dsize / g->frag, g->nbfree, g->nffree);
+    printf("UFSFMT86I   Root owner  . . . uid %u, gid %u\n", p->uid, p->gid);
+
+    unused = g->nrec - g->size / g->frag;
+    if (unused)
+        printf("UFSFMT92I   Not used  . . . . %u blocks at the end of the "
+               "dataset, less than one 1 MB cylinder\n", unused);
+
+    printf(" \n");
+    printf("UFSFMT90I Add to your UFSD parmlib member:\n");
+    printf("UFSFMT91I   MOUNT    DSN(%s) PATH(/your/mount/point) MODE(RO)\n",
+           dsn[0] ? dsn : p->ddname);
 }

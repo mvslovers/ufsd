@@ -169,6 +169,7 @@ cat > "$tmp/format.jcl" <<EOF
 //SYSPRINT DD  SYSOUT=*
 //SYSTERM  DD  SYSOUT=*
 //SYSIN    DD  *
+   FORMAT   1
    BLKSIZE  4096
    FORCE
 /*

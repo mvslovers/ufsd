@@ -239,6 +239,22 @@ of the spike's result.
 - Fragment size and the size of a cylinder group get statements of their own,
   with defaults the spike sets.
 
+Built (#237): `FORMAT 1|2`, `UID n`, `GID n`, `FRAGSIZE n` (bytes, default
+1024), `GROUPSIZE n` (MB, default 16), and `INODES` as a percentage of the
+space (for format 2 an inode is 128 bytes, so 1.5625 is one inode for each 8192
+bytes, the default when `INODES` is not given). The writer is `src/ufsfmtf.c`
+(portable, host-tested: `TSTUFSFM`, `tools/check-format2.sh`), the statements
+are in `src/ufsfmt.c`. A statement of the other format is an error (UFSFMT104E)
+and nothing is written: `OWNER` and `GROUP` name users, which format 2 stores as
+numbers, so until step C writes `/etc/passwd` and `/etc/group` they belong to
+format 1 only. A layout that cannot be written (a group block larger than one
+block, more than 32767 inodes in a group, a fragment that is not a power of two
+from 512 with at most 8 to a block) is refused before the data set is touched
+(UFSFMT105E, UFSFMT102E, UFSFMT103E, UFSFMT01E). The block size of format 2 is
+4096 or 8192; `BLKSIZE` keeps its default of 4096. A disk with `FORMAT 1` mounts
+read-write; one with the default mounts read-only (UFSD164I) until the write
+side of format 2 is built.
+
 ### B.6 ufsd-utils
 
 `ufsd-utils` reads and writes both formats. `create` writes format 2 by
@@ -917,6 +933,25 @@ that needs the triple indirect block 20,800 (5 buffers, 40,960 pages; counted, n
 of the images is that large);
 `DIRREAD`, `DIRNAME`, `FOPEN`, `STAT` and every other request one buffer, 4,160
 (8,192), a directory of more than 12 blocks two. All are within the 8 buffers.
+
+### Step B, UFSFMT: as built (#237)
+
+UFSFMT is a batch step with a region of its own, so its figures are reported,
+not limited; UFSD, libufs and every per-mount, per-session and per-open-file
+figure are unchanged (`tools/mem-budget.py --peaks --check`, every limit holds,
+`UFSD` 196,424 as on `main` before, `libufs` 26,384).
+
+| What | Before | After |
+|---|---|---|
+| UFSFMT load module | 112,432 (own objects 17,684) | 134,360 (own objects 39,276: `ufsfmtf.o` and the new statements) |
+| UFSFMT heap while it writes format 2 | the format 1 buffer, 4,096 | one allocation inside `ufsfmt_f2_write`, freed at its end: two blocks (a record to merge into, a group block), a superblock (2,048) and the summary area (16 bytes a group, rounded to a fragment): 11,264 asked for on a disk of one group at 4096-byte blocks, 12,288 in pages |
+| Static data | none | none; no stack frame above 768 bytes (`write_root`) |
+
+The format 2 write is one call: a group block and a superblock copy for every
+group (a read-modify-write of the record unless it fills it), the summary area,
+the root, the superblock. On a disk of 100 MB (25,600 records, 7 groups) that is
+18 record writes (host test, `TSTUFSFM`), 6 on a disk of one group; the fill
+phase before it writes every record of the data set once.
 
 ### Not measured
 
