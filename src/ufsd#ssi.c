@@ -76,6 +76,43 @@ free_pop(UFSD_ANCHOR *anchor)
     return req;
 }
 
+/*
+** client_jobid: the caller's JES job id (SSIBJBID), for the session the
+** request opens (#228).  A batch job runs in its initiator's address space,
+** which outlives the job, so the ASID and the ASCB cannot tell the server
+** that a job is gone; the job id is what is different for the next job, also
+** one of the same name in the same initiator.  It is private storage of the
+** client (TCB, JSCB, SSIB), readable here because the router runs in the
+** client's address space.  The id is 8 bytes of zero when any link is missing
+** or the SSIB is not one: the server then judges the owner by the ASCB and the
+** CSCB alone.  Read from the active JSCB as libc370's __jobid() does, with
+** every pointer checked (no fault in a client's key-0 window).
+*/
+#define PSA_TOLD      0x21C        /* PSATOLD: the TCB of the running task   */
+#define TCB_JSCB      0xB4         /* TCBJSCB                                */
+#define JSCB_SSIB     0x13C        /* JSCBSSIB                               */
+#define JSCB_ACT      0x15C        /* JSCBACT: the active JSCB               */
+#define SSIB_JBID     0x0C         /* SSIBJBID                               */
+
+static void
+client_jobid(char *out)
+{
+    unsigned tcb, jscb, act, ssib;
+
+    memset(out, 0, 8);
+
+    tcb = *(unsigned *)PSA_TOLD & 0x00FFFFFFU;
+    if (tcb == 0U) return;
+    jscb = *(unsigned *)(tcb + TCB_JSCB) & 0x00FFFFFFU;
+    if (jscb == 0U) return;
+    act = *(unsigned *)(jscb + JSCB_ACT) & 0x00FFFFFFU;
+    if (act != 0U) jscb = act;
+    ssib = *(unsigned *)(jscb + JSCB_SSIB) & 0x00FFFFFFU;
+    if (ssib == 0U) return;
+    if (memcmp((void *)ssib, "SSIB", 4) != 0) return;
+    memcpy(out, (void *)(ssib + SSIB_JBID), 8);
+}
+
 /* ============================================================
 ** ufsdssir - SSI function routine entry point
 **
@@ -184,6 +221,10 @@ ufsdssir(void)
         else
             req->client_asid = 0;
     }
+    if (ufsssob->func == UFSREQ_SESS_OPEN)
+        client_jobid(req->client_jobid);
+    else
+        memset(req->client_jobid, 0, sizeof(req->client_jobid));
     req->rc             = 0;
     req->errno_val      = 0;
     req->buf            = NULL;

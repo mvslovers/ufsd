@@ -19,6 +19,7 @@
 #include <ext/time64.h>
 #include <ext/int64.h>
 #include "ufsdmnt.h"
+#include "ufsdown.h"
 
 /* ============================================================
 ** UFSTIMEV — Dual-format on-disk timestamp (8 bytes)
@@ -387,7 +388,7 @@ struct ufsd_anchor {
 };
 
 /* ============================================================
-** AP-1b: Request Block  (~304 bytes, pre-allocated in CSA pool)
+** AP-1b: Request Block  (~316 bytes, pre-allocated in CSA pool)
 **
 ** Allocated by SSI router in client address space from the
 ** free pool in the CSA anchor. Chain pointer (next) used for
@@ -448,12 +449,13 @@ struct ufsreq {
     unsigned        func;           /* function code (UFSREQ_*)   */
     unsigned        session_token;  /* client session ID           */
     unsigned        client_asid;    /* caller ASID (for cleanup)   */
+    char            client_jobid[8];/* caller's JES job id, 0s: unknown (#228) */
     int             rc;             /* return code                 */
     int             errno_val;      /* errno                       */
     unsigned        data_len;       /* bytes used in data[]        */
     UFSBUF         *buf;            /* 4K pool buffer (or NULL)    */
     char            data[UFSREQ_MAX_INLINE]; /* inline parm/result */
-}; /* ~308 bytes */
+}; /* ~316 bytes */
 
 /* ============================================================
 ** AP-1b: 4K Data Buffer  (pre-allocated in CSA pool)
@@ -530,6 +532,7 @@ struct ufsd_session {
     char            owner[9];       /* client userid + NUL          */
     char            group[9];       /* client group  + NUL          */
     char            pad_ses[2];     /* alignment                   */
+    UFSD_OWNER      who;            /* what the open knew of the client (#228) */
     UFSD_FD         fd_table[UFSD_MAX_FD];
 };
 

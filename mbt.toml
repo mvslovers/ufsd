@@ -133,6 +133,13 @@ sources = ["test/mvs/tstufsg.c", "src/ufsfmtg.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 sources = ["test/mvs/tstufsav.c", "src/ufsd#asv.c"]
 
+# TSTUFSOW — is the owner of a session still there (#228): the decision behind
+# SESSIONS PRUNE and the session open. Portable C, so it runs natively via
+# `mbt test` as well as on the target.
+[test.TSTUFSOW]
+rent = false          # mbtcheck.h keeps file-static counters
+sources = ["test/mvs/tstufsow.c", "src/ufsd#own.c"]
+
 # TSTUFSMP — the mount point table do_dirread crosses a mount with (#52).
 # Portable C, so it runs natively via `mbt test` as well as on the
 # target.
@@ -377,6 +384,16 @@ sources = ["test/host/tstufsft.c", "client/libufs.c", "src/ufsd#fil.c",
 # running server (#211): files across the single/double boundary, a directory
 # of 300 entries, a volume filled twice. Needs a filesystem the test cannot make
 # (/DIND, 512-byte blocks, about 3000 blocks); without it the test skips itself.
+# TSTUFSSO -- the session of a job that is gone (#228): the jobs test/stc/sesprune.sh
+# submits, one parameter each (LEAK, HOLD, FREE). `mbt test --mvs` runs it with SKIP,
+# which only puts the module into the test library. Needs a running UFSD and the
+# working area /u/ibmuser.
+[test.TSTUFSSO]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SSI
+parm = { batch = "SKIP", tso = "SKIP" }
+sources = ["test/mvs/tstufsso.c", "client/libufs.c"]
+
 [test.TSTUFSDB]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SSI

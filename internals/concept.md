@@ -268,7 +268,34 @@ Client fd → Session fd_table[64] → Global Open File (position, refcount) →
 - **Global File Table:** 256 entries, always refcount=1 in Phase 1.
 - **File Descriptors:** 64 per session, map to GFT entries.
 
-Session lifecycle: OPEN → use → CLOSE. ABEND cleanup via ASID scan.
+Session lifecycle: OPEN → use → CLOSE. A session whose owner is gone is released by
+`SESSIONS PRUNE`, and by the open of a session from the same address space under another
+job (#228).
+
+**Who owns a session (#228).** A batch job runs in the address space of its initiator, and
+the initiator keeps that address space when the job ends, so the ASID, and the ASCB, say
+nothing about the job: a cancelled job, and a program that ends normally without
+`ufs_fclose()`/`ufsfree()`, both left a session that looked alive, and the blocks of a file
+that had lost its last name stayed held until UFSD restarted. The open records, in
+`UFSD_SESSION.who` (STC heap, not CSA; `include/ufsdown.h`):
+
+| Field | From | Read when |
+|---|---|---|
+| `ascb` | the ASVT entry of the client's ASID | open, and at every PRUNE |
+| `jbni` | `ASCBJBNI` (ASCB+X'AC'): the CSCB of the running job, 0 between jobs, 0 for a started task and a TSO user | open, and at every PRUNE |
+| `job` | job name and step name of that CSCB (`CHKEY`, `CHSTEP` = +56) | open; at a PRUNE only while `ASCBJBNI` still points at the recorded CSCB |
+| `jobid` | `SSIBJBID`, the JES job id. Private storage of the client, so the router (`ufsd#ssi.c`, which runs in the client's address space) reads it and sends it in `UFSREQ.client_jobid`, for `SESS_OPEN` only | open |
+
+`ufsd_owner_gone()` (`ufsd#own.c`, portable, host-tested by TSTUFSOW) compares the record
+with what is read now: no address space at the ASID, another ASCB, no job in the
+initiator, another CSCB, another job or step name: gone. A job of the same name resubmitted
+into the same initiator gets the same ASCB, CSCB, name and step (measured for OFTPD, #36),
+so PRUNE cannot tell it from the old one; `ufsd_owner_superseded()` does it at the open: a
+session recorded from the same ASCB under another JES job id belongs to a job that has
+ended, and is released before the new one is made. A started task or TSO user (no
+`ASCBJBNI`) is judged by the ASCB alone. Not covered: two unnamed steps of one job, the
+first leaving a session, the second not opening one -- the session stays until the job
+ends and the next PRUNE or open.
 
 ## 7. Disk I/O and On-Disk Format
 
@@ -414,7 +441,7 @@ Via `/F UFSD,<command>` using CIB/QEDIT:
 | `/F UFSD,UNMOUNT PATH=y` | Unmount path |
 | `/F UFSD,STATS` | Statistics (requests, errors, posts_saved, inflight, free counts) |
 | `/F UFSD,SESSIONS` | List active sessions |
-| `/F UFSD,SESSIONS PRUNE` | Release orphaned sessions (terminated ASIDs) |
+| `/F UFSD,SESSIONS PRUNE` | Release sessions whose owner is gone (address space or job ended) |
 | `/F UFSD,TRACE ON\|OFF\|DUMP` | Control trace ring buffer |
 | `/F UFSD,REBUILD` | Force free block + inode cache rebuild |
 | `/F UFSD,HELP` | List available MODIFY commands |

@@ -38,6 +38,17 @@ lists carry the mark and `UFSD158I` does not appear again.
 
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
+- The request block in common storage grows from 304 to 312 bytes, for the JES job id of
+  a `SESS_OPEN` (ufsd#228). The pool of 32 blocks takes 256 bytes more CSA. Only UFSD and
+  UFSDSSIR, always from one install, use that layout; `libufs` and its clients do not see
+  it. The session table in the server's heap grows by 32 bytes a slot.
+- The text of the help line for `SESSIONS PRUNE` (`UFSD020I`) says "ADDRESS SPACE OR JOB ENDED".
+
+### Fixed
+
+| Before | Now |
+|---|---|
+| `F UFSD,SESSIONS PRUNE` asked only whether the address space of the session's owner still existed. A batch job runs in the address space of its initiator, and the initiator keeps it when the job ends. So the session of a job that was cancelled, and of a program that ended normally without `ufs_fclose()` and `ufsfree()`, looked alive: `PRUNE` answered `0 STALE SESSION(S) RELEASED`, and the blocks of a file that had lost its last name stayed held until UFSD was restarted and the file system mounted again (ufsd#228; a 40 KB file held 10 blocks). | The session open records, besides the ASID, the ASCB, the job and step name of the job that runs in the initiator, and the JES job id. `PRUNE` releases a session whose address space is gone, whose ASID another address space has taken, or whose job or step no longer runs in the initiator. A job of the same name in the same initiator is told apart by its job id: the open of a session from the same address space under another job id releases the sessions of the job before it (`UFSD052I` for each). A session of a job that still runs is never released. A started task or TSO user is judged by its address space as before. |
 
 ### Read this first
 

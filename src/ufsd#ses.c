@@ -22,6 +22,13 @@
 ** ufsd_sess_close  - validate token, release slot
 ** ufsd_sess_list   - WTO for each active session (SESSIONS cmd)
 ** ufsd_sess_find   - validate token, return UFSD_SESSION * or NULL
+** ufsd_sess_cleanup - release the sessions whose owner is gone (SESSIONS PRUNE)
+**
+** Who owns a session (#228): the open records the ASCB of the client, and for
+** a batch job ASCBJBNI with the job and step name of its CSCB, and the JES job
+** id the router read in the client's address space.  A batch job runs in its
+** initiator's address space, which stays when the job ends, so the ASID is
+** not enough.  The decision is in ufsd#own.c (portable, host-tested).
 */
 
 #include "ufsd.h"
@@ -32,6 +39,13 @@
 #include <ibm/mvs/cvt.h>
 #include <ibm/mvs/ihaasvt.h>
 
+/* Offsets the owner of a session is read from (#228).  ASCBJBNI points at
+** CHKEY of the CSCB of the job that runs in the address space: the job name,
+** and CHSTEP, the step name, 56 bytes on (IEECHAIN). */
+#define ASCB_JBNI    0xAC
+#define CSCB_STEPK   56
+#define ASVT_AVAIL   0x80000000U
+
 /* The serial counter lives in UFSD_STC (stc->sess_serial), reached through
 ** anchor->server_stc.  It must not be a C static: UFSD is linked AC(1), and
 ** fetched from an APF-authorized library the module lands in subpool 252
@@ -39,6 +53,79 @@
 ** storage then abends S0C4 (#64).  UFSD_STC is a main() local, hence key 8.
 ** Accessed only from the STC (problem state, single-threaded in Phase 1);
 ** it is not in CSA, so no key-0 window is needed. */
+
+/* ============================================================
+** owner_read
+**
+** What common storage says now about the address space at `asid`: its ASCB
+** from the ASVT (0 if the ASID is not assigned), and ASCBJBNI.  The CSCB is
+** read only when `rec` is NULL (a session is being opened, the job is
+** running) or when ASCBJBNI still points at the CSCB recorded in `rec`, so
+** that storage given back is never followed.  Reads only; the JES job id is
+** private to the client and is not read here.
+** ============================================================ */
+static void
+owner_read(unsigned asid, const UFSD_OWNER *rec, UFSD_OWNER *now)
+{
+    CVT      *cvt;
+    ASVT     *asvt;
+    unsigned  entry;
+    char     *jbni;
+
+    memset(now, 0, sizeof(*now));
+
+    cvt  = *(CVT **)16;
+    asvt = cvt ? (ASVT *)cvt->cvtasvt : NULL;
+    if (!asvt || asid == 0U || asid > asvt->asvtmaxu) return;
+
+    entry = *(unsigned *)&asvt->asvtenty[asid - 1U];
+    if (entry & ASVT_AVAIL) return;
+    now->ascb = entry;
+
+    jbni = *(char * volatile *)((char *)entry + ASCB_JBNI);
+    now->jbni = (unsigned)jbni;
+    if (jbni != NULL && (rec == NULL || now->jbni == rec->jbni)) {
+        memcpy(now->job,     jbni,             8);
+        memcpy(now->job + 8, jbni + CSCB_STEPK, 8);
+    }
+}
+
+/* ============================================================
+** sess_release
+**
+** Release one active session whose owner is gone: close its open file
+** descriptors (the last close of an unnamed file frees it, #213), free the
+** UFS handle, say so, and give the slot back.  `slot` is the 0-based index.
+** ============================================================ */
+static void
+sess_release(UFSD_ANCHOR *anchor, UFSD_SESSION *sess, unsigned slot)
+{
+    int j;
+
+    for (j = 0; j < UFSD_MAX_FD; j++) {
+        if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
+            (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
+            sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
+            sess->fd_table[j].flags     = 0;
+        }
+    }
+
+    /* Free per-session UFS handle */
+    if (sess->ufs) {
+        free(sess->ufs);
+        sess->ufs = NULL;
+    }
+
+    wtof("UFSD052I CLEANUP: SESSION #%u TOKEN=%08X ASID=%04X"
+         " (%.8s) RELEASED",
+         slot + 1U, sess->token, sess->client_asid,
+         sess->owner[0] ? sess->owner : "(none)");
+
+    ufsd_trace(anchor, UFSD_T_SESS_ABEND, sess->token, 0);
+
+    sess->flags = 0;
+    sess->token = 0;
+}
 
 /* ============================================================
 ** ufsd_sess_init
@@ -191,6 +278,21 @@ ufsd_sess_open(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned *out_token)
 
     *out_token = 0;
 
+    /* An address space runs one job at a time: a session recorded from the
+    ** same ASCB under another JES job id belongs to a job that has ended,
+    ** also when the new job has the name and step of the old one (#228).
+    ** Released before a slot is looked for, so a full table can take this
+    ** open. */
+    if (req && req->client_ascb) {
+        for (i = 0; i < anchor->max_sessions; i++) {
+            sess = &anchor->sessions[i];
+            if (!(sess->flags & UFSD_SESS_ACTIVE)) continue;
+            if (ufsd_owner_superseded(&sess->who, (unsigned)req->client_ascb,
+                                      req->client_jobid))
+                sess_release(anchor, sess, i);
+        }
+    }
+
     /* Find the first inactive slot */
     slot = anchor->max_sessions;               /* sentinel */
     for (i = 0; i < anchor->max_sessions; i++) {
@@ -222,6 +324,11 @@ ufsd_sess_open(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned *out_token)
     memcpy(sess->eye, "UFSDSESS", 8);
     sess->token        = token;
     sess->client_asid  = req ? req->client_asid : 0;
+    owner_read(sess->client_asid, NULL, &sess->who);
+    if (sess->who.ascb == 0U && req)
+        sess->who.ascb = (unsigned)req->client_ascb;
+    if (req)
+        memcpy(sess->who.jobid, req->client_jobid, sizeof(sess->who.jobid));
     sess->flags        = UFSD_SESS_ACTIVE;
     sess->ufs          = (void *)ufs;
 
@@ -371,10 +478,10 @@ ufsd_sess_list(UFSD_ANCHOR *anchor)
 /* ============================================================
 ** ufsd_sess_cleanup
 **
-** Walk all active sessions.  For each one, check the ASVT to
-** see whether the owning address space (client_asid) is still
-** assigned.  If the ASID is no longer active, close the session
-** (release FDs, GFT entries, UFS handle) and log a message.
+** Walk all active sessions and release those whose owner is gone: the
+** address space no longer exists, another one has taken its ASID, or, for a
+** batch job, the job (or the step) that opened the session no longer runs in
+** the initiator (ufsd_owner_gone, #228).
 **
 ** Returns the number of sessions cleaned up.
 ** ============================================================ */
@@ -385,10 +492,8 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
     ASVT         *asvt;
     unsigned      i;
     unsigned      cleaned;
-    unsigned      asid;
-    unsigned      asvte;
+    UFSD_OWNER    now;
     UFSD_SESSION *sess;
-    int           j;
 
     if (!anchor || !anchor->sessions) return 0;
 
@@ -402,45 +507,11 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
         sess = &anchor->sessions[i];
         if (!(sess->flags & UFSD_SESS_ACTIVE)) continue;
 
-        asid = sess->client_asid;
+        owner_read(sess->client_asid, &sess->who, &now);
+        if (!ufsd_owner_gone(&sess->who, &now))
+            continue;               /* the owner is still there */
 
-        /* Validate ASID range */
-        if (asid == 0 || asid > asvt->asvtmaxu)
-            goto stale;
-
-        /* Check ASVT entry: high bit set = ASID available (not assigned) */
-        asvte = *(unsigned *)&asvt->asvtenty[asid - 1];
-        if (asvte & 0x80000000U)
-            goto stale;
-
-        continue;  /* address space still active */
-
-    stale:
-        /* Release open file descriptors (the last close of an unnamed file
-        ** frees it, #213) */
-        for (j = 0; j < UFSD_MAX_FD; j++) {
-            if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
-                (void)ufsd_nam_close(anchor, sess->fd_table[j].gfile_idx);
-                sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
-                sess->fd_table[j].flags     = 0;
-            }
-        }
-
-        /* Free per-session UFS handle */
-        if (sess->ufs) {
-            free(sess->ufs);
-            sess->ufs = NULL;
-        }
-
-        wtof("UFSD052I CLEANUP: SESSION #%u TOKEN=%08X ASID=%04X"
-             " (%.8s) RELEASED",
-             i + 1U, sess->token, asid,
-             sess->owner[0] ? sess->owner : "(none)");
-
-        ufsd_trace(anchor, UFSD_T_SESS_ABEND, sess->token, 0);
-
-        sess->flags = 0;
-        sess->token = 0;
+        sess_release(anchor, sess, i);
         cleaned++;
     }
 

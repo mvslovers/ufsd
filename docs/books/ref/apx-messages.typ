@@ -80,7 +80,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD020I   MOUNT LIST")], [HELP: the syntax of MOUNT LIST.],
     [#cmd("UFSD020I   UNMOUNT PATH=/path")], [HELP: the syntax of UNMOUNT.],
     [#cmd("UFSD020I   TRACE ON|OFF|DUMP")], [HELP: the syntax of TRACE.],
-    [#cmd("UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (TERMINATED ASIDS)")], [HELP: the syntax of SESSIONS PRUNE.],
+    [#cmd("UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)")], [HELP: the syntax of SESSIONS PRUNE.],
     [#cmd("UFSD020I   REBUILD  -- SCAN INODES, REBUILD FREE BLOCK/INODE CACHE")], [HELP: the syntax of REBUILD.],
     [#cmd("UFSD021E UNKNOWN COMMAND: text")], [UFSD does not know the command. The text is the command as UFSD read it: folded to upper case, cut at 63 characters, without trailing blanks. A MOUNT, UNMOUNT or TRACE without an operand ends here, too. The command list UFSD020I follows.],
     [#cmd("UFSD021E SESSIONS: SYNTAX: SESSIONS  OR  SESSIONS PRUNE")], [SESSIONS was given an operand other than PRUNE.],
