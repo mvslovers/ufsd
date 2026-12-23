@@ -218,6 +218,10 @@ Expect `COND CODE 0000`.
 > this step; running it again ends `COND CODE 0008`: `CHECK` lists the two libraries and ends
 > RC 08, `ALLOC` does not run, and nothing is allocated.
 >
+> **While UFSD is running,** the job does not get that far. The started task holds
+> `UFSD.LINKLIB` in its `STEPLIB`, so the job waits with `IEF099I ... WAITING FOR
+> DATA SETS` before `CHECK` runs. It ends `COND CODE 0008` only after `/P UFSD`.
+>
 > There is no DELETE step in it, on purpose. After the accept job,
 > `UFSD.AUFSDLOD` holds SMP's accepted copy of every module (and after an
 > upgrade it holds the previous release's copy until then); a re-run that
@@ -731,8 +735,8 @@ its own — there is no inventory work for you to do first. One install job take
 system on 1.5.0, 1.5.1 or 1.5.2 to this release, whichever of the three it is on.
 
 **Skip step 4.** `UFSD.LINKLIB` and `UFSD.AUFSDLOD` are already there. The
-alloc job would fail on `DISP=(NEW,CATLG)` — harmlessly, but it has nothing to
-do.
+alloc job would end at step `CHECK` with RC 08 and `ALLOC` would not run
+(step 4) — harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
 deletes the releases before it — 1.5.3 is `TUFS153` and its `++VER` reads

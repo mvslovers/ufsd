@@ -375,8 +375,9 @@ TUFSDEL   TYPE            = FUNCTION
 ## 5. Scratch the libraries
 
 After step 2 the two libraries are empty, but they still exist. The allocation
-job of the installation creates both with `DISP=(NEW,CATLG)`, so it would fail
-against either of them. Delete them in a job of your own:
+job of the installation allocates them only when `CHECK` finds neither. With
+either of them present, the job ends at `CHECK` with RC 08 and `ALLOC` does not
+run. Delete them in a job of your own:
 
 ```
   DELETE UFSD.LINKLIB  NONVSAM SCRATCH PURGE
