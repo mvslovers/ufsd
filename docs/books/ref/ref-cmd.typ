@@ -25,8 +25,10 @@ removed with the trailing blanks, so UFSD does not recognise it, and the text
 after #cmd("UNKNOWN COMMAND:") is that bare word.
 
 Because of the folding, the operands are upper case. A path that you give in
-a mount command is upper case too (@ref-cmd-mount). The paths of the
-configuration member keep their case.
+a mount command is upper case too (@ref-cmd-mount): #cmd("PATH=/u/herc01") makes
+the mount point #cmd("/U/HERC01"). The paths of the configuration member keep
+their case. A file system with a lower case mount point in the member cannot
+be unmounted by a command (@ref-cmd-umount).
 
 All answers are console messages of the kind #cmd("UFSDnnnx"), listed in
 @apx-messages. They are plain WTO messages without a routing code of their own.
@@ -202,7 +204,12 @@ root directory of the disk is mounted with the warning #cmd("UFSD125W").
 UFSD reads everything after the command word as the path, to a length of 127
 characters. It looks for #cmd("PATH=") in the text; if it is there, the path
 begins after it. Otherwise the whole text is the path. The path is upper case
-(@ref-cmd-read).
+(@ref-cmd-read). It is compared with the mount point of each file system
+character for character, so #cmd("F UFSD,UNMOUNT PATH=/proj") is the path
+#cmd("/PROJ"), and it does not find a file system that the configuration member
+mounted on #cmd("/proj"). The answer for such a path is
+#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON /PROJ"). The section "Mounting
+and Unmounting" of the _UFSD User's Guide_ has the example.
 
 The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
 path"), the superblock of a file system that is not read only is written back

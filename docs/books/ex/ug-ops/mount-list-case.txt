@@ -1,0 +1,8 @@
+UFSD068I 7 FILESYSTEM(S) MOUNTED:
+UFSD069I   /             DSN=UFSD.ROOT                                     RO
+UFSD069I   /www          DSN=HTTPD.WEBROOT                                 RO
+UFSD069I   /tmp          DSN=UFSD.SCRATCH                                  RW
+UFSD069I   /u/mvsce01    DSN=MVSCE01.UFSHOME                               RW OWNER=MVSCE01
+UFSD069I   /u/mvsce02    DSN=MVSCE02.UFSHOME                               RW OWNER=MVSCE02
+UFSD069I   /PROJ         DSN=PROJECT.DATA                                  RW
+UFSD069I   /U/HERC01     DSN=HERC01.UFSHOME                                RW OWNER=HERC01
