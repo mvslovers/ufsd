@@ -357,8 +357,9 @@ host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufssy.c", "client/libufs.c"]
 
 # TSTUFSLS -- format 2 (UFS1) disks against a running UFSD (plan-2.0 step B, #233): the
-# MVS counterpart of TSTUFSF2. Lists and reads two mounted disks (/F2A and /F2B,
-# made by test/stc/f2read.sh from the EBCDIC images in test/host/data) through libufs and
+# MVS counterpart of TSTUFSF2. Lists and reads three mounted disks (/F2A and /F2B,
+# made by test/stc/f2read.sh from the EBCDIC images in test/host/data, and /F2C, an image
+# that ufsd-utils convert made, #316) through libufs and
 # prints what it finds for the script to compare with the manifest.
 [test.TSTUFSLS]
 rent = false          # mbtcheck.h keeps file-static counters
