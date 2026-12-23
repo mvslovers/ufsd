@@ -106,8 +106,13 @@ reads on.
 UFSD creates the directory for a mount point itself, in the file system that
 holds it, when it processes the statement at the start. It does so even if
 that file system is the read-only root. The new directory belongs to the
-owner and group of the directory above it. If the directory cannot be created,
-UFSD says #cmd("UFSD122W") and tries the mount anyway.
+owner and group of the directory above it. The directory takes a free inode
+and a directory entry on that file system, so a file system without a free
+inode cannot hold a mount point. If the directory cannot be created, UFSD says
+#cmd("UFSD122W") and tries the mount anyway. The file system is then
+reachable by its path, but UFSD may not find the mount point on the file
+system above and say #cmd("UFSD126W"). Keep free inodes on a file system that
+holds many mount points, the root above all.
 
 File systems may be nested. UFSD sorts the statements by the depth of the
 path and mounts the shallow ones first, so the order in the member does not
@@ -135,11 +140,22 @@ to read it.
 
 === The Number of Mounts <ug-config-number>
 
-UFSD has 16 places for file systems, and the root takes one. So at most 15
-child mounts succeed. A member may hold 16 #cmd("MOUNT") statements. A 17th
-gets #cmd("UFSD101W") when the member is read. The 16th statement is read, but
-its mount fails with #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and
-#cmd("UFSD123W").
+UFSD has 64 places for file systems, and the root takes one. So at most 63
+child mounts succeed, and a member may hold 63 #cmd("MOUNT") statements. A
+64th gets #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 63)") when the
+member is read, and so does every later one. The statements are kept in
+storage while the member is read and freed before UFSD serves the first
+request. If UFSD cannot get the storage for them, it says #cmd("UFSD107E"),
+then #cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN"), and does
+not start.
+
+A mount that is made later with the console command (@ug-ops-mount) meets
+the same limit of 64: on a full table it gets
+#cmd("UFSD061E MOUNT: DISK TABLE FULL (64 SLOTS)").
+
+UFSD releases before 2.0.0 had 16 places and a member held 16 statements. The
+16th statement was read, but its mount failed with #cmd("UFSD061E") and
+#cmd("UFSD123W"), and the 17th and later got #cmd("UFSD101W").
 
 == Access Control <ug-config-access>
 

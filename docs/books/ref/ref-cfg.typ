@@ -228,12 +228,14 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
   )
 ]
 
-*At most 16 file systems.* The table of mounted file systems has 16 slots, and
-the root takes one. The member may therefore hold 16 #cmd("MOUNT") statements,
-but only 15 of them can be mounted. The 17th and later statements are not even
-read: each gets #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 16)").
-The 16th statement is read and fails at the mount with
-#cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and #cmd("UFSD123W").
+*At most 64 file systems.* The table of mounted file systems has 64 slots, and
+the root takes one. The member may therefore hold 63 #cmd("MOUNT") statements,
+and all of them can be mounted. The 64th and later statements are not read:
+each gets #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 63)"). UFSD
+keeps the statements in storage while it reads the member, and frees it
+before the first request. A member of releases before 2.0.0 held 16
+statements, and the 16th failed at the mount with #cmd("UFSD061E") and
+#cmd("UFSD123W").
 
 === Mounting at the Start <ref-cfg-mount-start>
 
@@ -242,7 +244,8 @@ number of path components, the shallowest first, so that a mount point can be
 on a file system that was mounted before it. For each one UFSD:
 
 + creates the mount point directory on the file system above it, with all the
-  directories on the way. If that fails, #cmd("UFSD122W") is issued and the
+  directories on the way. A new directory takes a free inode and a directory
+  entry on that file system. If that fails, #cmd("UFSD122W") is issued and the
   mount is tried all the same;
 + allocates the data set: #cmd("DISP=OLD") for #cmd("MODE(RW)") and
   #cmd("DISP=SHR") for #cmd("MODE(RO)"). UFSD names the DD
@@ -325,7 +328,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [An input/output error while reading], [#cmd("UFSD106E"), then #cmd("UFSD061E"), return code 8. UFSD does not start with the part it has read.],
     [A statement that is neither #cmd("ROOT") nor #cmd("MOUNT")], [#cmd("UFSD104W"). The line is skipped; the start goes on.],
     [A #cmd("MOUNT") without #cmd("DSN()") or without #cmd("PATH()")], [#cmd("UFSD102W") or #cmd("UFSD103W"). The statement is skipped.],
-    [More than 16 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 16th.],
+    [More than 63 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 63rd.],
+    [No storage for the #cmd("MOUNT") statements], [#cmd("UFSD107E"), then #cmd("UFSD061E"), return code 8.],
     [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [#cmd("CGBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],

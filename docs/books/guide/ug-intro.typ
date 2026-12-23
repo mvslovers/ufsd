@@ -97,8 +97,8 @@ FTP server with a few users. It does not suit a heavy parallel load.
 #tab(caption: [Fixed sizes of UFSD 2.0.0])[
   #table(columns: (1fr, auto),
     [What], [Number],
-    [Mounted file systems, the root included], [16],
-    [Mount statements in the configuration], [16],
+    [Mounted file systems, the root included], [64],
+    [Mount statements in the configuration], [63],
     [Client sessions at the same time], [64],
     [Open files in one session], [64],
     [Open files in all sessions together], [256],
@@ -110,9 +110,9 @@ FTP server with a few users. It does not suit a heavy parallel load.
   )
 ]
 
-Because the root counts as one of the 16 file systems, at most 15 further
-file systems can be mounted. A sixteenth mount statement is read, but the
-mount fails with #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)").
+Because the root counts as one of the 64 file systems, at most 63 further
+file systems can be mounted, and a member holds at most 63 mount statements.
+UFSD releases before 2.0.0 held 16 file systems.
 
 == What Is in the Package <ug-intro-package>
 

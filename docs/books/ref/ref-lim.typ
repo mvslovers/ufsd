@@ -12,12 +12,14 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
 #tab(caption: [The limits of UFSD 2.0.0])[
   #table(columns: (2.3in, 0.9in, 1fr),
     [Item], [Limit], [Notes],
-    [File systems mounted], [16], [Including the root. At most 15 further
-      file systems fit. The 16th #cmd("MOUNT") statement of the member is read, but
-      the mount gets #cmd("UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)") and
-      #cmd("UFSD123W"). The same limit holds for the console command.],
-    [#cmd("MOUNT") statements in the member], [16], [The 17th and every later one gets
-      #cmd("UFSD101W") and is skipped.],
+    [File systems mounted], [64], [Including the root. At most 63 further
+      file systems fit. The console command
+      #cmd("MOUNT") on a full table gets
+      #cmd("UFSD061E MOUNT: DISK TABLE FULL (64 SLOTS)"). Releases before
+      2.0.0: 16.],
+    [#cmd("MOUNT") statements in the member], [63], [The 64th and every later one gets
+      #cmd("UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS (MAX 63)") and is skipped.
+      Releases before 2.0.0: 16.],
     [Sessions], [64], [One session for each client program.],
     [Open files in a session], [64], [The count is shown as #cmd("FDS=n/64") by
       #cmd("SESSIONS"). Open directories (#cmd("ufs_diropen")) count as files.],
