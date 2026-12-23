@@ -222,8 +222,8 @@ add it to the member.
 of free blocks in the superblock. A list that has entries and does not end with the end
 mark (@ug-ops-rebuild) is rebuilt once, by the same scan as #cmd("REBUILD"), and the list
 is written back with the mark. This is the case for a file system on which an
-earlier release scanned for free blocks, and for a disk that #cmd("UFSFMT") has formatted,
-because the utility does not write the mark. The mount says so with the messages of the scan
+earlier release scanned for free blocks, and for a disk of format 1 that #cmd("UFSFMT") has formatted,
+because the utility does not write the mark on format 1. The mount says so with the messages of the scan
 and then #cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"),
 before #cmd("UFSD060I"). The next mount finds the mark and says nothing. A read-only mount never
 scans and never writes, so a file system that you mount with #cmd("MODE=RO") keeps its
@@ -239,7 +239,7 @@ it as #cmd("RO") afterwards:
 
 The next start shows only the #cmd("UFSD060I") and #cmd("UFSD040I") lines. A
 #cmd("MOUNT") from the console does the same for the data set it mounts. This is a new
-disk from #cmd("UFSFMT"), which had been mounted read only before without a scan:
+disk of format 1 from #cmd("UFSFMT"), which had been mounted read only before without a scan:
 
 #screen(raw(read("../ex/ug-ops/mount-scan-rw.txt")))
 

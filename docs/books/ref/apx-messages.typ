@@ -293,6 +293,14 @@ marked as VERBOSE are issued only with that keyword.
 The return code of the utility is 0 when the data set was formatted, 4 after
 #cmd("HELP"), and 8 after any error.
 
+Release 2.0.0 and later writes format 2 unless #cmd("FORMAT 1") is given. Some
+messages therefore have two texts, one for each format, and a few are new:
+#cmd("UFSFMT18I"), #cmd("UFSFMT87I"), #cmd("UFSFMT88I"), #cmd("UFSFMT89I"),
+#cmd("UFSFMT92I") and #cmd("UFSFMT100E") to #cmd("UFSFMT106E"). Where a text
+below has no note, it is the same in both formats. A long message of
+#cmd("SYSTERM") is cut at the width of the record and continues on the next
+line.
+
 
 === Control Statements (UFSFMT01 to UFSFMT19) <apx-messages-fmt-parm>
 
@@ -303,25 +311,29 @@ These messages report on the statements in SYSIN. The errors go to SYSTERM. Afte
     [Message], [Written to], [Meaning and action],
     [#cmd("UFSFMT01E BLKSIZE VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of BLKSIZE has a character that is not a digit.],
     [#cmd("UFSFMT01E BLKSIZE n MUST BE A POWER OF TWO FROM 512 TO 8192")], [#cmd("SYSTERM")], [The block size is not 512, 1024, 2048, 4096 or 8192.],
+    [#cmd("UFSFMT01E BLKSIZE n: FORMAT 2 TAKES 4096 OR 8192")], [#cmd("SYSTERM")], [Release 2.0.0 and later. Format 2 was asked for, by default or by #cmd("FORMAT 2"), and the block size is another one. Give 4096 or 8192, or #cmd("FORMAT 1"). The data set is not touched.],
     [#cmd("UFSFMT02E INODES VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of INODES is not a number (digits with at most one decimal point).],
     [#cmd("UFSFMT02E INODES n.n MUST BE 1.0 TO 50.0")], [#cmd("SYSTERM")], [The percentage is out of range.],
     [#cmd("UFSFMT03E DDNAME \"text\" IS NOT A VALID DD NAME")], [#cmd("SYSTERM")], [The value of DDNAME is not a DD name.],
     [#cmd("UFSFMT04E OWNER \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of OWNER is not a valid name of 1 to 8 characters.],
     [#cmd("UFSFMT04E GROUP \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of GROUP is not a valid name of 1 to 8 characters.],
-    [#cmd("UFSFMT05E DATASET ALREADY CONTAINS A UFS370 FILESYSTEM")], [#cmd("SYSTERM")], [Block 0 of the data set holds a file system and FORCE was not given. UFSFMT06I, UFSFMT07I and UFSFMT08I follow. Return code 8, nothing was written.],
-    [#cmd("UFSFMT05W OVERWRITING AN EXISTING UFS370 FILESYSTEM (FORCE SPECIFIED)")], [#cmd("SYSTERM")], [The same situation with FORCE. UFSFMT goes on and overwrites the file system. UFSFMT06I and UFSFMT07I follow.],
-    [#cmd("UFSFMT06I   Volume size . . . n blocks (n.nn MB), block size n")], [#cmd("SYSTERM")], [The size of the file system that was found. Issued with UFSFMT05E or UFSFMT05W, in mixed case, and on SYSTERM although it is an information.],
-    [#cmd("UFSFMT07I   Created . . . . . yyyy-mm-dd hh:mm:ss")], [#cmd("SYSTERM")], [When the file system that was found was created. As UFSFMT06I. Not issued if the boot block has no creation time.],
+    [#cmd("UFSFMT05E DATASET ALREADY CONTAINS A UFS370 FILESYSTEM OF FORMAT n")], [#cmd("SYSTERM")], [The data set holds a file system of format 1 (the boot block in block 0) or of format 2 (the magic number of UFS1 at byte 9564), and FORCE was not given. UFSFMT06I, UFSFMT07I and UFSFMT08I follow. Return code 8, nothing was written. Releases before 2.0.0 end the text after FILESYSTEM and know format 1 only.],
+    [#cmd("UFSFMT05W OVERWRITING AN EXISTING UFS370 FILESYSTEM OF FORMAT n (FORCE SPECIFIED)")], [#cmd("SYSTERM")], [The same situation with FORCE. UFSFMT goes on and overwrites the file system with the format that was asked for. UFSFMT06I and UFSFMT07I follow. Releases before 2.0.0 have no OF FORMAT n.],
+    [#cmd("UFSFMT06I   Volume size . . . n blocks (n.nn MB), block size n")], [#cmd("SYSTERM")], [The size of the file system that was found, in blocks of the data set. Issued with UFSFMT05E or UFSFMT05W, in mixed case, and on SYSTERM although it is an information.],
+    [#cmd("UFSFMT07I   Created . . . . . yyyy-mm-dd hh:mm:ss")], [#cmd("SYSTERM")], [When the file system that was found was created. As UFSFMT06I. Not issued if the boot block has no creation time, and not issued for a file system of format 2.],
     [#cmd("UFSFMT08I SPECIFY FORCE TO OVERWRITE")], [#cmd("SYSTERM")], [Last line of the refusal that begins with UFSFMT05E.],
     [#cmd("UFSFMT09W PARM= IS NOT SUPPORTED -- CONTROL STATEMENTS ARE READ FROM SYSIN")], [#cmd("SYSTERM")], [The EXEC statement has a PARM. It is ignored.],
     [#cmd("UFSFMT10I UFSFMT version -- UFS370 disk format utility")], [#cmd("SYSPRINT")], [The banner. It is issued after SYSIN was read, also when HELP was given or SYSIN had errors. QUIET suppresses it. The version is written as built, not in upper case.],
     [#cmd("UFSFMT11E UNKNOWN KEYWORD \"text\"")], [#cmd("SYSTERM")], [A word in SYSIN is not a keyword and no keyword is waiting for its value.],
     [#cmd("UFSFMT12E KEYWORD \"text\" SPECIFIED MORE THAN ONCE")], [#cmd("SYSTERM")], [A keyword appears twice. The value that follows a repeated keyword is skipped.],
-    [#cmd("UFSFMT13E KEYWORD AT END OF SYSIN HAS NO VALUE")], [#cmd("SYSTERM")], [The last word of SYSIN is BLKSIZE, INODES, DDNAME, OWNER or GROUP without its value.],
+    [#cmd("UFSFMT13E KEYWORD AT END OF SYSIN HAS NO VALUE")], [#cmd("SYSTERM")], [The last word of SYSIN is a keyword that takes a value (BLKSIZE, INODES, DDNAME, OWNER, GROUP, FORMAT, UID, GID, FRAGSIZE or GROUPSIZE) without its value.],
     [#cmd("UFSFMT14W NO SYSIN -- ALL DEFAULTS APPLY")], [#cmd("SYSTERM")], [There is no SYSIN DD statement. The defaults are used.],
-    [#cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED")], [#cmd("SYSTERM")], [One or more of the messages 01 to 04, 11, 12, 13 or 17 were issued. Return code 8.],
-    [#cmd("UFSFMT16I DDNAME=name BLKSIZE=n INODES=n.n OWNER=name GROUP=name[ FORCE]")], [#cmd("SYSPRINT")], [With VERBOSE: the parameters in effect. OWNER and GROUP read (none) when not given.],
+    [#cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED")], [#cmd("SYSTERM")], [One or more of the messages 01 to 04, 11, 12, 13, 17 or 100 to 105 were issued. Return code 8. Nothing was written.],
+    [#cmd("UFSFMT16I FORMAT=1 DDNAME=name BLKSIZE=n INODES=n.n OWNER=name GROUP=name[ FORCE]")], [#cmd("SYSPRINT")], [With VERBOSE, format 1: the parameters in effect. OWNER and GROUP read (none) when not given. Releases before 2.0.0 have no FORMAT=1.],
+    [#cmd("UFSFMT16I FORMAT=2 DDNAME=name BLKSIZE=n FRAGSIZE=n GROUPSIZE=n INODES=n.nnnn UID=n GID=n[ FORCE]")], [#cmd("SYSPRINT")], [With VERBOSE, format 2: the parameters in effect. INODES is the percentage of the space for inodes, 1.5625 when not given.],
     [#cmd("UFSFMT17E SYSIN READ ERROR -- CONTROL STATEMENTS ARE INCOMPLETE")], [#cmd("SYSTERM")], [An input/output error while reading SYSIN. Return code 8.],
+    [#cmd("UFSFMT18I Format 2 (4.4BSD UFS1): block size n, fragment size n, group size n MB")], [#cmd("SYSPRINT")], [Release 2.0.0 and later. Issued after the statements were accepted: format 2 will be written, with these values. QUIET suppresses it.],
+    [#cmd("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is format 2")], [#cmd("SYSPRINT")], [Release 2.0.0 and later. Format 1 will be written because #cmd("FORMAT 1") was given.],
     [#cmd("UFSFMT19I PARAMETERS ACCEPTED")], [#cmd("SYSPRINT")], [With VERBOSE: the statements were accepted.],
   )
 ]
@@ -343,7 +355,8 @@ UFSFMT first writes zero blocks into the primary extent until the extent is full
     [#cmd("UFSFMT24E NO BLOCKS COULD BE WRITTEN TO DD name")], [#cmd("SYSTERM")], [The first write already met the end of the extent. Return code 8.],
     [#cmd("UFSFMT25E DD name IS ALLOCATED DISP=SHR -- DISP=OLD IS REQUIRED")], [#cmd("SYSTERM")], [The DD statement has DISP=SHR. Nothing was written. Return code 8.],
     [#cmd("UFSFMT26I Initialized n blocks (n.nn MB)")], [#cmd("SYSPRINT")], [The fill is over. The count is the size of the file system. QUIET suppresses it.],
-    [#cmd("UFSFMT27E DATASET TOO SMALL: n BLOCKS OF n BYTES CANNOT HOLD A FILESYSTEM")], [#cmd("SYSTERM")], [The extent holds fewer than 8 blocks. Return code 8.],
+    [#cmd("UFSFMT27E DATASET TOO SMALL: n BLOCKS OF n BYTES CANNOT HOLD A FILESYSTEM")], [#cmd("SYSTERM")], [Format 1: the extent holds fewer than 8 blocks, or too few for the boot block, the superblock, two inode blocks and a root directory. Return code 8. The extent has been zeroed.],
+    [#cmd("UFSFMT27E DATASET TOO SMALL: n BLOCKS OF n BYTES CANNOT HOLD A FILESYSTEM (FORMAT 2 NEEDS AT LEAST ONE MEGABYTE CYLINDER AND ITS TABLES)")], [#cmd("SYSTERM")], [Release 2.0.0 and later, format 2: the extent does not hold one cylinder of 1 MB and its tables, which is at the least 256 blocks of 4096 bytes. Return code 8. The extent has been zeroed.],
     [#cmd("UFSFMT28E DD name WRITE FAILED AFTER n BLOCKS, ABEND xxx")], [#cmd("SYSTERM")], [A write failed with an abend other than B37, D37 or E37 (those mean the end of the extent and end the fill). The code is the system completion code. Return code 8.],
     [#cmd("UFSFMT39I INITIALIZE ENDED WITH RC=n")], [#cmd("SYSPRINT")], [With VERBOSE: the return code of the fill.],
   )
@@ -355,10 +368,12 @@ UFSFMT first writes zero blocks into the primary extent until the extent is full
 #tab(caption: [Messages UFSFMT40 to UFSFMT79])[
   #table(columns: (2.9in, 0.9in, 1fr),
     [Message], [Written to], [Meaning and action],
-    [#cmd("UFSFMT40I FORMATTING DD name AS A FILESYSTEM")], [#cmd("SYSPRINT")], [With VERBOSE: the second phase begins.],
+    [#cmd("UFSFMT40I FORMATTING DD name AS A FILESYSTEM")], [#cmd("SYSPRINT")], [With VERBOSE, format 1: the second phase begins.],
+    [#cmd("UFSFMT40I FORMATTING DD name AS A FORMAT 2 FILESYSTEM: n GROUPS OF n FRAGMENTS, n INODES EACH")], [#cmd("SYSPRINT")], [With VERBOSE, format 2: the second phase begins. The numbers are the groups, the fragments in a group and the inodes in a group.],
     [#cmd("UFSFMT41E CANNOT ALLOCATE BDAM DCB FOR DD name")], [#cmd("SYSTERM")], [No storage for the data control block. Return code 8.],
     [#cmd("UFSFMT42E CANNOT OPEN DD name FOR UPDATE")], [#cmd("SYSTERM")], [The data set cannot be opened for BDAM update. Return code 8.],
     [#cmd("UFSFMT43E CANNOT ALLOCATE n BYTE BUFFER")], [#cmd("SYSTERM")], [No storage for a block buffer. Return code 8.],
+    [#cmd("UFSFMT43E CANNOT ALLOCATE THE BUFFERS OF FORMAT 2")], [#cmd("SYSTERM")], [Release 2.0.0 and later. No storage for the buffers that the write of format 2 takes (two blocks, a superblock and the summary area). Return code 8.],
     [#cmd("UFSFMT44E WRITE OF BOOT BLOCK FAILED")], [#cmd("SYSTERM")], [Return code 8. Block 0 was not written, so the data set is not a file system and a new run needs no FORCE.],
     [#cmd("UFSFMT45E WRITE OF INODE BLOCK n FAILED")], [#cmd("SYSTERM")], [An inode block could not be written. The number is the sector. Return code 8.],
     [#cmd("UFSFMT46E WRITE OF FREE CHAIN BLOCK n FAILED")], [#cmd("SYSTERM")], [A block of the chain of free blocks could not be written. Return code 8.],
@@ -372,9 +387,36 @@ UFSFMT first writes zero blocks into the primary extent until the extent is full
     [#cmd("UFSFMT61E READ OF INODE BLOCK n FAILED")], [#cmd("SYSTERM")], [The first inode block could not be read back. Return code 8.],
     [#cmd("UFSFMT62E WRITE OF ROOT INODE FAILED")], [#cmd("SYSTERM")], [Return code 8.],
     [#cmd("UFSFMT63E WRITE OF ROOT DIRECTORY BLOCK n FAILED")], [#cmd("SYSTERM")], [Return code 8.],
-    [#cmd("UFSFMT65I ROOT INODE n, DATA BLOCK n")], [#cmd("SYSPRINT")], [With VERBOSE: where the root directory is.],
-    [#cmd("UFSFMT71I Root directory created, owner=name, group=name, mode=0755")], [#cmd("SYSPRINT")], [The root directory exists. The owner and the group read (none) when not given.],
+    [#cmd("UFSFMT65I ROOT INODE n, DATA BLOCK n")], [#cmd("SYSPRINT")], [With VERBOSE, format 1: where the root directory is.],
+    [#cmd("UFSFMT65I ROOT INODE n, DATA FRAGMENT n")], [#cmd("SYSPRINT")], [With VERBOSE, format 2: where the root directory is. The number is the fragment, counted from the start of the file system.],
+    [#cmd("UFSFMT71I Root directory created, owner=name, group=name, mode=0755")], [#cmd("SYSPRINT")], [Format 1: the root directory exists. The owner and the group read (none) when not given.],
+    [#cmd("UFSFMT71I Root directory created, uid=n, gid=n, mode=0755")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the root directory exists, with the numbers of UID and GID.],
     [#cmd("UFSFMT79I ROOT DIRECTORY ENDED WITH RC=n")], [#cmd("SYSPRINT")], [With VERBOSE: the return code of this phase.],
+  )
+]
+
+
+=== Format 2 (UFSFMT100 to UFSFMT106) <apx-messages-fmt-f2>
+
+Release 2.0.0 and later. These messages report on the statements of format 2 and
+on its layout. They go to SYSTERM, and each ends the scan with UFSFMT15E and return code 8. The data set is not touched.
+
+#tab(caption: [Messages UFSFMT100 to UFSFMT106])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSFMT100E FORMAT VALUE \"text\" MUST BE 1 OR 2")], [#cmd("SYSTERM")], [The value of FORMAT is not 1 or 2.],
+    [#cmd("UFSFMT101E UID VALUE \"text\" MUST BE A NUMBER FROM 0 TO 4294967294")], [#cmd("SYSTERM")], [The value of UID is not digits only, or is out of range. 4294967295 is refused.],
+    [#cmd("UFSFMT101E GID VALUE \"text\" MUST BE A NUMBER FROM 0 TO 4294967294")], [#cmd("SYSTERM")], [The same for GID.],
+    [#cmd("UFSFMT102E FRAGSIZE VALUE \"text\" IS NOT A NUMBER OF BYTES")], [#cmd("SYSTERM")], [The value of FRAGSIZE is not digits only, or is 0.],
+    [#cmd("UFSFMT102E FRAGSIZE n MUST BE A POWER OF TWO FROM 512, NOT LARGER THAN BLKSIZE n AND AT MOST 8 FRAGMENTS TO A BLOCK")], [#cmd("SYSTERM")], [The fragment size does not fit the block size. At the block size 4096 it is 512, 1024, 2048 or 4096.],
+    [#cmd("UFSFMT103E GROUPSIZE VALUE \"text\" IS NOT A NUMBER OF MEGABYTES")], [#cmd("SYSTERM")], [The value of GROUPSIZE is not digits only, or is 0.],
+    [#cmd("UFSFMT103E GROUPSIZE n MUST BE FROM 1 TO 64")], [#cmd("SYSTERM")], [The group size is out of range.],
+    [#cmd("UFSFMT104E statement IS A STATEMENT OF FORMAT 1; FORMAT 2 IS WRITTEN (THE DEFAULT) AND TAKES UID AND GID -- GIVE FORMAT 1 TO WRITE THE OLD FORMAT")], [#cmd("SYSTERM")], [OWNER or GROUP (the name stands for statement) was given and format 2 is to be written. Give FORMAT 1, or UID and GID in their place. One message for each such statement.],
+    [#cmd("UFSFMT104E statement IS A STATEMENT OF FORMAT 2; FORMAT 1 WAS ASKED FOR")], [#cmd("SYSTERM")], [UID, GID, FRAGSIZE or GROUPSIZE was given with FORMAT 1. Take it away, or give FORMAT 2. One message for each such statement.],
+    [#cmd("UFSFMT105E GROUPSIZE n WITH FRAGSIZE n AND ONE INODE FOR EACH n BYTES NEEDS A GROUP BLOCK OF n BYTES, MORE THAN THE BLOCK OF n -- GIVE A SMALLER GROUPSIZE, A LARGER FRAGSIZE OR FEWER INODES")], [#cmd("SYSTERM")], [The group block (its tables grow with the group size, the number of inodes and the number of fragments) would not fit in one block. Change what the message says.],
+    [#cmd("UFSFMT105E ONE INODE FOR EACH n BYTES (INODES n.nnnn) GIVES A GROUP OF n MB MORE THAN 32767 INODES, OR AN INODE TABLE THAT LEAVES NO ROOM FOR DATA -- GIVE FEWER INODES OR A SMALLER GROUPSIZE")], [#cmd("SYSTERM")], [A group would hold more than 32767 inodes, or the table of inodes would leave no room for data. The same message is issued when one inode would have to serve fewer bytes than a fragment holds.],
+    [#cmd("UFSFMT106E READ OF BLOCK n FAILED")], [#cmd("SYSTERM")], [While writing format 2, a block of the data set could not be read (a part of a block is merged into what the block holds). The number is the block, counted from 0. Return code 8. The superblock is written last, so the data set is not a file system.],
+    [#cmd("UFSFMT106E WRITE OF BLOCK n FAILED")], [#cmd("SYSTERM")], [A block of the data set could not be written. The same.],
   )
 ]
 
@@ -389,12 +431,21 @@ The report is written to SYSPRINT after a successful format, in mixed case. QUIE
     [#cmd("UFSFMT80I Format summary")], [#cmd("SYSPRINT")], [The heading.],
     [#cmd("UFSFMT81I   Dataset . . . . . dsn")], [#cmd("SYSPRINT")], [The data set name from the DD statement. If there is none, the DD name.],
     [#cmd("UFSFMT82I   Block size  . . . n")], [#cmd("SYSPRINT")], [The block size.],
-    [#cmd("UFSFMT83I   Total blocks  . . n (n.nn MB)")], [#cmd("SYSPRINT")], [The size of the file system.],
-    [#cmd("UFSFMT84I   Inode blocks  . . n (n slots, n free)")], [#cmd("SYSPRINT")], [The inode blocks, the inodes, and the inodes still free.],
-    [#cmd("UFSFMT85I   Data blocks . . . n (n free)")], [#cmd("SYSPRINT")], [The data blocks and the ones still free. The root directory takes one.],
-    [#cmd("UFSFMT86I   Root owner  . . . owner/group")], [#cmd("SYSPRINT")], [The owner and the group of the root directory; each reads (none) when not given.],
+    [#cmd("UFSFMT83I   Total blocks  . . n (n.nn MB)")], [#cmd("SYSPRINT")], [The size of the file system. On format 2 it is a whole number of cylinders of 1 MB and can be less than the data set (UFSFMT92I).],
+    [#cmd("UFSFMT84I   Inode blocks  . . n (n slots, n free)")], [#cmd("SYSPRINT")], [Format 1: the inode blocks, the inodes, and the inodes still free.],
+    [#cmd("UFSFMT84I   Inodes  . . . . . n (n free)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the inodes of all groups, and the inodes still free (three fewer than the inodes: 0, 1 and the root).],
+    [#cmd("UFSFMT85I   Data blocks . . . n (n free)")], [#cmd("SYSPRINT")], [Format 1: the data blocks and the ones still free. The root directory takes one.],
+    [#cmd("UFSFMT85I   Data blocks . . . n (n free blocks and n free fragments)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the data blocks, the whole blocks that are free, and the free fragments in the blocks that are not wholly free.],
+    [#cmd("UFSFMT86I   Root owner  . . . owner/group")], [#cmd("SYSPRINT")], [Format 1: the owner and the group of the root directory; each reads (none) when not given.],
+    [#cmd("UFSFMT86I   Root owner  . . . uid n, gid n")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the numbers of the owner and the group of the root directory.],
+    [#cmd("UFSFMT87I   Format  . . . . . 1 (V7)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later: the format that was written. The second line of the summary, after the data set.],
+    [#cmd("UFSFMT87I   Format  . . . . . 2 (4.4BSD UFS1)")], [#cmd("SYSPRINT")], [The same, for format 2.],
+    [#cmd("UFSFMT88I   Fragment size . . n")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only: the size of a fragment in bytes.],
+    [#cmd("UFSFMT89I   Groups  . . . . . n (n MB each, n inodes each)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only: the number of cylinder groups, the size that GROUPSIZE gave (the last group takes what is left), and the inodes in each group.],
     [#cmd("UFSFMT90I Add to your UFSD parmlib member:")], [#cmd("SYSPRINT")], [Introduces the next line.],
-    [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RW)[ OWNER(owner)]")], [#cmd("SYSPRINT")], [A MOUNT statement for the configuration member. Replace the path. OWNER() is there only when the disk was formatted with an OWNER.],
+    [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RW)[ OWNER(owner)]")], [#cmd("SYSPRINT")], [Format 1: a MOUNT statement for the configuration member. Replace the path. OWNER() is there only when the disk was formatted with an OWNER.],
+    [#cmd("UFSFMT91I   MOUNT    DSN(dsn) PATH(/your/mount/point) MODE(RO)")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the statement asks for read only, because UFSD mounts a disk of format 2 read only. It has no OWNER().],
+    [#cmd("UFSFMT92I   Not used  . . . . n blocks at the end of the dataset, less than one 1 MB cylinder")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2 only. The data set has blocks at the end that the file system does not use. Only issued when there are some. The text says that they are fewer than a cylinder. That is so unless the last cylinder group was left out because it could not hold its tables (@ref-fmt-geometry-f2): then its cylinders are counted here too.],
     [#cmd("UFSFMT99I UFSFMT ENDING WITH RC=0")], [#cmd("SYSPRINT")], [With VERBOSE: the last message of a successful run.],
   )
 ]

@@ -472,7 +472,17 @@ dataset and formats it in two steps, on MVS, with nothing to install and
 nothing to upload. Edit the dataset name, the `SPACE` and the `OWNER`, then
 submit it once per filesystem.
 
-The member carries a space-planning table in its comments. At `BLKSIZE=4096`,
+The job formats **format 1**, because its `SYSIN` carries `FORMAT 1`. Keep
+that statement for every disk that UFSD must write: the root, a home disk, a
+scratch disk. From release 2.0.0 `UFSFMT` writes **format 2** (4.4BSD UFS1)
+when `SYSIN` has no `FORMAT` statement, and UFSD mounts a disk of format 2 read
+only for now (`UFSD164I` when the `MOUNT` asks for `MODE(RW)`). `OWNER` and
+`GROUP` are statements of format 1; format 2 takes `UID` and `GID`
+instead. A job of an earlier release that has `OWNER` or `GROUP` and no
+`FORMAT` ends with return code 8 and `UFSFMT104E`, and writes nothing; put
+`FORMAT 1` in front of the statements to get the old result.
+
+The member carries a space-planning table for format 1 in its comments. At `BLKSIZE=4096`,
 256 blocks is about 1 MB. The number of inodes is fixed when the disk is
 formatted and follows the block count, but the inode list is never shorter than
 two blocks: at the defaults a disk of up to 799 blocks (3.1 MB) holds at most

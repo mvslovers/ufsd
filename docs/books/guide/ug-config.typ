@@ -164,11 +164,12 @@ information. They appear in the answer to a #cmd("stat") and in a directory
 listing, and nothing reads them to decide on an access.
 
 Because of this, the owner stored in the root directory of a disk (the
-#cmd("OWNER") of #cmd("UFSFMT")) and the #cmd("OWNER()") of the #cmd("MOUNT")
-statement can differ. UFSD points out the difference with #cmd("UFSD125W") when it
-mounts, and it follows the #cmd("OWNER()"). To change who may write, change the
-#cmd("OWNER()"). Formatting again or changing the owners in the inodes has no
-effect on access.
+#cmd("OWNER") of #cmd("UFSFMT") on format 1, the #cmd("UID") on format 2)
+and the #cmd("OWNER()") of the #cmd("MOUNT") statement can differ. UFSD
+points out the difference with #cmd("UFSD125W") when it mounts, and it
+follows the #cmd("OWNER()"). To change who may write, change the
+#cmd("OWNER()"). Formatting again or changing the owners in the inodes has
+no effect on access.
 
 If a file system holds data that not every client may see, do not mount it
 for a server that serves everybody, or let the server decide who may read.
