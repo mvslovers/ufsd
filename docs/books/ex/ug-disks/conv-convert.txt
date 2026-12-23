@@ -1,0 +1,17 @@
+$ ufsd-utils convert --passwd passwd --group group format1.img format2.img
+Converting format1.img to format2.img
+  Directories:     2
+  Files:           3 (5069 bytes)
+  Symbolic links:  1
+  Hard links:      0
+  New image:       10.00 MB, 1 cylinder groups, 1280 inodes (1271 free)
+
+  Upload to MVS:  ufsd-utils upload format2.img --dsn YOUR.DATASET.NAME
+Done.
+$ ufsd-utils ls -l format2.img:/web
+drwxr-xr-x   3 1001     200             512 2026 Dec 23 10:02 .
+drwxr-xr-x   3 1001     200             512 2026 Dec 23 10:02 ..
+drwxr-xr-x   2 1001     200             512 2026 Dec 23 10:02 css
+-rwxr-xr-x   1 1001     200              50 2026 Dec 23 10:02 index.html
+-rwxr-xr-x   1 1001     200            5000 2026 Dec 23 10:02 logo.bin
+lrwxrwxrwx   1 1001     200              10 2026 Dec 23 10:02 home.html -> index.html

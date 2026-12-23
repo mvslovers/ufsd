@@ -1,0 +1,5 @@
+$ ufsd-utils upload --dsn IBMUSER.WEB.DISK2 format2.img
+Upload format2.img -> IBMUSER.WEB.DISK2 (2560 blocks, blksize=4096, 10.00 MB)
+  Allocating IBMUSER.WEB.DISK2 (RECFM=U, BLKSIZE=4096, 2560 tracks)
+  Uploading 10485760 bytes
+Done.

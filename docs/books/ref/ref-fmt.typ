@@ -416,6 +416,15 @@ table that leaves no room for data. It is also given when one inode would have
 to serve fewer bytes than a fragment has: at #cmd("FRAGSIZE 1024"),
 #cmd("INODES") above 12.5.
 
+UFSD mounts a disk of format 2 only if it has at most 240 groups
+(#cmd("UFSD124E"), @ref-lim-format2). At the defaults that is a disk of 3840 MB. With
+#cmd("GROUPSIZE 1") it is a disk of 240 MB.
+
+#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not check the number of groups.
+A data set that gets more than 240 groups (at the defaults, one of 983 296 blocks
+of 4096 bytes) is formatted with return code 0, and UFSD refuses it at the first
+mount.]
+
 The file system may be smaller than the data set. It is a whole number of
 cylinders (and without a last group that is too small), and the report names the
 blocks that are left at the end in #cmd("UFSFMT92I"). #cmd("UFSFMT83I") is

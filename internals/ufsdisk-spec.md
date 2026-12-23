@@ -1,8 +1,11 @@
-# UFS370 Disk Image Format Specification
+# UFSD Disk Format Specification: Format 1 (UFS370) and Format 2 (UFS1)
 
-**Version 1.2 — December 2026** (checked against ufsd 1.5.2; section 5.4.1 against the source of ufsd 1.7.0)
+**Version 2.0 — December 2026** (sections 1 to 14, format 1, checked against the source of UFSD 2.0.0; section 15, format 2, against the source of UFSD 2.0.0 and ufsd-utils 2.0.0)
 
-Complete specification of the UFS370 on-disk format. The format comes
+Complete specification of the two on-disk formats of UFSD. **Format 1**, the
+UFS370 format of sections 1 to 14, is the format of every release before 2.0.0.
+**Format 2**, the 4.4BSD file system UFS1 of section 15, is new in release
+2.0.0. Section 15.1 says how the two are told apart. The format 1 part comes
 from [ufs370](https://github.com/mvslovers/ufs370) and
 [ufs370-tools](https://github.com/mvslovers/ufs370-tools), which are no
 longer developed. It is written today by:
@@ -19,7 +22,14 @@ This document is sufficient to implement a standalone toolchain (mkufs,
 fsck, mount) on macOS, Linux, or any POSIX platform — no MVS dependency
 required.
 
-**Changes in 1.2:** symbolic links (type `0xA000`) are described as UFSD 1.7.0
+**Changes in 2.0:** format 2 is described (section 15, and 11 for the way a
+disk is recognised). The table of blocks per track (2.4) carries the values
+measured on MVS for the 3350, 3380 and 3390; the values for the other devices
+were not checked and are no longer given. What earlier versions of this text
+called release 1.6.0 and release 1.7.0 ships as 2.0.0 (there is no 1.6.0 and no
+1.7.0), and the text names 2.0.0. The format 1 layout does not change.
+
+**Changes in 1.2:** symbolic links (type `0xA000`) are described as UFSD 2.0.0
 reads and writes them (section 5.4.1); so are the double indirect block and
 holes (5.5), directories on the indirect blocks, the `..` entry after a rename
 (6), the link count of a directory and a file that outlives its last name (5.1).
@@ -43,6 +53,9 @@ a flat binary image ("BDAM dataset" on MVS, plain file on host systems).
 All multi-byte integers are **big-endian** (S/370 native byte order).
 All strings are **EBCDIC** on MVS, but a host-side tool would typically
 convert to/from ASCII at the I/O boundary.
+
+This part (sections 1 to 14) describes **format 1**; section 15 describes
+format 2, and section 15.1 how a reader tells them apart.
 
 The image is divided into fixed-size **sectors** (physical blocks).
 Sector 0 is the boot block, sector 1 is the superblock, sectors
@@ -70,7 +83,7 @@ Valid values:
 records the block size only as `blksize_shift` (log2), and UFSD refuses
 a mount when `1 << blksize_shift` differs from the block size of the
 data set (`UFSD062E`, section 11). A block size that is not a power of
-two (1536, 3072, ...) could be formatted by releases before 1.6.0 but
+two (1536, 3072, ...) could be formatted by releases before 2.0.0 but
 never mounted; `UFSFMT` now refuses it with `UFSFMT01E` before it writes
 the disk. (`src/ufsfmtg.c`, `src/ufsfmt.c`, `ufsd_sb_read` in
 `src/ufsd#sbl.c`.)
@@ -108,21 +121,28 @@ usable_bytes       = total_data_blocks × blksize
 
 ### 2.4 MVS DASD Capacity Reference
 
-When allocating a BDAM dataset on MVS, the number of blocks depends on
-the DASD device type and block size. This table shows blocks per track
-and maximum blocks per single-volume dataset:
+When a data set is allocated on MVS, the number of records of a size that
+fit on a track depends on the device type and the record size. The table
+shows **measured** values, not calculated ones: a probe wrote records of
+`RECFM=U` to a data set with BSAM until the end of its extent (abend `x37`)
+after 5 tracks and divided the number of records by 5. There is one job for
+each device type, run on a volume of that type of an MVS/CE system on Hercules.
+The raw output is in `internals/spike-ufs1/q1-bdam/data/probe-3350`,
+`probe-3380` and `probe-3390`.
 
-| Device | Track Size | Blk 512 | Blk 1024 | Blk 2048 | Blk 4096 | Blk 8192 |
-|--------|-----------|---------|---------|---------|---------|---------|
-| 3330 | 13,030 | 20 | 13 | 7 | 4 | 2 |
-| 3340 | 8,368 | 12 | 8 | 4 | 2 | 1 |
-| 3350 | 19,069 | 24 | 16 | 9 | 5 | 3 |
-| 3375 | 35,616 | 32 | 22 | 14 | 8 | 5 |
-| 3380 | 47,476 | 32 | 24 | 16 | 10 | 6 |
-| 3390 | 56,664 | 32 | 27 | 18 | 12 | 7 |
+| Device | Blk 512 | Blk 1024 | Blk 2048 | Blk 4096 | Blk 8192 |
+|--------|--------:|---------:|---------:|---------:|---------:|
+| 3350 | 27 | 15 | 8 | 4 | 2 |
+| 3380 | 46 | 31 | 18 | 10 | 5 |
+| 3390 | 49 | 33 | 21 | 12 | 6 |
 
-Tracks per cylinder and cylinders per volume vary by device model.
-For host-side images, there is no DASD constraint — use any size.
+Records per track at the block size 4096, the size that `UFSFMT` and `ufsd-utils`
+use, are 4 (3350), 10 (3380) and 12 (3390). **Not checked:** the 3330,
+3340 and 3375, which earlier versions of this table listed, and the number of
+tracks and cylinders of a volume. Earlier versions gave other values for the
+three measured devices (for example 5 blocks of 4096 bytes on a 3350 track);
+the measured values replace them. For host-side images there is no DASD
+constraint: use any size.
 
 **Recommended host image sizes:**
 
@@ -250,21 +270,21 @@ Total: 0x80 (128 bytes). Exactly `blksize / 128` inodes per sector.
 that name the inode (hard links). For a directory it is 2 plus the number of
 its subdirectories: its own entry in the parent and its `.` make 2, and the
 `..` of each subdirectory adds 1. UFSD keeps the count of a directory this way
-from release 1.7.0 (`mkdir`, `rmdir` and `rename` of a directory adjust the
+from release 2.0.0 (`mkdir`, `rmdir` and `rename` of a directory adjust the
 parents). The count of a directory is **not enforced on disks written before
-1.7.0**: a directory made by an earlier release has the count 2 whatever it
-holds. UFSD 1.7.0 raises the count by 1 for each subdirectory made later and
+2.0.0**: a directory made by an earlier release has the count 2 whatever it
+holds. UFSD 2.0.0 raises the count by 1 for each subdirectory made later and
 never lowers it below 2, so the count can be lower than 2 plus the
 subdirectories. A reader must not rely on it.
 
 **An inode with `mode != 0` and `nlink == 0`** is a file that was removed while
-it was still open (UFSD 1.7.0: the inode and its blocks stay until the last
+it was still open (UFSD 2.0.0: the inode and its blocks stay until the last
 close). It is never a live file: every writer of this format (UFSD, UFSFMT and
 `ufsd-utils`) writes a count of 1 or more for an inode that has a name. A scan
 that decides which blocks are in use counts such an inode as in use, like any
 inode with `mode != 0`, until the last close or until the next read/write mount
 of the file system, which frees it (`UFSD160I`, `ufsd_nam_reclaim` in
-`src/ufsd#nam.c`). A disk of this release mounts on UFSD 1.6.x: an inode left
+`src/ufsd#nam.c`). A disk of this release mounts on a UFSD before 2.0.0: an inode left
 there is only counted as in use.
 
 ### 5.2 UFSTIMEV — Dual-Format Timestamp (8 bytes)
@@ -360,7 +380,7 @@ Default permission mask: `0755` (octal) = `0x01ED`.
 ### 5.4.1 Symbolic Links
 
 An inode whose type is `0xA000` is a symbolic link. Its data is the **target**,
-a path. UFSD (from 1.7.0) makes such an inode as follows:
+a path. UFSD (from 2.0.0) makes such an inode as follows:
 
 | Field | Value |
 |-------|-------|
@@ -385,7 +405,7 @@ is an ordinary entry; nothing in the entry marks a link.
 > with `addr[0]` equal to 0, whose block cannot be read, or whose target holds a
 > zero byte, is answered with rc 52 (I/O error): UFSD does not guess at another
 > path. UFSD writes a target of at most 253 characters (target and path of one
-> request have 254 together). A UFSD of release 1.6.0 or earlier does not know
+> request have 254 together). A UFSD before release 2.0.0 does not know
 > the type: it reads such an inode as a regular file of `filesize` bytes and
 > does not follow it, so a disk that holds links can still be mounted by it.
 > Removing a link frees its inode and its block. Source: `src/ufsd#sym.c`
@@ -397,7 +417,7 @@ is an ordinary entry; nothing in the entry marks a link.
 |-------|---------|
 | 0–15 | Direct block addresses (16 × blksize bytes) |
 | 16 | Single indirect block (points to block of UINT32 addresses) |
-| 17 | Double indirect block (points to a block of UINT32 addresses of single indirect blocks; followed by UFSD from 1.7.0) |
+| 17 | Double indirect block (points to a block of UINT32 addresses of single indirect blocks; followed by UFSD from 2.0.0) |
 | 18 | Triple indirect block (reserved; **not implemented in UFSD**) |
 
 **Maximum file sizes (4096-byte blocks):**
@@ -406,20 +426,20 @@ is an ordinary entry; nothing in the entry marks a link.
 |-----------|--------|----------|
 | Direct only (addr[0..15]) | 16 | 64 KB |
 | + Single indirect | 16 + 1024 | 4.06 MB — UFSD 1.6 and older: effective maximum |
-| + Double indirect | + 1,048,576 | 4.00 GB — **UFSD effective maximum from 1.7.0**, capped by the 32-bit `filesize` (4 GB − 1 bytes) |
+| + Double indirect | + 1,048,576 | 4.00 GB — **UFSD effective maximum from 2.0.0**, capped by the 32-bit `filesize` (4 GB − 1 bytes) |
 | + Triple indirect | + 1,073,741,824 | 4.00 TB theoretical (format only; unimplemented in UFSD) |
 
 An indirect block is a sector filled with UINT32 block addresses.
 Entries per indirect block: `blksize / sizeof(UINT32)` = `blksize / 4`.
 
-An address value of 0 means "not allocated" (sparse file / hole). UFSD 1.7.0
+An address value of 0 means "not allocated" (sparse file / hole). UFSD 2.0.0
 reads a hole as zeros up to `filesize` and `FTRUNCATE` to a longer size makes
 one (the new range takes no block); see also the implementation note below.
 
 Maximum file sizes by block size, with `n = blksize / 4` and
-`16 + n + n²` blocks, capped at 4,294,967,295 bytes (UFSD 1.7.0):
+`16 + n + n²` blocks, capped at 4,294,967,295 bytes (UFSD 2.0.0):
 
-| Block size | Blocks | Max size | UFSD 1.6 and older |
+| Block size | Blocks | Max size | UFSD before 2.0.0 |
 |-----------|--------|----------|--------------------|
 | 512 | 16,528 | 8,462,336 bytes (8.07 MB) | 73,728 bytes |
 | 1024 | 65,808 | 67,387,392 bytes (64.3 MB) | 278,528 bytes |
@@ -427,7 +447,7 @@ Maximum file sizes by block size, with `n = blksize / 4` and
 | 4096 | 1,049,616 | 4,294,967,295 bytes (cap) | 4,259,840 bytes |
 | 8192 | 4,196,368 | 4,294,967,295 bytes (cap) | 16,908,288 bytes |
 
-> **UFSD implementation note (1.7.0):** UFSD reads and writes the direct
+> **UFSD implementation note (2.0.0):** UFSD reads and writes the direct
 > (addr[0..15]), single-indirect (addr[16]) and double-indirect (addr[17])
 > blocks, files and directories alike, through one block map
 > (`src/ufsd#bmp.c`). The triple-indirect slot addr[18] is reserved by
@@ -450,7 +470,7 @@ Maximum file sizes by block size, with `n = blksize / 4` and
 >
 > **UFSD 1.6 and older** never followed addr[17]: block resolution
 > returned 0 for any logical block beyond the single-indirect range, so
-> a file written by another tool (or by UFSD 1.7.0) that uses the
+> a file written by another tool (or by UFSD 2.0.0) that uses the
 > double-indirect block is **silently truncated on read**, the read
 > stopping at that apparent hole. Their free block scan (7.5) does not
 > mark the double-indirect block or the blocks behind it as used and can
@@ -479,11 +499,11 @@ Every directory contains at least two entries:
 
 `.` and `..` are the first and the second entry of the first block of the
 directory (`addr[0]`), and nothing removes them. When a directory changes its
-parent (`rename`, UFSD 1.7.0), its `..` entry is rewritten in place to the
+parent (`rename`, UFSD 2.0.0), its `..` entry is rewritten in place to the
 inode number of the new parent, and the link counts of both parents change
 (5.1).
 
-> **UFSD implementation note:** From 1.7.0 UFSD reads and writes the blocks
+> **UFSD implementation note:** From 2.0.0 UFSD reads and writes the blocks
 > of a directory through the same block map as a file (`src/ufsd#dir.c`,
 > `src/ufsd#bmp.c`): direct, single and double indirect. A directory grows
 > by one block when no entry is free, and the limits are those of a file
@@ -617,7 +637,7 @@ disk (`sb_scan_refill` in `src/ufsd#sbl.c`):
    other inode (an inode with `mode != 0` and `nlink == 0`, a file that was
    removed while open, included; see 5.1), mark its `addr[0..15]`, its single indirect block
    `addr[16]`, and every entry of that indirect block as used. From
-   1.7.0 also its double indirect block `addr[17]`, each single indirect
+   2.0.0 also its double indirect block `addr[17]`, each single indirect
    block listed in it, and every entry of those (`mark_inode_blocks`).
    Entries of 0 or not below `volume_size` are ignored.
 3. Store the end-of-list mark (`freeblock[0] = 0`) and fill the cache
@@ -832,6 +852,9 @@ and `UFSFMT` will format again without `FORCE`.
 
 ## 11. Reading a Disk Image
 
+A reader that knows both formats first decides which one the data set holds
+(section 15.1): the boot block of this section is the test for format 1.
+
 ```
 1. Open image file
 2. Read sector 0 → validate boot.type == 2, boot.type + boot.check == 0xFFFF
@@ -896,7 +919,317 @@ A host-side tool on x86/ARM must byte-swap all multi-byte fields.
 | Code page | n/a | UINT16 per inode |
 | Boot extension | n/a | 256-byte version/timestamp block |
 | Free block chain | In superblock | In superblock + chain blocks (same as V7) |
-| Symbolic links | n/a | Supported (BSD extension, mode 0xA000; UFSD from 1.7.0, section 5.4.1) |
+| Symbolic links | n/a | Supported (BSD extension, mode 0xA000; UFSD from 2.0.0, section 5.4.1) |
+
+---
+
+## 15. Format 2: 4.4BSD UFS1
+
+Format 2 is the file system UFS (UFS1) of 4.4BSD, with the numbers in
+big-endian order, written by **UFSD 2.0.0 and later**. Sections 1 to 14 describe
+format 1, the format of earlier releases. This section describes what UFSD
+reads and writes of format 2. The structures are those of `fs.h` and
+`dinode.h` of 4.4BSD (UFS1: `struct fs`, `struct cg`, `struct ufs1_dinode`,
+`struct direct`); fields that UFSD never reads or writes are not described
+here, and the tools below set them as the BSD tools do.
+
+Three programs write the format:
+
+- **UFSD** writes it on a read/write mount (`src/ufsd#u1*.c`);
+- **UFSFMT** formats a data set with it (`src/ufsfmtf.c`, the options in
+  `src/ufsfmt.c`; the statements are in the *UFSD Reference*);
+- **[ufsd-utils](https://github.com/mvslovers/ufsd-utils)** writes an image
+  on a host (`pkg/ufs/ffs*.go`) and converts an image of format 1
+  (`pkg/ufs/convert.go`).
+
+The images that `makefs` of NetBSD writes (big-endian UFS1) are read by UFSD
+as well, with the limits of 15.9.
+
+### 15.1 Telling the Formats Apart
+
+A data set of format 2 has no boot block: bytes 0 to 8191 are zero (a data set
+that `UFSFMT` wrote) and the sector 0 of section 3 does not exist. UFSD finds
+the format at open time (`ufsd_fs_detect` in `src/ufsd#fs.c`), in this order:
+
+1. Read record 0. If `type` (bytes 0 and 1) is 2 and `type + check` (bytes
+   2 and 3) is `0xFFFF`, the disk is **format 1**.
+2. Otherwise read the four bytes at **byte 9564** of the data set, which is
+   byte 1372 of the superblock at byte 8192. If they are `0x00011954` (`fs_magic`),
+   the disk is **format 2**. The word is read by byte offset, so that it is
+   found whatever the block size.
+3. Otherwise the data set is refused with `UFSD044E`; the message gives `type`
+   and `check` and the four bytes at 9564.
+
+A release before 2.0.0 does only step 1. It refuses a data set of format 2
+with `UFSD044E`: as a mount, UFSD goes on with the other disks; as the root,
+UFSD ends with `UFSD061E`. It writes nothing to the data set. (In the spike the
+image was byte-identical afterwards.)
+
+### 15.2 Layout of the Data Set
+
+The data set is a BDAM data set of fixed records, `RECFM=U`; one record is one
+**block** of the file system (`fs_bsize`). A block is cut into `fs_frag`
+fragments of `fs_fsize` bytes (`fs_frag` is 1, 2, 4 or 8). **Every address in
+the file system is a number of a fragment**, counted from byte 0 of the data
+set: the byte of fragment `f` is `f * fs_fsize`, its record is
+`f / fs_frag`, and its place in the record is `(f % fs_frag) * fs_fsize`.
+A run of fragments never leaves its record.
+
+```
+byte 0       boot area, 8192 bytes, zero (UFSFMT and ufsd-utils write nothing)
+byte 8192    the superblock (the only copy that is read), 1380 bytes used
+group 0 ... group ncg-1, each fpg fragments (group c starts at fragment
+fpg * c + cgoffset * (c & ~cgmask)):
+   fragment 0 ...      in group 0 the boot area and the superblock above;
+                       in every other group: data
+   sblkno              a copy of the superblock
+   cblkno              the group block (struct cg, cgsize bytes, at most one block)
+   iblkno              the inode table, ipg inodes of 128 bytes
+   dblkno              the data fragments
+```
+
+In group 0 the summary area follows the inode table: `fs_cssize` bytes at
+fragment `fs_csaddr` (16 bytes for each group: `ndir`, `nbfree`, `nifree`,
+`nffree`, four words), and `UFSFMT` puts the root directory behind it.
+
+`fs_cgoffset` and `fs_cgmask` stagger the groups, as in 4.4BSD. A writer may
+set `fs_cgmask` to `0xFFFFFFFF`, which gives `cgoffset * (c & 0) = 0`: the
+groups lie one behind the other. Both writers of 15.8 do. UFSD uses the
+formula as it is.
+
+### 15.3 The Superblock
+
+The superblock is `struct fs` of UFS1 at byte 8192 of the data set. It is
+1380 bytes long up to and with `fs_magic`. **Every number is big-endian.**
+UFSD reads these fields (offsets in bytes within the superblock):
+
+| Offset | Field | Meaning and what UFSD does with it |
+|---:|---|---|
+| 12 | `fs_cblkno` | fragment of the group block in a group |
+| 16 | `fs_iblkno` | fragment of the inode table in a group; 0 refused; a multiple of `fs_frag` or refused |
+| 24 | `fs_old_cgoffset` | stagger of the groups (15.2) |
+| 28 | `fs_old_cgmask` | mask of the stagger (15.2) |
+| 36 | `fs_old_size` | fragments of the file system; if 0, the 32-bit word at 1084 (the low half of the 64-bit `fs_size` at 1080) |
+| 40 | `fs_old_dsize` | data fragments; if 0, the 32-bit word at 1092 (the low half of the 64-bit `fs_dsize`) |
+| 44 | `fs_ncg` | number of groups; 0 or more than 240 refused |
+| 48 | `fs_bsize` | block size; it must be the record size of the data set, a power of two, at least 4096 |
+| 52 | `fs_fsize` | fragment size; it must be `fs_bsize / fs_frag` and at least 512 |
+| 56 | `fs_frag` | fragments in a block: 1, 2, 4 or 8 |
+| 60 | `fs_minfree` | percent of the data fragments that a write leaves free |
+| 96 | `fs_fragshift` | log2 of `fs_frag`, at most 3 |
+| 120 | `fs_inopb` | inodes in a block; it must be `fs_bsize / 128` |
+| 152 | `fs_old_csaddr` | fragment of the summary area; if 0, the 32-bit word at 1100 (the low half of the 64-bit `fs_csaddr`); 0 refused |
+| 156 | `fs_cssize` | bytes of the summary area; fewer than 16 for each group refused |
+| 160 | `fs_cgsize` | bytes of a group block; more than a block refused |
+| 172 | `fs_old_spc` | 0 refused |
+| 180 | `fs_old_cpg` | 0 refused |
+| 184 | `fs_ipg` | inodes in a group; 0 refused |
+| 188 | `fs_fpg` | fragments in a group; 0 refused; a multiple of `fs_frag` or refused |
+| 192 | `fs_old_cstotal` | `ndir`, `nbfree`, `nifree`, `nffree` of the file system, four words |
+| 208 | `fs_fmod` | UFSD writes 0 |
+| 209 | `fs_clean` | 1 if the file system was closed properly (15.7) |
+| 211 | `fs_old_flags` | bit `0x80` (`FS_FLAGS_UPDATED`): the 64-bit copies of the counts and of the sizes (offsets 1008 and 1080 to 1100) are valid, and UFSD writes them as well |
+| 1008 | `fs_cstotal` | the same counts as 64-bit numbers |
+| 1316 | `fs_contigsumsize` | size of the cluster maps; a value above 0 makes a read/write mount read only |
+| 1320 | `fs_maxsymlinklen` | a symbolic link of fewer bytes is kept in the inode; UFSD takes at most 60 |
+| 1324 | `fs_old_inodefmt` | must be 2 (`FS_44INODEFMT`, 32-bit user and group numbers) |
+| 1372 | `fs_magic` | must be `0x00011954` |
+
+The copies of the superblock in the groups are written when the file system
+is made and are not changed by UFSD. A reader needs only the superblock at
+byte 8192.
+
+### 15.4 The Group Block
+
+The group block is `struct cg` and its maps, in `fs_cgsize` bytes at fragment
+`cblkno` of the group. UFSD reads and writes these fields:
+
+| Offset | Field | Meaning |
+|---:|---|---|
+| 4 | `cg_magic` | `0x090255` |
+| 12 | `cg_cgx` | the number of the group |
+| 24 | `cg_cs.cs_ndir` | directories in the group |
+| 28 | `cg_cs.cs_nbfree` | free whole blocks |
+| 32 | `cg_cs.cs_nifree` | free inodes |
+| 36 | `cg_cs.cs_nffree` | free fragments that are not part of a free block |
+| 40, 44, 48 | `cg_rotor`, `cg_frotor`, `cg_irotor` | where the last search ended |
+| 52 | `cg_frsum[8]` | for 1 to 7: the number of runs of that many free fragments in a block; word 0 is not used |
+| 84 | `cg_old_btotoff` | offset of the free-block count of each cylinder (4 bytes each) |
+| 88 | `cg_old_boff` | offset of the position table of each cylinder (2 bytes each) |
+| 92 | `cg_iusedoff` | offset of the map of the inodes in use: one bit for each inode, bit 0 of byte 0 is inode 0 of the group |
+| 96 | `cg_freeoff` | offset of the map of the free fragments: one bit for each fragment of the group, **a set bit is a free fragment** |
+
+The header is 168 bytes. The tables that the offsets name follow it: the
+free-block count of each cylinder (4 bytes), the table of positions (2 bytes
+each), the map of used inodes, the map of free fragments. `UFSFMT` and
+`ufsd-utils` write the tables in this order. A group block that `UFSFMT` or `ufsd-utils`
+writes has no cluster maps (`fs_contigsumsize` 0). The writers also set
+`cg_time` (8), `cg_old_ncyl` (16, 16 bits), `cg_old_niblk` (18, 16 bits, the
+inodes of the group), `cg_ndblk` (20, the fragments of the group) and
+`cg_nextfreeoff` (100), for `fsck_ffs`; UFSD does not read them.
+
+A fragment is free if its bit is set. A block is a free block if all its
+fragments are free; a block of which only some are free is counted in
+`cg_frsum` by its runs. Inodes 0 and 1 are marked as used when the file system is made and are never
+given out: inode 2 is the root directory.
+
+### 15.5 The Inode
+
+The inode of format 2 is `struct ufs1_dinode`, 128 bytes. The inodes of a group
+are in the table at `iblkno`; the inode `ino` is in group `ino / fs_ipg`, at
+fragment `cgstart + iblkno + ((ino % fs_ipg) / fs_inopb) * fs_frag`, and at
+byte `(ino % fs_inopb) * 128` in its block. An inode that is not in use is all
+zero except its generation (`di_gen`), which UFSD raises by 1 when it frees
+the inode.
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 2 | `di_mode` | type and permissions, as in section 5.4 (directory `0x4000`, file `0x8000`, symbolic link `0xA000`) |
+| 2 | 2 | `di_nlink` | links |
+| 8 | 4 | `di_size` (high) | **0**: UFSD cannot read an inode of a file of 4 GB or more |
+| 12 | 4 | `di_size` (low) | size in bytes |
+| 16, 24, 32 | 8 each | `di_atime`, `di_mtime`, `di_ctime` | seconds, then nanoseconds, both 32-bit words. A BSD tool reads the seconds as a signed number, so the last second it holds is 19 January 2038, 03:14:07 UTC (`ufsd-utils convert` sets a later time to it); UFSD reads and writes the seconds as an unsigned number |
+| 40 | 48 | `di_db[12]` | the 12 direct addresses |
+| 88 | 12 | `di_ib[3]` | the single, double and triple indirect block |
+| 104 | 4 | `di_blocks` | units of 512 bytes that the file owns; UFSD keeps it current |
+| 108 | 4 | `di_gen` | generation number |
+| 112 | 4 | `di_uid` | user number |
+| 116 | 4 | `di_gid` | group number |
+| 120 | 4 | the first spare word | the **code page** (section 12); UFSD keeps it and uses it for nothing |
+
+The numbers `di_uid` and `di_gid` replace the names of format 1. UFSD shows
+a number as a text of decimal digits, at most 8, and as an empty text from
+100 000 000 up. When it writes an inode, it stores the number that the owner
+or the group spells if the text is digits only and at most nine; otherwise
+it leaves the field as it is, which is 0 in a new inode. UFSD does not map names
+to numbers.
+
+**Fast symbolic links.** A symbolic link whose target is shorter than
+`fs_maxsymlinklen` (at most 60 for UFSD) keeps the target in the 60 bytes at
+offset 40 (`di_db` and `di_ib`). A longer target is in blocks, as in section
+5.4.1.
+
+### 15.6 Addresses of a File
+
+The 12 direct addresses, then the single, double and triple indirect block,
+as in section 5.5. All addresses are fragment addresses of 4 bytes; an
+indirect block holds `fs_bsize / 4` of them. An address of 0 is a hole. Every
+block of a file is a whole block, **except the last one of a file that has no
+indirect block: it may be a run of fragments** (fewer than `fs_frag`, at the
+address of its first fragment). Such a tail is rounded up to a whole fragment.
+UFSD moves it to the start of its buffer and fills the rest with zeros when
+it reads it.
+
+UFSD reads a file by 32-bit size and 32-bit offsets. It cannot read a file
+of 4 GB or more.
+
+### 15.7 Directories
+
+A directory is a file of chunks of **512 bytes**. No entry crosses a chunk.
+An entry is `struct direct`:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `d_ino`, the inode (0: the entry is free) |
+| 4 | 2 | `d_reclen`, the length of the entry up to the next one (a multiple of 4) |
+| 6 | 1 | `d_type`: 4 directory, 8 file, 10 symbolic link |
+| 7 | 1 | `d_namlen`, the length of the name (0 to 255), 0 for a free entry |
+| 8 | n + 1 | the name, with a zero byte, up to a multiple of 4 |
+
+The size of an entry for a name of `n` bytes is `(8 + n + 1 + 3) & ~3`. The
+last entry of a chunk takes the rest of the chunk. A name of 255 bytes fits. A
+new directory has `.` (12 bytes) and `..` (the rest of the chunk) in its
+first chunk.
+
+**UFSD reading:** an entry whose length is less than 8 or not a multiple of
+4, that does not fit in its chunk, or whose name does not fit in its length,
+ends the reading of its chunk (UFSD goes on at the next chunk). An entry whose
+name holds a zero byte or a slash is skipped. A directory of more than 16 MiB
+is refused (rc 52). UFSD compares a name with the bytes of the entry; **the
+names are in EBCDIC** as in format 1 (section 12).
+**UFSD writing:** a name goes into the first entry with room for it; a removed
+entry gives its space to the entry before it in the chunk; the directory grows
+by one chunk.
+
+### 15.8 What the Writers Set
+
+`UFSFMT` and `ufsd-utils` write the same file system, with different
+geometry. Both write 4096 or 8192-byte blocks, `fs_minfree` 5, `fs_maxsymlinklen`
+60, `fs_old_inodefmt` 2, `fs_clean` 1, a root directory (inode 2, mode `0755`,
+two links, one fragment with `.` and `..`) and the group blocks as in 15.4.
+
+| | UFSFMT | ufsd-utils `create` |
+|---|---|---|
+| block size | 4096 (default) or 8192 | 4096 (default) or 8192 |
+| fragment size | 1024 (default); a power of two from 512 up to the block size, at most 8 to a block | the same |
+| cylinders | a **pseudo cylinder** of 1 MB (`fs_old_nsect` 2048 sectors of 512 bytes, `fs_old_ntrak` 1) | one cylinder for a group (`fs_old_cpg` 1) |
+| group | `GROUPSIZE` MB (1 to 64, default 16): `fs_old_cpg` cylinders, `fpg = cpg * 1 MB / fsize` | `--cg-size` (default 16 MB, 2 blocks to 1 GB): `fs_old_cpg` 1 |
+| inodes | one inode for each `nbpi` bytes (default 8192; `INODES` sets it): `ipg = roundup(fpg * fsize / nbpi, inopb)`, at most 32767 | the same density (`--bytes-per-inode`, default 8192) |
+| `fs_old_cgoffset`, `fs_old_cgmask` | `roundup(2048 / (fsize / 512), frag)` and `0xFFFFFFFF` | 0 and `0xFFFFFFFF` |
+| `fs_old_flags` | 0: no 64-bit copies | `0x80`: the 64-bit counts and sizes are set, and `fs_id` |
+| superblock copies | in every group, at `sblkno` | in every group, at `sblkno` |
+
+Where `UFSFMT` puts things (the same arithmetic for any `fsize`), in fragments:
+
+```
+sblkno = roundup(howmany(8192 + 8192, fsize), frag)    16 at 1024-byte fragments
+cblkno = sblkno + roundup(howmany(8192, fsize), frag)  24
+iblkno = cblkno + frag                                 28
+dblkno = iblkno + ipg / inopb * frag
+cgsize = roundup(168 + 6 * cpg + howmany(ipg, 8) + howmany(fpg, 8), fsize), at most one block
+```
+
+`UFSFMT` formats a whole number of 1 MB cylinders: `ncyl = nrec * frag / (1 MB /
+fsize)`. The last group is dropped when it cannot hold its own tables and a
+root directory. The summary area (16 bytes for each group, rounded up to a
+fragment) is at `csaddr = dblkno` of group 0; the root directory is the
+fragment behind it. The data set must hold at least one cylinder and its tables.
+
+The superblock at byte 8192 is written **last**: a data set whose format is
+interrupted has no superblock, and UFSD does not mount it.
+
+### 15.9 What UFSD Does With a Disk
+
+**Mount (refused with `UFSD124E`).** UFSD refuses the disk when the
+superblock is not the one of this section: the magic, the inode format, a
+block size that is not the record size, less than 4096 or not a power of two,
+a fragment size or `fs_inopb` that does not fit, a field above marked "refused", or a
+block or inode table that is not on a block boundary. A disk with more than
+240 groups is refused (`UFSFMT` does not check that: ufsd#273).
+
+**Mounted read only (`UFSD164I`)** although `MODE(RW)` was asked: a block
+size other than 4096, a start of a group or a group block that is not on a
+block (`fs_old_cgoffset`, `fs_old_cgmask` or `fs_cblkno` not a multiple of
+`fs_frag`), `fs_contigsumsize` above 0 (the `makefs` default), and no storage
+for the buffers. A read-only mount of format 2 reads these disks without
+those limits.
+
+**The clean flag.** A read/write mount that finds `fs_clean` 1 sets it to 0 and
+writes the superblock at once; the unmount and the stop set it to 1 again, if it
+was 1 at the mount. A disk that was 0 at the mount stays 0. UFSD does not
+repair: `fsck_ffs` does. A disk that was not closed properly is mounted as it is.
+
+**Free space.** A request for a block or fragments is refused with `NOSPACE`
+when the free space is at or below `fs_minfree` percent of the data fragments.
+
+**What UFSD writes.** The inode, the group block, the summary of the group
+(`fs_cs`), and in the primary superblock only the counts of `fs_old_cstotal`
+(and `fs_cstotal` if `0x80` is set), `fs_fmod` and `fs_clean`. The copies of
+the superblock in the groups are not changed.
+
+### 15.10 Checked With
+
+- An image written by the allocator of UFSD after a run of creates, writes,
+  truncations and removals is clean under `fsck_ffs` of NetBSD (`-n -f`, exit
+  0) and is read by Linux 6.12 (`ufstype=44bsd`, read only) with every name,
+  size, link target and SHA-256 equal (spike step B1,
+  `internals/spike-ufs1/q4-allocator-check/RESULT.md`). Linux knows the format
+  as `44bsd`, not as `ufs1`.
+- `test/host/f2fsck.sh` runs the host test `TSTUFSW2` and gives the image
+  after each scenario to `fsck_ffs`; `tools/check-format2.sh` does it for the
+  images of `UFSFMT` (`TSTUFSFM`).
+- The same bytes were read on MVS with plain big-endian loads: no byte
+  swapping is needed there (spike `q2-tools/RESULT.md`).
 
 ---
 

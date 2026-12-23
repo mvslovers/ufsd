@@ -375,8 +375,9 @@ the fill, and the extent has been zeroed by then:
 
 If a disk should arrive with files on it, the tool #cmd("ufsd-utils") (a separate project,
 mvslovers/ufsd-utils) builds an image on a host, fills it with files and
-uploads it as a data set. The result is the format that #cmd("UFSFMT") writes
-with #cmd("FORMAT 1"). The workflow is described in the documentation of
+uploads it as a data set. From its release 2.0.0 it writes format 2 unless it is
+told #cmd("--format 1"), and it converts a disk of format 1 into format 2
+(@ug-disks-convert). The workflow is described in the User's Guide of
 #cmd("ufsd-utils") and not in this book. A disk of format 2, which a host tool
 writes in the form of 4.4BSD, is the subject of the next section.
 
@@ -408,8 +409,8 @@ mount is read/write, creates, writes, shortens and removes files and
 directories, renames them, makes links and symbolic links, and sets times. The
 same calls give the same results on both formats. A disk can be written only if
 it fits what UFSD keeps in storage for it (@ug-disks-f2-mount); UFSD mounts a
-disk that does not fit read only. UFSD has no tool that converts a disk of
-format 1 into format 2.
+disk that does not fit read only. A disk of format 1 is converted to format 2 on
+a host (@ug-disks-convert).
 
 UFSD finds the format by itself when it mounts the data set. Format 1 is
 looked for first. A data set that is neither is refused with
@@ -438,10 +439,18 @@ the disk (#cmd("UFSD124E")) if one of these holds:
   than 512 bytes;
 - the number of inodes in a block is not the block size divided by 128;
 - the number of cylinder groups, of inodes in a group or of fragments in a group
-  is 0\;
+  is 0, or the number of cylinder groups is more than 240\;
 - the first block of inodes of a group or the number of fragments in a group is
   not a multiple of the number of fragments in a block (the inode area and every
-  group must start on a block boundary).
+  group must start on a block boundary)\;
+- the group block is larger than a block, or the superblock places the summaries of
+  the groups at fragment 0 or gives them less than 16 bytes for each group, or gives
+  0 sectors or 0 cylinders for a group\;
+- the superblock or the summaries of the groups cannot be read.
+
+#note[*A defect* (ufsd\#273): #cmd("UFSFMT") does not refuse a layout of more than
+240 groups. It formats the data set, and UFSD refuses it at the first mount. At
+the defaults the limit is a data set of 3840 MB.]
 
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
@@ -605,12 +614,15 @@ differ:
   @ug-libufs-f2-write the write stopped with 46 blocks free. The call
   #cmd("ufs_statfs") shows the free blocks, with the reserve in them.
 - *The names must be in EBCDIC.* UFSD compares a name with the bytes that a
-  client sends, which are EBCDIC. A host tool writes names in ASCII, and
+  client sends, which are EBCDIC. A host tool such as #cmd("makefs") writes names in ASCII, and
   UFSD does not convert them. A file #cmd("hello.txt") that was made on the host
   is listed with the bytes #cmd("68 65 6C 6C 6F 2E 74 78 74"), and a program
   that asks for #cmd("\"hello.txt\"") does not find it. The same holds for the
   entries #cmd(".") and #cmd(".."). The images in the examples of this book
-  were made with their names in EBCDIC. A tool that does this for an image is not part of UFSD 2.0.0.
+  were made with their names in EBCDIC. The tool #cmd("ufsd-utils") of release
+  2.0.0 writes the names of a disk of format 2 in EBCDIC too, except the two
+  names #cmd(".") and #cmd("..") of a directory, which it writes in ASCII
+  (@ug-disks-convert).
   The two names of the root directory of a disk that #cmd("UFSFMT") formatted are
   written in EBCDIC, so such a disk lists them correctly. A host program that
   reads the data set as ASCII does not see them as dots. UFSD stores the name of
@@ -625,6 +637,98 @@ differ:
 #note[A disk of format 2 as the *root* of the server (the #cmd("ROOT")
 statement) was not tried. Use a disk of format 1 for the root, and mount a disk
 of format 2 on it.]
+
+== Converting a Disk of Format 1 <ug-disks-convert>
+
+#idx("convert")
+#idx("format 2", "converting a disk of format 1")
+#idx("ufsd-utils", "convert")
+This section applies to release 2.0.0 and later. An upgrade does not change a
+disk: a disk of format 1 stays format 1, and UFSD reads and writes it as before.
+UFSD has no command that changes the format of a disk. The tool #cmd("ufsd-utils")
+(@ug-disks-host) does, from its release 2.0.0: #cmd("ufsd-utils convert") reads a
+disk of format 1, as a file on a host, and writes a new file of format 2. Convert
+a disk when its files should have what format 2 gives (@ug-disks-f2), for example
+names of more than 59 characters. No step below changes the data set of the old
+disk, so you can go back to it.
+
+The session shows a disk of 10 MB with a few files. Its owner is #cmd("IBMUSER"), its
+group #cmd("STAFF").
+
++ *Free the data set.* UFSD holds a data set that is mounted read/write with
+  #cmd("DISP=OLD"), and a download of it fails (@ug-recover-f2). Unmount the disk
+  (@ug-ops-mount) or stop UFSD (@ug-ops-stop).
++ *Download the data set* without any conversion of its bytes, as in
+  @ug-disks-f2-load. The tool shows the format of the file it finds:
+
+  #screen(raw(read("../ex/ug-disks/conv-download.txt")))
++ *Write the files of the owners.* A disk of format 1 names the owner and the
+  group of a file. A disk of format 2 numbers them, and UFSD does not map a name to
+  a number. #cmd("convert") takes the numbers from two files in the form of Unix, the
+  #cmd("passwd") file and the #cmd("group") file. The example gives #cmd("IBMUSER") the user number 1001 and
+  #cmd("STAFF") the group number 200. The first file is #cmd("passwd"):
+
+  #screen(raw(read("../ex/ug-disks/conv-passwd.txt")))
+
+  The second is #cmd("group"). A group name that is not in it is looked up as a
+  user name in #cmd("passwd"):
+
+  #screen(raw(read("../ex/ug-disks/conv-group.txt")))
+
+  A name that neither file knows ends the conversion before anything is written. The
+  message names every such name:
+
+  #screen(raw(read("../ex/ug-disks/conv-noowner.txt")))
+
+  Add the names to the files, or give the option #cmd("--nobody"), which takes
+  the number 65534 for the owner and the group of every file whose name is in no
+  file.
++ *Convert.* The old file is not changed, and the new file must not exist. If the
+  conversion fails, no new file is left. The counts say what was found:
+
+  #screen(raw(read("../ex/ug-disks/conv-convert.txt")))
+
+  The tool keeps the tree of directories, files, symbolic links and hard links,
+  every name and every byte of a file, the permissions and the times. Format 2 keeps a
+  time as a number of seconds that ends on 19 January 2038, 03:14:07 UTC. A time
+  after it is set to that second, and the tool says how many times it changed. The new file is as large as the old
+  one unless the option #cmd("--size") says another size. The
+  #cmd("ufsd-utils") User's Guide has the other options, and the limits.
++ *Load the file* into a data set of its own. #cmd("ufsd-utils upload") allocates
+  the data set (record format U, the block size of the file) and writes the
+  bytes. The user, the password and the address of the system come from the
+  environment of the tool. The data set of the old disk is not touched:
+
+  #screen(raw(read("../ex/ug-disks/conv-upload.txt")))
++ *Mount the new data set.* Change the #cmd("DSN") of the #cmd("MOUNT") statement
+  in the member (@ug-config-member), or mount it with the console command
+  (@ug-ops-mount). The example mounts the new disk read/write beside the old one,
+  which is mounted read only:
+
+  #screen(raw(read("../ex/ug-disks/conv-mount.txt")))
+
+  #cmd("MOUNT LIST") marks the new disk with #cmd("FORMAT=2"):
+
+  #screen(raw(read("../ex/ug-disks/conv-mount-list.txt")))
+
+A disk made by the tool is mounted read/write without #cmd("UFSD164I"), as the
+disk of @ug-disks-f2-mount that #cmd("UFSFMT") wrote.
+
+#note[*A defect* (ufsd\#275): #cmd("ufsd-utils") writes the names #cmd(".") and
+#cmd("..") of a directory in ASCII, and the other names in EBCDIC. UFSD compares
+a name with the bytes that it holds, which are EBCDIC. So a directory of a disk that
+the tool wrote lists two entries more, with the bytes #cmd("2E") and
+#cmd("2E2E"), and a path that goes through #cmd("..") is not found (the return
+code is 28, NOENT). The other names, the files and their contents are read as they
+are. On the disk of the example, #cmd("/WEB2/web/index.html") is found and
+#cmd("/WEB2/web/../web/index.html") is not.]
+
+*Going back.* A release before 2.0.0 refuses the new data set with
+#cmd("UFSD044E") (@ug-disks-f2). There is no tool that converts a disk of format 2
+into format 1: #cmd("convert") reads format 1 only. Keep the data set of the old disk until you are
+sure that you stay on release 2.0.0 or later. To go back after you have written files to
+the new disk, format a new data set with #cmd("FORMAT 1") (@ug-disks-format) and copy
+the files into it.
 
 == Next Step <ug-disks-next>
 
