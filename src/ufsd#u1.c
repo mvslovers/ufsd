@@ -1,10 +1,13 @@
-/* UFSD#U1.C - format 2: reading a 4.4BSD UFS1 disk
+/* UFSD#U1.C - format 2: mounting and reading a 4.4BSD UFS1 disk
 **
 ** Plan 2.0, step B.  A UFS1 file system is big-endian, with 4096-byte blocks
 ** cut into fragments (1024 bytes by default); a disk is a BDAM data set whose
-** record is one block.  This file reads it: mount, inode, block map, directory
-** lookup and listing, symbolic links, totals.  It writes nothing; the layer
-** above (ufsdfs.h) refuses every write of a format 2 disk.
+** record is one block.  This file mounts it and reads it: inode, block map,
+** directory lookup and listing, symbolic links, totals.  What it holds of
+** the superblock is UFSD_F2.  Writing is ufsd#u1w.c (inode, block map, file
+** data), ufsd#u1d.c (directories, symbolic links) and ufsd#u1a.c (the
+** allocator).  Every read goes through the block buffer (ufsd_bc_read), so
+** it sees what a write left there; a disk without the buffer reads the disk.
 **
 ** ufsd_f2_mount      read and check the superblock          (UFSD@U1M)
 ** ufsd_f2_umount     give back what the mount took          (UFSD@U1U)
@@ -28,89 +31,121 @@
 */
 
 #include "ufsd.h"
+#include "ufsdf2.h"
 #include <string.h>
 #include <stdlib.h>
 
-/* The superblock is at byte 8192; these are the offsets of what is used. */
-#define F2_SB_AT        8192U
-#define F2_SB_SIZE      1380U           /* up to and with fs_magic          */
-#define SB_IBLKNO       16U
-#define SB_CGOFFSET     24U             /* fs_old_cgoffset                  */
-#define SB_CGMASK       28U             /* fs_old_cgmask                    */
-#define SB_OLD_DSIZE    40U
-#define SB_NCG          44U
-#define SB_BSIZE        48U
-#define SB_FSIZE        52U
-#define SB_FRAG         56U
-#define SB_INOPB        120U
-#define SB_IPG          184U
-#define SB_FPG          188U
-#define SB_CSTOTAL      192U            /* ndir, nbfree, nifree, nffree     */
-#define SB_CLEAN        209U
-#define SB_DSIZE_LO     1092U           /* low word of the 64-bit fs_dsize  */
-#define SB_MAXSYMLEN    1320U
-#define SB_INODEFMT     1324U           /* 2 = 4.4BSD inodes                */
-#define SB_MAGIC        1372U
-#define F2_MAGIC        0x00011954U
-#define F2_INODEFMT     2U
+/* A directory is cut into chunks of F2_DIRBLK bytes; no entry crosses one.
+** The largest directory the scan reads: */
+#define F2_DIR_MAX      (16U * 1024U * 1024U)
 
-/* The inode: 128 bytes, the fields UFSD_DINODE can hold. */
-#define DI_MODE         0U
-#define DI_NLINK        2U
-#define DI_SIZE_HI      8U
-#define DI_SIZE_LO      12U
-#define DI_ATIME        16U             /* then nsec; mtime 24, ctime 32    */
-#define DI_MTIME        24U
-#define DI_CTIME        32U
-#define DI_DB           40U             /* 12 direct, then 3 indirect       */
-#define DI_UID          112U
-#define DI_GID          116U
-#define DI_CODEPAGE     120U            /* the spike's choice (RESULT.md 2) */
-#define DI_INODE_SIZE   128U
-#define F2_NADDR        15U             /* pointers kept in addr[]          */
-#define F2_FASTLINK     60U             /* bytes of a link kept in the inode */
+#define be32(p) f2_get32(p)
+#define be16(p) f2_get16(p)
 
-/* A directory is cut into chunks of 512 bytes; no entry crosses one.  An
-** entry is: inode (4), record length (2), type (1), name length (1), name. */
-#define F2_DIRBLK       512U
-#define F2_DIR_MAX      (16U * 1024U * 1024U)   /* largest directory read */
-#define DE_FIXED        8U
-
-/* ============================================================
-** Big-endian loads
-** ============================================================ */
-static unsigned
-be32(const unsigned char *p)
+/* Fills *f from the superblock bytes sb (F2_SB_SIZE of them); UFSD_RC_INVALID
+** for geometry that is zero, does not add up, or that UFSD cannot hold. */
+static int
+f2_geometry(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
 {
-    return ((unsigned)p[0] << 24) | ((unsigned)p[1] << 16)
-         | ((unsigned)p[2] << 8) | (unsigned)p[3];
+    unsigned frag = be32(sb + SB_FRAG);
+
+    if (be32(sb + SB_MAGIC) != F2_MAGIC) return UFSD_RC_INVALID;
+    if (be32(sb + SB_INODEFMT) != F2_INODEFMT) return UFSD_RC_INVALID;
+    if (be32(sb + SB_BSIZE) != bsz) return UFSD_RC_INVALID;
+    if (frag != 1U && frag != 2U && frag != 4U && frag != 8U)
+        return UFSD_RC_INVALID;
+    if (be32(sb + SB_FSIZE) < 512U || be32(sb + SB_FSIZE) != bsz / frag)
+        return UFSD_RC_INVALID;
+    if (be32(sb + SB_INOPB) != bsz / DI_INODE_SIZE) return UFSD_RC_INVALID;
+    if (be32(sb + SB_NCG) == 0U || be32(sb + SB_IPG) == 0U
+        || be32(sb + SB_FPG) == 0U || be32(sb + SB_IBLKNO) == 0U)
+        return UFSD_RC_INVALID;
+    /* An inode block and a group start on a block boundary; otherwise the
+    ** inode table does not lie in whole blocks of one record. */
+    if (be32(sb + SB_IBLKNO) % frag != 0U || be32(sb + SB_FPG) % frag != 0U)
+        return UFSD_RC_INVALID;
+
+    f->fsize    = be32(sb + SB_FSIZE);
+    f->frag     = frag;
+    f->ncg      = be32(sb + SB_NCG);
+    f->ipg      = be32(sb + SB_IPG);
+    f->fpg      = be32(sb + SB_FPG);
+    f->iblkno   = be32(sb + SB_IBLKNO);
+    f->cgoffset = be32(sb + SB_CGOFFSET);
+    f->cgmask   = be32(sb + SB_CGMASK);
+    f->symlen   = be32(sb + SB_MAXSYMLEN);
+    if (f->symlen > F2_FASTLINK) f->symlen = F2_FASTLINK;
+    f->contig   = be32(sb + SB_CONTIGSUM);
+    f->wide     = (sb[SB_OLD_FLAGS] & F2_FLAGS_UPDATED) != 0U;
+    f->dsize    = be32(sb + SB_OLD_DSIZE);
+    if (f->dsize == 0U) f->dsize = be32(sb + SB_DSIZE_LO);
+    f->size     = be32(sb + SB_OLD_SIZE);
+    if (f->size == 0U) f->size = be32(sb + SB_SIZE64 + 4U);
+    f->ndir     = be32(sb + SB_CSTOTAL);
+    f->nbfree   = be32(sb + SB_CSTOTAL + 4U);
+    f->nifree   = be32(sb + SB_CSTOTAL + 8U);
+    f->nffree   = be32(sb + SB_CSTOTAL + 12U);
+    f->clean    = sb[SB_CLEAN];
+    f->cblkno   = be32(sb + SB_CBLKNO);
+    f->csaddr   = be32(sb + SB_OLD_CSADDR);
+    if (f->csaddr == 0U) f->csaddr = be32(sb + SB_CSADDR64);
+    f->cssize   = be32(sb + SB_CSSIZE);
+    f->cgsize   = be32(sb + SB_CGSIZE);
+    f->cpg      = be32(sb + SB_CPG);
+    f->spc      = be32(sb + SB_SPC);
+    f->maxbpg   = be32(sb + SB_MAXBPG);
+    f->minfree  = be32(sb + SB_MINFREE);
+    f->fsbtodb  = be32(sb + SB_FSBTODB);
+    f->fragshift = be32(sb + SB_FRAGSHIFT);
+    for (f->fshift = 0U; (1U << f->fshift) < f->fsize; f->fshift++) ;
+    return UFSD_RC_OK;
 }
 
-static unsigned
-be16(const unsigned char *p)
+/* The group summaries (fs_cs): ncg x 16 bytes at csaddr, read into f->cs. */
+static int
+f2_read_cs(UFSD_DISK *disk, UFSD_F2 *f, unsigned char *buf)
 {
-    return ((unsigned)p[0] << 8) | (unsigned)p[1];
+    unsigned i;
+    unsigned at;
+    unsigned rec;
+    unsigned last;
+    unsigned off;
+
+    last = (unsigned)-1;
+    for (i = 0; i < f->ncg; i++) {
+        at  = (f->csaddr << f->fshift) + i * 16U;
+        rec = at / (unsigned)disk->blksize;
+        off = at % (unsigned)disk->blksize;
+        if (rec != last) {
+            if (ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) return UFSD_RC_IO;
+            last = rec;
+        }
+        f->cs[i].ndir   = (int)be32(buf + off);
+        f->cs[i].nbfree = (int)be32(buf + off + 4U);
+        f->cs[i].nifree = (int)be32(buf + off + 8U);
+        f->cs[i].nffree = (int)be32(buf + off + 12U);
+    }
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
-** ufsd_f2_mount / ufsd_f2_umount
+** ufsd_f2_mount
 **
 ** Rejects what UFSD cannot read: a block size that is not the record size
 ** of the data set (and at least 4096, the least UFS1 allows), inodes of the
-** old 16-bit-id form, geometry that is zero or does not add up.
+** old 16-bit-id form, geometry that is zero or does not add up, more groups
+** than the fixed part of a mount holds.  The mount takes one allocation: the
+** geometry and the group summaries (16 bytes a group).
 ** ============================================================ */
 int
 ufsd_f2_mount(UFSD_DISK *disk)
 {
     unsigned char *buf;
-    const unsigned char *sb;
     UFSD_F2       *f;
     unsigned       bsz;
     unsigned       rec;
     unsigned       off;
-    unsigned       bsize;
-    unsigned       fsize;
-    unsigned       frag;
+    unsigned       ncg;
     int            rc;
 
     bsz = (unsigned)disk->blksize;
@@ -122,58 +157,36 @@ ufsd_f2_mount(UFSD_DISK *disk)
     rec = F2_SB_AT / bsz;
     off = F2_SB_AT % bsz;
     if (off + F2_SB_SIZE > bsz
-        || ufsd_blk_read(disk, rec, buf) != UFSD_RC_OK) {
+        || ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) {
         free(buf);
         return UFSD_RC_IO;
     }
-    sb = buf + off;
 
-    bsize = be32(sb + SB_BSIZE);
-    fsize = be32(sb + SB_FSIZE);
-    frag  = be32(sb + SB_FRAG);
-
-    rc = UFSD_RC_INVALID;
-    if (be32(sb + SB_MAGIC) != F2_MAGIC) goto done;
-    if (be32(sb + SB_INODEFMT) != F2_INODEFMT) goto done;
-    if (bsize != bsz) goto done;
-    if (frag != 1U && frag != 2U && frag != 4U && frag != 8U) goto done;
-    if (fsize < 512U || fsize != bsz / frag) goto done;
-    if (be32(sb + SB_INOPB) != bsz / DI_INODE_SIZE) goto done;
-    if (be32(sb + SB_NCG) == 0U || be32(sb + SB_IPG) == 0U
-        || be32(sb + SB_FPG) == 0U || be32(sb + SB_IBLKNO) == 0U)
-        goto done;
-    /* An inode block and a group start on a block boundary; otherwise the
-    ** inode table does not lie in whole blocks of one record. */
-    if (be32(sb + SB_IBLKNO) % frag != 0U || be32(sb + SB_FPG) % frag != 0U)
-        goto done;
-
-    f = (UFSD_F2 *)calloc(1U, sizeof *f);
-    if (!f) {
-        rc = UFSD_RC_IO;
-        goto done;
+    ncg = be32(buf + off + SB_NCG);
+    if (ncg == 0U || ncg > UFSD_F2_MAXCG) {
+        free(buf);
+        return UFSD_RC_INVALID;
     }
-    f->fsize    = fsize;
-    f->frag     = frag;
-    f->ncg      = be32(sb + SB_NCG);
-    f->ipg      = be32(sb + SB_IPG);
-    f->fpg      = be32(sb + SB_FPG);
-    f->iblkno   = be32(sb + SB_IBLKNO);
-    f->cgoffset = be32(sb + SB_CGOFFSET);
-    f->cgmask   = be32(sb + SB_CGMASK);
-    f->symlen   = be32(sb + SB_MAXSYMLEN);
-    if (f->symlen > F2_FASTLINK) f->symlen = F2_FASTLINK;
-    f->dsize    = be32(sb + SB_OLD_DSIZE);
-    if (f->dsize == 0U) f->dsize = be32(sb + SB_DSIZE_LO);
-    f->nbfree   = be32(sb + SB_CSTOTAL + 4U);
-    f->nifree   = be32(sb + SB_CSTOTAL + 8U);
-    f->nffree   = be32(sb + SB_CSTOTAL + 12U);
-    f->clean    = sb[SB_CLEAN];
-    disk->f2    = f;
-    rc = UFSD_RC_OK;
+    f = (UFSD_F2 *)calloc(1U, sizeof *f + ncg * sizeof(UFSD_F2CS));
+    if (!f) {
+        free(buf);
+        return UFSD_RC_IO;
+    }
+    f->cs = (UFSD_F2CS *)(f + 1);
 
-done:
+    rc = f2_geometry(f, buf + off, bsz);
+    if (rc == UFSD_RC_OK && (f->csaddr == 0U || f->cssize < ncg * 16U
+                             || f->cgsize > bsz || f->cpg == 0U
+                             || f->spc == 0U || f->fragshift > 3U || (1U << f->fragshift) != f->frag))
+        rc = UFSD_RC_INVALID;
+    if (rc == UFSD_RC_OK) rc = f2_read_cs(disk, f, buf);
     free(buf);
-    return rc;
+    if (rc != UFSD_RC_OK) {
+        free(f);
+        return rc;
+    }
+    disk->f2 = f;
+    return UFSD_RC_OK;
 }
 
 void
@@ -194,11 +207,11 @@ f2_read_frag(UFSD_DISK *disk, unsigned frag, void *buf, unsigned *off)
 {
     const UFSD_F2 *f = disk->f2;
 
-    unsigned o = (frag % f->frag) * f->fsize;
+    unsigned o = F2_FOFF(f, frag) << f->fshift;
 
     if (o >= (unsigned)disk->blksize) return UFSD_RC_IO;
     if (off) *off = o;
-    return ufsd_blk_read(disk, frag / f->frag, buf);
+    return ufsd_bc_read(disk, F2_FBLK(f, frag), buf);
 }
 
 /* ============================================================
@@ -280,33 +293,23 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
     const UFSD_F2 *f = disk->f2;
     unsigned char *buf;
     const unsigned char *di;
-    unsigned       inopb;
-    unsigned       group;
-    unsigned       frag;
+    unsigned       rec;
     unsigned       off;
     unsigned       i;
-    int            rc;
 
     if (!f || ino == 0U || ino / f->ipg >= f->ncg) return UFSD_RC_IO;
 
-    inopb = (unsigned)disk->blksize / DI_INODE_SIZE;
-    group = ino / f->ipg;
-    frag  = f->fpg * group + f->cgoffset * (group & ~f->cgmask)
-            + f->iblkno + ((ino % f->ipg) / inopb) * f->frag;
+    f2_ino_at(f, (unsigned)disk->blksize, ino, &rec, &off);
 
     buf = (unsigned char *)malloc(disk->blksize);
     if (!buf) return UFSD_RC_IO;
 
-    rc = f2_read_frag(disk, frag, buf, &off);
-    if (rc != UFSD_RC_OK) {
+    if (off + DI_INODE_SIZE > (unsigned)disk->blksize
+        || ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) {
         free(buf);
         return UFSD_RC_IO;
     }
-    if (off + ((ino % inopb) + 1U) * DI_INODE_SIZE > (unsigned)disk->blksize) {
-        free(buf);
-        return UFSD_RC_IO;
-    }
-    di = buf + off + (ino % inopb) * DI_INODE_SIZE;
+    di = buf + off;
 
     if (be32(di + DI_SIZE_HI) != 0U) {
         free(buf);
@@ -331,6 +334,7 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
         for (i = 0; i < F2_NADDR; i++)
             out->addr[i] = be32(di + DI_DB + 4U * i);
     }
+    out->addr[F2_ADDR_BLOCKS] = be32(di + DI_BLOCKS);
 
     free(buf);
     return UFSD_RC_OK;
@@ -621,7 +625,7 @@ ufsd_f2_stat(const UFSD_DISK *disk, UFSD_FSSTAT *out)
     memset(out, 0, sizeof *out);
     out->bsize  = (unsigned)disk->blksize;
     if (!f) return;
-    out->blocks = f->dsize / f->frag;
+    out->blocks = f->dsize >> f->fragshift;
     out->bfree  = f->nbfree;
     out->inodes = f->ncg * f->ipg - 2U;
     out->ifree  = f->nifree;

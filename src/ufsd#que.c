@@ -212,6 +212,12 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
             break;
         }
         rc = ufsd_fil_dispatch(anchor, sess, req, resp_data, &resp_data_len);
+        /* The group cache holds one group at a time and never across a
+        ** request (plan-2.0, "The group cache"): one found held is a defect
+        ** of the code that took it. */
+        if (ufsd_cg_release(anchor->server_stc))
+            wtof("UFSD166E A CYLINDER GROUP WAS STILL HELD AT THE END OF"
+                 " A REQUEST (FUNC=%04X)", (unsigned)req->func);
         break;
 
     default:

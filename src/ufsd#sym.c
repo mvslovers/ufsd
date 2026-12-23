@@ -359,13 +359,13 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     if (tlen > ufsd_fs_link_max(disk) || tlen >= (unsigned)SYM_TARGET_MAX)
         return UFSD_RC_NAMETOOLONG;
 
-    if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_alloc(disk, r.parent_ino, 0, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
     memset(&dino, 0, sizeof(dino));
     rc = ufsd_fs_link_make(disk, target, tlen, &dino);
     if (rc != UFSD_RC_OK) {
-        ufsd_fs_ino_free(disk, new_ino);
+        ufsd_fs_ino_free(disk, new_ino, 0);
         return rc;
     }
 
@@ -377,7 +377,7 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
 
     if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
         (void)ufsd_fs_bmap_free_all(disk, &dino);
-        ufsd_fs_ino_free(disk, new_ino);
+        ufsd_fs_ino_free(disk, new_ino, 0);
         return UFSD_RC_IO;
     }
 

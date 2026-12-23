@@ -332,13 +332,13 @@ mkdir_p(UFSD_DISK *disk, const char *path)
         }
 
         /* Create the directory */
-        if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
+        if (ufsd_fs_ino_alloc(disk, cur_ino, 1, &new_ino) != UFSD_RC_OK)
             return UFSD_RC_NOINODES;
 
         memset(&dino, 0, sizeof(dino));
         rc = ufsd_fs_dir_make(disk, new_ino, cur_ino, &dino);
         if (rc != UFSD_RC_OK) {
-            ufsd_fs_ino_free(disk, new_ino);
+            ufsd_fs_ino_free(disk, new_ino, 1);
             return rc;
         }
 
@@ -356,14 +356,14 @@ mkdir_p(UFSD_DISK *disk, const char *path)
 
         if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
             (void)ufsd_fs_bmap_free_all(disk, &dino);
-            ufsd_fs_ino_free(disk, new_ino);
+            ufsd_fs_ino_free(disk, new_ino, 1);
             return UFSD_RC_IO;
         }
 
         rc = ufsd_fs_dir_add(disk, cur_ino, comp, new_ino);
         if (rc != UFSD_RC_OK) {
             (void)ufsd_fs_bmap_free_all(disk, &dino);
-            ufsd_fs_ino_free(disk, new_ino);
+            ufsd_fs_ino_free(disk, new_ino, 1);
             return rc;
         }
 
@@ -439,10 +439,13 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         return 8;
     }
 
-    /* A format 2 disk is read only in this release, whatever was asked for.
-    ** The allocation stays as it is (DISP=OLD keeps other jobs off the data
-    ** set); the layer refuses every write (ufsdfs.h). */
-    if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO) {
+    /* A format 2 disk is written through the group cache and the block
+    ** buffer (ufsdfs.h).  A volume the group cache cannot hold (a block size
+    ** other than 4096, a group block above 4096 bytes) or no storage for it
+    ** leaves the disk read-only, whatever was asked for.  The allocation
+    ** stays as it is (DISP=OLD keeps other jobs off the data set). */
+    if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO
+        && ufsd_fs_attach(stc, disk) != UFSD_RC_OK) {
         wtof("UFSD164I %s: FORMAT 2 DISK MOUNTED READ-ONLY", disk->dsn);
         mode = UFSD_MOUNT_RO;
     }
@@ -736,7 +739,7 @@ ufsd_ufs_term(UFSD_STC *stc)
         /* Write superblock back to disk for RW filesystems */
         if ((d->flags & UFSD_DISK_OPEN) &&
             !(d->flags & UFSD_DISK_RDONLY)) {
-            if (ufsd_fs_sync(d))
+            if (ufsd_fs_close(d))
                 wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
                      d->dsn);
             else
@@ -801,7 +804,7 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     /* Write superblock back to disk for RW filesystems */
     if ((disk->flags & UFSD_DISK_OPEN) &&
         !(disk->flags & UFSD_DISK_RDONLY)) {
-        if (ufsd_fs_sync(disk))
+        if (ufsd_fs_close(disk))
             wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
                  disk->dsn);
         else

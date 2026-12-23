@@ -14,9 +14,11 @@
 ** ufsd_fs_link_make      store a symbolic link target (UFSD@FLM)
 ** ufsd_fs_stat           sizes and free counts (UFSD@FST)
 ** ufsd_fs_orphans        inodes in use that have no link (UFSD@FOR)
+** ufsd_fs_file_write     bytes into a file, block by block (UFSD@FFW)
 **
-** Format 2 is read only (ufsd#u1.c): what these functions do not forward to
-** it, they refuse with UFSD_RC_ROFS, or answer for an empty disk.
+** Format 2 (ufsd#u1*.c): what these functions do not forward to it, they
+** answer for a disk that has nothing of the kind (no orphans: fsck_ffs finds
+** an inode that lost its name).
 **
 ** Every buffer is one block, taken and freed inside the call.  No writable
 ** static: this is part of the AC(1) module UFSD.
@@ -110,7 +112,7 @@ ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
     unsigned     new_blk;
     int          rc;
 
-    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
+    if (UFSD_IS_F2(disk)) return ufsd_f2_dir_make(disk, self, parent, dino);
     if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK)
         return UFSD_RC_NOSPACE;
 
@@ -297,7 +299,7 @@ ufsd_fs_dir_reparent(UFSD_DISK *disk, unsigned dir_ino, unsigned parent)
     unsigned     j;
     int          rc;
 
-    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
+    if (UFSD_IS_F2(disk)) return ufsd_f2_dir_reparent(disk, dir_ino, parent);
     if (ufsd_ino_read(disk, dir_ino, &d) != UFSD_RC_OK) return UFSD_RC_IO;
     if (d.addr[0] == 0) return UFSD_RC_IO;
 
@@ -378,7 +380,7 @@ ufsd_fs_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
     unsigned  new_blk;
     int       rc;
 
-    if (UFSD_IS_F2(disk)) return UFSD_RC_ROFS;
+    if (UFSD_IS_F2(disk)) return ufsd_f2_link_make(disk, target, tlen, dino);
     if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK)
         return UFSD_RC_NOSPACE;
 
@@ -489,5 +491,83 @@ ufsd_fs_orphans(UFSD_DISK *disk, unsigned *cursor, unsigned *cand,
             *cursor = UFSD_FS_SCAN_END;
     }
     free(buf);
+    return rc;
+}
+
+/* ============================================================
+** ufsd_fs_file_write
+**
+** Format 1: each block of the range is read (a new one is zeros), changed
+** and written whole, with a block of the file's map given where there is
+** none.  The size is the caller's.  Format 2 fits the bytes into the
+** fragments of the file (ufsd#u1w.c).
+** ============================================================ */
+int
+ufsd_fs_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
+                   unsigned *pos, const char *src, unsigned count,
+                   unsigned *written, int *sb_dirty)
+{
+    UFSD_BMWALK w;
+    char       *blk;
+    unsigned    bsz;
+    unsigned    blk_idx;
+    unsigned    blk_off;
+    unsigned    chunk;
+    unsigned    sector;
+    int         rc;
+
+    *written = 0U;
+    if (UFSD_IS_F2(disk)) {
+        rc = ufsd_f2_file_write(disk, ino, dino, pos, src, count, written);
+        /* Everything the call changed is in storage: the block buffer, the
+        ** groups, the counters.  Write it out, and the inode when the call
+        ** changed it and no byte came of it (a grown tail, "no space"). */
+        if (*written != 0U) *sb_dirty = 1;
+        else if (rc != UFSD_RC_OK) (void)ufsd_f2_ino_write(disk, ino, dino);
+        return rc;
+    }
+
+    bsz = (unsigned)disk->blksize;
+    blk = (char *)malloc(bsz);
+    if (!blk) return UFSD_RC_IO;
+
+    rc = UFSD_RC_OK;
+    ufsd_bmap_init(&w, disk, dino);
+    while (*written < count) {
+        blk_idx = *pos / bsz;
+        blk_off = *pos % bsz;
+
+        rc = ufsd_bmap_get(&w, blk_idx, &sector);
+        if (rc != UFSD_RC_OK) break;
+        if (sector == 0) {
+            /* Allocate new data block (direct, single or double indirect) */
+            rc = ufsd_bmap_alloc_at(disk, dino, blk_idx, &sector, sb_dirty);
+            if (rc != UFSD_RC_OK) break;
+            ufsd_bmap_reset(&w);            /* an indirect block changed */
+            memset(blk, 0, bsz);
+        } else {
+            if (ufsd_blk_read(disk, sector, blk) != UFSD_RC_OK) {
+                rc = UFSD_RC_IO;
+                break;
+            }
+        }
+
+        chunk = bsz - blk_off;
+        if (chunk > count - *written)
+            chunk = count - *written;
+
+        memcpy(blk + blk_off, src + *written, chunk);
+
+        if (ufsd_blk_write(disk, sector, blk) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+
+        *written += chunk;
+        *pos     += chunk;
+    }
+
+    ufsd_bmap_end(&w);
+    free(blk);
     return rc;
 }

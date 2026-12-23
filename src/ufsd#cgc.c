@@ -409,6 +409,17 @@ ufsd_cg_ibuf(const UFSD_STC *stc)
     return slot_data(cg, cg->nbuf);
 }
 
+/* The same buffer, found through the mount that uses the cache. */
+void *
+ufsd_cg_dibuf(const UFSD_DISK *disk)
+{
+    UFSD_CGCACHE *cg;
+
+    cg = disk ? disk->cg : NULL;
+    if (!cg) return NULL;
+    return slot_data(cg, cg->nbuf);
+}
+
 void
 ufsd_cg_stat(const UFSD_STC *stc, UFSD_CGSTAT *out)
 {

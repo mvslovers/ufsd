@@ -80,11 +80,15 @@ ufsd_inode_release(UFSD_DISK *disk, unsigned ino)
     UFSD_DINODE cleared;
     int         rc;
 
+    /* Format 2: the inode is zeroed and its bit cleared in one step; it has
+    ** no cache of free inodes to keep in order. */
+    if (UFSD_IS_F2(disk)) return ufsd_f2_ino_release(disk, ino);
+
     memset(&cleared, 0, sizeof(cleared));
     rc = ufsd_fs_ino_write(disk, ino, &cleared);
     if (rc != UFSD_RC_OK) return rc;
 
-    ufsd_fs_ino_free(disk, ino);
+    ufsd_fs_ino_free(disk, ino, 0);
     return UFSD_RC_OK;
 }
 
@@ -184,13 +188,13 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
 
-    if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
+    if (ufsd_fs_ino_alloc(disk, parent_ino, 1, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
     memset(&dino, 0, sizeof(dino));
     rc = ufsd_fs_dir_make(disk, new_ino, parent_ino, &dino);
     if (rc != UFSD_RC_OK) {
-        ufsd_fs_ino_free(disk, new_ino);
+        ufsd_fs_ino_free(disk, new_ino, 1);
         return rc;
     }
 
@@ -202,7 +206,7 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
         (void)ufsd_fs_bmap_free_all(disk, &dino);
-        ufsd_fs_ino_free(disk, new_ino);
+        ufsd_fs_ino_free(disk, new_ino, 1);
         return UFSD_RC_IO;
     }
 
@@ -494,7 +498,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                 return UFSD_RC_NOFILE;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
-            if (ufsd_fs_ino_alloc(disk, &new_ino) != UFSD_RC_OK)
+            if (ufsd_fs_ino_alloc(disk, parent_ino, 0, &new_ino) != UFSD_RC_OK)
                 return UFSD_RC_NOINODES;
             memset(&dino, 0, sizeof(dino));
             dino.mode  = (unsigned short)(UFSD_IFREG | 0644U);
@@ -503,7 +507,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             memcpy(dino.owner, sess->owner, 9);
             memcpy(dino.group, sess->group, 9);
             if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-                ufsd_fs_ino_free(disk, new_ino);
+                ufsd_fs_ino_free(disk, new_ino, 0);
                 return UFSD_RC_IO;
             }
             rc = ufsd_fs_dir_add(disk, parent_ino, file_name, new_ino);
@@ -726,18 +730,11 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_DISK      *disk;
     UFSD_GFILE     *gfile;
     UFSD_DINODE     dino;
-    char           *blk;
     const char     *src;
     int             fd;
     unsigned        count;
     unsigned        bytes_written;
     unsigned        gidx;
-    unsigned        blk_idx;
-    unsigned        blk_off;
-    unsigned        chunk;
-    unsigned        sector;
-    UFSD_BMWALK     w;
-    unsigned        bsz;    /* block size, read once: the block buffer is this long */
     int             rc;
     int             sb_dirty;
     int             wrc;
@@ -793,51 +790,10 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_fs_ino_read(disk, gfile->ino, &dino);
     if (rc != UFSD_RC_OK) return rc;
 
-    bsz = (unsigned)disk->blksize;
-    blk = (char *)malloc(bsz);
-    if (!blk) return UFSD_RC_IO;
-
     bytes_written = 0;
-    rc            = UFSD_RC_OK;
     sb_dirty      = 0;
-    ufsd_fs_bmap_init(&w, disk, &dino);
-
-    while (bytes_written < count) {
-        blk_idx = gfile->position / bsz;
-        blk_off = gfile->position % bsz;
-
-        rc = ufsd_fs_bmap_get(&w, blk_idx, &sector);
-        if (rc != UFSD_RC_OK) break;
-        if (sector == 0) {
-            /* Allocate new data block (direct, single or double indirect) */
-            rc = ufsd_fs_bmap_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
-            if (rc != UFSD_RC_OK) break;
-            ufsd_fs_bmap_reset(&w);        /* an indirect block changed */
-            memset(blk, 0, bsz);
-        } else {
-            if (ufsd_fs_data_read(disk, sector, blk) != UFSD_RC_OK) {
-                rc = UFSD_RC_IO;
-                break;
-            }
-        }
-
-        chunk = bsz - blk_off;
-        if (chunk > count - bytes_written)
-            chunk = count - bytes_written;
-
-        memcpy(blk + blk_off, src + bytes_written, chunk);
-
-        if (ufsd_fs_data_write(disk, sector, blk) != UFSD_RC_OK) {
-            rc = UFSD_RC_IO;
-            break;
-        }
-
-        bytes_written   += chunk;
-        gfile->position += chunk;
-    }
-
-    ufsd_fs_bmap_end(&w);
-    free(blk);
+    rc = ufsd_fs_file_write(disk, gfile->ino, &dino, &gfile->position, src,
+                            count, &bytes_written, &sb_dirty);
 
     /* Update inode filesize and mtime after successful write */
     if (bytes_written > 0) {
@@ -990,6 +946,20 @@ ftr_shrink(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
     return rc;
 }
 
+/* Format 2 sets the size in one call: a short last block gives back its
+** fragments, a longer file gets its last block (ufsd#u1w.c).  The inode is
+** written after a failure too: the call may have changed it (a grown tail). */
+static int
+ftr_f2(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
+{
+    int rc = ufsd_f2_trunc(disk, ino, dino, length);
+
+    if (rc == UFSD_RC_OK) ufsd_stamp(dino);
+    if (ufsd_fs_ino_write(disk, ino, dino) != UFSD_RC_OK) rc = UFSD_RC_IO;
+    if (ufsd_fs_sync(disk) != UFSD_RC_OK && rc == UFSD_RC_OK) rc = UFSD_RC_IO;
+    return rc;
+}
+
 static int
 do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
              UFSREQ *req)
@@ -1009,6 +979,7 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (rc != UFSD_RC_OK) return rc;
 
     if (length == dino.filesize) return UFSD_RC_OK;
+    if (UFSD_IS_F2(disk)) return ftr_f2(disk, gfile->ino, &dino, length);
     if (length < dino.filesize)
         return ftr_shrink(disk, gfile->ino, &dino, length);
 
