@@ -10,17 +10,18 @@
 #        default      no statements: format 2, 4096/1024, 16 MB groups
 #        options      UID, GID, FRAGSIZE, GROUPSIZE, INODES
 #        format 1     FORMAT 1, OWNER, GROUP: the V7 layout as before
-#        refusals     FRAGSIZE 300, GROUPSIZE 32, OWNER on format 2, UID on
-#                     format 1, a bad number: return code 8, a message, and the
-#                     data set is byte for byte what it was
+#        refusals     FRAGSIZE 300, GROUPSIZE 32, UID on format 1, a bad number:
+#                     return code 8, a message, and the data set is byte for byte
+#                     what it was
 #        existing     a second format without FORCE is refused, with FORCE it
 #                     is written
 #   2. the data set downloaded: the superblock, the root inode, and with
 #      fsck_ffs (if there is one: FSCK=command, or the docker image
 #      ufsd-utils-tools) a check that the image is clean
 #   3. mounted by operator command on /F2N and read by TSTUFSFN
-#      (test/mvs/tstufsfn.c): the root lists "." and ".." and nothing else, the
-#      owner is what UID and GID said, and STATFS says what UFSFMT reported
+#      (test/mvs/tstufsfn.c): the root lists ".", ".." and "etc" and nothing else,
+#      /etc/passwd and /etc/group are the minimal pair (#288), the owner is what
+#      UID and GID said, and STATFS says what UFSFMT reported
 #
 # Throwaway container only.  The environment is the one `mvsce-target up` /
 # `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
@@ -198,11 +199,12 @@ sleep 3
 echo "== case 2: UID, GID, FRAGSIZE, GROUPSIZE, INODES"
 ds2=IBMUSER.UFSFM.T${stamp}B; dsns+=("$ds2")
 alloc "$ds2" 4096
-fmt c2 "$ds2" "FORCE|UID 1000|GID 100|FRAGSIZE 2048|GROUPSIZE 8|INODES 2.0"
+fmt c2 "$ds2" "FORCE|UID 1000|GID 100|OWNER HERC01|GROUP STAFF|FRAGSIZE 2048|GROUPSIZE 8|INODES 2.0"
 cat "$tmp/c2.job"
 check "options: return code" 0000 "$(cc c2)"
-sysprint c2 | grep -a -E "UFSFMT(18|83|84|88|89|86)I" | sed 's/^/   /'
+sysprint c2 | grep -a -E "UFSFMT(18|72|83|84|88|89|86)I" | sed 's/^/   /'
 check "options: fragment size in the listing" 1 "$(sysprint c2 | grep -a -c -E 'UFSFMT88I   Fragment size \. \. 2048')"
+check "options: /etc is said, with the owner" 1 "$(sysprint c2 | grep -a -c -F 'UFSFMT72I /etc/passwd and /etc/group written: root and nobody, HERC01')"
 check "options: owner in the listing" 1 "$(sysprint c2 | grep -a -c -F 'UFSFMT86I   Root owner  . . . uid 1000, gid 100')"
 getds "$ds2" "$tmp/i2.img"
 fsck_check "options" "$tmp/i2.img"
@@ -247,7 +249,6 @@ refuse() {   # refuse NAME "statements" MESSAGE
 }
 refuse r1 "FORCE|FRAGSIZE 300" "UFSFMT102E"
 refuse r2 "FORCE|GROUPSIZE 32" "UFSFMT105E"
-refuse r3 "FORCE|OWNER HERC01" "UFSFMT104E OWNER IS A STATEMENT OF FORMAT 1"
 refuse r4 "FORCE|FORMAT 1|UID 5" "UFSFMT104E UID IS A STATEMENT OF FORMAT 2"
 refuse r5 "FORCE|UID 4294967296" "UFSFMT101E"
 refuse r6 "FORCE|FORMAT 3" "UFSFMT100E"

@@ -14,8 +14,12 @@
 **   FN ENTRY   name              (every entry of the root, in listing order)
 **
 ** and checks what must hold of a new format 2 disk: read-only (this server mounts
-** format 2 read-only), names of 255, and a root directory that holds "." and ".."
-** and nothing else.
+** format 2 read-only), names of 255, and a root directory that holds ".", ".." and
+** "etc" and nothing else, with /etc/passwd and /etc/group of the minimal content
+** UFSFMT writes (plan-2.0 C.4, #288):
+**
+**   FN PASSWD  the first line of /etc/passwd
+**   FN GROUP   the first line of /etc/group
 */
 
 #include <mbtcheck.h>
@@ -38,6 +42,12 @@ main(int argc, char **argv)
     const UFSDLIST *e;
     unsigned        dots = 0;
     unsigned        others = 0;
+    unsigned        etcs = 0;
+    UFSFILE        *fp;
+    char            line[80];
+    const char     *what[2] = { "/F2N/etc/passwd", "/F2N/etc/group" };
+    const char     *want[2] = { "root:x:0:0:root:/:", "root:x:0:root" };
+    unsigned        i;
 
     (void)argc;
     printf("TSTUFSFN: a disk UFSFMT formatted, read through libufs\n");
@@ -71,11 +81,25 @@ main(int argc, char **argv)
         while ((e = ufs_dirread(dd)) != NULL) {
             printf("FN ENTRY %s\n", e->name);
             if (strcmp(e->name, ".") == 0 || strcmp(e->name, "..") == 0) dots++;
+            else if (strcmp(e->name, "etc") == 0) etcs++;
             else others++;
         }
         ufs_dirclose(&dd);
     }
-    CHECK(dots == 2U && others == 0U, "the root holds \".\" and \"..\" and nothing else");
+    CHECK(dots == 2U && etcs == 1U && others == 0U,
+          "the root holds \".\", \"..\" and etc and nothing else");
+    for (i = 0; i < 2U; i++) {
+        memset(line, 0, sizeof line);
+        fp = ufs_fopen(ufs, what[i], "r");
+        CHECK(fp != NULL, "the file of /etc opens");
+        if (fp) {
+            (void)ufs_fgets(line, (int)sizeof line, fp);
+            ufs_fclose(&fp);
+        }
+        line[strcspn(line, "\r\n\x15\x25")] = '\0';
+        printf("FN %s %s\n", i ? "GROUP" : "PASSWD", line);
+        CHECK(strcmp(line, want[i]) == 0, "its first line is root's");
+    }
     CHECK(ufs_mkdir(ufs, "/F2N/newdir") == UFSD_RC_ROFS, "mkdir is refused: read-only");
 
     ufsfree(&ufs);

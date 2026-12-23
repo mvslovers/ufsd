@@ -25,6 +25,7 @@
 */
 
 #include "ufsfmtf.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -128,7 +129,15 @@
 #define DI_GID          116U
 
 #define DT_DIR            4U
+#define DT_REG            8U
 #define IFDIR        0040000U
+#define IFREG        0100000U
+#define ETC_DIR_MODE     0755          /* /etc, as the root                 */
+#define ETC_FILE_MODE    0644          /* /etc/passwd and /etc/group        */
+#define ETC_INO           3U           /* inodes of /etc, passwd and group  */
+#define PASSWD_INO        4U
+#define GROUP_INO         5U
+#define ETC_FRAGS         4U           /* root, /etc, passwd, group         */
 #define DIRBLKSIZ       512U           /* a directory is cut into chunks    */
 #define DIRSZ_DOT        12U           /* an entry for "." or any 1 char    */
 
@@ -297,7 +306,9 @@ f2_size(UFSFMT_F2 *g)
     /* group 0 holds the summary area and the root directory behind its
     ** inodes; a disk that cannot is too small. */
     if (g->size - (nrcg - 1U) * g->fpg < g->dblkno + g->cssize / g->fsize
-                                         + 2U * g->frag)
+                                         + (2U * g->frag > ETC_FRAGS + g->frag
+                                            ? 2U * g->frag
+                                            : ETC_FRAGS + g->frag))
         return UFSFMT_F2_TOOSMALL;
     g->dsize = g->size - g->sblkno - nrcg * (g->dblkno - g->sblkno)
                - g->cssize / g->fsize;
@@ -571,10 +582,11 @@ cg_header(const UFSFMT_F2 *g, unsigned char *cg, unsigned cgx, unsigned now)
     put32(cg + CG_NIFREE, g->ipg);
 }
 
-/* group 0: inodes 0, 1 and the root are in use; the summary area, the root
-** directory and the boot area are not free */
+/* group 0: inodes 0, 1 and the root (and with /etc: /etc, passwd and group)
+** are in use; the summary area, the root directory (and /etc and its two
+** files, a fragment each) and the boot area are not free */
 static void
-cg_first(const UFSFMT_F2 *g, unsigned char *cg)
+cg_first(const UFSFMT_F2 *g, unsigned char *cg, int etc)
 {
     unsigned char *used = cg + get32(cg + CG_IUSEDOFF);
     unsigned char *map = cg + get32(cg + CG_FREEOFF);
@@ -583,9 +595,15 @@ cg_first(const UFSFMT_F2 *g, unsigned char *cg)
     unsigned ndblk = g->size;
     unsigned blk;
 
-    used[0] |= 0x07U;                   /* inodes 0, 1 and 2                */
-    add32(cg + CG_NIFREE, -3);
-    put32(cg + CG_NDIR, 1U);
+    if (etc) {
+        used[0] |= 0x3FU;               /* inodes 0 to 5                    */
+        add32(cg + CG_NIFREE, -6);
+        put32(cg + CG_NDIR, 2U);
+    } else {
+        used[0] |= 0x07U;               /* inodes 0, 1 and 2                */
+        add32(cg + CG_NIFREE, -3);
+        put32(cg + CG_NDIR, 1U);
+    }
 
     /* the rest of the block the summary area ends in is a run of free
     ** fragments; every whole block after it is free */
@@ -601,6 +619,10 @@ cg_first(const UFSFMT_F2 *g, unsigned char *cg)
     for (; blk + g->frag <= ndblk; blk += g->frag)
         cg_free_block(g, cg, blk);
     cg_take_frag(g, cg, g->root_frag);
+    if (etc) {
+        for (unsigned i = 1U; i < ETC_FRAGS; i++)
+            cg_take_frag(g, cg, g->root_frag + i);
+    }
 }
 
 static void
@@ -630,6 +652,7 @@ struct f2w {
     unsigned char        *cg;       /* a group block                        */
     unsigned char        *sb;       /* a superblock                         */
     unsigned char        *cs;       /* the summary area                     */
+    const UFSFMT_F2_ETC  *etc;      /* /etc to write, or NULL               */
 };
 
 /* len bytes at fragment frag: whole records are written as they are, a part
@@ -662,40 +685,68 @@ f2_put(F2W *w, unsigned frag, const unsigned char *data, unsigned len)
     return 0;
 }
 
-/* the root directory: "." and "..", both the root, in one chunk of 512 bytes;
-** the names are written as this compiler's characters, which is EBCDIC on MVS
-** (plan-2.0, B.4) */
+/* a directory entry: inode, record length, type, name length, name */
 static void
-root_dir(unsigned char *d)
+dir_entry(unsigned char *d, unsigned ino, unsigned reclen, unsigned type,
+          const char *name)
 {
-    memset(d, 0, DIRBLKSIZ);
-    put32(d, UFSFMT_F2_ROOT_INO);
-    put16(d + 4U, DIRSZ_DOT);
-    d[6] = (unsigned char)DT_DIR;
-    d[7] = 1U;
-    d[8] = (unsigned char)'.';
+    unsigned n = (unsigned)strlen(name);
 
-    put32(d + DIRSZ_DOT, UFSFMT_F2_ROOT_INO);
-    put16(d + DIRSZ_DOT + 4U, DIRBLKSIZ - DIRSZ_DOT);
-    d[DIRSZ_DOT + 6U] = (unsigned char)DT_DIR;
-    d[DIRSZ_DOT + 7U] = 2U;
-    d[DIRSZ_DOT + 8U] = (unsigned char)'.';
-    d[DIRSZ_DOT + 9U] = (unsigned char)'.';
+    put32(d, ino);
+    put16(d + 4U, reclen);
+    d[6] = (unsigned char)type;
+    d[7] = (unsigned char)n;
+    memcpy(d + 8U, name, n);
 }
 
-/* inode 2 is the third inode of the first block of group 0's inode table */
+#define DIRSZ(n)  (8U + (((n) + 1U + 3U) & ~3U))
+
+/* the root directory: "." and "..", both the root (and "etc"), in one chunk
+** of 512 bytes; the names are written as this compiler's characters, which is
+** EBCDIC on MVS (plan-2.0, B.4) */
 static void
-root_inode(const UFSFMT_F2 *g, unsigned char *ino, unsigned now,
-           unsigned uid, unsigned gid)
+root_dir(unsigned char *d, int etc)
+{
+    memset(d, 0, DIRBLKSIZ);
+    dir_entry(d, UFSFMT_F2_ROOT_INO, DIRSZ_DOT, DT_DIR, ".");
+    if (!etc) {
+        dir_entry(d + DIRSZ_DOT, UFSFMT_F2_ROOT_INO, DIRBLKSIZ - DIRSZ_DOT,
+                  DT_DIR, "..");
+        return;
+    }
+    dir_entry(d + DIRSZ_DOT, UFSFMT_F2_ROOT_INO, DIRSZ_DOT, DT_DIR, "..");
+    dir_entry(d + 2U * DIRSZ_DOT, ETC_INO, DIRBLKSIZ - 2U * DIRSZ_DOT, DT_DIR,
+              "etc");
+}
+
+/* /etc: "." and "..", passwd and group */
+static void
+etc_dir(unsigned char *d)
+{
+    unsigned off = 2U * DIRSZ_DOT;
+
+    memset(d, 0, DIRBLKSIZ);
+    dir_entry(d, ETC_INO, DIRSZ_DOT, DT_DIR, ".");
+    dir_entry(d + DIRSZ_DOT, UFSFMT_F2_ROOT_INO, DIRSZ_DOT, DT_DIR, "..");
+    dir_entry(d + off, PASSWD_INO, DIRSZ(6U), DT_REG, "passwd");
+    off += DIRSZ(6U);
+    dir_entry(d + off, GROUP_INO, DIRBLKSIZ - off, DT_REG, "group");
+}
+
+/* an inode of one fragment: the root directory, /etc or a file of /etc */
+static void
+one_frag_inode(const UFSFMT_F2 *g, unsigned char *ino, unsigned now,
+               unsigned mode, unsigned nlink, unsigned size, unsigned frag,
+               unsigned uid, unsigned gid)
 {
     memset(ino, 0, UFSFMT_F2_INODE_SIZE);
-    put16(ino + DI_MODE, IFDIR | UFSFMT_F2_ROOT_MODE);
-    put16(ino + DI_NLINK, 2U);
-    put32(ino + DI_SIZE_LO, DIRBLKSIZ);
+    put16(ino + DI_MODE, mode);
+    put16(ino + DI_NLINK, nlink);
+    put32(ino + DI_SIZE_LO, size);
     put32(ino + DI_ATIME, now);
     put32(ino + DI_MTIME, now);
     put32(ino + DI_CTIME, now);
-    put32(ino + DI_DB, g->root_frag);
+    put32(ino + DI_DB, frag);
     put32(ino + DI_BLOCKS, g->fsize / F2_DEV_BSIZE);
     put32(ino + DI_UID, uid);
     put32(ino + DI_GID, gid);
@@ -713,7 +764,7 @@ write_group(F2W *w, unsigned cgx, unsigned now)
 
     memset(w->cg, 0, g->cgsize);
     cg_header(g, w->cg, cgx, now);
-    if (cgx == 0U) cg_first(g, w->cg);
+    if (cgx == 0U) cg_first(g, w->cg, w->etc != NULL);
     else cg_other(g, w->cg, cgx);
 
     memcpy(cs,       w->cg + CG_NDIR,   4U);
@@ -736,23 +787,112 @@ write_root(F2W *w, unsigned now, unsigned uid, unsigned gid)
     UFSFMT_F2 *g = w->g;
     unsigned char ino[UFSFMT_F2_INODE_SIZE];
     unsigned char dir[DIRBLKSIZ];
+    int etc = w->etc != NULL;
     int rc;
 
-    root_inode(g, ino, now, uid, gid);
-    root_dir(dir);
-
-    /* the inode lies in the first block of the table, 2 * 128 bytes in; that
-    ** fragment is read and merged, so inodes 0 and 1 and the rest stay zero */
+    /* the inodes lie in the first block of the table, from 2 * 128 bytes
+    ** in; that record is read and merged, so inodes 0 and 1 and the rest
+    ** stay zero */
     if (w->io->read(w->io->arg, g->iblkno / g->frag, w->rec) != 0) {
         g->bad_rec = g->iblkno / g->frag;
         return UFSFMT_F2_EREAD;
     }
+    one_frag_inode(g, ino, now, IFDIR | UFSFMT_F2_ROOT_MODE, etc ? 3U : 2U,
+                   DIRBLKSIZ, g->root_frag, uid, gid);
     memcpy(w->rec + UFSFMT_F2_ROOT_INO * UFSFMT_F2_INODE_SIZE, ino, sizeof ino);
+    if (etc) {
+        const UFSFMT_F2_ETC *e = w->etc;
+
+        one_frag_inode(g, ino, now, IFDIR | ETC_DIR_MODE, 2U, DIRBLKSIZ,
+                       g->root_frag + 1U, uid, gid);
+        memcpy(w->rec + ETC_INO * UFSFMT_F2_INODE_SIZE, ino, sizeof ino);
+        one_frag_inode(g, ino, now, IFREG | ETC_FILE_MODE, 1U,
+                       (unsigned)strlen(e->passwd), g->root_frag + 2U, uid,
+                       gid);
+        memcpy(w->rec + PASSWD_INO * UFSFMT_F2_INODE_SIZE, ino, sizeof ino);
+        one_frag_inode(g, ino, now, IFREG | ETC_FILE_MODE, 1U,
+                       (unsigned)strlen(e->group), g->root_frag + 3U, uid,
+                       gid);
+        memcpy(w->rec + GROUP_INO * UFSFMT_F2_INODE_SIZE, ino, sizeof ino);
+    }
     if (w->io->write(w->io->arg, g->iblkno / g->frag, w->rec) != 0) {
         g->bad_rec = g->iblkno / g->frag;
         return UFSFMT_F2_EWRITE;
     }
+
+    root_dir(dir, etc);
     rc = f2_put(w, g->root_frag, dir, DIRBLKSIZ);
+    if (rc == 0 && etc) {
+        const UFSFMT_F2_ETC *e = w->etc;
+
+        etc_dir(dir);
+        rc = f2_put(w, g->root_frag + 1U, dir, DIRBLKSIZ);
+        if (rc == 0)
+            rc = f2_put(w, g->root_frag + 2U,
+                        (const unsigned char *)e->passwd,
+                        (unsigned)strlen(e->passwd));
+        if (rc == 0)
+            rc = f2_put(w, g->root_frag + 3U,
+                        (const unsigned char *)e->group,
+                        (unsigned)strlen(e->group));
+    }
+    return rc;
+}
+
+/* does name equal root or nobody, in any case */
+static int
+is_builtin(const char *name)
+{
+    static const char *const builtin[2] = { "root", "nobody" };
+    unsigned i, k;
+
+    for (i = 0U; i < 2U; i++) {
+        for (k = 0U; builtin[i][k] != '\0'; k++) {
+            char c = name[k];
+
+            if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+            if (c != builtin[i][k]) break;
+        }
+        if (builtin[i][k] == '\0' && name[k] == '\0') return 1;
+    }
+    return 0;
+}
+
+/* Count the w bytes snprintf wrote at buf[*n]: 0, or -1 when the line did not
+** fit in what is left of UFSFMT_F2_ETC_MAX (the line is then dropped). */
+static int
+etc_adv(char *buf, unsigned *n, int w)
+{
+    if (w < 0 || (unsigned)w >= UFSFMT_F2_ETC_MAX - *n) {
+        buf[*n] = '\0';
+        return -1;
+    }
+    *n += (unsigned)w;
+    return 0;
+}
+
+#define ETC_LEFT(n)   (UFSFMT_F2_ETC_MAX - (n))
+
+int
+ufsfmt_f2_etc_text(const char *owner, const char *group, unsigned uid,
+                   unsigned gid, char *passwd, char *grp)
+{
+    unsigned pn = 0U, gn = 0U;
+    int      rc = 0;
+
+    rc |= etc_adv(passwd, &pn, snprintf(passwd, ETC_LEFT(pn),
+                  "root:x:0:0:root:/:\n"));
+    rc |= etc_adv(passwd, &pn, snprintf(passwd + pn, ETC_LEFT(pn),
+                  "nobody:x:65534:65534:nobody:/:\n"));
+    if (owner[0] != '\0' && !is_builtin(owner))
+        rc |= etc_adv(passwd, &pn, snprintf(passwd + pn, ETC_LEFT(pn),
+                      "%s:x:%u:%u:%s:/:\n", owner, uid, gid, owner));
+    rc |= etc_adv(grp, &gn, snprintf(grp, ETC_LEFT(gn), "root:x:0:root\n"));
+    rc |= etc_adv(grp, &gn, snprintf(grp + gn, ETC_LEFT(gn),
+                  "nobody:x:65534:\n"));
+    if (group[0] != '\0' && !is_builtin(group))
+        rc |= etc_adv(grp, &gn, snprintf(grp + gn, ETC_LEFT(gn),
+                      "%s:x:%u:%s\n", group, gid, owner));
     return rc;
 }
 
@@ -760,10 +900,25 @@ int
 ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
                 unsigned uid, unsigned gid)
 {
+    return ufsfmt_f2_write_etc(g, io, now, uid, gid, NULL);
+}
+
+int
+ufsfmt_f2_write_etc(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
+                    unsigned uid, unsigned gid, const UFSFMT_F2_ETC *etc)
+{
     F2W w;
     unsigned char *mem;
     unsigned cgx;
     int rc = 0;
+
+    /* each file is one fragment: a text that does not fit is refused before
+    ** a byte is written */
+    if (etc != NULL
+        && (!etc->passwd || !etc->group
+            || strlen(etc->passwd) > g->fsize
+            || strlen(etc->group) > g->fsize))
+        return UFSFMT_F2_ARG;
 
     /* one allocation: a record, a group block, the superblock, the summary
     ** area, in that order; the summary area has to start as zeros */
@@ -775,6 +930,7 @@ ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
     w.cg  = mem + g->bsize;
     w.sb  = w.cg + g->bsize;
     w.cs  = w.sb + g->sbsize;
+    w.etc = etc;
 
     g->ndir   = 0U;
     g->nbfree = 0U;

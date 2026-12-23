@@ -279,6 +279,10 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
     ** abend path a format 2 disk is not marked clean and the cache of a
     ** request that did not finish is not written (#272). */
     ufsd_ufs_term(ufsd, mode == UFSD_SHUT_ABEND);
+    if (mode != UFSD_SHUT_ABEND) {
+        ufsd_idn_free(ufsd->idtab);
+        ufsd->idtab = NULL;
+    }
 
     if (!anchor)
         goto done;
@@ -585,6 +589,20 @@ main(int argc, char **argv)
         /* No clients yet: drain sees inflight == 0 and returns at once. */
         ufsd_shutdown(&ufsd, UFSD_SHUT_NORMAL);
         return 8;
+    }
+
+    /* --- /etc/passwd and /etc/group of the root (#288) -------------
+    ** After the mounts, before the first caller can get in.  A file that
+    ** is missing is said and every unauthorized caller is nobody; not
+    ** enough storage for the table ends the start. */
+    {
+        UFSD_IDINFO idinfo;
+
+        rc = ufsd_idr_load(&ufsd, &ufsd.idtab, &idinfo);
+        if (rc != 0) {
+            ufsd_shutdown(&ufsd, UFSD_SHUT_NORMAL);
+            return 8;
+        }
     }
 
     /* --- The SVC slot, last ----------------------------------------

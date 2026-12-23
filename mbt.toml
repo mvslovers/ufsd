@@ -247,6 +247,24 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # redirects fopen(), needs fmemopen()
 sources = ["test/host/tstufscf.c"]
 
+# TSTUFSID -- /etc/passwd and /etc/group (plan-2.0 C.3, C.4, #288). src/ufsd#idn.c is
+# included whole and fed from memory: the mapping of a user id, the missing file, the
+# malformed lines named and skipped, the limits and the size of the table. Host-only
+# (mvs = false): it supplies wtof().
+[test.TSTUFSID]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false
+sources = ["test/host/tstufsid.c"]
+
+# TSTUFSIS -- the identity of a session (plan-2.0 C.3, #288). src/ufsd#ids.c and
+# src/ufsd#idn.c are included whole: an unauthorized caller is the user id its ACEE
+# gave or nobody, an authorized one is nobody until SETUSER, SETUSER from anyone else
+# is EPERM, GETUSER's layout, REFRESH maps the sessions again. Host-only.
+[test.TSTUFSIS]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false
+sources = ["test/host/tstufsis.c"]
+
 # TSTUFSF2 -- reading a format 2 (4.4BSD UFS1) disk (plan-2.0 step B, #233). Images
 # makefs wrote (test/host/data, gzipped, made by mkufs1img.sh) are read through the
 # storage layer and through libufs and the request code, against the manifest of the
@@ -300,7 +318,8 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#bmp.c",
            "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
-           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#dir.c", "src/ufsd#idn.c", "src/ufsd#idr.c",
+           "src/ufsd#sym.c", "src/ufsd#mnt.c"]
 
 # TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
 # codes, and an open file that outlives its last name, on format 2 disks. libufs
@@ -400,7 +419,8 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
            "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
            "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
-           "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
+           "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c",
+           "src/ufsd#ids.c", "src/ufsd#idn.c"]
 
 # TSTUFSDI — single and double indirect blocks, the block-range truncation and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
@@ -460,6 +480,17 @@ sources = ["test/mvs/tstufslk.c", "client/libufs.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsth.c", "client/libufs.c"]
+
+# TSTUFSIU -- the identity of a session (#288): the jobs test/stc/identity.sh submits,
+# one parameter each (SEED, WHO, AUTH, CLEAN), between edits of /etc/passwd and
+# /etc/group and F UFSD,REFRESH. `mbt test --mvs` runs it with SKIP, which only puts the
+# module into the test library. Needs a running UFSD. It is not authorized (no
+# clib_apf_setup) unless the parameter is AUTH.
+[test.TSTUFSIU]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SVC
+parm = { batch = "SKIP", tso = "SKIP" }
+sources = ["test/mvs/tstufsiu.c", "client/libufs.c"]
 
 [test.TSTUFSDB]
 rent = false          # mbtcheck.h keeps file-static counters
@@ -549,7 +580,7 @@ sources = ["test/host/tstufsfq.c"]
 [test.TSTUFSSE]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsse.c", "src/ufsd#own.c"]
+sources = ["test/host/tstufsse.c", "src/ufsd#own.c", "src/ufsd#ids.c", "src/ufsd#idn.c"]
 
 # TSTUFSPL — the CSA free pools pop and push with CDS on head and tag (#142).
 # Links src/ufsd#pol.c with a stand-in for the CDS (src/ufsd#cds.c on the
@@ -574,7 +605,8 @@ sources = ["test/host/tstufsfk.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c",
            "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
-           "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c"]
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c",
+           "src/ufsd#ids.c", "src/ufsd#idn.c"]
 
 # TSTUFSFL — the lock table of FLOCK (#290): conflicts, wait and wake in arrival
 # order, conversion, close, a session whose address space ended, the look at the

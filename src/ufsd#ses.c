@@ -398,15 +398,9 @@ ufsd_sess_open(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned *out_token)
     sess->flags        = UFSD_SESS_ACTIVE;
     sess->ufs          = (void *)ufs;
 
-    /* Owner/group start empty — set by SETUSER after SESS_OPEN */
-    memset(sess->owner, 0, sizeof(sess->owner));
-    memset(sess->group, 0, sizeof(sess->group));
-    if (req && req->data_len >= 18U) {
-        memcpy(sess->owner, req->data,     9);
-        sess->owner[8] = '\0';
-        memcpy(sess->group, req->data + 9, 9);
-        sess->group[8] = '\0';
-    }
+    /* The identity comes from the request (stamped by the SVC routine) and
+    ** /etc/passwd, never from the caller's data (#288). */
+    ufsd_ident_open(stc, sess, req);
 
     /* Initialise fd_table */
     for (j = 0; j < UFSD_MAX_FD; j++) {
@@ -462,11 +456,10 @@ ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
 /* ============================================================
 ** ufsd_sess_setuser
 **
-** Update the session owner userid and optionally the group.
-** Wire: req->data[0..8]  = userid (NUL-terminated, max 8 chars)
-**       req->data[9..17] = group  (NUL-terminated, or zero = keep)
-** data_len = 18.
-** Returns UFSD_RC_OK, UFSD_RC_BADSESS, or UFSD_RC_INVALID.
+** SETUSER: an authorized caller sets the identity of its session; anybody
+** else is refused with UFSD_RC_PERM.  The forms of the request, the mapping
+** and the check are in UFSD#IDS.
+** Returns UFSD_RC_OK, UFSD_RC_BADSESS, UFSD_RC_PERM or UFSD_RC_INVALID.
 ** ============================================================ */
 int
 ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)
@@ -478,21 +471,7 @@ ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)
     sess = ufsd_sess_find(anchor, req);
     if (!sess) return UFSD_RC_BADSESS;
 
-    if (req->data_len != 18U) return UFSD_RC_INVALID;
-
-    /* userid: data[0..8] — always set */
-    memset(sess->owner, 0, sizeof(sess->owner));
-    memcpy(sess->owner, req->data, 9);
-    sess->owner[8] = '\0';
-
-    /* group: data[9..17] — only update if non-empty (zero = keep default) */
-    if (req->data[9] != '\0') {
-        memset(sess->group, 0, sizeof(sess->group));
-        memcpy(sess->group, req->data + 9, 9);
-        sess->group[8] = '\0';
-    }
-
-    return UFSD_RC_OK;
+    return ufsd_ident_setuser((UFSD_STC *)anchor->server_stc, sess, req);
 }
 
 /* ============================================================

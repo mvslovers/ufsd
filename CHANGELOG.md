@@ -85,10 +85,10 @@ lists carry the mark and `UFSD158I` does not appear again.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
-  a `SESS_OPEN` (ufsd#228), and to 320 with the SVC transport (below). The pool of 32
-  blocks takes 512 bytes more CSA. Only UFSD and UFSDSVC, always from one install, use that
+  a `SESS_OPEN` (ufsd#228), to 320 with the SVC transport and to 336 with the user id of
+  the caller's ACEE (below). The pool of 32 blocks takes 1,024 bytes more CSA. Only UFSD and UFSDSVC, always from one install, use that
   layout; `libufs` and its clients do not see it. The session table in the server's heap
-  grows by 32 bytes a slot.
+  grows by 32 bytes a slot, and by 72 with the identity.
 - The text of the help line for `SESSIONS PRUNE` (`UFSD020I`) says "ADDRESS SPACE OR JOB ENDED".
 - **Up to 64 file systems can be mounted, the root included** (ufsd#291). The limit was
   16, and the 16th `MOUNT` statement of the member already failed with
@@ -109,8 +109,43 @@ lists carry the mark and `UFSD158I` does not appear again.
   so a program can only name storage it may use itself, and a pointer into
   storage it may not use ends the calling task with `S0C4` and not UFSD. The
   load module `UFSDSSIR` (28,240 bytes of common storage) is replaced by
-  `UFSDSVC` (1,592 bytes). The subsystem is now `UFS2`, a name and nothing
+  `UFSDSVC` (1,792 bytes with the identity below). The subsystem is now `UFS2`, a name and nothing
   else. See "Read this first".
+- **A program that is not authorized runs as the user of its ACEE, and only an
+  authorized program may say who it acts for** (ufsd#288). The SVC routine reads
+  the user id of the ACEE of the caller's address space and tells UFSD whether the
+  caller is authorized (APF-authorized step, supervisor state or PSW key 0 to 7);
+  the program supplies neither. UFSD maps the user id through `/etc/passwd` and
+  `/etc/group` into a uid, a gid and up to 16 other groups, which the session
+  carries; a program with no ACEE or with no line in `/etc/passwd` is `nobody` (uid
+  and gid 65534), and its session is named for its user id all the same.
+  `SETUSER` from a program that is not authorized fails with `UFSD_RC_PERM`;
+  an authorized program (FTPD, HTTPD, a Unix layer) is `nobody` until it calls
+  `SETUSER`, which maps a user id through the same files or takes the numbers it is
+  given (`ufs_setids`). `ufs_getuser` says who the session is. The files are read
+  at start and on `F UFSD,REFRESH` (`UFSD176I`); a file that is not there is said
+  (`UFSD177W`), a line that is not a line is named and skipped (`UFSD178W`). They
+  are found as a client finds them: in the root, which is read-only for clients, or
+  in a file system mounted read-write at `/etc`. `UFSFMT` writes both files, with
+  `root`, `nobody` and the `OWNER` and `GROUP` of the job, on a new format 2 root, and
+  no longer refuses `OWNER` and `GROUP` there. The tables take what the files hold
+  (24 bytes and 16 for a user, 4 for a group, 4 for a membership: 33,808 at the
+  limits of 1,024 users, 256 groups and 4,094 memberships); a session takes 72
+  bytes more, 64 slots 4,608. See "Read this first".
+
+  What this relies on: "only an authorized program may say who it acts for" holds
+  only where a program cannot authorize itself. UFSD needs SVC 244 secured by RAKF
+  (the FACILITY profile `SVC244`, the default on MVS/CE): a user without READ
+  access to it gets return code 4 from `__autask()` and stays unauthorized. Whoever
+  has READ access (the ADMIN and STCGROUP groups on MVS/CE) can authorize a
+  program and then call `SETUSER` for any user id, uid 0 included, so for UFSD
+  that user is root, as intended. Where SVC 244 is not secured, any program can
+  do it. The user id of an ACEE is as trustworthy as the ACEE RAKF builds; UFSD
+  adds no check of its own. Not measured: TK5. `/etc` must be on the root (read-only
+  for clients) or on a file system mounted with `OWNER()`, because UFSD checks no
+  mode bits yet and the integrity of `/etc/passwd` rests on that. A line `root`
+  with uid 0 in `/etc/passwd` gives uid 0 to an MVS user `ROOT`, should there ever
+  be one.
 
 ### Fixed
 
@@ -138,6 +173,17 @@ lists carry the mark and `UFSD158I` does not appear again.
   `REBUILD`, files that already share a block stay damaged, and there is no safe
   way back to 1.5.2 on a disk that 1.5.3 or this release has written. A system
   that comes from 1.5.3 does not see this.
+- **A program that is not authorized and `SETUSER`.** A caller that used to say
+  `ufs_setuser(ufs, "USER", NULL)` to take on a user gets `UFSD_RC_PERM` unless its job
+  step is APF-authorized (or it runs in supervisor state or with a PSW key 0 to
+  7); it is then the user of its own ACEE. FTPD, HTTPD, mvsMF and the other servers
+  are authorized and see no difference except that they are `nobody` until
+  they call `SETUSER`, as they all do. A site that wants users mapped to uids puts
+  `/etc/passwd` and `/etc/group` where UFSD finds them: `UFSFMT` writes them on a new
+  format 2 root, and a small file system mounted at `/etc` with `MODE(RW)` is how
+  they are edited on a running server (`F UFSD,REFRESH` reads them again; a session
+  that is open keeps the identity it was given). Until the permission checks of
+  step C (ufsd#289) nothing but the `OWNER()` of a mount acts on the identity.
 - **`FTRUNCATE` does not change the disk format.** A disk that this release has
   written with holes in files mounts on release 1.5.x. There a hole inside a
   file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the

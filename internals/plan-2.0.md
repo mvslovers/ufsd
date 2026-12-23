@@ -351,13 +351,18 @@ or change the server: `SETUSER`, `MOUNT`, `UNMOUNT` and the operator requests.
 Each session carries a **uid**, a primary **gid** and up to 16 supplementary
 gids.
 
-- **Unauthorized caller:** the SVC routine takes the user id from the caller's
-  ACEE (the task's `TCBSENV`, otherwise the address space's `ASXBSENV`) and
-  UFSD maps it through `/etc/passwd`. A caller without an ACEE, or with a
-  user id that has no entry, runs as `nobody` (uid and gid 65534).
+- **Unauthorized caller:** the SVC routine takes the user id from the ACEE of
+  the caller's address space (`ASXBSENV`; MVS 3.8j has no `TCBSENV`, its TCB
+  ends at X'128') and UFSD maps it through `/etc/passwd`. A caller without an
+  ACEE, or with a user id that has no entry, runs as `nobody` (uid and gid
+  65534). The owner name of the session is the user id of the ACEE in any case.
 - **Authorized caller:** may set uid, gid and the supplementary groups of its
   session with `SETUSER`. This is how FTPD, HTTPD and a Unix kernel act for a
-  user they have signed on themselves.
+  user they have signed on themselves. Until it calls `SETUSER` an
+  authorized caller is `nobody`: its ACEE is not read, because `ASXBSENV` is one
+  slot of the address space that every thread of an authorized server may swap
+  (the S0C4 of ufsd#10), and the routine does not follow a pointer another task
+  can free.
 
 ### C.4 `/etc/passwd` and `/etc/group`
 
@@ -372,6 +377,10 @@ They live in the root filesystem and use the Unix format:
   `/etc/passwd` is `IBMUSER` in the ACEE.
 - UFSD reads both files at start and on `F UFSD,REFRESH`, not per request. The
   table lives in UFSD's private storage: 1,024 users and 256 groups at most.
+  The files are found as a client would find them, through the mount table:
+  `/etc` of the root, or a filesystem mounted at `/etc`. The root is read-only
+  for clients once UFSD is up (AP-3a), so a read-write mount at `/etc` is how
+  an administrator edits them on a running server.
 - When the files are missing, every unauthorized caller is `nobody` and UFSD
   says so at start. When a line is malformed, UFSD names the file and the
   line and skips it.
@@ -468,9 +477,9 @@ The root needs a free inode for each mount point it holds.
 ### C.8 Memory
 
 The numbers, measured and limited, are in **Memory budget** below. What step
-C adds to it: 72 bytes of identity (uid, gid, 16 groups) in each session slot
-and in each request block, the user and group tables, the lock state, and the
-SVC routine in CSA (4,096 bytes at most; the SSI router, 28,240 bytes of CSA
+C adds to it: 72 bytes of identity (uid, gid, 16 groups, a count and a source)
+in each session slot and 16 (the user id of the ACEE and a flag) in each request
+block, the user and group tables, the lock state, and the SVC routine in CSA (4,096 bytes at most; the SSI router, 28,240 bytes of CSA
 today, goes).
 
 ### C.9 What clients must do
@@ -529,10 +538,10 @@ script together; the limits change only with a decision recorded here.
 what the plan's tables were measured against and stays so; what the load module
 measures now is a different matter. On `main` at `17f61d8` it was 242,224 bytes,
 352 under the limit, and 248,744 with the identity work of step C (#288), 6,168
-over. With format 1 out of the server it is 216,192 on `main`'s successor and
-222,560 with #288 on top: 26,032 bytes less (the V7 storage layer and its users
+over. With format 1 out of the server it is 216,200 on `main` at `fa2c482` and
+222,576 with #288 on top: 26,032 bytes less (the V7 storage layer and its users
 25,160, as measured on a throwaway build, and the rebuild and the reclaim at
-mount, which only format 1 had), and 20,016 bytes of room under the limit for the
+mount, which only format 1 had), and 20,000 bytes of room under the limit for the
 permission checks of step C. The limit itself is not raised. One mount takes 400
 bytes of the server's storage (the handle 256, its DCB 128, 16 in the table), 592
 with the geometry of the format 2 superblock, and 512 bytes less address space
@@ -639,7 +648,7 @@ How the first limit of 40,960 for the UFSD module compared with what was known (
 | `/etc/passwd` and `/etc/group` reader, tables (C.4) | 2,588 | measured analogue: the parmlib reader `ufsd#cfg` |
 | Permission check (C.5), identity and `SETUSER` (C.3) | 2,500 | E |
 | `FLOCK` and parked waiters (C.6) | 3,000 | E; built in #290: +4,952 (UFSD 232,336 to 237,288), of which the check that the owner of a waiter is still there is 480 and the due time of the look at the owners 680 |
-| **Step C, lower bound** | **8,088** | |
+| **Step C, lower bound** | **8,088** | identity built (#288): see "Step C, identity: as built" |
 | **Step C, limit** | **12,288** | 4,200 reserve |
 
 **Start-up allocations and CSA** (bytes asked for; S. The pages in brackets are
@@ -647,14 +656,14 @@ what the address space grows by; V)
 
 | Row | Ist | Limit 2.0.0 |
 |---|---|---|
-| Session table, 64 slots | 64 x 556 = 35,584 (36,864) | 64 x 628 = 40,192 (40,960): +72 identity per slot |
+| Session table, 64 slots | 64 x 588 = 37,632 (40,960) | 64 x 660 = 42,240 (45,056): +72 identity per slot. The limit was 64 x 628 = 40,192 (40,960) when the plan counted 556 bytes a slot; #228 (`UFSD_OWNER`, +32) made it 588 before step C began, and the 628 was not moved with it |
 | Global file table, 256 entries | 256 x 32 = 8,192 (12,288) | 256 x 40 = 10,240 (12,288): +4 position, +4 lock state (built in #290: the lock state is two flag bits of the existing word, so +0) |
 | Lock table (C.6) | none | at most 4,080 (4,096); built in #290: 216 (256 by the malloc rule), 16 waiters of 12 bytes and a 24-byte header |
-| User and group tables (C.4) | none | one allocation of at most 36,856 (36,864): 1,024 users x 16, 256 groups x 16, at most 4,094 memberships x 4 |
+| User and group tables (C.4) | none | one allocation of at most 36,856 (36,864): 1,024 users x 16, 256 groups x 16, at most 4,094 memberships x 4. Built (#288): 24 + 1,024 x 16 + 256 x 4 + 4,094 x 4 = 33,808 (36,864) at the limits (a group is its gid, 4 bytes; its name is not kept), and what the files hold otherwise: 24 + 16 a user + 4 a group + 4 a membership |
 | Mount table inside `UFSD_STC` | 16 x 16 = 256 | 64 x 16 = 1,024 (measured: 16 x 64 = 1,024, `mount.table.all`) |
 | `UFSDPRM` as read at start | stack local, 3,064 | stack local `UFSD_CONFIG` 72 (limit 128); the statements one heap table of at most 63 x 188 = 11,904 (12,288), freed before the first request |
 | CSA: anchor | 192 | 192 |
-| CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 392 = 12,608: the identity (72) is stamped into the request; +8 the JES job id of a session open (#228), +8 the ECB and the state the SVC routine needs (C1, #287) |
+| CSA: 32 request blocks | 32 x 304 = 9,792 | 32 x 392 = 12,608: the identity (72) was to be stamped into the request; +8 the JES job id of a session open (#228), +8 the ECB and the state the SVC routine needs (C1, #287). Built (#288): the routine stamps the user id of the ACEE and a flag, 16 bytes, and UFSD maps it into the session: 32 x 336 = 10,752 (10,816 by `getmain`), 1,792 bytes under the limit |
 | CSA: 16 buffers of 4,100 | 65,664 | 65,664 |
 | CSA: trace ring | 4,160 | 4,160 |
 | CSA: router or SVC routine | 28,240 | at most 4,096 |
@@ -1256,6 +1265,86 @@ reference; what differs from what the plan above says, and why:
   review of the routine is open; the points it should start from are in
   section 5 of `svc-transport.md`.
 
+### Step C, identity: as built (#288)
+
+What the SVC routine stamps and what UFSD does with it. `include/ufsdidn.h`,
+`src/ufsd#idn.c` (the files into a table, portable, `TSTUFSID`), `src/ufsd#idr.c`
+(the byte source: the two paths resolved as a client would resolve them),
+`src/ufsd#ids.c` (the identity of a session: open, `SETUSER`), `F UFSD,REFRESH`
+in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
+
+- **The routine looks before it claims.** `UFSDSVC` decides, before it takes a
+  request block, whether the caller is authorized (the SVC was issued in
+  supervisor state or with a PSW key 0 to 7, which it reads from `RBOPSW` of
+  the RB its SVRB links back to, not from its own SVRB, whose `RBOPSW` is
+  the entry PSW of the routine; or the job step is APF authorized,
+  `JSCBAUTH`) and, if it is not, takes the user id from the ACEE of the
+  address space (ASCB, ASXB, `ASXBSENV`, eye catcher `ACEE`, length, 8
+  bytes). Any pointer that is not what it should be leaves no user id, which
+  the server maps to `nobody`. The result goes into `UFSREQ.client_user` and
+  `client_flags` (`UFSREQ_CF_AUTH`) after the claim, in key 0; the caller
+  supplies none of it. 200 bytes more routine: 1,792 in all.
+- **The server maps it once, at `SESS_OPEN`.** The user id through the table
+  into uid, gid and the groups the user is a member of (the primary group is
+  not repeated), the owner name of the session is the user id. A session of an
+  authorized caller starts as `nobody` with no owner name. The identity
+  is stored in the session (`uid`, `gid`, `groups[16]`, `ngroups`, `idsrc`;
+  `idsrc` 0 nobody, 1 from the ACEE, 2 set by `SETUSER`), and `GETUSER`
+  answers that run of bytes, 92, as it stands.
+- **`SETUSER`** answers `UFSD_RC_PERM` (EPERM) to a caller whose request is not
+  stamped authorized, before it changes anything. The names form (18 bytes: user
+  id and group name) maps the user id through the files, the group name is
+  kept as given; the numeric form (30 bytes and 4 for each group) takes the
+  uid, gid and groups as they are (`ufs_setids`). Any other length, or more
+  than 16 groups, or a length that does not fit the count, is `INVALID`.
+- **`F UFSD,REFRESH`** builds a new table beside the old, replaces the old
+  when it is complete (`UFSD176I`), and keeps the old one when there is no
+  storage (`UFSD179E`). A session that is open keeps the identity it was
+  given; the next open gets the new one. The server runs one request or one
+  command at a time, so no request sees half a table.
+- **What is said.** `UFSD176I` what was read (users, groups, memberships,
+  bytes); `UFSD177W` a file that is not there or cannot be read, and every
+  unauthorized caller is then `nobody`; `UFSD178W` a line that is skipped, with
+  file, line number and the reason (too few fields, bad name, bad number, line
+  over 255 characters, table full, too many memberships); `UFSD179E` no storage.
+- **UFSFMT** writes `/etc/passwd` and `/etc/group` on a new format 2 root
+  (`ufsfmt_f2_write_etc`): `root`, `nobody`, and the `OWNER` and `GROUP` of the
+  job with the `UID` and `GID` of the root directory; `fsck_ffs` is clean on the
+  images (`tools/check-format2.sh`). `OWNER` and `GROUP` are no longer refused on
+  format 2.
+- **Memory.** `code.UFSD` 220,824 (limit 242,576, 21,752 under; 214,448 on
+  `main` at `ceebf92` with format 1 out of the server, so the identity costs
+  6,376, 6,848 before `ufsd#csa` gave back): `ufsd#idn` 3,960, `ufsd#idr` 1,440, `ufsd#ids` 1,168; `ufsd#csa`
+  gives back 472 (`ufsd_req_alloc` and `ufsd_req_free`, which nothing has called
+  since the SSI router went). `code.libufs` 28,264 (limit 29,528; 27,448 on `main`). `sess.slot` 660
+  (the limit moves from 628, see the table). `csa.reqpool` 10,816, `csa.total`
+  82,608 (81,888 on `main`; limit 86,720). The table of the files: 33,808 bytes at the limits.
+  What was left out to stay inside the limit of the module: the name of a group
+  (the group of a session is the name it is given, nothing is looked up by it),
+  and the mapping of the sessions that are open at `REFRESH`.
+- **Measured** (container, MVS/CE, `test/stc/identity.sh` and `mbt test --mvs`):
+  an unauthorized batch job is IBMUSER, uid 1000, gid 100 and the two groups
+  of its file, and `nobody` when the file has no line for it or there is no
+  file; its `SETUSER` and `SETIDS` are refused with 84; an authorized job is
+  `nobody` until `SETUSER`; `REFRESH` reads an edited file; two malformed lines
+  are named. Not measured: TK5, a task that is cancelled while it waits (#307).
+  (A caller that is not authorized with a PSW key below 8 cannot arise from
+  user code: measured with `JSCBAUTH` cleared, key 8 is refused, supervisor
+  state and problem state key 0 are authorized.)
+- **What "only an authorized program may say who it acts for" rests on.** It holds
+  only where a program cannot authorize itself, which needs SVC 244 secured by
+  RAKF (FACILITY `SVC244`, MVS/CE default). Measured in a container: a normal
+  user gets rc 4 from `__autask()` and stays unauthorized; an ADMIN user gets rc 0.
+  Whoever has READ on `SVC244` (ADMIN, STCGROUP) can authorize a program and
+  then `SETUSER` any user id, uid 0 included: for UFSD that user is root, as
+  intended. With SVC 244 unsecured (delivered TK3) any program can. The ACEE is as
+  trustworthy as RAKF's own; UFSD adds no check. Not measured: TK5. `/etc` is on
+  the root (read-only for clients) or on a mount with `OWNER()`, because no mode
+  bits are checked yet. A line `root` with uid 0 in `/etc/passwd` gives that uid
+  to an MVS user `ROOT`, if one ever exists. Measured as well: in a TSO session
+  and in batch (also under `IKJEFT01`) the step stays unauthorized while a user
+  program runs; a store into the ACEE from key 8 ends in `S0C4`.
+
 ### Not measured
 
 - **System storage per mount** (`DYNALLOC`, `OPEN`): outside UFSD's own `GETMAIN`.
@@ -1297,8 +1386,8 @@ Step D starts when a Unix layer that will use it is ready to.
 |---|---|
 | Transport | SVC only; the SSI is removed in 2.0.0 |
 | SVC number | 238 (default, changeable at start) |
-| Identity of an unauthorized caller | ACEE user id mapped through `/etc/passwd`, else `nobody` |
-| Who may set identity | Authorized callers only, with `SETUSER` |
+| Identity of an unauthorized caller | ACEE user id (of the address space) mapped through `/etc/passwd`, else `nobody` |
+| Who may set identity | Authorized callers only, with `SETUSER`; until then they are `nobody` |
 | Permission model | POSIX mode bits; uid 0 is root; no RACF check per operation |
 | Mount configuration | `UFSDPRM` stays; no `/etc/fstab` in UFSD |
 | Disk format 2 | 4.4BSD UFS1, big-endian, if the spike (B.1) confirms it is practical |
@@ -1306,7 +1395,7 @@ Step D starts when a Unix layer that will use it is ready to.
 | Storage layer | One per format behind an internal interface (B.2); the server carries format 2 only (board, 2026-12-24) |
 | Format 1 in the server | Removed in 2.0.0. A format 1 disk is refused with a message that names UFSMIGR and is never written. UFSMIGR, a batch program that runs without the server, copies it to a format 2 disk (board, 2026-12-24) |
 | Memory limit of the UFSD load module | 242,576 bytes stays; it is not raised (board, 2026-12-24) |
-| `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
+| `/etc/passwd` source | `/etc` as a client sees it: the root, or a filesystem mounted at `/etc`; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |
 | Version | Steps A, B and C: 2.0.0, one release (board, 2026-12-22) |

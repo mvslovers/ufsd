@@ -22,6 +22,9 @@
 #   6. UFSD is stopped, started again, and TSTUFSMX reads the files back: what
 #      the 4 group buffers wrote is on the disks.
 #
+# UFSD177W (the root has no /etc/passwd and /etc/group, #288) is said at every
+# start and is not counted as a warning here.
+#
 # Throwaway container only.  The environment is the one `mvsce-target up` /
 # `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
 # Run it from the repository root, after
@@ -201,7 +204,7 @@ else
     check "TSTUFSMS printed its figures" 1 0
 fi
 
-e0=$(console "" 40000 | grep -a -c -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND")
+e0=$(console "" 40000 | grep -a -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND" | grep -a -v -c "UFSD177W")
 
 # ---- 3. 64 mounts ----------------------------------------------------------
 
@@ -274,7 +277,7 @@ run_mx "read back after a stop"
 check "TSTUFSMX only read (MODE VERIFY)" 1 "$(grep -a -c '^MX MODE VERIFY' "$tmp/mx.txt")"
 stop_ufsd
 
-e1=$(console "" 40000 | grep -a -c -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND")
+e1=$(console "" 40000 | grep -a -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND" | grep -a -v -c "UFSD177W")
 check "no UFSD error or warning message and no abend on the console" 0 "$((e1 - e0))"
 
 start_ufsd UFSDPRM0

@@ -12,9 +12,12 @@ UFSD is an MVS Started Task (STC) that owns all BDAM disk I/O. Clients
 (HTTPD, FTPD, batch, TSO) call it through **one SVC**, 238 unless the
 configuration says otherwise (`SVC NUMBER()`), which UFSD installs at start and
 gives back at stop, in its ESTAE and at the reclaim of an orphan. The routine
-(`asm/ufsdsvc.asm`, module UFSDSVC, 1.5 KB in CSA) runs in the caller's address
+(`asm/ufsdsvc.asm`, module UFSDSVC, 1.8 KB in CSA) runs in the caller's address
 space, copies the parameter list and the transfer buffer in and out in the
-**caller's** storage key, and never touches caller storage in key 0. An
+**caller's** storage key, and never touches caller storage in key 0. It also
+tells UFSD who the caller is: authorized or not, and for a caller that is not,
+the user id of its ACEE (never the ACEE of an authorized caller: `ASXBSENV` is
+swapped by its threads). An
 unauthorized program can use it. Requests flow through a lock-free CSA queue
 (CS instruction); the request and buffer free pools are CDS-protected (head +
 tag, ABA-safe). Cross-AS POST uses `__xmpost` (CVT0PT01), not SVC 2. The
@@ -115,6 +118,9 @@ in `test/host/include/`.
 | UFSD#RQ | `src/ufsd#rq.c`, `src/ufsd#rqc.c` | Request queue: CS push / server take (portable, host-tested; `rqc` is the CS) |
 | UFSD#QUE | `src/ufsd#que.c` | Dequeue + dispatch |
 | UFSD#SES | `src/ufsd#ses.c` | Session management |
+| UFSD#IDS | `src/ufsd#ids.c` | The identity of a session: from the ACEE user id the SVC routine stamped, mapped through the table; `SETUSER` (authorized callers only) |
+| UFSD#IDN | `src/ufsd#idn.c` | `/etc/passwd` and `/etc/group` into one table (portable, host-tested, `TSTUFSID`); `include/ufsdidn.h` |
+| UFSD#IDR | `src/ufsd#idr.c` | The byte source of UFSD#IDN: the two paths resolved as a client would (a mount at `/etc` counts) |
 | UFSD#OWN | `src/ufsd#own.c` | Is the owner of a session still there: ASCB, CSCB of the job, JES job id (portable, host-tested, TSTUFSOW); `include/ufsdown.h` |
 | UFSD#INI | `src/ufsd#ini.c` | Disk init (TIOT, BDAM) |
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |

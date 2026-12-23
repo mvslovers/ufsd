@@ -115,7 +115,9 @@ LIMIT_LIBUFS = 29096 + (BASE_LIBUFS - 26384)
 LIMITS = {
     K_UFSD:              LIMIT_UFSD,           # 242,576
     "code.libufs":       LIMIT_LIBUFS,         # 29,528
-    K_SLOT:              556 + 72,             # identity: uid, gid, 16 groups
+    # 556 when the plan was written, 588 since #228 (UFSD_OWNER, +32), plus the
+    # 72 of the identity (uid, gid, 16 groups, a count and a source: #288, C.3)
+    K_SLOT:              588 + 72,
     K_UFS:               320,
     "sess.client":       320,
     "file.gft":          40,                   # 64-bit position, lock state
@@ -130,6 +132,7 @@ LIMITS = {
     "start.config.table": 11904,               # 63 x 188 asked for, heap, start-up only
     "mount.total.f2":    400 + 12288,          # one cached group (as one allocation)
     "dir.client.per_entry": 112,               # "no growth", names apart
+    "id.table.max":      36856,                 # C.4: 1,024 users x 16, 256 groups x 16, 4,094 memberships x 4 (as planned; built: 33,808)
     K_ANCHOR:            192,
     # 304 of step B, +8 for the JES job id a session open carries (#228), +8
     # for the ECB and the state the SVC routine needs (C1, #287: the caller's
@@ -650,6 +653,10 @@ def figures(mod, sz):
     # Start-up allocations (UFSD private region)
     f["start.sessions.req"] = heap(64 * sz["UFSD_SESSION"])
     f["start.sessions.vm"] = vsize(64 * sz["UFSD_SESSION"])
+    # /etc/passwd and /etc/group (src/ufsd#idn.c, include/ufsdidn.h): one
+    # allocation, 24 bytes of header, 16 a user, 4 a group, 4 a membership, at
+    # the limits of 1,024 users, 256 groups and 4,094 memberships
+    f["id.table.max"] = 24 + 1024 * 16 + 256 * 4 + 4094 * 4
     f["start.gft.req"] = heap(256 * sz["UFSD_GFILE"])
     f["start.gft.vm"] = vsize(256 * sz["UFSD_GFILE"])
     f["start.flk.req"] = heap(sz["UFSD_FLKTAB"])        # FLOCK: 16 parked waiters

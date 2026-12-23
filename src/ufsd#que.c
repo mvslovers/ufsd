@@ -249,6 +249,19 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
         }
         break;
 
+    case UFSREQ_GETUSER:
+        sess = ufsd_sess_find(anchor, req);
+        if (!sess) {
+            rc = UFSD_RC_BADSESS;
+            ufsd_trace(anchor, UFSD_T_BADSESS, req->session_token,
+                       (unsigned short)UFSD_RC_BADSESS);
+        } else {
+            memcpy(resp_data, &sess->uid, UFSD_GETUSER_RLEN);
+            resp_data_len = UFSD_GETUSER_RLEN;
+            rc = UFSD_RC_OK;
+        }
+        break;
+
     case UFSREQ_FOPEN:
     case UFSREQ_FCLOSE:
     case UFSREQ_FREAD:

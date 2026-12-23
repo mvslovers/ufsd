@@ -177,7 +177,11 @@ main(void)
     CHECK(strcmp(g_tab[0].owner, "ALICE") == 0, "... and the identity of the session is unchanged");
     r = req(tok_a, ASCB_A, ASID_A);
     setuser_data(&r, "CAROL");
-    CHECK(ufsd_sess_setuser(&g_anchor, &r) == UFSD_RC_OK, "SETUSER from the opening address space is accepted");
+    CHECK(ufsd_sess_setuser(&g_anchor, &r) == UFSD_RC_PERM,
+          "SETUSER from the opening address space but not authorized is EPERM (#288)");
+    CHECK(strcmp(g_tab[0].owner, "ALICE") == 0, "... and the identity is unchanged");
+    r.client_flags = UFSREQ_CF_AUTH;
+    CHECK(ufsd_sess_setuser(&g_anchor, &r) == UFSD_RC_OK, "SETUSER from the opening address space, authorized, is accepted");
     CHECK(strcmp(g_tab[0].owner, "CAROL") == 0, "... and takes effect");
 
     /* SESS_CLOSE */

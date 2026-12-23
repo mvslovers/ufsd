@@ -67,9 +67,24 @@ ufsd_process_cib(UFSD_STC *ufsd, CIB *cib)
             cmd_trace(ufsd, buf + 6);
         } else if (strcmp(buf, "REBUILD") == 0) {
             cmd_rebuild(ufsd);
+        } else if (strcmp(buf, "REFRESH") == 0) {
+            /* REFRESH: read /etc/passwd and /etc/group of the root again
+            ** (#288).  The new table is built beside the old one and
+            ** replaces it only when it is complete, so no request sees half
+            ** of one, and not enough storage leaves the old one in place.  A
+            ** session that is open keeps its identity; the next open gets
+            ** the new one. */
+            UFSD_IDTAB *t = NULL;
+            UFSD_IDINFO info;
+
+            if (ufsd_idr_load(ufsd, &t, &info) == UFSD_RC_OK) {
+                ufsd_idn_free(ufsd->idtab);
+                ufsd->idtab = t;
+                wtof("UFSD176I IDENTITY REFRESHED");
+            }
         } else {
             wtof("UFSD021E UNKNOWN COMMAND: %s", buf);
-            wtof("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, HELP, SHUTDOWN");
+            wtof("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, REFRESH, HELP, SHUTDOWN");
         }
         break;
 
@@ -147,13 +162,14 @@ static void
 cmd_help(UFSD_STC *ufsd)
 {
     (void)ufsd;
-    wtof("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, HELP, SHUTDOWN");
+    wtof("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, REFRESH, HELP, SHUTDOWN");
     wtof("UFSD020I   MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]");
     wtof("UFSD020I   MOUNT LIST");
     wtof("UFSD020I   UNMOUNT PATH=/path");
     wtof("UFSD020I   TRACE ON|OFF|DUMP");
     wtof("UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)");
     wtof("UFSD020I   REBUILD  -- NO FREE LIST TO REBUILD, EACH DISK IS REPORTED AS SKIPPED");
+    wtof("UFSD020I   REFRESH  -- READ /ETC/PASSWD, /ETC/GROUP");
 }
 
 static void
