@@ -266,7 +266,7 @@ The table is meant for the support of the product, not for the operator.
 #idx("REBUILD")
 *Syntax:* #cmd("F UFSD,REBUILD")
 
-REBUILD scans the inodes of every read/write file system and rebuilds the lists
+REBUILD scans the inodes of every read/write file system of format 1 and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
 files use. The blocks of a file are its direct blocks, its single and its double
 indirect block (release 2.0.0 and later), and the blocks listed in them
@@ -292,8 +292,8 @@ A file system mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname
 (READ-ONLY)") and is not scanned. The root is the exception: #cmd("MOUNT LIST")
 shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets #cmd("UFSD075E ... FAILED
 RC=n") and the command goes on with the next file system. A file system of
-format 2 that is mounted read/write gets #cmd("UFSD073I") and then
-#cmd("UFSD075E ... FAILED RC=68"): it has no free list to scan, and nothing on
+format 2 that is mounted read/write gets #cmd("UFSD072I REBUILD: SKIPPING ddname
+(FORMAT 2)") and is not scanned: it has no free list to scan, and nothing on
 the disk is changed (release 2.0.0 and later). The scan messages
 #cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
 mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages

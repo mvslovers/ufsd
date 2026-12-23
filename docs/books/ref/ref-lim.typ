@@ -531,9 +531,10 @@ wrote. The summaries of the groups (#cmd("fs_cs"), 16 bytes for each group at
 request that changed a counter, at an unmount and at the stop.
 
 *The mark.* #cmd("fs_clean") is 0 while UFSD has the disk mounted
-read/write. The unmount and the stop (a cancel of the server too) write it as
-1 again, but only if it was 1 when the mount began. A disk that was 0 at the
-mount stays 0. A mount read only does not write the mark.
+read/write. The unmount and the stop write it as 1 again, but only if it was 1
+when the mount began. A disk that was 0 at the mount stays 0. An abend of the
+server and a cancel do not write it: the disk stays 0 (@ref-stc-abend). A mount read only does not write the
+mark.
 
 *The free space.* A request for a block or for fragments is refused with 44
 (NOSPACE) as soon as the free space is at or below
@@ -564,7 +565,8 @@ chunk. A new directory has the entries #cmd(".") and #cmd("..") in its first
 chunk. The names are stored as UFSD receives them, which is EBCDIC (the section "Disks of Format 2" of the _UFSD User's Guide_ explains what that means for a host tool).
 
 *What stays for #cmd("fsck_ffs").* A format 2 disk has no free list to rebuild,
-and #cmd("REBUILD") refuses it with the code 68. An inode that lost its last name
+and #cmd("REBUILD") skips it (#cmd("UFSD072I")). A disk after an abend or a cancel
+of the server is not clean. An inode that lost its last name
 while a client had the file open, when the server stops before the last close,
 is not freed at the next mount, as it is on format 1.
 
@@ -601,7 +603,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 59 characters on format 1. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path, when it creates the mount points at the start.],
-    [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write when it is mounted read only, because the mode says so or because UFSD cannot write it (#cmd("UFSD164I")). #cmd("REBUILD") of a file system of format 2 that is mounted read/write ends with it (#cmd("UFSD075E")).],
+    [68], [0044], [ROFS], [The file system is mounted read only. A file system of format 2 (release 2.0.0 and later) gives it for every call that would write when it is mounted read only, because the mode says so or because UFSD cannot write it (#cmd("UFSD164I")).],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
       of the mount (@ref-cfg-access).],
     [76], [004C], [LOOP], [From release 2.0.0: a path crosses more than 8 symbolic
