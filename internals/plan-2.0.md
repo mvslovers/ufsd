@@ -1046,7 +1046,7 @@ server: the UFSD module has 800 bytes left of step B and 13,088 for step C (the
 table of #235); a check needs a disk nobody writes, which is what `DISP=OLD`
 gives; and a pass over the whole disk would hold the one dispatcher. So the
 budget of the server, of libufs, of a mount, a session and an open file does not
-move (`tools/mem-budget.py --peaks --check`: every limit holds, `UFSD` 229,488
+move (`tools/mem-budget.py --peaks --check`: every limit holds, `UFSD` 230,344
 as on `main` before, `libufs` 26,816).
 
 **What it checks, and what it repairs** (`src/ufsfsckf.c`, portable C like
@@ -1078,7 +1078,7 @@ and not repaired; the report says so.
 **Storage.** No group's data and no map of the disk is held. The program takes
 one allocation, `7 x block size + work area + 8` (the superblock record, an inode
 block, a group block, a directory or map block and three indirect blocks, then
-the work area, 16 KB unless `WORK(n)` says otherwise), and 16 bytes for each
+the work area, 16 KB unless `WORK n` says otherwise), and 16 bytes for each
 group. What `fsck_ffs` keeps for the whole disk (a bit for each fragment, a
 count for each inode) is held a window at a time: the used map of as many whole
 groups as fit the work area (a 16 MB group of 1 KB fragments is 2 KB), or the
@@ -1091,14 +1091,14 @@ most three deep (the indirect blocks).
 |---|---|
 | UFSFSCK load module (own load module, AC 0) | 115,520 (own objects 38,448, libc370 76,824) |
 | UFSD, libufs, one mount, a session, an open file, the group cache | unchanged |
-| Heap, block size 4096, work area 16 KB, 5 groups | 45,144 asked for (the 45,064 of the one allocation take 12 pages, 49,152, and 80 bytes for the summaries); with `WORK(4)` 32,856 |
-| Region of the job step (measured) | `VIRT 460K` of 512K with `WORK(16)`, 448K with `WORK(4)` |
+| Heap, block size 4096, work area 16 KB, 5 groups | 45,144 asked for (the 45,064 of the one allocation take 12 pages, 49,152, and 80 bytes for the summaries); with `WORK 4` 32,856 |
+| Region of the job step (measured) | `VIRT 460K` of 512K with `WORK 16`, 448K with `WORK 4` |
 | Largest static data area, largest stack frame | none, 624 |
 
 **Measured on MVS** (throwaway container, one CPU, UFSFMT formatted 65 MB: 5
-groups of 16 MB, 10,240 inodes, empty): `CHECK` with `WORK(16)` reads 1,616
+groups of 16 MB, 10,240 inodes, empty): `CHECK` with `WORK 16` reads 1,616
 records in 2 passes over the directories and 1 over the blocks, 0.85 s CPU;
-with `WORK(4)` 3,539 records in 6 and 3, 2.01 s CPU, the same findings (none).
+with `WORK 4` 3,539 records in 6 and 3, 2.01 s CPU, the same findings (none).
 The 40 MB image of two groups: 71 records, 0.09 s. The figures are those of an
 empty disk, where nearly every inode is free: the inode table is read in full
 each pass, the pointers of the files that exist are read each pass over the

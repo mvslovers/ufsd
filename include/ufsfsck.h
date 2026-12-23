@@ -30,7 +30,7 @@
 ** of a window of inodes) and 16 bytes a group.  No group's data is held
 ** beyond the one group block in hand; a disk larger than the window is read
 ** in more passes, never in more storage.  No static data, no stack frame
-** above 512 bytes, recursion at most three deep (the indirect blocks).
+** above 1,024 bytes, recursion at most three deep (the indirect blocks).
 */
 
 #ifndef UFSFSCK_H
