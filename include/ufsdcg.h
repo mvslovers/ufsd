@@ -168,6 +168,11 @@ int  ufsd_cg_release(UFSD_STC *stc)                                  asm("UFSD@C
 ** unwritten to make room for another mount (stays so until detach). */
 int  ufsd_cg_flush(UFSD_DISK *disk)                                  asm("UFSD@CGF");
 
+/* Drop every group of disk, the changed ones without writing them (a request
+** that did not finish left them half changed; the abend path, #272).  The
+** disk must be detached or unmounted next. */
+void ufsd_cg_discard(UFSD_DISK *disk)                                asm("UFSD@CGK");
+
 /* The one indirect block buffer, UFSD_CG_SLOT bytes; NULL when no format 2
 ** filesystem is mounted. */
 void *ufsd_cg_ibuf(const UFSD_STC *stc)                              asm("UFSD@CGI");

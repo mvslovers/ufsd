@@ -34,7 +34,9 @@
 **   - UFSD_SHUT_ABEND (ESTAE): nulls the entry + clears the flag only,
 **     then percolates for the MVS dump.  Under RTM the state of
 **     in-flight clients is unknown, so nothing is freed.  The next
-**     start reclaims the CSA (see below).
+**     start reclaims the CSA (see below).  A format 2 disk is not
+**     marked clean, and what a request that did not finish left in the
+**     caches is not written: ufsd_ufs_term(stc, 1), UFSD_STC.busy (#272).
 **
 ** Startup auto-reclaim (Issue #49):
 **   main() calls ufsd_reclaim() (ufsd#rcl.c) before registering: an
@@ -234,7 +236,7 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
             ** address space and reclaims the CSA itself (Issue #53). */
             wtof("UFSD097E CANNOT ENTER SUPERVISOR STATE -- "
                  "CSA RETAINED, RECLAIMED AT NEXT START");
-            ufsd_ufs_term(ufsd);
+            ufsd_ufs_term(ufsd, 1);
             return;                       /* free nothing */
         }
         if (anchor->ssvt) {
@@ -246,8 +248,10 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
         __prob(savekey, NULL);
     }
 
-    /* Step 3: close disk datasets (STC-local, superblock writeback). */
-    ufsd_ufs_term(ufsd);
+    /* Step 3: close disk datasets (STC-local, superblock writeback).  On the
+    ** abend path a format 2 disk is not marked clean and the cache of a
+    ** request that did not finish is not written (#272). */
+    ufsd_ufs_term(ufsd, mode == UFSD_SHUT_ABEND);
 
     if (!anchor)
         goto done;
@@ -514,7 +518,9 @@ main(int argc, char **argv)
         ** rejected with IEE342I TASK BUSY.
         */
         while ((cib = __cibget()) != NULL) {
+            ufsd.busy = 1U;             /* what the ESTAE routine reads */
             ufsd_process_cib(&ufsd, cib);
+            ufsd.busy = 0U;
             __cibdel(cib);
             if (!(ufsd.flags & UFSD_ACTIVE)) break;
         }
@@ -529,7 +535,9 @@ main(int argc, char **argv)
         if (anchor) {
             do {
                 while ((req = ufsd_dequeue(anchor)) != NULL) {
+                    ufsd.busy = 1U;     /* what the ESTAE routine reads */
                     ufsd_dispatch(anchor, req);
+                    ufsd.busy = 0U;
                 }
                 ufsd_server_ecb_reset(anchor);
             } while (anchor->req_head != NULL);

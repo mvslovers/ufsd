@@ -146,7 +146,9 @@ serve(UFSSSOB *u)
         req->buf = (UFSBUF *)calloc(1, sizeof(UFSBUF));
 
     memset(resp, 0, sizeof resp);
+    g_stc.busy = 1U;                    /* as the main loop of ufsd.c does */
     rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+    g_stc.busy = 0U;
 
     u->rc       = rc;
     u->data_len = 0;

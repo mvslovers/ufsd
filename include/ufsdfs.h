@@ -215,6 +215,9 @@ int  ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
 ** changed; close does it for the last time and marks the mount clean. */
 int  ufsd_f2_sync(UFSD_DISK *disk)                                   asm("UFSD@U1G");
 int  ufsd_f2_close(UFSD_DISK *disk)                                  asm("UFSD@U10");
+/* The abend path: no clean mark; what a request that did not finish
+** (inflight) left in the caches is dropped, not written (#272). */
+int  ufsd_f2_abort(UFSD_DISK *disk, int inflight)                    asm("UFSD@U18");
 /* The block buffer and the group cache of a read/write mount.
 ** UFSD_RC_NOSPACE: the volume does not fit the cache, mount it read-only. */
 int  ufsd_f2_attach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@U11");
@@ -318,6 +321,11 @@ ufsd_fs_sync(UFSD_DISK *d)
 static inline int
 ufsd_fs_close(UFSD_DISK *d)
 { return UFSD_IS_F2(d) ? ufsd_f2_close(d) : ufsd_sb_write(d); }
+/* The same on the abend path (ufsd_ufs_term, abend = 1).  A format 1 disk
+** writes its superblock as it does at a close; it has no clean mark. */
+static inline int
+ufsd_fs_abort(UFSD_DISK *d, int inflight)
+{ return UFSD_IS_F2(d) ? ufsd_f2_abort(d, inflight) : ufsd_sb_write(d); }
 
 /* Inodes: read, write, take a free one, give one back. */
 static inline int

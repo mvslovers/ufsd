@@ -448,6 +448,14 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs its own ufsd_rq_cs
 sources = ["test/host/tstufsrq.c", "src/ufsd#rq.c"]
 
+# TSTUFSCM — F UFSD,REBUILD skips a format 2 disk instead of reporting a failure (#272).
+# Includes src/ufsd#cmd.c whole to run the real command parser and cmd_rebuild() over
+# three stand-in mounts. Host-only (mvs = false): the stand-ins are the test's own.
+[test.TSTUFSCM]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # the includer defines wtof and the calls cmd.c makes
+sources = ["test/host/tstufscm.c"]
+
 # TSTUFSIO — the ferror() guards behind UFSD106E and UFSFMT17E (#69): a read
 # error on DD:UFSDPRM / SYSIN must stop ufsd_cfg_read() and parse_sysin(), not
 # pass for end of file. Builds its own data sets (a wrong-length block) with
