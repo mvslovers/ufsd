@@ -409,7 +409,7 @@ dump(const char *name, const char *tag)
     char path[400];
     FILE *fp;
 
-    if (!dir) return;
+    if (!dir || img_bytes() > (16U << 20)) return;   /* the small image only */
     snprintf(path, sizeof path, "%s/%02u-%s-%s.img", dir, g_dumpn, name, tag);
     fp = fopen(path, "wb");
     if (!fp) return;
@@ -419,7 +419,8 @@ dump(const char *name, const char *tag)
     fp = fopen(path, "w");
     if (!fp) return;
     for (unsigned k = 0; k < UFSFSCK_NKIND; k++)
-        if (g_res.kind[k]) fprintf(fp, "%u %u\n", k, g_res.kind[k]);
+        if (g_res.kind[k]) fprintf(fp, "kind %u %u\n", k, g_res.kind[k]);
+    fprintf(fp, "left %u\n", g_res.left);
     fclose(fp);
 }
 
@@ -623,6 +624,8 @@ damage_suite(const char *img, int multi)
     k = kinds(UFSFSCK_K_CSUM, 1, -1, 0, -1, 0, -1, 0);
     damaged("summary-area", k, 0, 0);
     set32(g_img + 8192 + 192 + 12, be32(g_img + 8192 + 192 + 12) + 7U);
+    if (g_img[8192 + 211] & 0x80U)      /* the wide copy is the one fsck_ffs reads */
+        set32(g_img + 8192 + 1008 + 8 * 3 + 4, be32(g_img + 8192 + 1008 + 8 * 3 + 4) + 7U);
     k = kinds(UFSFSCK_K_TOTALS, 1, -1, 0, -1, 0, -1, 0);
     damaged("superblock-totals", k, 0, 0);
 
@@ -643,7 +646,7 @@ damage_suite(const char *img, int multi)
     set32(ip(pat) + 104, be32(ip(pat) + 104) + 8U);
     k = kinds(UFSFSCK_K_BLKCOUNT, 1, -1, 0, -1, 0, -1, 0);
     damaged("block-count", k, 0, 0);
-    set32(ip(big) + 12, 4096U);
+    set32(ip(big) + 12, 60000U);
     k = kinds(UFSFSCK_K_SIZE, 1, -1, 0, -1, 0, -1, 0);
     damaged("size-before-blocks", k, 2, 1U);
 
@@ -655,7 +658,7 @@ damage_suite(const char *img, int multi)
 
     /* a half-allocated inode */
     ino = free_inode();
-    ip(ino)[100] = 0x55;
+    ip(ino)[41] = 0x55;                 /* a direct pointer of a free inode */
     k = kinds(UFSFSCK_K_PARTIAL, 1, -1, 0, -1, 0, -1, 0);
     damaged("partial-inode", k, 0, 0);
 

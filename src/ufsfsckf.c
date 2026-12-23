@@ -543,7 +543,14 @@ cg_header(const CK *c, unsigned g, unsigned char *cg)
     memset(cg, 0, c->cgsize);
     p32(cg + CG_MAGIC_AT, CG_MAGIC);
     p32(cg + CG_CGX, g);
-    p16(cg + CG_NCYL, g == c->ncg - 1U ? c->ncyl % c->cpg : c->cpg);
+    /* the cylinders of the group: what the superblock counts since 4.4BSD
+    ** (FS_FLAGS_UPDATED), or, without the flag, what UFSFMT writes: the whole
+    ** group, and in the last one the remainder, 0 when it divides evenly */
+    if (c->wide)
+        p16(cg + CG_NCYL, c->ncyl - g * c->cpg < c->cpg ? c->ncyl - g * c->cpg
+                                                         : c->cpg);
+    else
+        p16(cg + CG_NCYL, g == c->ncg - 1U ? c->ncyl % c->cpg : c->cpg);
     p16(cg + CG_NIBLK, c->ipg);
     p32(cg + CG_NDBLK, cg_ndblk(c, g));
     p32(cg + CG_BTOTOFF, CG_HDRSIZE);
@@ -1032,14 +1039,19 @@ check_inode(CK *c, unsigned ino, unsigned char *di)
     return 0;
 }
 
-/* bytes of an inode other than the generation number: any non-zero */
+/* An inode that is not in use must hold nothing that says it is: no mode, no
+** size, no pointers (fsck_ffs: "partially allocated").  Its times, owner and
+** link count are left behind by a free and mean nothing. */
 static int
 ino_junk(const unsigned char *di)
 {
     unsigned i;
 
-    for (i = 0U; i < DI_SIZE; i++)
-        if ((i < DI_GEN || i >= DI_GEN + 4U) && di[i] != 0U) return 1;
+    if (g16(di + DI_MODE) != 0U || g32(di + DI_SIZE_HI) != 0U
+        || g32(di + DI_SIZE_LO) != 0U)
+        return 1;
+    for (i = 0U; i < NDADDR + 3U; i++)
+        if (g32(di + DI_DB + 4U * i) != 0U) return 1;
     return 0;
 }
 
