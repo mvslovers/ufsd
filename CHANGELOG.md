@@ -43,6 +43,11 @@ blocks in common storage do not change. Two console messages are new:
   uses, and it stays that way while the list is used up. **Files that already
   share a block stay damaged** (see 1.5.2): UFSD cannot tell which files are
   affected. Compare the files with a copy, or write them again.
+- **There is no safe way back from this release to 1.5.2 on a disk that this
+  release has written.** The end mark of the free list is not part of what
+  1.5.2 knows: 1.5.2 reads it as block 0. In a test, 1 of 40 new files came
+  back truncated, and mvsMF still answered 204. Whoever must go back restores
+  the file system from a backup.
 
 ### Fixed
 
