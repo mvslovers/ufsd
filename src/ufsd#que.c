@@ -213,7 +213,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
         break;
 
     case UFSREQ_SETUSER:
-        sess = ufsd_sess_find(anchor, req->session_token);
+        sess = ufsd_sess_find(anchor, req);
         if (!sess) {
             rc = UFSD_RC_BADSESS;
             ufsd_trace(anchor, UFSD_T_BADSESS, req->session_token,
@@ -245,7 +245,7 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_LINK:
     case UFSREQ_UTIME:
     case UFSREQ_STATFS:
-        sess = ufsd_sess_find(anchor, req->session_token);
+        sess = ufsd_sess_find(anchor, req);
         if (!sess) {
             rc = UFSD_RC_BADSESS;
             ufsd_trace(anchor, UFSD_T_BADSESS, req->session_token,

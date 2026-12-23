@@ -169,6 +169,14 @@ test/stc/mountchk.sh                           # swaps the build in, runs, clean
 mvsce-target down NAME
 ```
 
+**Test on the started task: `test/stc/sesbind.sh`.** A session belongs to the
+address space that opened it (#309). `TSTUFSSE` on the host runs the real
+`src/ufsd#ses.c` over sessions set up by hand; `sesbind.sh` runs two jobs in two
+initiators (`TSTUFSSO` with `OWN` and `FOREIGN`): the second presents the first
+one's token and file descriptor, and every request must be answered `UFSD_RC_BADSESS`
+(16) and change nothing in the first job's session. Throwaway container only, run as
+`sesprune.sh`.
+
 After several deploys the DEV library's directory is full and `mbt deploy`
 says so without failing: add `--reallocate`, and check the commit in the
 `UFSD000I` line the script prints.
