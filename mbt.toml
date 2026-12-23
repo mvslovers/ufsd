@@ -377,6 +377,33 @@ host = false          # MVS-only: drives the server through the SSI
 parm = { batch = "run", tso = "skip" }   # it writes the disks once: the TSO step does nothing
 sources = ["test/mvs/tstufswr.c", "client/libufs.c"]
 
+# TSTUFSMX -- 64 mounts, format 1 and 2 mixed, against a running UFSD (#291): the MVS
+# counterpart of TSTUFS64. test/stc/mount64.sh formats 63 data sets, starts UFSD with a
+# parmlib that mounts them (a group cache smaller than the format 2 mounts) and runs
+# this: a file and a directory on every mount, read back as the mount's own.
+[test.TSTUFSMX]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SSI
+parm = { batch = "run", tso = "skip" }   # it writes the disks once: the TSO step does nothing
+sources = ["test/mvs/tstufsmx.c", "client/libufs.c"]
+
+# TSTUFSMS -- the private area under 64 mounts (#291): the server's own mount function
+# (ufsd#ini.c and what it calls) called 64 times in a batch step, the free area measured
+# before, in between and after. test/stc/mount64.sh formats the data sets and runs it with
+# UFSD stopped. MVS-only.
+[test.TSTUFSMS]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: BDAM, DYNALLOC
+parm = { batch = "run", tso = "skip" }   # the data sets are allocated DISP=OLD, once
+sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
+           "src/ufsd#sbl.c", "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsd#dir.c",
+           "src/ufsd#nam.c", "src/ufsd#sym.c", "src/ufsd#mnt.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",
+           "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
+           "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
+           "src/ufsd#fil.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
+           "src/ufsd#cds.c", "src/ufsfmtg.c"]
+
 # TSTUFSDI — double indirect blocks, the block-range truncation helper and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
 # libufs writes through the real file, directory, block map, inode and allocator
