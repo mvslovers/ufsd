@@ -34,6 +34,7 @@
 #include "libufs.h"
 #include "ufsd.h"
 #include "ufsdf2.h"
+#include "ufsdtst.h"
 #include "ufsfmt.h"
 #include "ufsfmtf.h"
 #include <ibm/mvs/iefssobh.h>

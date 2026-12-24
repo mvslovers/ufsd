@@ -882,10 +882,9 @@ void ufsd_trace(UFSD_ANCHOR *anchor, unsigned short func,
 void ufsd_trace_dump(UFSD_ANCHOR *anchor)                            asm("UFSD@TRD");
 
 /* ufsd#rq.c -- the request queue (portable, host-tested).  Key-0 callers:
-** the queue words and the requests are CSA.  push returns 1 if the chain
-** was empty (the caller then posts the server); pop returns the oldest
-** request or NULL, and only the server may call it. */
-int     ufsd_rq_push(UFSD_ANCHOR *anchor, UFSREQ *req)               asm("UFSD@RQU");
+** the queue words and the requests are CSA.  The clients push in the SVC
+** routine (asm/ufsdsvc.asm); pop returns the oldest request or NULL, and
+** only the server may call it. */
 UFSREQ *ufsd_rq_pop(UFSD_ANCHOR *anchor)                             asm("UFSD@RQO");
 
 /* ufsd#rqc.c -- the one machine-dependent step.  Stores new_val into *word

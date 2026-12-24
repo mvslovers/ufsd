@@ -30,8 +30,7 @@
 ** ufsd_cg_release  the end-of-request guard
 ** ufsd_cg_flush    write what changed
 ** ufsd_cg_discard  drop what changed, unwritten (the abend path)
-** ufsd_cg_ibuf     the indirect buffer
-** ufsd_cg_stat     the counters
+** ufsd_cg_dibuf    the indirect buffer
 */
 
 #include "ufsd.h"
@@ -423,19 +422,10 @@ ufsd_cg_discard(UFSD_DISK *disk)
 }
 
 /* ============================================================
-** ufsd_cg_ibuf / ufsd_cg_stat
+** ufsd_cg_dibuf
 ** ============================================================ */
-void *
-ufsd_cg_ibuf(const UFSD_STC *stc)
-{
-    UFSD_CGCACHE *cg;
 
-    cg = stc ? stc->cgcache : NULL;
-    if (!cg) return NULL;
-    return slot_data(cg, cg->nbuf);
-}
-
-/* The same buffer, found through the mount that uses the cache. */
+/* The indirect buffer, found through the mount that uses the cache. */
 void *
 ufsd_cg_dibuf(const UFSD_DISK *disk)
 {
@@ -444,26 +434,4 @@ ufsd_cg_dibuf(const UFSD_DISK *disk)
     cg = disk ? disk->cg : NULL;
     if (!cg) return NULL;
     return slot_data(cg, cg->nbuf);
-}
-
-void
-ufsd_cg_stat(const UFSD_STC *stc, UFSD_CGSTAT *out)
-{
-    const UFSD_CGCACHE *cg;
-    unsigned            i;
-
-    memset(out, 0, sizeof(*out));
-    cg = stc ? stc->cgcache : NULL;
-    if (!cg) return;
-
-    out->nbuf      = cg->nbuf;
-    out->hits      = cg->hits;
-    out->misses    = cg->misses;
-    out->reads     = cg->reads;
-    out->writes    = cg->writes;
-    out->evictions = cg->evictions;
-    out->lost      = cg->lost;
-    out->held      = cg->held >= 0 ? 1U : 0U;
-    for (i = 0; i < cg->nbuf; i++)
-        if (cg->slot[i].disk && cg->slot[i].dirty) out->dirty++;
 }

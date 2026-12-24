@@ -41,9 +41,9 @@
 **     defect of the code that took it.
 **   - The pointer ufsd_cg_get returns is valid until ufsd_cg_put and not
 **     longer; a second ufsd_cg_get before it answers UFSD_RC_BUSY.
-**   - ufsd_cg_ibuf is valid inside one allocator call; its contents are
-**     undefined on entry and are not kept from one request to the next.
-**     ufsd_cg_get does not touch it.
+**   - The indirect buffer (ufsd_cg_dibuf) is valid inside one allocator call;
+**     its contents are undefined on entry and are not kept from one request
+**     to the next.  ufsd_cg_get does not touch it.
 **   - A filesystem is flushed (ufsd_cg_flush) at every sync of the storage
 **     layer, at unmount and at stop; ufsd_cg_detach does the last two.
 */
@@ -75,7 +75,8 @@ struct ufsd_cggeo {
     UFSD_CGRECFN  rec;       /* group number -> record number                */
 };
 
-/* What the cache did, since it was created. */
+/* What the cache did, since it was created (read by the tests only,
+** test/host/ufsdtst.h). */
 struct ufsd_cgstat {
     unsigned  nbuf;          /* group buffers (the bound)                    */
     unsigned  hits;          /* requests served from storage                 */
@@ -173,15 +174,8 @@ int  ufsd_cg_flush(UFSD_DISK *disk)                                  asm("UFSD@C
 ** disk must be detached or unmounted next. */
 void ufsd_cg_discard(UFSD_DISK *disk)                                asm("UFSD@CGK");
 
-/* The one indirect block buffer, UFSD_CG_SLOT bytes; NULL when no format 2
-** filesystem is mounted. */
-void *ufsd_cg_ibuf(const UFSD_STC *stc)                              asm("UFSD@CGI");
-
-/* The same buffer, found through a mount that uses the cache (disk->cg);
-** NULL for a mount that does not. */
+/* The one indirect block buffer, UFSD_CG_SLOT bytes, found through a mount
+** that uses the cache (disk->cg); NULL for a mount that does not. */
 void *ufsd_cg_dibuf(const UFSD_DISK *disk)                           asm("UFSD@CGB");
-
-/* The counters of the cache of stc; all zero when there is none. */
-void  ufsd_cg_stat(const UFSD_STC *stc, UFSD_CGSTAT *out)            asm("UFSD@CGS");
 
 #endif /* UFSDCG_H */

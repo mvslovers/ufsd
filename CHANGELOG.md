@@ -82,6 +82,12 @@ lists carry the mark and `UFSD158I` does not appear again.
   formatted-output code is no longer linked into the module for it. The names
   are the same as before. After 99,999 mounts in one run the number wraps to
   `UFD00000` and on; the old code wrote one byte past its buffer there.
+- The load module `UFSD` is 952 bytes shorter (ufsd#330): five functions that
+  nothing in the product called any more are gone from it (the counters of the
+  block buffer and of the cylinder group cache, the second name of the indirect
+  buffer, the dropping of one cached block, and the C copy of the client's push
+  onto the request queue). Only the host tests used them; they carry what they
+  need themselves. Nothing a program or an operator sees changes.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of

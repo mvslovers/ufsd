@@ -34,8 +34,11 @@
 **     whole record, goes to disk at once and refreshes the copy.
 **   - A filesystem is flushed (ufsd_bc_flush) at every sync of the storage
 **     layer, at unmount and at stop; ufsd_bc_detach does the last two.
-**   - A block given back to the allocator is forgotten (ufsd_bc_forget), so
-**     that its stale copy is never written over a new owner.
+**   - A record the buffer holds is the newest copy: the data, inode and
+**     indirect blocks of a format 2 volume are read and written only through
+**     it, so a block given back to the allocator and handed out again is seen
+**     by its new owner through the same copy, and a stale one is never
+**     written over it.
 */
 
 #ifndef UFSDBC_H
@@ -47,7 +50,8 @@
 typedef struct ufsd_bcslot  UFSD_BCSLOT;
 typedef struct ufsd_bcstat  UFSD_BCSTAT;
 
-/* What the buffer did, since it was created. */
+/* What the buffer did, since it was created (read by the tests only,
+** test/host/ufsdtst.h). */
 struct ufsd_bcstat {
     unsigned  nbuf;          /* buffers (the bound)                          */
     unsigned  blksize;       /* bytes of one record                          */
@@ -122,14 +126,8 @@ int  ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)       asm("UFSD@
 ** marked). */
 int  ufsd_bc_flush(UFSD_DISK *disk)                                  asm("UFSD@BCF");
 
-/* The block is free again: drop its copy without writing it. */
-void ufsd_bc_forget(UFSD_DISK *disk, unsigned sector)                asm("UFSD@BCG");
-
 /* Drop every record of disk, the changed ones without writing them (a
 ** request that did not finish; the abend path, #272). */
 void ufsd_bc_discard(UFSD_DISK *disk)                                asm("UFSD@BCK");
-
-/* The counters of the buffer disk uses; all zero when it uses none. */
-void ufsd_bc_stat(const UFSD_DISK *disk, UFSD_BCSTAT *out)           asm("UFSD@BCS");
 
 #endif /* UFSDBC_H */

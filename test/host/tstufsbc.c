@@ -7,7 +7,7 @@
 ** with it, and the two are printed side by side.
 **
 ** Part 1 is behaviour: a record not changed is never written, a fresh record
-** is never read, the bound holds, flush / forget / detach, and a seeded
+** is never read, the bound holds, flush / detach, and a seeded
 ** random run against a model of the disk.
 ** Part 2 is the measurement the issue asks for: 10,000 appends of a 1 KB
 ** fragment, and 10,000 updates in place of one.
@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ufsd.h"
+#include "ufsdtst.h"
 
 #define BLK     4096U
 #define FRAG    1024U
@@ -296,24 +297,6 @@ test_update_checks(void)
     d.flags |= UFSD_DISK_RDONLY;
     CHECK(ufsd_bc_update(&d, 1, 0, b, 1, 0) == UFSD_RC_IO,
           "checks: a read-only disk refuses");
-    disk_done(&d);
-}
-
-static void
-test_forget_drops_without_writing(void)
-{
-    UFSD_DISK d;
-    unsigned char x = 5;
-
-    fresh_volume();
-    disk_buffered(&d, 2);
-    ufsd_bc_update(&d, 60, 0, &x, 1, 0);
-    ufsd_bc_forget(&d, 60);
-    ufsd_bc_flush(&d);
-    CHECK(g_writes == 0 && sect_byte(60, 0) == 0,
-          "forget: a freed block's copy is never written");
-    ufsd_bc_update(&d, 60, 1, &x, 1, 0);
-    CHECK(g_reads == 2, "forget: the next update reads the record again");
     disk_done(&d);
 }
 
@@ -624,7 +607,6 @@ main(void)
     test_whole_write_is_through_and_refreshes();
     test_failed_write_keeps_the_record_marked();
     test_update_checks();
-    test_forget_drops_without_writing();
     test_attach_detach();
     test_random_against_model();
     test_measurement();
