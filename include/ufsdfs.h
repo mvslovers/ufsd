@@ -14,7 +14,7 @@
 **                mounted read-only.
 **   UFSD_FMT_1   the V7 layout of UFSD 1.x (internals/ufsdisk-spec.md).  The
 **                server only recognizes it, in ufsd_fs_detect, to refuse the
-**                disk at mount (UFSD045E); UFSCONV converts it.  UFSFMT still
+**                disk at mount (UFSD041E); UFSCONV converts it.  UFSFMT still
 **                writes it, with code of its own.
 **
 ** The inode a caller sees is UFSD_DINODE whatever the disk holds.  A block

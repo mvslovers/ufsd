@@ -66,7 +66,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   limit is about 240 MB. The limit of UFSD is unchanged.
 - **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
   layout of every release before 2.0.0, is refused when it is mounted, as the
-  root or by `MOUNT`, with `UFSD045E ddname: FORMAT 1 DISK, CONVERT IT WITH
+  root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH
   UFSCONV`. It is only read to tell what it is, never written. A refused root
   ends the server (`UFSD061E`); a refused `MOUNT` leaves the server as it was.
   The code for format 1 is no longer in the load module, 26,032 bytes less
