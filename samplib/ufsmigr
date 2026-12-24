@@ -42,7 +42,7 @@
 //* Afterwards run UFSFSCK on the target (samplib member UFSFSCK), name it in
 //* the parmlib of UFSD, and start.
 //*
-//* The step takes about 480 KB for a small disk; the region of 2 MB leaves
+//* The step takes about 412 KB with a source of 6 MB; the region of 2 MB leaves
 //* room for the tables of a disk with many files.
 //*
 //* Comments in SYSIN use slash-star and star-slash and must not start in

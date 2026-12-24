@@ -116,8 +116,10 @@ reus = true
 ac = 0
 sources = ["src/ufsfsck.c", "src/ufsfsckf.c"]
 
-# ── Tests ────────────────────────────────────────────────
-# Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
+# UFSMIGR — converts a disk of format 1 to format 2 (batch, no server; plan-2.0, #324).
+# src/ufsmgrs.c reads format 1, src/ufsmgri.c maps names to ids and src/ufsmgrc.c plans and
+# copies through the format 2 modules of the server linked in here; src/ufsmigr.c is the
+# job step.
 [module.UFSMIGR]
 rent = false          # the DD statements and SYSIN are read at start, as UFSFMT
 reus = true
@@ -126,6 +128,8 @@ sources = ["src/ufsmigr.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgrc.c",
            "src/ufsd#blk.c", "src/ufsd#fs.c", "src/ufsd#bmp.c", "src/ufsd#u1.c", "src/ufsd#u1a.c",
            "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# ── Tests ────────────────────────────────────────────────
+# Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
 [tests]
 rent = false
 reus = false
@@ -344,12 +348,11 @@ sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#bmp.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#dir.c", "src/ufsd#idn.c", "src/ufsd#idr.c",
            "src/ufsd#sym.c", "src/ufsd#prm.c", "src/ufsd#mnt.c"]
 
-# TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
-# codes, and an open file that outlives its last name, on format 2 disks. libufs
-# writes through the real file, naming, directory and format 2 layers over two RAM
-# volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
-# checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
-# request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# TSTUFSMG -- UFSMIGR (#324): format 1 disks of block size 512, 1024 and 4096 are built in
+# memory, converted onto a format 2 volume through the real allocator and compared with the
+# source (tree, content, modes, owners, times, links); the format 2 checker finds nothing,
+# the source stays as it was, and every refusal (missing names, a target with files, no room)
+# writes nothing. Host-only (mvs = false): needs the stand-in headers and its own block device.
 [test.TSTUFSMG]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own block device
@@ -357,6 +360,12 @@ sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgr
            "src/ufsd#fs.c", "src/ufsd#bmp.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsfmtf.c", "src/ufsfsckf.c"]
 
+# TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
+# codes, and an open file that outlives its last name, on format 2 disks. libufs
+# writes through the real file, naming, directory and format 2 layers over two RAM
+# volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
+# checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
+# request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs

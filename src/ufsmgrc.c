@@ -20,8 +20,12 @@
 ** What is not copied: the link counts.  A directory is 2 plus the
 ** directories it holds; a file has as many as it has names, hard links
 ** included.  The source's counts are not enforced on disks before 2.0.0.
-** A file with a link count above 1 is remembered by its inode, so that its
-** next name becomes a link and not a second copy.
+** A regular file with a link count above 1 is remembered by its inode, so
+** that its next name becomes a link and not a second copy.  A file whose
+** count says 1 and a symbolic link are not remembered: the 1.x server kept
+** the counts true, and a symbolic link has one name (so a second name of the
+** same inode becomes a second, independent copy).  ufsd-utils convert keys on
+** every inode it meets twice; that costs a table entry per file.
 **
 ** Storage: the stack of the walk (MIG_MAXDEPTH directories, about 26 KB), the
 ** name table, the table of the directories seen and the table of the files with

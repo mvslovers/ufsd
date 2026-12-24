@@ -138,7 +138,6 @@ in `test/host/include/`.
 | UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection (a format 1 disk is told apart only to be refused, `UFSD041E`), the empty-directory test and the file write; everything else in `ufsdfs.h` is a forward to format 2 |
 | UFSDCLNP | `src/ufsdclnp.c` | Emergency cleanup utility (batch, AC(1)) |
 | UFSFMT | `src/ufsfmt.c`, `src/ufsfmtg.c`, `src/ufsfmtf.c` | Disk format utility (batch); `ufsfmtg.c` is the portable geometry of format 1, `ufsfmtf.c` writes format 2. Still writes format 1 on `FORMAT 1`, as the input of the conversion; the server does not mount it |
-
 | UFSMIGR | `src/ufsmigr.c`, `src/ufsmgrs.c`, `src/ufsmgri.c`, `src/ufsmgrc.c` | Converts a disk of format 1 to format 2 (batch, no server). `ufsmgrs.c` reads format 1 (read only, no storage layer of the server), `ufsmgri.c` maps owner and group names to uid and gid (`/etc/passwd` and `/etc/group`, the rules of `ufsd-utils convert`), `ufsmgrc.c` plans (writes nothing) and copies through `ufsd_fs_*`, `ufsmigr.c` is the job step. The load module links the format 2 modules of the server (`ufsd#u1*`, `#bbf`, `#cgc`, `#fs`, `#bmp`, `#blk`); `include/ufsmigr.h`. Host test `TSTUFSMG`, on MVS `test/stc/migrate.sh` |
 
 Client: `client/libufs.c` (stub library — includes ufs_stat), `client/libufstst.c` (integration test)
