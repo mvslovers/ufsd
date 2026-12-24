@@ -12,8 +12,10 @@
 #      disks of the image: this build does not mount format 1)
 #   2. format every data set the parmlib names, in place, with the
 #      UFSFMT of the build (FORMAT 2, FORCE, OWNER: the OWNER() of the mount, for
-#      the root the user of the target): the root, /www, /tmp and the user homes
-#      keep their names and their size, and everything on them is gone
+#      the root the user of the target, UID 1000, GID 100, which is what
+#      test/stc/perm.sh and identity.sh expect of the user of the target): the root,
+#      /www, /tmp and the user homes keep their names and their size, and everything
+#      on them is gone
 #   3. read every data set back (UFSD is down, so nothing holds them) and look
 #      for a format 2 superblock (magic 0x00011954 at byte 9564)
 #   4. start UFSD and check: the banner, one UFSD060I for each disk, no UFSD164I
@@ -98,6 +100,8 @@ echo "== format ${#dsns[@]} data sets as format 2 (UFSFMT, FORCE)"
         echo "   FORMAT 2"
         echo "   FORCE"
         echo "   OWNER $o"
+        echo "   UID 1000"
+        echo "   GID 100"
         echo "/*"
     done
     echo "//"
