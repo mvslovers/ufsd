@@ -168,9 +168,17 @@ read and write directory entries. Format 1 (the V7 layout of
 `ufsdisk-spec.md`) and format 2 (UFS1) each implement it, and the requests,
 sessions and permission checks above it do not know which one a disk uses.
 
-This is the same seam a Unix kernel calls its VFS. It keeps format 1 working
-without spreading `if (format == 2)` through the server, and it leaves room
-for further filesystems later.
+This is the same seam a Unix kernel calls its VFS. It keeps the requests free
+of `if (format == 2)` and leaves room for further filesystems later.
+
+**Decision, 2026-12-24:** the 2.0.0 server carries format 2 only. Format 1 is
+taken out of the load module (25,160 bytes less, measured on a throwaway
+build; 512 bytes less address space per mount), so the identity work of step C
+fits the limit. A format 1 disk is refused at mount with a message that names
+UFSCONV, and is never written; as root it ends the server cleanly. UFSCONV
+(B.6) converts an old disk. The text of this plan that speaks of format 1
+working side by side with format 2 describes the interface; the server no
+longer implements the format 1 side of it.
 
 ### B.3 Telling the formats apart
 
@@ -187,8 +195,8 @@ once more, at byte 17756 (16384 + 1372): the backup superblock of cylinder
 group 0, at `fs_sblkno` 16 x 1024. That copy repeats the magic; detection
 reads only byte 9564.
 
-UFSD 2.0.0 checks for the format 1 boot block first, then for the UFS1 magic
-at byte 9564 (`ufsd_fs_detect`). A disk that is neither is refused with
+UFSD 2.0.0 checks for the format 1 boot block first, only to refuse it with the
+UFSCONV message, then for the UFS1 magic at byte 9564 (`ufsd_fs_detect`). A disk that is neither is refused with
 `UFSD044E`, and the message says what was found: the first two halfwords of
 the boot block and the word at bytes 9564 to 9567, for example
 `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=0000 CHECK=0000, NO UFS1 MAGIC:
@@ -265,17 +273,29 @@ image into a new format 2 image: names unchanged, owners mapped through a
 `passwd` file, timestamps converted. Converting happens on the host because it
 needs a second image anyway.
 
+**UFSCONV** (MVS, batch) does the same on the system, for an installation
+that has no host to convert on. It is its own load module, not part of the
+server, and runs without the server from the LINKLIB of the release. It reads
+the format 1 disk only, never writes it, and copies into a format 2 data set
+that UFSFMT made. Owner and group names become uid and gid as in
+`ufsd-utils convert`; names without an entry are all listed before the first
+write; a target that already holds files is refused. The old disk stays as it
+is, which is the way back to the previous release.
+
 ### B.7 Done when
 
-- UFSD 2.0.0 mounts format 1 and format 2 disks side by side.
+- UFSD 2.0.0 mounts format 2 disks and refuses format 1 disks, naming UFSCONV, without writing them.
 - A UFSD that has no format 2 refuses a format 2 data set (measured with the
   tree before step B, UFSD044E).
 - An image written by UFSD on MVS, downloaded unchanged, passes `fsck_ffs`
   after a test run that creates, grows, truncates, renames and removes files
   and directories.
 - An image made by `makefs` mounts on UFSD and lists the same tree.
-- A format 1 image converted by `ufsd-utils convert` mounts and lists the
-  same tree.
+- A format 1 image converted by `ufsd-utils convert` or by UFSCONV mounts and
+  lists the same tree, and UFSFSCK reports nothing.
+- The upgrade from 1.x (stop, install, UFSFMT, UFSCONV, UFSFSCK, PARMLIB, start,
+  and the way back with the unchanged old disk) is played through in a throwaway
+  container and written down in the book.
 
 ---
 
@@ -337,8 +357,7 @@ gids.
   user id that has no entry, runs as `nobody` (uid and gid 65534).
 - **Authorized caller:** may set uid, gid and the supplementary groups of its
   session with `SETUSER`. This is how FTPD, HTTPD and a Unix kernel act for a
-  user they have signed on themselves. The format 1 form of `SETUSER`, a user
-  id and a group name, stays and is mapped through the same files.
+  user they have signed on themselves.
 
 ### C.4 `/etc/passwd` and `/etc/group`
 
@@ -381,9 +400,6 @@ get fails closed. The rules are the POSIX ones:
   (`ufs_set_create_perm`, a umask).
 - The setuid, setgid and sticky bits are stored and returned. UFSD runs no
   programs; what setuid means is up to the layer that does.
-
-On a **format 1** disk the same rules apply. The stored owner and group names
-are mapped to numbers through the same tables, and `CHOWN` stores a name.
 
 The mount option `OWNER(user)` of `UFSDPRM` stays, as a coarse limit on top of
 the permission bits. On format 2 disks it is no longer needed.
@@ -1271,7 +1287,9 @@ Step D starts when a Unix layer that will use it is ready to.
 | Mount configuration | `UFSDPRM` stays; no `/etc/fstab` in UFSD |
 | Disk format 2 | 4.4BSD UFS1, big-endian, if the spike (B.1) confirms it is practical |
 | Default disk format of UFSFMT from 2.0.0 | Format 2; format 1 with `FORMAT 1` |
-| Storage layer | One per format behind an internal interface (B.2) |
+| Storage layer | One per format behind an internal interface (B.2); the server carries format 2 only (board, 2026-12-24) |
+| Format 1 in the server | Removed in 2.0.0. A format 1 disk is refused with a message that names UFSCONV and is never written. UFSCONV, a batch program that runs without the server, copies it to a format 2 disk (board, 2026-12-24) |
+| Memory limit of the UFSD load module | 242,576 bytes stays; it is not raised (board, 2026-12-24) |
 | `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |
