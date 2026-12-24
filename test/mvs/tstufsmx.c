@@ -1,21 +1,22 @@
-/* TSTUFSMX.C - 64 mounts, format 1 and 2 mixed, in a running UFSD (#291)
+/* TSTUFSMX.C - 64 mounts, all of format 2, in a running UFSD (#291)
 **
 ** MVS-only: the calls go through libufs and the SSI into the server.
-** test/stc/mount64.sh formats 63 data sets (the odd ones format 2, the even ones
-** format 1), starts UFSD with a parmlib that mounts them on /m01 to /m63 read/write
-** and a group cache smaller than the number of format 2 mounts (CGBUF), and runs
+** test/stc/mount64.sh formats 63 data sets as format 2, starts UFSD with a
+** parmlib that mounts them on /m01 to /m63 read/write and a group cache smaller
+** than the number of mounts (CGBUF), and runs
 ** this.  Without the mounts it says so and ends with 0.  The host counterpart over
 ** RAM volumes is test/host/tstufs64.c.
 **
-** On every mount it writes a file of 5,000 bytes (more than one block of either
-** format) and makes a directory, then reads every file back and compares it with
+** On every mount it writes a file of 5,000 bytes (more than one block) and makes
+** a directory, then reads every file back and compares it with
 ** the pattern of its own mount: a request that went to another mount's disk shows.
 ** When /m01/data exists already (the server was stopped and started again with the
 ** same disks) it writes nothing and only reads back: what the 4 group buffers wrote
 ** at the stop is on the disks.
 ** Prints, for the script:
 **
-**   MX FORMAT1 n   mounts that answer with names of 59
+**   MX FORMAT1 n   mounts that answer with names of 59 (none: the server mounts
+**                  no format 1 disk)
 **   MX FORMAT2 n   mounts that answer with names of 255
 **   MX READBACK n  files that read back as their own
 */
@@ -47,7 +48,7 @@ main(int argc, char **argv)
     char      path[24];
 
     (void)argc;
-    printf("TSTUFSMX: 64 mounts, format 1 and 2, through libufs\n");
+    printf("TSTUFSMX: 64 mounts of format 2, through libufs\n");
     if (clib_apf_setup(argv[0]) != 0) {
         printf("TSTUFSMX: APF setup failed\n");
         return 8;
@@ -70,8 +71,7 @@ main(int argc, char **argv)
         CHECK(ufs_statfs(ufs, path, &fs) == OK, "a mount answers STATFS");
         if (fs.namemax == 255U) n2++;
         else if (fs.namemax == 59U) n1++;
-        CHECK((fs.namemax == 255U) == ((i & 1U) != 0U),
-              "an odd mount is format 2, an even one format 1");
+        CHECK(fs.namemax == 255U, "every mount is format 2");
         if (again) continue;
         snprintf(path, sizeof path, "/m%02u/data", i);
         CHECK(pat_put(ufs, path, i, FSIZE), "a file is written");

@@ -375,9 +375,9 @@ host = false          # MVS-only: drives the server through the SVC
 parm = { batch = "run", tso = "skip" }   # it writes the disks once: the TSO step does nothing
 sources = ["test/mvs/tstufswr.c", "client/libufs.c"]
 
-# TSTUFSMX -- 64 mounts, format 1 and 2 mixed, against a running UFSD (#291): the MVS
+# TSTUFSMX -- 64 mounts of format 2, against a running UFSD (#291): the MVS
 # counterpart of TSTUFS64. test/stc/mount64.sh formats 63 data sets, starts UFSD with a
-# parmlib that mounts them (a group cache smaller than the format 2 mounts) and runs
+# parmlib that mounts them (a group cache smaller than the number of mounts) and runs
 # this: a file and a directory on every mount, read back as the mount's own.
 [test.TSTUFSMX]
 rent = false          # mbtcheck.h keeps file-static counters

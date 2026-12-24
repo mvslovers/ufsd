@@ -13,7 +13,7 @@
 ** a region limit.
 **
 ** test/stc/mount64.sh formats the data sets (IBMUSER.UFS64.ROOT and
-** IBMUSER.UFS64.D01 to D63, the odd ones format 2), stops UFSD (the data sets
+** IBMUSER.UFS64.D01 to D63, all format 2), stops UFSD (the data sets
 ** are allocated DISP=OLD for a read/write mount) and runs this.  Without the
 ** data sets it says so and ends with 0.  The lines for the script:
 **

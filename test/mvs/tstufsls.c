@@ -29,7 +29,8 @@
 ** Besides the listing it checks, with CHECK, what must hold on a mounted format
 ** 2 disk: STATFS says read-only with names of 255 characters, nothing can be
 ** made, removed or renamed (UFSD_RC_ROFS), a path can go up through "..", and
-** the root file system, a format 1 disk, still says names of 59.
+** the root file system, a format 2 disk like every other since 2.0.0, says
+** names of 255 as well.
 */
 
 #include <mbtcheck.h>
@@ -261,8 +262,8 @@ main(int argc, char **argv)
     CHECK(ufs != NULL, "a session opens");
     if (!ufs) return mbt_test_summary("TSTUFSLS");
 
-    CHECK(ufs_statfs(ufs, "/", &fs) == OK && fs.namemax == 59U,
-          "the root file system is format 1: names of 59");
+    CHECK(ufs_statfs(ufs, "/", &fs) == OK && fs.namemax == 255U,
+          "the root file system is format 2: names of 255");
 
     /* The mounts are made by test/stc/f2read.sh; without them (a plain
     ** `mbt test --mvs`) there is nothing to read, and that is no failure. */
