@@ -41,11 +41,53 @@
 ** ============================================================ */
 
 static unsigned g_bsize;        /* block size of the working filesystem */
+static int      g_f2;           /* it is format 2 (names of 255)        */
 static char     g_home[32];     /* the filesystem under test            */
 static char     g_work[48];     /* its working directory                */
 
 #define free_blocks(u)  ft_free_blocks((u), g_home)
 #define blocks_for(n)   ft_blocks_for(g_bsize, (n))
+
+/* What a file of n bytes holds, in whole free blocks that statfs counts.
+** Format 1 holds exactly blocks_for(n): 16 direct blocks, every block of the
+** file a whole block.  Format 2 has 12 direct blocks, and a file of fewer than
+** 12 blocks keeps its last block in fragments of a block that may be shared
+** with other fragments: it holds blocks_for(n) at most and one block less at
+** the least (the fragments come from a block that was already split).  A
+** direct count of 12 puts the first indirect block at 13 blocks. */
+static unsigned
+held_hi(unsigned n)
+{
+    unsigned data, held, ind;
+
+    if (!g_f2) return blocks_for(n);
+    ind  = g_bsize / 4U;
+    data = n / g_bsize + (n % g_bsize ? 1U : 0U);
+    held = data;
+    if (data > 12U) held++;
+    if (data > 12U + ind) {
+        held++;
+        held += (data - 12U - ind + ind - 1U) / ind;
+    }
+    return held;
+}
+
+static unsigned
+held_lo(unsigned n)
+{
+    unsigned hi = held_hi(n);
+
+    return (g_f2 && n % g_bsize != 0U && n < 12U * g_bsize) ? hi - 1U : hi;
+}
+
+/* A file that grows by a hole takes no block in format 1.  Format 2 allocates
+** the block the new size ends in, as FFS does for a file that is made longer,
+** and the indirect block that leads to it: two blocks at most for the sizes
+** here.  `w` is the free count from before the growth. */
+#define GROWN(w)        (free_blocks(ufs) == (w) || (g_f2 && (w) - free_blocks(ufs) <= 2U))
+
+/* taken: blocks the filesystem gave up since the count was made. */
+#define HELD(taken, n)  ((taken) >= held_lo(n) && (taken) <= held_hi(n))
 
 /* The path of a name in the working directory; four results stay valid, so
 ** one call may use two. */
@@ -92,7 +134,7 @@ cut(UFS *ufs, unsigned from, unsigned to)
     snprintf(msg, sizeof msg, "cut %u -> %u: written", from, to);
     CHECK_EQ(ft_put_handle(fp, from, 3), from, msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: written, blocks taken", from, to);
-    CHECK_EQ(free0 - free_blocks(ufs), blocks_for(from), msg);
+    CHECK(HELD(free0 - free_blocks(ufs), from), msg);
 
     snprintf(msg, sizeof msg, "cut %u -> %u: ftruncate", from, to);
     CHECK_EQ(ufs_ftruncate(fp, to), UFSD_RC_OK, msg);
@@ -101,7 +143,7 @@ cut(UFS *ufs, unsigned from, unsigned to)
     snprintf(msg, sizeof msg, "cut %u -> %u: size", from, to);
     CHECK_EQ(ft_size_of(ufs, wp("t")), to, msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: holds the blocks it needs", from, to);
-    CHECK_EQ(free0 - free_blocks(ufs), blocks_for(to), msg);
+    CHECK(HELD(free0 - free_blocks(ufs), to), msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: reads as written", from, to);
     CHECK_EQ(ft_check_file(ufs, wp("t"), to, to, 3), 0, msg);
 
@@ -163,7 +205,7 @@ test_grow(UFS *ufs)
     CHECK_EQ(ft_put_handle(fp, 1000U, 4), 1000U, "grow: written");
     w = free_blocks(ufs);
     CHECK_EQ(ufs_ftruncate(fp, 5000U), UFSD_RC_OK, "grow: to 5000");
-    CHECK_EQ(free_blocks(ufs), w, "grow: no block taken");
+    CHECK(GROWN(w), "grow: no block taken");
     ufs_fclose(&fp);
     CHECK_EQ(ft_size_of(ufs, wp("g")), 5000U, "grow: size");
     CHECK_EQ(ft_check_file(ufs, wp("g"), 5000U, 1000U, 4), 0,
@@ -175,7 +217,7 @@ test_grow(UFS *ufs)
     if (fp) {
         w = free_blocks(ufs);
         CHECK_EQ(ufs_ftruncate(fp, 100000U), UFSD_RC_OK, "grow: empty to 100000");
-        CHECK_EQ(free_blocks(ufs), w, "grow: empty, no block taken");
+        CHECK(GROWN(w), "grow: empty, no block taken");
         ufs_fclose(&fp);
         CHECK_EQ(ft_size_of(ufs, wp("e")), 100000U, "grow: empty, size");
         CHECK_EQ(ft_check_file(ufs, wp("e"), 100000U, 0, 4), 0,
@@ -422,6 +464,7 @@ run(UFS *ufs, const char *home, int have_other)
         return;
     }
     g_bsize = s.bsize;
+    g_f2    = (s.namemax == 255U);
     snprintf(g_home, sizeof g_home, "%s", home);
     snprintf(g_work, sizeof g_work, "%s/FTTEST", home);
     printf("TSTUFSFV: %s has %u-byte blocks, %u free\n", home, g_bsize, s.bfree);
