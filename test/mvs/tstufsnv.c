@@ -34,6 +34,25 @@
 ** Helpers
 ** ============================================================ */
 
+/* A time every format keeps as given: milliseconds since 1970 (2023-11-14 and
+** tag days later, 456 ms into the second), most significant word first as on
+** MVS.  nv_stamp() makes eight arbitrary bytes, which format 1 stores as they
+** are; format 2 keeps seconds and nanoseconds, so only a real time comes back
+** the same. */
+static mtime64_t
+nv_stamp(unsigned tag)
+{
+    static const unsigned lo[] =
+        { 0xCFE569C8U, 0xD50BC5C8U, 0xDA3221C8U, 0xDF587DC8U };
+    unsigned w[2];
+    mtime64_t t;
+
+    w[0] = 0x18BU;
+    w[1] = lo[tag];
+    memcpy(&t, w, sizeof t);
+    return t;
+}
+
 static unsigned
 free_blocks(UFS *ufs, const char *path)
 {
@@ -82,7 +101,7 @@ test_statfs(UFS *ufs, int have_other)
     CHECK(s.bsize >= 512U && b == s.bsize, "statfs: block size is a power of two");
     CHECK(s.blocks > 0U && s.bfree <= s.blocks, "statfs: free blocks within the total");
     CHECK(s.files > 0U && s.ffree <= s.files, "statfs: free inodes within the total");
-    CHECK_EQ(s.namemax, 59U, "statfs: longest name");
+    CHECK_EQ(s.namemax, 255U, "statfs: longest name");
     CHECK(s.flags & UFS_STFS_OWNER, "statfs: the home filesystem has an owner");
     CHECK_EQ(s.flags & UFS_STFS_RDONLY, 0U, "statfs: and is read/write");
 
@@ -103,7 +122,7 @@ test_statfs(UFS *ufs, int have_other)
 static void
 test_utime(UFS *ufs, int have_other)
 {
-    mtime64_t a1 = nm_stamp(1), m1 = nm_stamp(2), m2 = nm_stamp(3);
+    mtime64_t a1 = nv_stamp(1), m1 = nv_stamp(2), m2 = nv_stamp(3);
     UFSDLIST  st, st2;
 
     printf("--- UTIME ---\n");
@@ -388,7 +407,7 @@ test_symlinks(UFS *ufs, int have_other)
 {
     UFSDLIST  st;
     UFSSTATFS sf;
-    mtime64_t a1 = nm_stamp(1), m1 = nm_stamp(2);
+    mtime64_t a1 = nv_stamp(1), m1 = nv_stamp(2);
     unsigned  fino, lino;
 
     printf("--- symbolic links ---\n");

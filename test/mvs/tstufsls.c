@@ -275,7 +275,7 @@ main(int argc, char **argv)
     if (ufs_statfs(ufs, "/F2A", &fs) != OK || fs.namemax != 255U) {
         printf("TSTUFSLS: /F2A is not a mounted format 2 disk: run test/stc/f2read.sh\n");
         ufsfree(&ufs);
-        return 0;
+        return mbt_test_summary("TSTUFSLS");
     }
 
     show_mountpoint(ufs, "F2A");

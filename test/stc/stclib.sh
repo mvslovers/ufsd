@@ -26,11 +26,13 @@ stc_env() {
 }
 
 # console "COMMAND" [COUNT]   send an operator command (no command: only fetch)
+# Without a COUNT the whole console log comes back: a count() of an old message
+# must not lose it when 4000 lines of tests have been written since (#323).
 console() {
     local cmd
     cmd=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "${1:-}")
     curl -s -u "$hauth" \
-        "$MBT_TARGET_HERCULES_URL/cgi-bin/tasks/syslog?command=$cmd&msgcount=${2:-4000}" |
+        "$MBT_TARGET_HERCULES_URL/cgi-bin/tasks/syslog?command=$cmd&msgcount=${2:-100000}" |
         sed 's/<[^>]*>//g' | grep -a -v '^\s*$'
 }
 
@@ -98,8 +100,22 @@ check() {
     fi
 }
 
-# swap_in   stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD again
-swap_in() {
+# stc_stop   P UFSD; waits for UFSD099I, or for the answer that it is not running
+stc_stop() {
+    local n a i
+    n=$(count "UFSD099I UFSD SHUTDOWN COMPLETE")
+    a=$(count "IEE341I UFSD     NOT ACTIVE")
+    console "/P UFSD" 1 >/dev/null
+    for ((i = 0; i < 60; i++)); do
+        [ "$(count "UFSD099I UFSD SHUTDOWN COMPLETE")" -gt "$n" ] && { sleep 3; return 0; }
+        [ "$(count "IEE341I UFSD     NOT ACTIVE")" -gt "$a" ] && return 0
+        sleep 1
+    done
+    die "UFSD did not stop"
+}
+
+# stc_copy   UFSD.DEV.LINKLIB -> $loadlib (UFSD must be stopped)
+stc_copy() {
     cat > "$tmp/swap.jcl" <<JCL
 //UFSSWAP  JOB (ACCT),'SWAP UFSD',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
 //COPY     EXEC PGM=IEBCOPY
@@ -115,17 +131,24 @@ swap_in() {
 /*
 //
 JCL
-    echo "== stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD"
-    local n
-    n=$(count "UFSD099I UFSD SHUTDOWN COMPLETE")
-    console "/P UFSD" 1 >/dev/null
-    wait_for "UFSD099I UFSD SHUTDOWN COMPLETE" $((n + 1)) 60 || die "UFSD did not stop"
-    sleep 3
     run_job swap "$tmp/swap.jcl" >/dev/null
     job_ok swap || die "the copy job failed: $(cat "$tmp/swap.job")"
+}
+
+# stc_start   S UFSD; waits for the banner
+stc_start() {
+    local n
     n=$(count "UFSD001I UFSD ")
     console "/S UFSD" 1 >/dev/null
     wait_for "UFSD001I UFSD " $((n + 1)) 90 || die "UFSD did not come up"
+}
+
+# swap_in   stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD again
+swap_in() {
+    echo "== stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD"
+    stc_stop
+    stc_copy
+    stc_start
 }
 
 # put_image FILE DSN   load FILE, byte for byte, into a RECFM=U BLKSIZE=4096 data

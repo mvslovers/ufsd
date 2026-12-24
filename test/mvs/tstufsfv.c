@@ -13,8 +13,9 @@
 **
 ** Free blocks are counted with ufs_statfs() before and after every step, so
 ** the test is independent of the block size: a file of n bytes holds its data
-** blocks and the indirect blocks that lead to them, and a cut gives back
-** exactly the difference.  A filesystem that is not mounted is skipped with a
+** blocks and the indirect blocks that lead to them (below 12 blocks its last
+** block may be fragments of a shared block), and a cut gives back exactly the
+** difference.  A filesystem that is not mounted is skipped with a
 ** message.  The double indirect cases need room for two files of 16 + n + 200
 ** blocks (n entries per indirect block); on a filesystem with less free they
 ** are skipped.
@@ -45,7 +46,44 @@ static char     g_home[32];     /* the filesystem under test            */
 static char     g_work[48];     /* its working directory                */
 
 #define free_blocks(u)  ft_free_blocks((u), g_home)
-#define blocks_for(n)   ft_blocks_for(g_bsize, (n))
+
+/* What a file of n bytes holds, in the whole blocks that statfs counts: the
+** data blocks and the indirect blocks that lead to them.  There are 12 direct
+** blocks; a file of fewer than 12 blocks keeps its last block in fragments of a
+** block that may be shared with other fragments, so it holds the whole count at
+** most and one block less at the least (the fragments come from a block that was
+** already split). */
+static unsigned
+held_hi(unsigned n)
+{
+    unsigned data = n / g_bsize + (n % g_bsize ? 1U : 0U);
+    unsigned ind  = g_bsize / 4U;
+    unsigned held = data;
+
+    if (data > 12U) held++;
+    if (data > 12U + ind) {
+        held++;
+        held += (data - 12U - ind + ind - 1U) / ind;
+    }
+    return held;
+}
+
+static unsigned
+held_lo(unsigned n)
+{
+    unsigned hi = held_hi(n);
+
+    return (n % g_bsize != 0U && n < 12U * g_bsize) ? hi - 1U : hi;
+}
+
+/* A file that grows by a hole: the block the new size ends in is allocated, as
+** FFS does for a file that is made longer, and the indirect block that leads to
+** it (and a fragment that becomes a whole block): two blocks at most for the
+** sizes here.  `w` is the free count from before the growth. */
+#define GROWN(w)        (free_blocks(ufs) == (w) || (w) - free_blocks(ufs) <= 2U)
+
+/* taken: blocks the filesystem gave up since the count was made. */
+#define HELD(taken, n)  ((taken) >= held_lo(n) && (taken) <= held_hi(n))
 
 /* The path of a name in the working directory; four results stay valid, so
 ** one call may use two. */
@@ -92,7 +130,7 @@ cut(UFS *ufs, unsigned from, unsigned to)
     snprintf(msg, sizeof msg, "cut %u -> %u: written", from, to);
     CHECK_EQ(ft_put_handle(fp, from, 3), from, msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: written, blocks taken", from, to);
-    CHECK_EQ(free0 - free_blocks(ufs), blocks_for(from), msg);
+    CHECK(HELD(free0 - free_blocks(ufs), from), msg);
 
     snprintf(msg, sizeof msg, "cut %u -> %u: ftruncate", from, to);
     CHECK_EQ(ufs_ftruncate(fp, to), UFSD_RC_OK, msg);
@@ -101,7 +139,7 @@ cut(UFS *ufs, unsigned from, unsigned to)
     snprintf(msg, sizeof msg, "cut %u -> %u: size", from, to);
     CHECK_EQ(ft_size_of(ufs, wp("t")), to, msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: holds the blocks it needs", from, to);
-    CHECK_EQ(free0 - free_blocks(ufs), blocks_for(to), msg);
+    CHECK(HELD(free0 - free_blocks(ufs), to), msg);
     snprintf(msg, sizeof msg, "cut %u -> %u: reads as written", from, to);
     CHECK_EQ(ft_check_file(ufs, wp("t"), to, to, 3), 0, msg);
 
@@ -163,7 +201,7 @@ test_grow(UFS *ufs)
     CHECK_EQ(ft_put_handle(fp, 1000U, 4), 1000U, "grow: written");
     w = free_blocks(ufs);
     CHECK_EQ(ufs_ftruncate(fp, 5000U), UFSD_RC_OK, "grow: to 5000");
-    CHECK_EQ(free_blocks(ufs), w, "grow: no block taken");
+    CHECK(GROWN(w), "grow: no block taken");
     ufs_fclose(&fp);
     CHECK_EQ(ft_size_of(ufs, wp("g")), 5000U, "grow: size");
     CHECK_EQ(ft_check_file(ufs, wp("g"), 5000U, 1000U, 4), 0,
@@ -175,7 +213,7 @@ test_grow(UFS *ufs)
     if (fp) {
         w = free_blocks(ufs);
         CHECK_EQ(ufs_ftruncate(fp, 100000U), UFSD_RC_OK, "grow: empty to 100000");
-        CHECK_EQ(free_blocks(ufs), w, "grow: empty, no block taken");
+        CHECK(GROWN(w), "grow: empty, no block taken");
         ufs_fclose(&fp);
         CHECK_EQ(ft_size_of(ufs, wp("e")), 100000U, "grow: empty, size");
         CHECK_EQ(ft_check_file(ufs, wp("e"), 100000U, 0, 4), 0,
@@ -400,9 +438,9 @@ test_open(UFS *ufs)
         CHECK_EQ(ft_put_handle(fp, 40U * g_bsize, 5), 40U * g_bsize, "unlinked: written");
         CHECK_EQ(ufs_remove(ufs, wp("o")), UFSD_RC_OK, "unlinked: removed while open");
         used = free0 - free_blocks(ufs);
-        CHECK_EQ(used, blocks_for(40U * g_bsize), "unlinked: its blocks are still held");
+        CHECK_EQ(used, held_hi(40U * g_bsize), "unlinked: its blocks are still held");
         CHECK_EQ(ufs_ftruncate(fp, 20U * g_bsize), UFSD_RC_OK, "unlinked: cut while open");
-        CHECK_EQ(free0 - free_blocks(ufs), blocks_for(20U * g_bsize),
+        CHECK_EQ(free0 - free_blocks(ufs), held_hi(20U * g_bsize),
                  "unlinked: 20 blocks still held");
         ufs_fclose(&fp);
         CHECK_EQ(free_blocks(ufs), free0, "unlinked: the last close gives everything back");

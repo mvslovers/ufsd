@@ -1,19 +1,20 @@
 #!/bin/bash
 # mount64.sh [--no-swap]
 #
-# STC test for 64 mounts, format 1 and 2 mixed (#291).  The host test
+# STC test for 64 mounts, all format 2 (#291, #323).  The host test
 # (test/host/tstufs64.c) runs the real file layer over RAM volumes; this one
 # runs the real server and measures what the plan asks to be measured:
 #
-#   1. A root (format 1) and 63 data sets are formatted by UFSFMT in one job, the
-#      odd ones format 2 (2 MB, groups of 1 MB), the even ones format 1.
+#   1. A root and 63 data sets are formatted by UFSFMT in one job, as format 2
+#      (the data sets 2 MB, groups of 1 MB; the root with its /etc/passwd and
+#      /etc/group).
 #   2. With UFSD stopped, TSTUFSMS (test/mvs/tstufsms.c) calls the server's own
 #      mount function for the root and the 63 data sets in a batch step, and
 #      prints the free private area, the used part of the TIOT and the length of
 #      a DEB before, after the root and after 1, 8, 16, 32, 48 and 63 mounts
 #      (the lines MS FREE, MS TIOT, MS DEB).
 #   3. UFSD is started with a parmlib of the root and 63 MOUNT statements and
-#      CGBUF(4), so that the group cache has fewer buffers than the 32 format 2
+#      CGBUF(4), so that the group cache has fewer buffers than the 64
 #      mounts.  The console must say UFSD040I 64 FILESYSTEM(S) MOUNTED, and no
 #      UFSD error or warning.
 #   4. TSTUFSMX (test/mvs/tstufsmx.c) writes a file and a directory on every
@@ -21,9 +22,6 @@
 #   5. F UFSD,MOUNT LIST names 64 file systems.
 #   6. UFSD is stopped, started again, and TSTUFSMX reads the files back: what
 #      the 4 group buffers wrote is on the disks.
-#
-# UFSD177W (the root has no /etc/passwd and /etc/group, #288) is said at every
-# start and is not counted as a warning here.
 #
 # Throwaway container only.  The environment is the one `mvsce-target up` /
 # `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
@@ -36,7 +34,7 @@
 #
 # Unless --no-swap is given, the script stops UFSD, copies the modules from
 # UFSD.DEV.LINKLIB into the library the started task runs from, and starts it
-# again, as test/stc/mountchk.sh does.
+# again, as sesbind.sh does.
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
@@ -113,7 +111,7 @@ console "" | grep -a -E "UFSD00[01]I" | tail -2
 
 # ---- 1. the disks ----------------------------------------------------------
 
-echo "== allocate and format the root and $N data sets (odd: format 2, even: format 1)"
+echo "== allocate and format the root and $N data sets as format 2"
 h=(-H "X-CSRF-ZOSMF-HEADER: 1")
 alloc() {   # alloc DSN TRACKS
     curl -s -o /dev/null -u "$mauth" "${h[@]}" -X DELETE "$mvsmf/restfiles/ds/$1" || true
@@ -137,9 +135,6 @@ done
     echo "//SYSTERM  DD  SYSOUT=*"
     echo "//SYSIN    DD  *"
     echo "   FORCE"
-    echo "   FORMAT 1"
-    echo "   OWNER IBMUSER"
-    echo "   GROUP ADMIN"
     echo "/*"
     for ((i = 1; i <= N; i++)); do
         d=$(printf '%s.D%02d' "$hlq" "$i")
@@ -150,13 +145,7 @@ done
         echo "//SYSTERM  DD  SYSOUT=*"
         echo "//SYSIN    DD  *"
         echo "   FORCE"
-        if [ $((i % 2)) = 1 ]; then
-            echo "   GROUPSIZE 1"
-        else
-            echo "   FORMAT 1"
-            echo "   OWNER IBMUSER"
-            echo "   GROUP ADMIN"
-        fi
+        echo "   GROUPSIZE 1"
         echo "/*"
     done
     echo "//"
@@ -204,7 +193,7 @@ else
     check "TSTUFSMS printed its figures" 1 0
 fi
 
-e0=$(console "" 40000 | grep -a -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND" | grep -a -v -c "UFSD177W")
+e0=$(console "" 40000 | grep -a -c -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND")
 
 # ---- 3. 64 mounts ----------------------------------------------------------
 
@@ -251,8 +240,8 @@ for f in json.load(sys.stdin):
             "$mvsmf/restjobs/jobs/$1/$2/files/$id/records" > "$tmp/mx.txt"
         grep -a -E "^MX|FAIL|passed|failed" "$tmp/mx.txt" | tr -d '\r' | sed 's/^/   /'
     fi
-    check "$1: format 1 mounts" 31 "$(sed -n 's/^MX FORMAT1 //p' "$tmp/mx.txt" | tr -d '\r')"
-    check "$1: format 2 mounts" 32 "$(sed -n 's/^MX FORMAT2 //p' "$tmp/mx.txt" | tr -d '\r')"
+    check "$1: format 1 mounts" 0 "$(sed -n 's/^MX FORMAT1 //p' "$tmp/mx.txt" | tr -d '\r')"
+    check "$1: format 2 mounts" "$N" "$(sed -n 's/^MX FORMAT2 //p' "$tmp/mx.txt" | tr -d '\r')"
     check "$1: files that read back as their own" "$N" "$(sed -n 's/^MX READBACK //p' "$tmp/mx.txt" | tr -d '\r')"
 }
 echo "== TSTUFSMX: write"
@@ -277,7 +266,7 @@ run_mx "read back after a stop"
 check "TSTUFSMX only read (MODE VERIFY)" 1 "$(grep -a -c '^MX MODE VERIFY' "$tmp/mx.txt")"
 stop_ufsd
 
-e1=$(console "" 40000 | grep -a -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND" | grep -a -v -c "UFSD177W")
+e1=$(console "" 40000 | grep -a -c -E "UFSD[0-9]{3}E|UFSD1[0-9]{2}W|ABEND")
 check "no UFSD error or warning message and no abend on the console" 0 "$((e1 - e0))"
 
 start_ufsd UFSDPRM0

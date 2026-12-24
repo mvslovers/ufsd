@@ -23,7 +23,8 @@
 #   2. started as the root file system (ROOT DSN() in a PARMLIB member)
 #   3. the data set is read back and must equal the image: nothing wrote
 #   4. no abend on the console
-# A refusal is UFSD044E (UFSD124E when the superblock check fails) for a mount,
+# A refusal is UFSD044E (UFSD124E when the superblock check fails; UFSD041E for a
+# format 1 boot block, which 2.0.0 names and does not mount, #322) for a mount,
 # and UFSD061E with the end of the server for the root.
 # What the console says is printed so that it can be read.
 #
@@ -138,7 +139,7 @@ for v in $variants; do
     echo "================ image $v ($d)"
     for mode in RO RW; do
         echo "== MOUNT $mode"
-        w0=$(count_re "UFSD044E|UFSD124E")
+        w0=$(count_re "UFSD041E|UFSD044E|UFSD124E")
         m0=$(count "UFSD060I MOUNTED $d ON /R${v^^}")
         l0=$(count "UFSD068I")
         console "/F UFSD,MOUNT DSN=$d,PATH=/R${v^^},MODE=$mode" 1 >/dev/null
@@ -149,7 +150,7 @@ for v in $variants; do
             console "/F UFSD,UNMOUNT PATH=/R${v^^}" 1 >/dev/null
             sleep 4
         else
-            check "$v $mode: mount refused (UFSD044E or UFSD124E)" 1 "$(( $(count_re "UFSD044E|UFSD124E") - w0 ))"
+            check "$v $mode: mount refused (UFSD041E, UFSD044E or UFSD124E)" 1 "$(( $(count_re "UFSD041E|UFSD044E|UFSD124E") - w0 ))"
             if [ "$reads2" = 1 ] && [ "$v" = none ]; then
                 check "$v $mode: UFSD044E names what was found" 1 "$(since "MOUNT DSN=$d,PATH=/R${v^^},MODE=$mode" | grep -a -c -F "NOT A VALID UFS DISK (TYPE=0000 CHECK=0000, NO UFS1 MAGIC: BYTES 9564-9567=00000000)")"
             fi
