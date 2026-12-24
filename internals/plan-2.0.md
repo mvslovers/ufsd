@@ -357,7 +357,7 @@ gids.
   user id that has no entry, runs as `nobody` (uid and gid 65534).
 - **Authorized caller:** may set uid, gid and the supplementary groups of its
   session with `SETUSER`. This is how FTPD, HTTPD and a Unix kernel act for a
-  user they have signed on themselves. 
+  user they have signed on themselves.
 
 ### C.4 `/etc/passwd` and `/etc/group`
 
