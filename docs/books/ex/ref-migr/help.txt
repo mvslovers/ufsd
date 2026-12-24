@@ -1,0 +1,50 @@
+UFSMIG010I UFSMIGR 2.0.0-dev -- UFSD format 1 to format 2
+UFSMIGR -- UFSD conversion of a disk of format 1 to format 2
+ 
+Copies the files, directories, links and symbolic links of a BDAM data set
+that holds a format 1 disk (UFSD 1.x) into a data set that UFSFMT made as
+a format 2 disk (block size 4096), with their contents, permission bits,
+times and links.  The data set of format 1 is read and never written.
+UFSD does not have to run, and must not have either data set mounted.
+ 
+Format 1 names the owner and the group of a file; format 2 numbers them.
+A name is looked up in /etc/passwd and /etc/group of the TARGET (the files
+UFSFMT wrote, with root, nobody and the OWNER and GROUP it was given), and
+in the data sets PASSWD and GROUP if you give them (Unix text, the lines
+of these come first).  Names without an entry are all listed before
+anything is written, and the run ends.
+ 
+Control statements are read from SYSIN.  PARM= is not supported.
+Each keyword may appear at most once.  Comments are delimited by slash-star
+and star-slash.  Columns 73-80 are ignored.
+ 
+Keyword  Meaning
+CHECK    Do everything but the copy: report what would be converted and
+         which names have no entry, change nothing (TARGET may be DISP=SHR)
+NOBODY   A name without an entry becomes uid and gid 65534
+QUIET    No informational messages
+VERBOSE  A message for each directory
+HELP     Print this text
+ 
+DD statements
+SOURCE    The disk of format 1 (DISP=SHR is enough)
+TARGET    The disk of format 2 UFSFMT made, empty (DISP=OLD, DISP=SHR with CHECK)
+PASSWD    Lines name:x:uid:gid:comment:home:shell (optional)
+GROUP     Lines name:x:gid:member,member (optional)
+SYSIN     Control statements (may be omitted or DUMMY)
+SYSPRINT  Report
+SYSTERM   Errors
+ 
+An empty target holds nothing but the /etc of UFSFMT.  A /etc of the source
+joins it, except for a passwd or group of the same name, which stops the run.
+After the conversion, run UFSFSCK on the target.
+ 
+Example
+//CONVERT  EXEC PGM=UFSMIGR
+//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//SOURCE   DD  DISP=SHR,DSN=IBMUSER.UFSHOME.OLD
+//TARGET   DD  DISP=OLD,DSN=IBMUSER.UFSHOME
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSIN    DD  *
+   CHECK

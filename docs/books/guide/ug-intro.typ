@@ -152,7 +152,7 @@ release has four files. Only the first is needed for an installation.
   )
 ]
 
-The installation package holds these files (@ug-install-files). Five load
+The installation package holds these files (@ug-install-files). Six load
 modules come from them:
 
 #deflist(width: 1.2in,
@@ -165,6 +165,8 @@ modules come from them:
     (@ug-disks).],
   [#cmd("UFSFSCK")], [The utility that checks, and repairs, a file system of
     format 2 (@ug-recover-f2).],
+  [#cmd("UFSMIGR")], [The utility that converts a file system of format 1 into
+    one of format 2 (@ug-disks-migr).],
 )
 
 == How to Read This Book <ug-intro-read>
@@ -186,7 +188,9 @@ from a build of the source tree that became release 2.0.0 (its banner reads
 2.0.0-DEV). So do the screens of the mounts, of #cmd("MOUNT LIST"), #cmd("STATS")
 and #cmd("REBUILD"), of the identity of a session (@ug-config-identity and
 @ug-libufs-who), of the reports of #cmd("UFSFMT") with #cmd("UFSFMT72I"), and of the refusal of a disk of format 1 (@ug-config-f1),
-which ran on MVS/CE. Where a screen comes from a build of the
+which ran on MVS/CE, and of the conversion of a disk of format 1 with
+#cmd("UFSMIGR") (@ug-disks-migr), which ran on MVS/CE with the banner of
+2.0.0-dev. Where a screen comes from a build of the
 source tree that became release 2.0.0 (its banner reads 1.6.0-DEV, its FMID
 #cmd("TUFS160")), the text says so. The examples use
 the user ID HERC01 and the data sets of that test system. Replace them with your

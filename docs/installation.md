@@ -60,16 +60,17 @@ of the system, follow section 11.
 | File | What it is |
 |------|------------|
 | `README.md` | this guide |
-| `ufsd-<version>-load.xmit` | the load modules (five from release 2.0.0), as a TSO RECEIVE-ready XMIT |
-| `ufsd-<version>-samplib.xmit` | the sample library: procedures, config pattern, format job, check job |
+| `ufsd-<version>-load.xmit` | the load modules (six from release 2.0.0), as a TSO RECEIVE-ready XMIT |
+| `ufsd-<version>-samplib.xmit` | the sample library: procedures, config pattern, format job, check job, conversion job |
 | `ufsd-<version>-alloc.jcl` | allocates the datasets SMP installs into — **run once** |
 | `ufsd-<version>-inst.jcl` | receives everything and applies it; ends after the `APPLY` — repeatable |
 | `ufsd-<version>-accept.jcl` | accepts the function once you have tried it, and scratches the staging library — submit **after** the install job, once |
 
 The load modules are `UFSD` (the server), `UFSDSVC` (the SVC routine, which
 UFSD loads into common storage), `UFSDCLNP` (recovery utility), `UFSFMT` (disk
-format utility) and `UFSFSCK` (consistency check and repair of a disk of
-format 2). `UFSDSVC` and `UFSFSCK` come with release 2.0.0. `UFSDSVC` replaces
+format utility), `UFSFSCK` (consistency check and repair of a disk of
+format 2) and `UFSMIGR` (conversion of a disk of format 1 to format 2).
+`UFSDSVC`, `UFSFSCK` and `UFSMIGR` come with release 2.0.0. `UFSDSVC` replaces
 `UFSDSSIR`, the SSI router of the earlier releases, which is not part of the
 product any more.
 
@@ -310,7 +311,7 @@ TUFS153  DELETED   FUNCTION
 TUFS200  APPLIED   FUNCTION  TUFS200
 ```
 
-The element report that follows it has one line for each of the five modules:
+The element report that follows it has one line for each of the six modules:
 `APPLIED`, `TUFS200` as FMID and RMID, and `LINKLIB` as the library.
 
 An upgrade ends the `APPLY` with RC 04 (`HMA2461`) instead, and that is also
@@ -335,7 +336,7 @@ bottom with an empty library. ISPF 3.4 does it, or submit this:
 //
 ```
 
-`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT` and `UFSFSCK` must all be there. On a
+`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT`, `UFSFSCK` and `UFSMIGR` must all be there. On a
 system that had an earlier release the library can show more than that: a member
 of an older release that SMP does not own stays where it is. After an upgrade
 from 1.5.x `UFSDSSIR` is gone, because the SYSMOD deletes it (`HMA2240`, see
@@ -357,7 +358,7 @@ removes it.
 
 On a system that still has an older release installed, the listing is not empty
 even then: the members of the old release are in the library, and `UFSDSVC` and
-`UFSFSCK`, which no older release has, are copied all the same (section 10,
+`UFSFSCK` and `UFSMIGR`, which no older release has, are copied all the same (section 10,
 "Coming from 1.4.0").
 
 SMP **copies** these modules rather than re-binding them, which is why the
@@ -420,7 +421,7 @@ run scratched the staging library, and the `ACCEPT` step names it
 (`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). No step runs,
 not even `GUARD`, so the second run changes nothing.
 
-After the accept job, check three more things: `UFSD.AUFSDLOD` lists the five
+After the accept job, check three more things: `UFSD.AUFSDLOD` lists the six
 members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 `LIST ACDS SYSMOD(<fmid>)` show the function as `REC APP ACC` (the ACDS adds
 `RGN`).
@@ -462,6 +463,7 @@ Copy from `UFSD.SAMPLIB`:
 | `UFSDPRM0` | a PARMLIB | **yes — see below** |
 | `UFSFMT` | anywhere you keep JCL; it is a job, not a procedure | dataset name and size, step 7 |
 | `UFSFSCK` | the same; a job too (release 2.0.0 and later) | dataset name; see the _UFSD User's Guide_, chapter 7, "Checking a Disk of Format 2" |
+| `UFSMIGR` | the same; a job too (release 2.0.0 and later) | the data set names, the numbers and names of the owners, the size of the new disk; see the _UFSD User's Guide_, chapter 3, "Converting a Disk of Format 1". Only for an upgrade that has disks of format 1 |
 
 `SYS2.PROCLIB` is the usual home for the two procedures.
 
@@ -726,9 +728,9 @@ and the server ends with return code 8. A `MOUNT` statement of the member gives
 `UFSD041E` and `UFSD123W`, and the server starts without that disk; the console
 command `MOUNT` gives `UFSD041E` alone. So the disks of the member, the root first,
 must be disks of format 2 before you start the server of 2.0.0 on them. The message
-names `UFSMIGR`, the program that converts a disk of format 1 to format 2. This
-edition does not describe it. `ufsd-utils` from its release 2.0.0 converts an image of
-format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 3,
+names `UFSMIGR`, the program that converts a disk of format 1 to format 2 on MVS
+(see "Converting your disks" below). `ufsd-utils` from its release 2.0.0 converts an
+image of format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 3,
 "Converting a Disk of Format 1"). `UFSFMT` writes format 2 unless its `SYSIN` says
 `FORMAT 1`, so a job of an earlier release that has no `FORMAT` now makes a disk of
 format 2. Its `OWNER` and `GROUP` go into `/etc/passwd` and `/etc/group` on the disk,
@@ -741,6 +743,38 @@ disks, as the root, it ends with `UFSD061E` and return code 8. Take every disk o
 format 2 out of the member before you run an earlier release. Only the releases
 before 2.0.0 mount a disk of format 1. There is no tool that converts format 2 back
 into format 1.
+
+**Converting your disks.** `UFSMIGR` is a member of `UFSD.LINKLIB` from 2.0.0 on, and
+`UFSD.SAMPLIB(UFSMIGR)` is a job for it. It runs as an ordinary job step, without UFSD,
+and it never writes the old disk, which stays as it is and is your way back. For each
+disk of format 1 that the member names:
+
+1. Stop whatever has the old data set mounted (a server of the earlier release), so that
+   the job does not wait for it (`IEF099I`).
+2. Allocate a new data set (record format `U`, block size 4096) and format it with
+   `UFSFMT` as format 2. `OWNER` and `GROUP` of the job go into the new
+   `/etc/passwd` and `/etc/group`, with the numbers `UID` and `GID`. The first two steps of
+   the sample job do this.
+3. Run the third step with `CHECK` in its `SYSIN`. It does everything but the copy and
+   changes nothing. A name of an owner or a group of the old disk that the new
+   disk does not know ends it with return code 8 and a list of them
+   (`UFSMIG120E`, `UFSMIG121E`): add their lines to the `PASSWD` and `GROUP` data sets
+   of the job (Unix text, `name:x:uid:gid:comment:home:shell` and `name:x:gid:members`),
+   or give `NOBODY`, which maps each of them to 65534.
+4. Take `CHECK` out and run it again. Run it without `CHECK` **only with `DISP=OLD` on
+   `TARGET`**: the program cannot tell a shared data set that a running server has
+   mounted. Return code 0 is converted; 4 is converted with objects that were left out
+   or times after January 2038 that were cut (the report says which); 8 is a refusal and
+   nothing was written. Return code 12 from the plan (a record of the old disk that
+   cannot be read, no storage) leaves the new disk as it was. Only a return code 12 from
+   the copy (`UFSMIG152E`, `UFSMIG153E`) needs a new `UFSFMT`: the new disk is
+   incomplete, and the old one is untouched.
+5. Run `UFSFSCK` on the new disk (`UFSD.SAMPLIB(UFSFSCK)`), name it in the member in
+   place of the old one, and start the server.
+
+The statements, the stages and the messages are in the _UFSD Reference_, chapter 8,
+"The UFSMIGR Utility", and a session with real output is in the _UFSD User's Guide_,
+chapter 3, "Converting a Disk of Format 1".
 
 An upgrade from the immediately preceding release is **step 3 and step 5, and
 then the accept job** (step 5, [The accept job](#the-accept-job)), and nothing
@@ -815,14 +849,14 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
 ```
 
 From 1.5.3 to 2.0.0 the `APPLY` prints `HMA2240` for the four modules of 1.5.3
-(`UFSD`, `UFSDCLNP`, `UFSDSSIR` and `UFSFMT`) and `HMA2380` for the five of
-2.0.0 (`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT` and `UFSFSCK`). `UFSDSSIR` has
-only the `HMA2240`, and `UFSDSVC` and `UFSFSCK` only the `HMA2380`.
+(`UFSD`, `UFSDCLNP`, `UFSDSSIR` and `UFSFMT`) and `HMA2380` for the six of
+2.0.0 (`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT`, `UFSFSCK` and `UFSMIGR`). `UFSDSSIR`
+has only the `HMA2240`, and `UFSDSVC`, `UFSFSCK` and `UFSMIGR` only the `HMA2380`.
 
 In an upgrade, the element reports that follow can show `NOT SEL` next to
 `TUFS153 DELETED`. That is normal; what shows that the upgrade happened is the
 pair `HMA2240` and `HMA2380` for each module that the two releases share, and
-the member list of `UFSD.LINKLIB` from step 5, which must show the five modules
+the member list of `UFSD.LINKLIB` from step 5, which must show the six modules
 of 2.0.0 and no `UFSDSSIR`. A `NOT SEL` *in place of* `HMA2380` is the failure
 described next.
 
@@ -915,10 +949,11 @@ This direct upgrade was run from each of the three, on throwaway TK5 systems wit
 published packages of 1.5.0, 1.5.1 and 1.5.2 (install job with the accept in the same
 job, as these releases have it) and the package of 2.0.0: the `APPLY` ended RC 04 with
 `HMA2461` naming `TUFS150`, `TUFS151` or `TUFS152` respectively, printed `HMA2240` for
-the four modules of the old release (with `UFSDSSIR`) and `HMA2380` for the five of 2.0.0,
+the four modules of the old release (with `UFSDSSIR`) and `HMA2380` for the modules of 2.0.0,
 the accept job ended RC 00, `LIST CDS MOD(UFSD)` named `TUFS200` as owner, and both
-libraries listed the five modules and no `UFSDSSIR`. The server was not started in these
-runs.
+libraries listed the modules of 2.0.0 and no `UFSDSSIR`. The server was not started in these
+runs. The run from 1.5.3 was repeated with the package of the release, which has six
+modules: `HMA2380` six times, and six members in both libraries.
 
 ### Coming from 1.4.0
 
@@ -942,7 +977,7 @@ A plain install does not install the server, and says so only in a place that is
 easy to overlook. This is the `APPLY` step of the install job on such a system.
 It ends with return code 00. The modules that 1.4.0 has and 2.0.0 keeps (`UFSD`,
 `UFSDCLNP` and `UFSFMT`) read `NOT SEL`: there is no `HMA2240` and they are not
-copied. The two modules that 1.4.0 does not have, `UFSDSVC` and `UFSFSCK`, have no
+copied. The three modules that 1.4.0 does not have, `UFSDSVC`, `UFSFSCK` and `UFSMIGR`, have no
 owner and are copied (`HMA2380`), so the library is not empty afterwards:
 
 ```
@@ -951,6 +986,7 @@ HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
 HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS200
 HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
 HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSMIGR - LMOD=UFSMIGR - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
@@ -961,6 +997,7 @@ MOD    UFSDCLNP  NOT SEL                                                        
 MOD    UFSDSVC   APPLIED   TUFS200  TUFS200                               UFSDSVC   LINKLIB            TUFS200  APPLIED
 MOD    UFSFMT    NOT SEL                                                                               TUFS200  APPLIED
 MOD    UFSFSCK   APPLIED   TUFS200  TUFS200                               UFSFSCK   LINKLIB            TUFS200  APPLIED
+MOD    UFSMIGR   APPLIED   TUFS200  TUFS200                               UFSMIGR   LINKLIB            TUFS200  APPLIED
 ```
 
 The server that is started afterwards is still 1.4.0: `UFSD000I` names that
@@ -971,8 +1008,8 @@ ordinary upgrades), or release the inventory by hand:
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the routes above; do not run its step 2 or its step 5.
    If you have already run the plain install once, as above, it has applied
-   `TUFS200` and entered `UFSDSVC` and `UFSFSCK` as its modules. The `UCLIN` job
-   of the fallback names `TUFS200` and the five modules, so it removes them
+   `TUFS200` and entered `UFSDSVC`, `UFSFSCK` and `UFSMIGR` as its modules. The `UCLIN` job
+   of the fallback names `TUFS200` and the six modules, so it removes them
    from the zones again. It does not touch the `SMPPTS`, where the received
    `TUFS200` stays: a second install job ends at `RECV` with return code 08
    (`HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED`), and the job header says that
@@ -986,7 +1023,7 @@ ordinary upgrades), or release the inventory by hand:
 This route was run once with release 2.0.0, on a throwaway system that had 1.4.0
 installed under SMP, after the plain install above had failed in the way shown.
 The fallback ended RC 08 for the ids that system never had (see uninstall.md), the
-`REJECT` ended RC 04, and steps 3 and 5 then ended RC 00 and copied the five modules
+`REJECT` ended RC 04, and steps 3 and 5 then ended RC 00 and copied the six modules
 (`HMA2380`, once per module and library). The server was not started in that run.
 **`UFSDSSIR` of 1.4.0 stays** in both libraries: SMP no longer owns it, and release
 2.0.0 has no module of that name that it could replace. Nothing in 2.0.0 loads it.
@@ -1117,7 +1154,7 @@ Upgrade to 2.0.0: the SVC and the Clients").
 | `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end — a medium or DCB problem, not a configuration one |
 | `UFSD105W PARMLIB: ROOT STATEMENT MISSING` and `UFSD061E` | The member has no `ROOT` statement |
 | `UFSD120E` for the root or a mount | The data set cannot be allocated: it does not exist, or it is in use. Create it first — step 7 |
-| `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR`, and for the root `UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN` | The data set is a disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. As the root it ends the start with RC 8 — section 10 |
+| `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR`, and for the root `UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN` | The data set is a disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. As the root it ends the start with RC 8. Convert it with `UFSMIGR` — section 10 |
 | `UFSD041E` and `UFSD123W CANNOT MOUNT DSN=dsn ON path` | A `MOUNT` statement of the member names a disk of format 1. The server starts without that disk. The console command `MOUNT` gives `UFSD041E` alone |
 | `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)` | The data set exists, but it is not a file system that UFSD mounts: its first block is not the boot block of format 1 (that gives `UFSD041E`), and the four bytes at 9564 are not the UFS1 magic `00011954` of format 2. It was not formatted with UFSFMT, or it is not the data set you meant — step 7. The message names what was found. Releases before 2.0.0 print `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)` and refuse a data set of format 2 the same way |
 | `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)` or `(BOOT BLOCK UNREADABLE)` | UFSD could not read the data set to the end of the word at byte 9564 (the data set is too short), or could not read block 0 at all. Check the allocation of the data set — step 7 |

@@ -318,7 +318,7 @@ the block, one byte at a time, so that nothing depends on how a structure is
 laid out.
 
 #idx("ufsd-utils", "format 2")
-*The tools.* Five programs deal with a disk of format 2. UFSD writes it when the
+*The tools.* Six programs deal with a disk of format 2. UFSD writes it when the
 mount is read/write (@ref-lim-format2-write). The others are:
 
 #tab(caption: [The tools for a disk of format 2])[
@@ -327,6 +327,10 @@ mount is read/write (@ref-lim-format2-write). The others are:
     [#cmd("UFSFMT")], [On MVS. Formats a data set as format 2, which is its default
       (@ref-fmt). With #cmd("FORMAT 1") it writes format 1, which UFSD does not mount. The groups of its disks are cut into cylinders of 1 MB, and a
       group is #cmd("GROUPSIZE") cylinders. The disk has no cluster maps.],
+    [#cmd("UFSMIGR")], [On MVS, from release 2.0.0. Converts a disk of format 1 into a
+      disk of format 2 that #cmd("UFSFMT") formatted, with the block size 4096
+      (@ref-migr). It writes through the same code as UFSD, so #cmd("UFSFSCK") finds
+      nothing on what it makes.],
     [#cmd("ufsd-utils")], [On a host, from its release 2.0.0. #cmd("create") writes an
       image of format 2 unless it is told #cmd("--format 1"). #cmd("convert") reads
       an image of format 1 and writes a new one of format 2 (_UFSD User's Guide_,

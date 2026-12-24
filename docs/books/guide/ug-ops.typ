@@ -372,7 +372,7 @@ the data set, not the data set:
 Nothing is mounted, and #cmd("MOUNT LIST") is as it was. UFSD looked at the boot
 block and at one word of the data set to find out what it is, and wrote
 nothing to it. The message names UFSMIGR, the program that converts a disk of
-format 1 to format 2. This edition does not describe it. A #cmd("MOUNT")
+format 1 to format 2 (@ug-disks-migr). A #cmd("MOUNT")
 statement of the member that names such a data set gets the same message and
 then #cmd("UFSD123W"), and the start goes on without it. A #cmd("ROOT") that
 is of format 1 ends the start (@ug-config-f1).

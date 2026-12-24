@@ -1,0 +1,13 @@
+/WEB2
+  drwxr-xr-x 1001  200      512 .
+  drwxr-xr-x 1001  200      512 ..
+  drwxr-xr-x 1002  300      512 css
+  drwxr-xr-x 1001  200      512 etc
+  lrwxrwxrwx 1001  200       10 home.html
+  -rwxr-xr-x 1001  200       32 index.html
+  -rwxr-xr-x 1001  200     5000 logo.bin
+/WEB2/css
+  drwxr-xr-x 1002  300      512 .
+  drwxr-xr-x 1001  200      512 ..
+  -rwxr-xr-x 1001  200       32 home-copy.html
+  -rwxr-xr-x 1002  300       19 site.css

@@ -37,10 +37,11 @@ five files, without the accept job, and its install job also accepted.)
   #table(columns: (2.7in, 1fr),
     [File], [What it is],
     [#cmd("README.md")], [The installation guide as a text file.],
-    [#cmd("ufsd-2.0.0-load.xmit")], [The five load modules, in a form that
+    [#cmd("ufsd-2.0.0-load.xmit")], [The six load modules, in a form that
       TSO RECEIVE reads.],
     [#cmd("ufsd-2.0.0-samplib.xmit")], [The sample library: two
-      procedures, a configuration pattern, a format job and a check job.],
+      procedures, a configuration pattern, a format job, a check job and a job that
+      converts a disk of format 1.],
     [#cmd("ufsd-2.0.0-alloc.jcl")], [Allocates the data sets SMP installs
       into. Run once.],
     [#cmd("ufsd-2.0.0-inst.jcl")], [The job #cmd("UFSDINS"): receives both
@@ -52,7 +53,7 @@ five files, without the accept job, and its install job also accepted.)
 ]
 
 The load modules are #cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"),
-#cmd("UFSFMT") and #cmd("UFSFSCK"). (The module #cmd("UFSDSSIR") of the
+#cmd("UFSFMT"), #cmd("UFSFSCK") and #cmd("UFSMIGR"). (The module #cmd("UFSDSSIR") of the
 releases before 2.0.0 is gone: the SVC routine #cmd("UFSDSVC") takes its place,
 @ug-install-svc.) When the installation is done, they are here:
 
@@ -274,11 +275,9 @@ allocation job, or in ISPF 3.4. The job lists the directory:
 
 #screen(raw(read("../ex/ug-install/members.txt")))
 
-The members #cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT")
-and #cmd("UFSFSCK") must all be there. (The screen above was taken from a build
-before the SVC transport and shows #cmd("UFSDSSIR") where release 2.0.0 has
-#cmd("UFSDSVC").) The first number behind each name is the
-place of the member on the volume and differs from library to library.
+The members #cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
+#cmd("UFSFSCK") and #cmd("UFSMIGR") must all be there. The first number behind each
+name is the place of the member on the volume and differs from library to library.
 
 If the list is empty although the job said success, the #cmd("APPLY") printed
 #cmd("NOT SEL") instead of #cmd("HMA2380"). Another SYSMOD owns the module
@@ -312,6 +311,9 @@ Copy these members from #cmd("UFSD.SAMPLIB"):
       [The data set name and the size (@ug-disks).],
     [#cmd("UFSFSCK")], [wherever you keep JCL; it is a job, not a procedure],
       [The data set name (@ug-recover-f2).],
+    [#cmd("UFSMIGR")], [wherever you keep JCL; it is a job, not a procedure],
+      [The data set names, and the numbers and names of the users. Only for an
+        upgrade that has disks of format 1 (@ug-disks-migr).],
   )
 ]
 
@@ -415,7 +417,7 @@ the same data sets as the install job.
     [#cmd("GUARD")], [#cmd("LIST CDS SYSMOD()") of the FMID. Ends with RC 0
       when the function is applied, with RC 4 when it is not. Only RC 0 goes
       on.],
-    [#cmd("ACCEPT")], [Copies the five modules into #cmd("UFSD.AUFSDLOD") and
+    [#cmd("ACCEPT")], [Copies the six modules into #cmd("UFSD.AUFSDLOD") and
       makes this level the base that the #cmd("RESTORE") of a later PTF returns
       to.],
     [#cmd("CLEANUP")], [Scratches the staging library
@@ -458,7 +460,7 @@ the function as #cmd("REC APP ACC RGN") after the accept job, and finds nothing
 before it.
 
 Until the accept job has run, the staging library is on the system, and
-#cmd("RESTORE") works on a first install: it deletes the five modules from
+#cmd("RESTORE") works on a first install: it deletes the six modules from
 #cmd("UFSD.LINKLIB") and takes the FMID out of the target zone. After an upgrade
 it does not work, because SMP refuses to restore a function that deletes
 another one, whether the accept job has run or not (@ug-remove-why). After a
@@ -474,7 +476,7 @@ scratched the staging library, and the #cmd("ACCEPT") step names it:
 #cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND"). No step
 runs, not even #cmd("GUARD"), and the second run changes nothing.
 
-Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the five members
+Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the six members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the
 #cmd("LIST") of the FMID shows #cmd("REC APP ACC").
 
@@ -603,9 +605,14 @@ return code 8. A #cmd("MOUNT") statement of the member gives #cmd("UFSD041E") an
 #cmd("UFSD123W"), and the server starts without that disk. So the disks of the
 member, the root first, must be disks of format 2 before the server of release
 2.0.0 is started on them. The message names #cmd("UFSMIGR"), the program that
-converts a disk of format 1 to format 2. This edition does not describe it. A
-disk of format 1 can also be converted on a host, with #cmd("ufsd-utils") from its release
-2.0.0 (@ug-disks-convert). The data set of the old disk is not changed by that.
+converts a disk of format 1 to format 2. It is a member of #cmd("UFSD.LINKLIB"), a
+batch program that runs without UFSD, and the sample library has a job for it,
+#cmd("UFSD.SAMPLIB(UFSMIGR)") (@ug-disks-migr). So the upgrade has one step more
+for every disk: format a new data set as format 2 with #cmd("UFSFMT"), convert the
+old disk into it, check it with #cmd("UFSFSCK"), and name the new data set in the
+member. A disk of format 1 can also be converted on a host, with #cmd("ufsd-utils")
+from its release 2.0.0 (@ug-disks-convert-host). Neither way changes the data set of
+the old disk.
 
 Two things are new for #cmd("UFSFMT"):
 
@@ -715,7 +722,7 @@ whether the SYSMOD is applied, and runs through (@ug-install-accept).
 Check the members, not the condition codes. For each module the two messages
 #cmd("HMA2240") (the old module is deleted) and #cmd("HMA2380") (the new one is
 copied) show that the upgrade happened. List the members of #cmd("UFSD.LINKLIB")
-as in @ug-install-verify. All five modules must be there (release 2.0.0 and later).
+as in @ug-install-verify. All six modules must be there (release 2.0.0 and later).
 
 If SMP meets an element that it does not own, it prints #cmd("NOT SEL"),
 copies nothing and still ends with RC 00 and #cmd("HMA2270 ... SUCCESSFULLY COMPLETED"). That is an install that reports success and changes nothing.
@@ -743,10 +750,11 @@ the published packages of 1.5.0, 1.5.1 and 1.5.2 (their install job accepts in
 the same job) and the package of 2.0.0: the #cmd("APPLY") ended with RC 04 and
 #cmd("HMA2461") naming #cmd("TUFS150"), #cmd("TUFS151") or #cmd("TUFS152"),
 printed #cmd("HMA2240") for the four modules of the old release (with
-#cmd("UFSDSSIR")) and #cmd("HMA2380") for the five of 2.0.0, the accept job
+#cmd("UFSDSSIR")) and #cmd("HMA2380") for the modules of 2.0.0, the accept job
 ended with RC 00, #cmd("LIST CDS MOD(UFSD)") named #cmd("TUFS200") as the owner,
-and both libraries listed the five modules and no #cmd("UFSDSSIR"). The server
-was not started in these runs.
+and both libraries listed the modules of 2.0.0 and no #cmd("UFSDSSIR"). The server
+was not started in these runs. The screen above is the run from 1.5.3, with the
+package of the release.
 
 === From 1.4.0 <ug-install-from14>
 
@@ -771,8 +779,8 @@ A plain install does not install the server, and says so only where it is easy t
 overlook. This is the #cmd("APPLY") step of the install job on such a system. It
 ends with RC 00. The modules that 1.4.0 has and 2.0.0 keeps (#cmd("UFSD"),
 #cmd("UFSDCLNP") and #cmd("UFSFMT")) read #cmd("NOT SEL"): there is no
-#cmd("HMA2240") and they are not copied. The two modules that 1.4.0 does not
-have, #cmd("UFSDSVC") and #cmd("UFSFSCK"), have no owner and are copied
+#cmd("HMA2240") and they are not copied. The three modules that 1.4.0 does not
+have, #cmd("UFSDSVC"), #cmd("UFSFSCK") and #cmd("UFSMIGR"), have no owner and are copied
 (#cmd("HMA2380")), so the library is not empty afterwards:
 
 #screen(raw(read("../ex/ug-install/apply-wall.txt")))
@@ -786,8 +794,8 @@ ordinary upgrades), or release the inventory by hand:
   (@ug-remove-uclin) and nothing else. Do not run the dummy function
   (@ug-remove-dummy) and do not scratch the libraries (@ug-remove-scratch). If
   you have already run the plain install once, as above, it has applied
-  #cmd("TUFS200") and entered #cmd("UFSDSVC") and #cmd("UFSFSCK") as its
-  modules. The fallback names #cmd("TUFS200") and the five modules, so it
+  #cmd("TUFS200") and entered #cmd("UFSDSVC"), #cmd("UFSFSCK") and #cmd("UFSMIGR") as its
+  modules. The fallback names #cmd("TUFS200") and the six modules, so it
   removes them from the zones again. It does not touch the #cmd("SMPPTS"),
   where the received #cmd("TUFS200") stays: a second install job ends in its
   #cmd("RECV") step with RC 08 (#cmd("HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED")), and no step after it runs. Take it out first with the
@@ -802,7 +810,7 @@ This route was run once with release 2.0.0, on a throwaway system that had 1.4.0
 installed under SMP, after the plain install above had failed in the way shown.
 The fallback ended with RC 08 because of the ids that the system never had (see
 the removal chapter), the #cmd("REJECT") ended with RC 04, and the install job
-then ended with RC 00 and copied the five modules (#cmd("HMA2380"), once for each
+then ended with RC 00 and copied the six modules (#cmd("HMA2380"), once for each
 module and library). The server was not started in that run.
 *#cmd("UFSDSSIR") of 1.4.0 stays* in both libraries: SMP no longer owns it, and
 release 2.0.0 has no module of that name that it could replace. Nothing in 2.0.0

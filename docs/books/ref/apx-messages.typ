@@ -4,8 +4,8 @@
 
 #idx("messages", "list")
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP, the
-format utility UFSFMT and the consistency check UFSFSCK can issue, in the order of
-the numbers. Each text is
+format utility UFSFMT, the consistency check UFSFSCK and the conversion program
+UFSMIGR can issue, in the order of the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD162W"),
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
 #cmd("UFSD166E"), #cmd("UFSD107E"), #cmd("UFSD167I") to #cmd("UFSD175W")
@@ -24,7 +24,7 @@ releases (#cmd("UFSD062E"), #cmd("UFSD070I"), #cmd("UFSD073I"),
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"), a message of the consistency check
-#cmd("UFSFSCnnnx"). The letter at the end is the severity:
+#cmd("UFSFSCnnnx"), a message of the conversion program #cmd("UFSMIGnnnx"). The letter at the end is the severity:
 #cmd("I") information, #cmd("W") warning, #cmd("E") error. Some numbers are used with more than one letter (#cmd("UFSD045E") and
 #cmd("UFSD045I") are different messages, and so are #cmd("UFSD164W") and
 #cmd("UFSD164I")), so look for the whole id.
@@ -123,7 +123,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD038E CANNOT ENTER SUPERVISOR STATE FOR CSA INIT")], [UFSD could not enter supervisor state to allocate the common storage. Return code 8.],
     [#cmd("UFSD039E CANNOT ALLOCATE CSA POOLS")], [The request pool, the buffer pool or the trace table could not be allocated in the common storage. Return code 8. Look at the free common storage of the system.],
     [#cmd("UFSD040I n FILESYSTEM(S) MOUNTED")], [All mount statements were tried. The count includes the root. At the start, the messages of the identity files (UFSD177W, UFSD178W, UFSD176I) and UFSD167I follow it, and then UFSD001I.],
-    [#cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR")], [Release 2.0.0 and later. Block 0 of the data set is the boot block of format 1 (the halfwords 0002 and FFFD), so the data set is a disk of format 1, which UFSD 2.0.0 does not mount. The data set is read to find this out and is never written. The message comes in three places. For the root, #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") follows, UFSD ends by itself (#cmd("UFSD099I"), no #cmd("UFSD001I")) with return code 8, and the data set is released. For a #cmd("MOUNT") statement of the member, #cmd("UFSD123W") follows and the start goes on with the next statement. For the console command #cmd("MOUNT"), nothing follows: the disk is not mounted, #cmd("MOUNT LIST") does not show it, and the server goes on. The DD name is the one that UFSD allocated for the data set. The message names UFSMIGR, the program that converts a disk of format 1 to format 2. This edition does not describe it. Action: do not name the data set in the configuration until it is a disk of format 2.],
+    [#cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR")], [Release 2.0.0 and later. Block 0 of the data set is the boot block of format 1 (the halfwords 0002 and FFFD), so the data set is a disk of format 1, which UFSD 2.0.0 does not mount. The data set is read to find this out and is never written. The message comes in three places. For the root, #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") follows, UFSD ends by itself (#cmd("UFSD099I"), no #cmd("UFSD001I")) with return code 8, and the data set is released. For a #cmd("MOUNT") statement of the member, #cmd("UFSD123W") follows and the start goes on with the next statement. For the console command #cmd("MOUNT"), nothing follows: the disk is not mounted, #cmd("MOUNT LIST") does not show it, and the server goes on. The DD name is the one that UFSD allocated for the data set. The message names UFSMIGR, the program that converts a disk of format 1 to format 2 (@ref-migr). Action: do not name the data set in the configuration until it is a disk of format 2.],
     [#cmd("UFSD042E CANNOT ALLOCATE DISK HANDLE FOR ddname")], [There is no storage for the control block of the file system. The mount fails.],
     [#cmd("UFSD042E CANNOT ALLOCATE DCB FOR ddname")], [There is no storage for the data control block. The mount fails.],
     [#cmd("UFSD043E CANNOT OPEN ddname")], [The data set could not be opened with BDAM. The mount fails. The DD name is the one that UFSD allocated for the data set.],
@@ -593,5 +593,105 @@ examples of a report.
     [#cmd("UFSFSC233W INODE n: DIRECTORY BLOCK n, CHUNK AT BYTE n UNREADABLE FROM OFFSET n")], [#cmd("SYSPRINT")], [An entry of the chunk is not sound: it has a length that is below the least, not a multiple of 4, or beyond the end of the chunk, or the name does not fit. The rest of the chunk is not read. Not repaired.],
     [#cmd("UFSFSC240W GROUP n: SUMMARY n/n/n/n SHOULD BE n/n/n/n (DIRS/FREE BLKS/INODES/FRAGS)")], [#cmd("SYSPRINT")], [The summary of the group in the summary area of the disk disagrees with the counts the passes found: directories, free blocks, free inodes, free fragments. A repair sets it.],
     [#cmd("UFSFSC241W SUPERBLOCK TOTALS n/n/n/n SHOULD BE n/n/n/n (DIRS/FREE BLKS/INODES/FRAGS)")], [#cmd("SYSPRINT")], [The totals of the superblock disagree with the sum of the groups. A repair sets them.],
+  )
+]
+
+== UFSMIGR <apx-messages-migr>
+
+The conversion program writes to two places. The report and every message go to
+#cmd("SYSPRINT"). An error (an #cmd("E") message) and #cmd("UFSMIG009W") are written to
+#cmd("SYSTERM") as well, and #cmd("QUIET") never suppresses them
+(@ref-migr-streams). All messages are new in release 2.0.0. The numbers 009 to 099
+are those of the job step, 100 and up are those of the conversion itself. The
+return code of the utility is 0, 4, 8 or 12 (@ref-migr-rc). A message has the form
+#cmd("UFSMIGnnnx"). In the texts, #cmd("n") stands for a number, #cmd("xxxx") for a number in
+hexadecimal, #cmd("ddname") for a DD name, #cmd("path") for a path of the disk
+that the message names, and #cmd("name") for an owner or a group name. The return
+code that follows is in the text of the meaning.
+
+=== The Job Step (UFSMIG009 to UFSMIG099) <apx-messages-migr-step>
+
+#tab(caption: [Messages UFSMIG009 to UFSMIG099])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSMIG009W PARM= IS NOT SUPPORTED -- CONTROL STATEMENTS ARE READ FROM SYSIN")], [both], [The #cmd("EXEC") statement has a #cmd("PARM"). It is ignored. Put the statements into #cmd("SYSIN").],
+    [#cmd("UFSMIG010I UFSMIGR version -- UFSD format 1 to format 2")], [#cmd("SYSPRINT")], [The banner. It is issued after #cmd("SYSIN") was read, also for #cmd("HELP") and for statement errors. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSMIG011E UNKNOWN KEYWORD \"text\"")], [both], [A word in #cmd("SYSIN") is not a keyword. The text is the word in upper case.],
+    [#cmd("UFSMIG012E KEYWORD \"text\" SPECIFIED MORE THAN ONCE")], [both], [A keyword appears twice. The text is the word in upper case.],
+    [#cmd("UFSMIG015E STATEMENT ERRORS -- NOTHING DONE")], [both], [One or more of #cmd("UFSMIG011E"), #cmd("UFSMIG012E") or #cmd("UFSMIG017E") were issued. Return code 8. Nothing was read from either disk.],
+    [#cmd("UFSMIG017E SYSIN READ ERROR -- CONTROL STATEMENTS ARE INCOMPLETE")], [both], [An input/output error while reading #cmd("SYSIN"). Return code 8, with #cmd("UFSMIG015E").],
+    [#cmd("UFSMIG020E CANNOT ALLOCATE BDAM DCB FOR DD ddname")], [both], [The program could not make the data control block for #cmd("SOURCE") or #cmd("TARGET"). Return code 8.],
+    [#cmd("UFSMIG021E CANNOT OPEN DD ddname FOR INPUT")], [both], [The DD is missing or the data set cannot be opened. Return code 8. Check the DD statement and the data set. The text ends with #cmd("FOR UPDATE") when the target cannot be opened again for the copy (return code 12, and the target was only read).],
+    [#cmd("UFSMIG022E SOURCE IS NOT A DISK OF FORMAT 1 (A FORMAT 2 DISK NEEDS NO CONVERSION)")], [both], [Block 0 of the data set is not the boot block of format 1 (the halfwords 0002 and FFFD). It can be a disk of format 2, which is mounted as it is, or a data set that holds no disk. Return code 8.],
+    [#cmd("UFSMIG023E THE SUPERBLOCK OF SOURCE FAILS THE CHECKS OF A MOUNT, OR THE BLOCK SIZE n IS NOT THE ONE IT WAS FORMATTED WITH")], [both], [The boot block is the one of format 1, but the superblock is not one that UFSD 1.x mounts, or the block size of the data set is not the block size of the disk. Return code 8. Check the allocation of the data set (_UFSD User's Guide_, "Allocating the Data Set").],
+    [#cmd("UFSMIG023E NO STORAGE FOR THE READER OF SOURCE")], [both], [The region is too small. Return code 12. Ask for a larger #cmd("REGION").],
+    [#cmd("UFSMIG023E A RECORD OF SOURCE CANNOT BE READ")], [both], [A read of block 0 or 1 failed. Return code 12.],
+    [#cmd("UFSMIG024E BLOCK SIZE OF DD TARGET IS n, NOT 4096")], [both], [The target is not a data set with the block size 4096. Return code 8. Allocate it as @ref-migr-jcl says and format it again.],
+    [#cmd("UFSMIG025E TARGET IS A DISK OF FORMAT 1; FORMAT IT WITH UFSFMT (FORMAT 2)")], [both], [The target holds a disk of format 1, which UFSMIGR does not write. Return code 8.],
+    [#cmd("UFSMIG025E TARGET IS NOT A DISK OF FORMAT 2 (FIRST HALFWORDS xxxxxxxx, BYTES 9564-9567 xxxxxxxx)")], [both], [The target holds neither format. The numbers are what the program found: the first two halfwords, and the word where the magic number of format 2 should be. A data set that was never formatted shows zeros. Return code 8. Format it with #cmd("UFSFMT").],
+    [#cmd("UFSMIG026E THE SUPERBLOCK OF TARGET CANNOT BE READ OR IS NOT ONE UFSD CAN USE")], [both], [The target is a disk of format 2, but its superblock fails the checks of a mount. Return code 8. Format it again.],
+    [#cmd("UFSMIG026E TARGET CANNOT BE MOUNTED FOR WRITING (CLUSTER MAPS, OR NOT ENOUGH STORAGE)")], [both], [The copy could not mount the target read/write: the disk has cluster maps, which UFSD does not write, or the region is too small. Return code 12, before anything was written.],
+    [#cmd("UFSMIG027E LINE n OF DD ddname IS NOT AN ENTRY")], [both], [A line of #cmd("PASSWD") or #cmd("GROUP") has too few fields, an empty name, or an id that is not a number (@ref-migr-names). The program reads every line, reports each, and then ends with return code 8.],
+    [#cmd("UFSMIG028E NO STORAGE FOR DD ddname")], [both], [A table of ids holds no more names (65,536) or the region is too small. Return code 12.],
+    [#cmd("UFSMIG028E DD ddname CANNOT BE READ")], [both], [An input/output error while reading #cmd("PASSWD") or #cmd("GROUP"). Return code 12.],
+    [#cmd("UFSMIG028E NO STORAGE")], [both], [The program could not take the storage for the names, the target or the walk. Return code 12. Ask for a larger #cmd("REGION").],
+    [#cmd("UFSMIG090I n RECORDS OF SOURCE READ")], [#cmd("SYSPRINT")], [The last line of the report: the number of records that the program read from the source. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSMIG099I UFSMIGR ENDING WITH RC=n")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): the return code.],
+  )
+]
+
+=== The Plan (UFSMIG100 to UFSMIG140) <apx-messages-migr-plan>
+
+These messages come before anything is written, in the order of the stages
+(@ref-migr-order). The messages #cmd("UFSMIG110E") and #cmd("UFSMIG111E") can also
+come in the copy.
+
+#tab(caption: [Messages UFSMIG100 to UFSMIG140])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSMIG100E THE ROOT DIRECTORY OF THE TARGET CANNOT BE READ")], [both], [The target is a disk of format 2, but its root directory, or the entries of it, cannot be read. Return code 12. The target was only read.],
+    [#cmd("UFSMIG101E THE TARGET HOLDS path")], [both], [An object of the root directory of the target, or of its #cmd("/etc"), that #cmd("UFSFMT") does not write. At most ten are listed (@ref-migr-target).],
+    [#cmd("UFSMIG102E THE TARGET IS NOT EMPTY (n OBJECTS BESIDES THE /etc OF UFSFMT), NOTHING WAS WRITTEN; FORMAT IT AGAIN")], [both], [The count of the objects, those of #cmd("UFSMIG101E") and those that were not listed. Return code 8. Format the target again with #cmd("FORCE").],
+    [#cmd("UFSMIG103W LINE n OF /etc/passwd ON THE TARGET IS NOT AN ENTRY AND IS SKIPPED")], [#cmd("SYSPRINT")], [A line of #cmd("/etc/passwd") or #cmd("/etc/group") of the target, as the text says, is no entry. It is left out, and the run goes on.],
+    [#cmd("UFSMIG104W /etc/passwd OF THE TARGET CANNOT BE READ")], [#cmd("SYSPRINT")], [The file is longer than 1 MB, or a block of it cannot be read, or the program has no storage for it. Its lines are not used, and the run goes on. The text names #cmd("/etc/group") for the other file.],
+    [#cmd("UFSMIG110E NO STORAGE FOR THE TABLES, OR MORE THAN 4096 OWNER AND GROUP NAMES")], [both], [The region is too small for the tables of the walk, or the source has more than 4,096 different owner and group names. Return code 12.],
+    [#cmd("UFSMIG110E NO STORAGE FOR THE NAMES")], [both], [The region is too small for the lines of the target's #cmd("/etc/passwd") and #cmd("/etc/group"). Return code 12.],
+    [#cmd("UFSMIG111E path: DIRECTORIES ARE NESTED MORE THAN 128 DEEP")], [both], [The path is too deep. Return code 12.],
+    [#cmd("UFSMIG111E path: DIRECTORY INODE n HAS ANOTHER NAME ALREADY")], [both], [A directory of the source is reached by two paths, which a disk of format 1 does not have. The disk is damaged. Return code 12.],
+    [#cmd("UFSMIG111E path: INODE n: text")], [both], [The inode of the entry cannot be read. Return code 12. The text is one of the reasons below.],
+    [#cmd("UFSMIG111E path: text")], [both], [The directory cannot be read to its end. Return code 12. The reasons are: #cmd("A RECORD OF THE SOURCE CANNOT BE READ"), #cmd("NO STORAGE"), #cmd("AN INODE NUMBER IS OUTSIDE THE INODE LIST"), #cmd("A BLOCK POINTER IS OUTSIDE THE VOLUME"), #cmd("A DIRECTORY ENTRY HAS NO VALID NAME"), #cmd("UNEXPECTED ERROR"). In the copy, #cmd("UFSMIG152E") follows.],
+    [#cmd("UFSMIG111E path: THE ENTRY NAMES INODE n, WHICH IS FREE")], [both], [A directory entry names an inode whose mode is zero. Return code 12. The disk is damaged.],
+    [#cmd("UFSMIG111E THE ROOT OF THE SOURCE CANNOT BE READ: text")], [both], [The inode of the root cannot be read. Return code 12.],
+    [#cmd("UFSMIG111E THE ROOT OF THE SOURCE IS NOT A DIRECTORY")], [both], [Return code 12. The disk is damaged.],
+    [#cmd("UFSMIG112E path OF THE SOURCE COLLIDES WITH THE FILE UFSFMT WROTE")], [both], [The source has a file #cmd("/etc/passwd") or #cmd("/etc/group") (@ref-migr-etc). It is counted, and #cmd("UFSMIG114E") ends the run.],
+    [#cmd("UFSMIG112E /etc OF THE SOURCE IS NOT A DIRECTORY, THE TARGET HAS ONE")], [both], [The source has an object #cmd("/etc") that is a file or a link. As above.],
+    [#cmd("UFSMIG113W path (TYPE xxxx) IS NOT A DIRECTORY, A FILE OR A SYMBOLIC LINK AND IS NOT CONVERTED")], [#cmd("SYSPRINT")], [A device, a pipe or a socket. #cmd("xxxx") is its mode as the inode holds it. The return code of the run is 4.],
+    [#cmd("UFSMIG113W path: THE SYMBOLIC LINK HAS NO USABLE TARGET AND IS NOT CONVERTED")], [#cmd("SYSPRINT")], [The link has no target, one longer than a block, or one with a zero byte. The return code of the run is 4.],
+    [#cmd("UFSMIG114E THE SOURCE HOLDS n OBJECTS THAT COLLIDE WITH THE TARGET, NOTHING WAS WRITTEN")], [both], [The count of the objects of #cmd("UFSMIG112E"). Return code 8.],
+    [#cmd("UFSMIG115I SOURCE: n DIRECTORIES, n FILES (n KB), n SYMBOLIC LINKS, n FURTHER NAMES OF FILES")], [#cmd("SYSPRINT")], [What the source holds: the directories (the root, and the #cmd("/etc") that the target has, are not counted), the regular files with the size of their data in KB, the symbolic links, and the names that hard-linked files have besides the first. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSMIG116W n TIMES AFTER JANUARY 2038 BECOME 2038-01-19 03:14:07 UTC")], [#cmd("SYSPRINT")], [The number of objects that have a time that format 2 cannot hold (@ref-migr-times). The return code of the run is 4.],
+    [#cmd("UFSMIG120E NO UID FOR OWNER name")], [both], [No line of #cmd("PASSWD") or of the target's #cmd("/etc/passwd") has this name. Each name is listed once, in the order of the names.],
+    [#cmd("UFSMIG121E NO GID FOR GROUP name")], [both], [Neither the group lines, nor the user lines, have this name.],
+    [#cmd("UFSMIG122E n NAMES HAVE NO ENTRY IN PASSWD OR GROUP, NOTHING WAS WRITTEN; ADD THEM, OR GIVE NOBODY")], [both], [The number of the names of #cmd("UFSMIG120E") and #cmd("UFSMIG121E"). Return code 8.],
+    [#cmd("UFSMIG123I OWNER name HAS NO ENTRY AND BECOMES 65534")], [#cmd("SYSPRINT")], [With #cmd("NOBODY"): this name gets the number 65534 (the text says #cmd("GROUP") for a group). #cmd("QUIET") suppresses it.],
+    [#cmd("UFSMIG124E OWNER name HAS THE ID n, THE LARGEST UFSMIGR CAN CARRY IS 99999999")], [both], [The id is too large for the owner field of the inode (the text says #cmd("GROUP") for a group). Return code 8.],
+    [#cmd("UFSMIG130E THE TARGET HAS n FREE INODES, THE SOURCE NEEDS n; FORMAT THE TARGET WITH MORE (INODES)")], [both], [The target has too few inodes. Return code 8. Format it again with a larger #cmd("INODES"), or in a larger data set.],
+    [#cmd("UFSMIG131E THE TARGET HAS ROOM FOR n FRAGMENTS OF n BYTES, THE DATA OF THE SOURCE NEEDS AT LEAST n; FORMAT A LARGER TARGET")], [both], [The free fragments of the target are fewer than the least that the source needs (@ref-migr-room). Return code 8.],
+    [#cmd("UFSMIG140I CHECK ENDED, NOTHING WAS WRITTEN: THE CONVERSION WOULD GO THROUGH")], [#cmd("SYSPRINT")], [The last message of a run of #cmd("CHECK") that found nothing to refuse. The return code is 0, or 4 after #cmd("UFSMIG113W") or #cmd("UFSMIG116W"). #cmd("QUIET") suppresses it.],
+  )
+]
+
+=== The Copy (UFSMIG150 to UFSMIG162) <apx-messages-migr-copy>
+
+#tab(caption: [Messages UFSMIG150 to UFSMIG162])[
+  #table(columns: (2.9in, 0.9in, 1fr),
+    [Message], [Written to], [Meaning and action],
+    [#cmd("UFSMIG150E path: text")], [both], [A write to the target failed, for the object of the path. The text is #cmd("NO SPACE LEFT ON THE TARGET"), #cmd("NO FREE INODE LEFT ON THE TARGET"), #cmd("I/O ERROR ON THE TARGET") or #cmd("ERROR ON THE TARGET"). Return code 12, with #cmd("UFSMIG152E"). The room that the plan tested is a lower bound (@ref-migr-room): format a larger target.],
+    [#cmd("UFSMIG151I DIRECTORY path")], [#cmd("SYSPRINT")], [With #cmd("VERBOSE"): the copy makes this directory. #cmd("QUIET") suppresses it.],
+    [#cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN")], [both], [The copy failed, or its last write to the disk failed. Return code 12. Format the target again with #cmd("FORCE"). The source is as it was.],
+    [#cmd("UFSMIG153E THE COPY DID NOT MAKE WHAT THE SOURCE HELD: n DIRECTORIES, n FILES, n SYMBOLIC LINKS, n FURTHER NAMES, EXPECTED n, n, n, n")], [both], [The counts of the copy differ from those of the plan. The target is not a disk to use. Return code 12. Format it again.],
+    [#cmd("UFSMIG160I CONVERTED n DIRECTORIES, n FILES (n KB), n SYMBOLIC LINKS, n FURTHER NAMES OF FILES")], [#cmd("SYSPRINT")], [What the copy made. The counts are those of #cmd("UFSMIG115I"). #cmd("QUIET") does not suppress it.],
+    [#cmd("UFSMIG161I n OWNER AND GROUP NAMES, n OF THEM MAPPED TO 65534")], [#cmd("SYSPRINT")], [The number of different names that the source used, and how many of them #cmd("NOBODY") gave 65534. #cmd("QUIET") does not suppress it.],
+    [#cmd("UFSMIG162I SOURCE WAS NOT CHANGED; RUN UFSFSCK ON TARGET")], [#cmd("SYSPRINT")], [The last line of a conversion. Run #cmd("UFSFSCK") on the target (@ref-fsck). #cmd("QUIET") does not suppress it.],
   )
 ]

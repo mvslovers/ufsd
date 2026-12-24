@@ -759,9 +759,9 @@ differ because the number counts up with each try:
 #screen(raw(read("../ex/ug-ops/mount-f1.txt")))
 
 The message names #cmd("UFSMIGR"), the program that converts a disk of format 1
-to format 2. This edition does not describe it. The section "Converting a Disk
-of Format 1" (@ug-disks-convert) describes the way over a host with
-#cmd("ufsd-utils"). The upgrade to release 2.0.0 is in @ug-install-format2.
+to format 2 on MVS (@ug-disks-migr). The section "Converting a Disk of Format 1"
+(@ug-disks-convert) also describes the way over a host with #cmd("ufsd-utils"). The
+upgrade to release 2.0.0 is in @ug-install-format2.
 
 == Examples <ug-config-examples>
 

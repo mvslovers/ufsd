@@ -33,7 +33,7 @@
 This book describes UFSD (ufsd), the virtual filesystem server for MVS 3.8j,
 in full: the operator commands, the statements of the configuration member
 UFSDPRM, the statements of the format utility UFSFMT, the started task and
-its utilities, the consistency check UFSFSCK, the limits, the disk format as far as an operator needs it,
+its utilities, the consistency check UFSFSCK, the conversion UFSMIGR, the limits, the disk format as far as an operator needs it,
 and the messages. How to use them together is the subject of the companion
 volume, the _UFSD User's Guide_.
 
@@ -47,6 +47,7 @@ volume, the _UFSD User's Guide_.
   [Chapter 5], [“The Client Library libufs”.],
   [Chapter 6], [“Limits and Disk Format”.],
   [Chapter 7], [“The UFSFSCK Utility”.],
+  [Chapter 8], [“The UFSMIGR Utility”.],
   [Appendix A], [“Messages”.],
 )
 
@@ -68,6 +69,7 @@ volume, the _UFSD User's Guide_.
 #part("ref-lib.html", include "ref/ref-lib.typ")
 #part("ref-lim.html", include "ref/ref-lim.typ")
 #part("ref-fsck.html", include "ref/ref-fsck.typ")
+#part("ref-migr.html", include "ref/ref-migr.typ")
 
 #show: appendices
 #part("apx-messages.html", include "ref/apx-messages.typ")
