@@ -140,22 +140,29 @@ format(unsigned nrec)
 
 /* What is in memory goes to the image, and the image is checked: every inode
 ** and the blocks it claims, the bitmaps, the counters of the groups, the
-** summaries and the totals.  The mount stays. */
+** summaries and the totals.  Returns the number of inconsistencies; the mount
+** stays. */
+static inline unsigned
+audit_errors(const char *label)
+{
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync");
+    return check_image(label);
+}
+
+/* The same, as one assertion. */
 static inline unsigned
 audit_image(const char *label)
 {
     char     msg[160];
-    unsigned errs;
+    unsigned errs = audit_errors(label);
 
-    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync");
-    errs = check_image(label);
     snprintf(msg, sizeof msg, "%s: the groups, summaries and totals agree "
              "with the bitmaps and the inodes", label);
     CHECK_EQ(errs, 0U, msg);
     return errs;
 }
 
-/* The free space as STATFS reports it, in blocks. */
+/* The free space as STATFS reports it, in whole blocks. */
 static inline unsigned
 free_blocks(void)
 {
@@ -163,6 +170,65 @@ free_blocks(void)
 
     ufsd_fs_stat(&g_disk, &st);
     return st.bfree;
+}
+
+/* The free space in fragments (1,024 bytes): whole blocks and the loose
+** fragments of partly used ones.  What a file holds comes out of it and goes
+** back into it, to the fragment. */
+static inline unsigned
+free_frags(void)
+{
+    return (g_disk.f2->nbfree << g_disk.f2->fragshift) + g_disk.f2->nffree;
+}
+
+/* The free space the allocator will still give out: what is free above the
+** reserve (minfree).  An allocation is refused when this is 0 or less; the
+** one that gets it below the reserve is the last. */
+static inline int
+usable_frags(void)
+{
+    const UFSD_F2 *f = g_disk.f2;
+
+    return (int)free_frags() - (int)((f->dsize / 100U) * f->minfree
+                                     + ((f->dsize % 100U) * f->minfree) / 100U);
+}
+
+/* The space an inode holds, in the 512-byte units of di_blocks: its data and
+** its indirect blocks. */
+static inline unsigned
+inode_units(const UFSD_DINODE *d)
+{
+    return d->addr[F2_ADDR_BLOCKS];
+}
+
+/* What a file of `size` bytes without holes holds, in 512-byte units: the
+** blocks of its data (the last one of the 12 direct blocks may be a run of
+** fragments), and the single, double and triple indirect blocks that lead to
+** them. */
+static inline unsigned
+units_for(unsigned long long size)
+{
+    unsigned long long n    = BSZ / 4U;
+    unsigned long long data = (size + BSZ - 1U) / BSZ;
+    unsigned long long u    = 0;
+    unsigned long long rest;
+
+    if (data == 0) return 0;
+    if (data <= UFSD_F2_NDADDR)
+        u = (data - 1U) * (BSZ / 512U)
+            + ((size - (data - 1U) * BSZ) + 1023U) / 1024U * 2U;
+    else
+        u = data * (BSZ / 512U);
+    if (data > UFSD_F2_NDADDR) {
+        u += BSZ / 512U;                                  /* single indirect */
+        if (data > UFSD_F2_NDADDR + n) {
+            rest = data - UFSD_F2_NDADDR - n;
+            u += BSZ / 512U;                              /* double indirect */
+            u += (BSZ / 512U) * ((rest + n - 1U) / n);    /* singles below it */
+            if (data > UFSD_F2_NDADDR + n + n * n) return 0xFFFFFFFFU;
+        }
+    }
+    return (unsigned)u;
 }
 
 /* ============================================================
@@ -249,6 +315,14 @@ srv_write(int fd, const unsigned char *data, unsigned count,
 ** ============================================================ */
 
 #define CHUNK 4096U
+
+/* The records of the image: the data of the fragment address `frag`, a block
+** that starts a record (every indirect block does). */
+static inline unsigned char *
+rec_at(unsigned frag)
+{
+    return g_img + (size_t)(frag / (BSZ / 1024U)) * BSZ;
+}
 
 /* The inode behind a path. */
 static inline int

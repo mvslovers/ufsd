@@ -197,8 +197,8 @@ sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSBA — no block is handed out twice (#169). libufs writes files through
-# the real file, directory, inode and allocator layers (src/ufsd#fil.c, #dir.c,
-# #sbl.c, #ino.c) over a RAM volume formatted from ufsfmt_geometry(); only
+# the real file, directory and format 2 allocator layers (src/ufsd#fil.c, #dir.c,
+# #u1*.c) over a RAM volume formatted by ufsfmt_f2_write(); only
 # libufs_transport() and the block device are stand-ins. Host-only (mvs = false): needs
 # the stand-in headers and its own stubs.
 [test.TSTUFSBA]
@@ -206,7 +206,7 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSSL -- symbolic links (#212): SYMLINK, READLINK, LSTAT and the way every
@@ -402,30 +402,30 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
            "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
 
-# TSTUFSDI — double indirect blocks, the block-range truncation helper and
+# TSTUFSDI — single and double indirect blocks, the block-range truncation and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
-# libufs writes through the real file, directory, block map, inode and allocator
-# layers over a RAM volume. Host-only (mvs = false): needs the stand-in headers
-# and its own stubs.
+# libufs writes through the real file, directory, block map and format 2
+# allocator layers over a RAM volume, checked against the inodes after each
+# step. Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSDI]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSFT — FTRUNCATE and ufs_ftruncate (#214). The fixture of TSTUFSDI: libufs
-# writes through the real file, directory, block map, inode and allocator layers
-# over a RAM volume. Cuts at every boundary of the block map, holes, refusals, a
-# 100 MB file, and a scan afterwards. Host-only (mvs = false): needs the
-# stand-in headers and its own stubs.
+# writes through the real file, directory, block map and format 2 allocator
+# layers over a RAM volume. Cuts at every boundary of the block map, holes,
+# refusals, a 100 MB file, and the space all back afterwards. Host-only
+# (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSFT]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsft.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
            "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSDB — double indirect blocks and directories past 16 blocks against a
