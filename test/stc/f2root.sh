@@ -7,19 +7,21 @@
 # without format 1 needs a format 2 root before it starts, so every test run on
 # MVS starts here:
 #
-#   1. unless --no-swap is given: stop UFSD, copy UFSD.DEV.LINKLIB into the
-#      library the started task runs from, start it (swap_in of stclib.sh)
-#   2. stop UFSD; format every data set the parmlib names, in place, with the
-#      UFSFMT of the build (FORMAT 2, FORCE): the root, /www, /tmp and the user
-#      homes keep their names and their size, and everything on them is gone
+#   1. stop UFSD and, unless --no-swap is given, copy UFSD.DEV.LINKLIB into the
+#      library the started task runs from (the server is not started on the
+#      disks of the image: this build does not mount format 1)
+#   2. format every data set the parmlib names, in place, with the
+#      UFSFMT of the build (FORMAT 2, FORCE, OWNER: the OWNER() of the mount, for
+#      the root the user of the target): the root, /www, /tmp and the user homes
+#      keep their names and their size, and everything on them is gone
 #   3. read every data set back (UFSD is down, so nothing holds them) and look
 #      for a format 2 superblock (magic 0x00011954 at byte 9564)
 #   4. start UFSD and check: the banner, one UFSD060I for each disk, no UFSD164I
 #      (a disk that mounted read-only), no free list rebuild, no error message
 #
 # The /etc/passwd and /etc/group the plan (C.4) wants on the root are written by
-# UFSFMT itself on a format 2 root; this script adds nothing to the root.  What
-# UFSFMT wrote is in its listing, which is printed (UFSFMT lines only).
+# UFSFMT itself on a format 2 disk (UFSFMT72I, #288); this script adds nothing to
+# the root.  The UFSFMT lines of the job are printed.
 #
 # Throwaway container only.  The environment is the one `mvsce-target up` /
 # `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
@@ -60,19 +62,25 @@ curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$mvsmf/restfiles/ds/$parm" > "$
     die "cannot read $parm"
 mapfile -t dsns < <(sed -n 's/^\(ROOT\|MOUNT\)[[:space:]].*DSN(\([^)]*\)).*/\2/p' "$tmp/parm.txt")
 [ "${#dsns[@]}" -gt 0 ] || die "$parm names no ROOT or MOUNT data set"
+# the owner of each disk: OWNER() of its MOUNT statement, else the user of the target (the
+# root): it is the owner of the root directory and the user UFSFMT writes into /etc/passwd
+owners=()
+for d in "${dsns[@]}"; do
+    o=$(sed -n 's/^\(ROOT\|MOUNT\)[[:space:]].*DSN('"$d"').*OWNER(\([^)]*\)).*/\2/p' "$tmp/parm.txt" | head -1)
+    owners+=("${o:-$MBT_TARGET_MVSMF_USER}")
+done
 echo "== the disks of $parm: ${dsns[*]}"
 
+# The disks of the image are format 1: the server of this build refuses them
+# and would not start, so it is stopped here and started once they are format 2.
 if [ "$swap" = 1 ]; then
-    swap_in
+    echo "== stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib"
+    stop_ufsd
+    copy_modules
 else
-    wait_for "UFSD001I UFSD " 1 5 || die "UFSD is not running"
+    echo "== stop UFSD"
+    stop_ufsd
 fi
-
-echo "== stop UFSD"
-n=$(count "UFSD099I UFSD SHUTDOWN COMPLETE")
-console "/P UFSD" 1 >/dev/null
-wait_for "UFSD099I UFSD SHUTDOWN COMPLETE" $((n + 1)) 60 || die "UFSD did not stop"
-sleep 3
 
 echo "== format ${#dsns[@]} data sets as format 2 (UFSFMT, FORCE)"
 {
@@ -80,6 +88,7 @@ echo "== format ${#dsns[@]} data sets as format 2 (UFSFMT, FORCE)"
     i=0
     for d in "${dsns[@]}"; do
         i=$((i + 1))
+        o=${owners[$((i - 1))]}
         printf '//F%02d      EXEC PGM=UFSFMT\n' "$i"
         echo "//STEPLIB  DD  DISP=SHR,DSN=$loadlib"
         echo "//DISKFILE DD  DISP=OLD,DSN=$d"
@@ -88,12 +97,13 @@ echo "== format ${#dsns[@]} data sets as format 2 (UFSFMT, FORCE)"
         echo "//SYSIN    DD  *"
         echo "   FORMAT 2"
         echo "   FORCE"
+        echo "   OWNER $o"
         echo "/*"
     done
     echo "//"
 } > "$tmp/fmt.jcl"
 run_job fmt "$tmp/fmt.jcl" | tail -1
-grep -a -h -E "UFSFMT(18|26|85|87)I|UFSFMT[0-9]+[WE] " "$tmp"/fmt.*SYSPRINT.txt "$tmp"/fmt.*SYSTERM.txt 2>/dev/null | sed 's/^/   /'
+grep -a -h -E "UFSFMT(18|26|72|85|87)I|UFSFMT[0-9]+[WE] " "$tmp"/fmt.*SYSPRINT.txt "$tmp"/fmt.*SYSTERM.txt 2>/dev/null | sed 's/^/   /'
 check "UFSFMT listed a format 2 disk for each data set (UFSFMT87I)" "${#dsns[@]}" \
     "$(cat "$tmp"/fmt.*SYSPRINT.txt 2>/dev/null | grep -a -c -F 'UFSFMT87I   Format  . . . . . 2 (4.4BSD UFS1)')"
 job_ok fmt || { echo "FAIL  the format job did not end with CC 0000: $(cat "$tmp/fmt.job")"; fail=1; }
@@ -107,9 +117,7 @@ for d in "${dsns[@]}"; do
 done
 
 echo "== start UFSD"
-n=$(count "UFSD001I UFSD ")
-console "/S UFSD" 1 >/dev/null
-wait_for "UFSD001I UFSD " $((n + 1)) 90 || die "UFSD did not come up on the format 2 disks"
+start_ufsd
 echo "== check"
 # the last start: from the last UFSD000I on
 console "" | awk '/UFSD000I/ {buf=""} {buf = buf $0 "\n"} END {printf "%s", buf}' > "$tmp/start.txt"

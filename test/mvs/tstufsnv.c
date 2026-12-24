@@ -101,7 +101,7 @@ test_statfs(UFS *ufs, int have_other)
     CHECK(s.bsize >= 512U && b == s.bsize, "statfs: block size is a power of two");
     CHECK(s.blocks > 0U && s.bfree <= s.blocks, "statfs: free blocks within the total");
     CHECK(s.files > 0U && s.ffree <= s.files, "statfs: free inodes within the total");
-    CHECK(s.namemax == 59U || s.namemax == 255U, "statfs: longest name (59 in format 1, 255 in format 2)");
+    CHECK_EQ(s.namemax, 255U, "statfs: longest name");
     CHECK(s.flags & UFS_STFS_OWNER, "statfs: the home filesystem has an owner");
     CHECK_EQ(s.flags & UFS_STFS_RDONLY, 0U, "statfs: and is read/write");
 
