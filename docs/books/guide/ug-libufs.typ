@@ -171,7 +171,7 @@ two entries. The owner of #cmd("hello.txt") is empty because a file in
       on success. The program stops with a message if it does not.],
     [#cmd("ufsnew()")], [Opens a session with UFSD and returns the handle that
       every later call takes, or NULL (@ug-libufs-errors). The session belongs to
-      the address space that opened it.],
+      the job that opened it, in its address space.],
     [#cmd("ufs_mkdir")], [Creates the directory. It returns 0, or a return code.
       The program accepts #cmd("UFSD_RC_EXIST"), a directory left by an earlier
       run, and takes any other code as failure.],

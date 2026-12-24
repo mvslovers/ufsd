@@ -45,10 +45,21 @@ entries below name the codes that belong to the function and do not repeat
 these four. They arrive the same way as the codes of the entry: as the return
 value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror").
 
-A session belongs to the address space that opened it. A request that carries
-the token of a session from another address space gets #cmd("UFSD_RC_BADSESS"),
-as for a token that UFSD does not know. A program that uses its own session,
-as every program does that goes through libufs, is not affected.
+#idx("session", "binding")
+From release 2.0.0, a session belongs to the job that opened it, in the address
+space of that job. A request that carries the token of a session from another
+address space, or from another job in the same address space, gets
+#cmd("UFSD_RC_BADSESS"), as for a token that UFSD does not know. An initiator
+runs one job after the other in its address space, so the address space alone
+does not name the job. Every request carries the JES job id of its caller, which
+the SVC routine reads in the address space of the caller. If the job id is not
+known for the request or for the session (the SVC routine finds none), the
+address space alone decides. A program that uses its own session, as every
+program does that goes through libufs, is not affected.
+
+UFSD counts the requests that it refuses with #cmd("UFSD_RC_BADSESS") for each
+address space, an unknown token included, and writes the trace entry 00F3
+(@ref-cmd-trace) at the fifth refusal and each time the number has doubled.
 
 The library returns a failure in one of the following ways. The entry of each
 function says which one it uses.

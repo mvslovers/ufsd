@@ -291,12 +291,34 @@ of the session. All four are in hexadecimal.
     [00F0], [A damaged request block.], [The return code CORRUPT.],
     [00F1], [An invalid function code.], [The return code BADFUNC.],
     [00F2], [An invalid session token, or the token of a session that another
-      address space opened.], [The return code BADSESS.],
+      address space or another job opened.], [The return code BADSESS.],
+    [00F3], [Release 2.0.0 and later. One address space was refused
+      again and again, with the return code BADSESS. #cmd("SESS") holds its
+      ASID, not a token.], [The number of refusals of that address space so far,
+      at most FFFF in hexadecimal.],
   )
 ]
  The ending of the header is lower
 case: #cmd("ENTRy") for one entry, #cmd("ENTRies") for any other number. Without a
 table, the answer is #cmd("UFSD080W TRACE DUMP: TRACE BUFFER NOT AVAILABLE").
+
+#idx("trace", "repeated refusals")
+UFSD counts the requests that it answers with the return code BADSESS for each
+address space, the ASID that the SVC routine stamps on the request. It does not
+matter whether the token is unknown or belongs to the session of another address
+space or another job (@ref-lib-conv). When the count of an address space reaches
+5, and each time it has doubled (10, 20, 40 and so on), UFSD writes the entry
+00F3. The entry stands beside the entries 00F2 of the refused requests\; a
+refused close of a session leaves none. A request with the ASID 0 is not counted.
+UFSD keeps the counts of 16 address spaces. When the table is full, the
+address space with the fewest refusals gives up its place and starts again at 0.
+The counts start at 0 when UFSD starts. They are not locked: two requests
+refused at the same moment may be counted as one. They go on while the trace is
+off, but the entry is written only while it is on. The four entries below are from a run in which
+the fifth refused request came from the address space 000A, and the token that
+it named was 00010001:
+
+#screen(raw(read("../ex/ug-ops/trace-refused.txt")))
 
 The table is meant for the support of the product, not for the operator.
 

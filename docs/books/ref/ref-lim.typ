@@ -591,7 +591,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       gives it to the client, @ref-stc-subsys).],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
     [16], [0010], [BADSESS], [The session token is not valid, or the session was
-      opened by another address space.],
+      opened by another address space, or by another job in the same address
+      space (from release 2.0.0).],
     [20], [0014], [INVALID], [An argument failed its check. The SVC routine also
       gives this code when the parameter list has no valid eye catcher, a length is
       too large (more than 256 bytes of parameter or 4096 bytes of data), or a

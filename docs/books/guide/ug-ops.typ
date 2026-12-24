@@ -417,6 +417,15 @@ a number, the time stamp (#cmd("T")), the kind of event (#cmd("F")), a code (#cm
 
 #screen(raw(read("../ex/ug-ops/trace-dump.txt")))
 
+From release 2.0.0, UFSD answers a request only for the job that opened the
+session: a request that names the session of another address space or of another
+job gets the return code BADSESS, as for a token that UFSD does not know. When one
+address space is refused again and again, at the fifth refusal and each time the
+number has doubled, the trace gets an entry with #cmd("F=00F3"). #cmd("SESS")
+holds the ASID of that address space, and #cmd("RC") the number of refusals so
+far (see TRACE in the Reference). A program that uses its own session is not
+refused.
+
 The table is for the
 support of the product. When you report a problem, say that you have it.
 
