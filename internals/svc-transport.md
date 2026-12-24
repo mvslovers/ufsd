@@ -265,7 +265,7 @@ numbers of `plan-2.0.md` "Memory budget":
 
 | | `main` before this step | now | limit |
 |---|---|---|---|
-| `code.UFSD` | 232,336 | 235,840 | 242,576 |
+| `code.UFSD` | 232,336 | 235,840 | 233,472 now |
 | `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,792 with #288) | 4,096 |
 | `code.libufs` | 26,816 | 27,040 | 29,528 |
 | `csa.reqpool` (32 blocks, 312 -> 320 bytes) | 10,048 | 10,304 | 12,608 |

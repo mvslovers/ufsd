@@ -40,7 +40,7 @@ longer supplies (`osbdcb`, `osbopen`, `osbclose`, `osread`, `@@osfill`, `__load`
 `UFSFMT`, `UFSFSCK` and libufs do not change; `tools/mem-budget.py --check`
 passes on that build.
 
-For scale: the code limit of UFSD is 242,576. Measured, S4 leaves 38,216 bytes
+For scale: the code limit of UFSD is 233,472. Measured, S4 leaves 29,112 bytes
 under it.
 
 ## 3. What would be built
