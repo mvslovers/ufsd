@@ -294,6 +294,11 @@ main(int argc, char **argv)
     CHECK(ufs != NULL, "a session opens");
     if (!ufs) return mbt_test_summary("TSTUFSWR");
 
+    /* These tests are about the disk, not about permissions: take the identity of
+    ** uid 0 (an authorized caller is nobody until it says who it is, #288, and the
+    ** mounts of the scripts that prepare them belong to whoever formatted them, #289). */
+    (void)ufs_setids(ufs, "IBMUSER", "SYS1", 0U, 0U, NULL, 0U);
+
     if (ufs_statfs(ufs, "/F2A", &fs) != OK || fs.namemax != 255U
         || (fs.flags & UFS_STFS_RDONLY)) {
         printf("TSTUFSWR: /F2A is not a read/write format 2 disk: run test/stc/f2write.sh\n");

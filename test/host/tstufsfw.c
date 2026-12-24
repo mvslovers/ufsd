@@ -42,9 +42,10 @@ static unsigned g_filesize_written;     /* filesize of the last ino_write      *
 int
 ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 {
-    (void)disk; (void)ino;
+    (void)disk;
     memset(out, 0, sizeof *out);
-    out->mode  = UFSD_IFREG;
+    /* The root is the directory every path starts in (and is searched, #289) */
+    out->mode  = ino == UFSD_ROOT_INO ? (UFSD_IFDIR | 0755U) : UFSD_IFREG;
     out->nlink = 1;
     return UFSD_RC_OK;
 }

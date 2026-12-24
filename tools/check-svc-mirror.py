@@ -100,7 +100,7 @@ def main():
 
     hdr = read("include/ufsd.h") + read("include/ufsdrc.h")
     defs = {}
-    for m in re.finditer(r"^#define\s+(\w+)\s+(0x[0-9A-Fa-f]+|\d+)U?\b", hdr, re.M):
+    for m in re.finditer(r"^#define\s+(\w+)\s+(0x[0-9A-Fa-f]+|[1-9]\d*|0)U?\b", hdr, re.M):
         defs.setdefault(m.group(1), int(m.group(2), 0))
 
     bad = 0

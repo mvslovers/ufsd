@@ -57,6 +57,11 @@ main(int argc, char **argv)
     CHECK(ufs != NULL, "a session opens");
     if (!ufs) return mbt_test_summary("TSTUFSMX");
 
+    /* These tests are about the disk, not about permissions: take the identity of
+    ** uid 0 (an authorized caller is nobody until it says who it is, #288, and the
+    ** mounts of the scripts that prepare them belong to whoever formatted them, #289). */
+    (void)ufs_setids(ufs, "IBMUSER", "SYS1", 0U, 0U, NULL, 0U);
+
     if (ufs_statfs(ufs, "/m63", &fs) != OK || fs.blocks == 0U) {
         printf("TSTUFSMX: /m63 is not mounted: run test/stc/mount64.sh\n");
         ufsfree(&ufs);

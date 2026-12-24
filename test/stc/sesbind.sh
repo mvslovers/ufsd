@@ -16,7 +16,8 @@
 #   A  the foreign requests    each answered 16 (UFSD_RC_BADSESS)
 #   B  the owning job          its file is the size it wrote, the fd was not
 #                              closed, the session was not closed and the
-#                              owner is still IBMUSER; the session is gone
+#                              owner is still IBMUSER (its file belongs to uid 1000,
+#                              what /etc/passwd of the container says); the session is gone
 #                              after the job's own close
 #   C  no UFSD error message and no abend on the console meanwhile
 #
@@ -189,7 +190,8 @@ check "the owning job ended with CC 0000" "OUTPUT CC 0000" "$(job_state "$ojob" 
 check "the fd it opened is the one the foreign job used" "$FD" "$(out_value "$tmp/SESOWN.out" FD)"
 check "its session was not closed, its fd not closed, nothing written to its file: it wrote 100 + 100 bytes" 200 "$(out_value "$tmp/SESOWN.out" OWNSIZE)"
 check "its last request was answered" 0 "$(out_value "$tmp/SESOWN.out" OWNRC)"
-check "the owner of its session is unchanged" IBMUSER "$(out_value "$tmp/SESOWN.out" OWNER)"
+# a format 2 disk stores the uid: IBMUSER is 1000 in the /etc/passwd UFSFMT writes
+check "the owner of its session is unchanged (its file is uid 1000's)" 1000 "$(out_value "$tmp/SESOWN.out" OWNER)"
 n=$(sessions)
 check "no session left after its own close" 0 "$n"
 

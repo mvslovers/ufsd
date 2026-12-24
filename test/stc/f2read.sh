@@ -152,10 +152,12 @@ check "/F2B mounted read-only" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED
 console "/F UFSD,MOUNT DSN=$dsc,PATH=/F2C" 1 >/dev/null
 wait_for "UFSD060I MOUNTED $dsc ON /F2C" 1 60 || echo "   (no UFSD060I for /F2C)"
 check "/F2C mounted read-only" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsc ON /F2C (RO)")"
-l0=$(count "FORMAT=2")
+# every mount is format 2 now: count the lines of the three (/F2A, /F2B, /F2C)
+f2lines() { console "" | grep -a -F "FORMAT=2" | grep -a -c -F "/F2"; }
+l0=$(f2lines)
 console "/F UFSD,MOUNT LIST" 1 >/dev/null
 sleep 3
-check "MOUNT LIST says FORMAT=2 for all three" 3 "$(( $(count "FORMAT=2") - l0 ))"
+check "MOUNT LIST says FORMAT=2 for all three" 3 "$(( $(f2lines) - l0 ))"
 
 list_check "operator mount" "absent" "absent" "absent"
 
