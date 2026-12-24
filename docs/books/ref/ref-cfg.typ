@@ -278,8 +278,11 @@ FILESYSTEM -- SHUTTING DOWN")).
 === Who May Write <ref-cfg-access>
 
 #idx("access", "write check")
-UFSD makes one check, and only for a write. A client that writes (creates,
-removes, renames, truncates, or writes data) to a file system gets:
+The two checks of this section are made for a write, and are about a whole mount.
+(From release 2.0.0 a third check, of the permission bits of each file and
+directory, holds every call, for a read as well. It is in @ref-lib-perm.) A client
+that writes (creates, removes, renames, truncates, or writes data) to a file system
+gets:
 
 #tab(caption: [The write check])[
   #table(columns: (2.2in, 1fr),
@@ -290,10 +293,11 @@ removes, renames, truncates, or writes data) to a file system gets:
   )
 ]
 
-There is no check on reading: every client can read every file of a mounted
-file system. The mode, the owner and the group stored in an inode are
-information; UFSD does not look at them to decide on an access. The
-#cmd("OWNER") of the mount is the only protection of a read/write file system.
+The mount decides on writes only. A release before 2.0.0 had no other check:
+every client could read every file, and the mode, the owner and the group stored
+in an inode were information. From release 2.0.0 the permission bits decide on a read
+as well, and they hold every client, also on a mount that has no #cmd("OWNER")
+(@ref-lib-perm). The #cmd("OWNER") of a mount stays as a coarse limit in front of them.
 
 If #cmd("OWNER()") and the owner stored in the root directory of the data set
 are both names or both numbers, and they differ, UFSD warns with
@@ -311,9 +315,10 @@ with a name. The owner stored on a disk of format 2 is a number (0 unless
 Release 2.0.0 and later. Every session has an identity: #cmd("uid"), #cmd("gid"), up to 16
 further group numbers (#cmd("UFS_MAXGROUPS")), and the user ID of the session, a name of up to 8
 characters and the one the #cmd("OWNER") of a mount is compared with. UFSD fixes it when it opens
-the session, and a later #cmd("REFRESH") does not change it. A number of the identity is read by no
-check of 2.0.0: the one decision that UFSD makes from the identity is the write check of
-@ref-cfg-access.
+the session, and a later #cmd("REFRESH") does not change it. The user ID is what the write check of
+@ref-cfg-access compares with the #cmd("OWNER") of the mount, and the uid, the gid and the
+further groups are what the permission bits of every file are held against
+(@ref-lib-perm).
 
 #tab(caption: [How the identity of a session is found])[
   #table(columns: (2.2in, 1fr),
@@ -387,8 +392,10 @@ files. UFSD relies on SVC 244 being secured by RAKF, so that no program can auth
 (the FACILITY profile #cmd("SVC244"), the default of MVS/CE). A user with READ access to the
 profile can authorize a program and name any user, uid 0 included. Where SVC 244 is
 not secured, any program can. A line #cmd("root") with the uid 0 gives that uid to a user
-#cmd("ROOT") of MVS, if there is one. UFSD checks no mode bits yet, so the files belong on the
-root or on a file system with an #cmd("OWNER()").
+#cmd("ROOT") of MVS, if there is one. The files are protected by their mode, which
+#cmd("UFSFMT") sets to #cmd("rw-r--r--"), and by nothing else: whoever may write them
+decides who is root, so they belong to the user that keeps them, on the root or on a
+file system with an #cmd("OWNER()").
 
 == SVC <ref-cfg-svc>
 

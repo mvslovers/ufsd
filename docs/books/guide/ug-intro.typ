@@ -83,17 +83,17 @@ FTP server with a few users. It does not suit a heavy parallel load.
 
 #idx("limits")
 #idx("access control")
-- *UFSD checks the mount, not the file.* A file system is mounted read only
-  or read/write, and a read/write mount can name one user ID that may write
-  to it. The user ID is the one of the program that calls UFSD, which UFSD
-  reads from its ACEE, and an authorized program names its own
-  (@ug-config-identity). The mode bits and the owner that UFSD stores with each file are
-  information only: nothing reads them to allow or refuse an access, and the
-  uid, the gid and the groups of a session are not read by any check either. Who may
-  read is not checked at all. A user who can reach UFSD through a client
-  program can read every file on every mounted file system. If that is too
-  much, do not mount the file system, or put a server in front that asks
-  first (@ug-config-access).
+- *UFSD knows who a program is, and it trusts what an authorized program says.*
+  A file system is mounted read only or read/write, and a read/write mount can
+  name one user ID that may write to it. The permission bits of each file and
+  directory are held against the uid, the gid and the groups of the session
+  (@ug-config-perm). The user of a program that is not authorized is the one of
+  its ACEE, and the program cannot change it. An authorized program names the
+  user it acts for (@ug-config-identity), and UFSD does not check the name: a
+  program that can authorize itself can be anybody, root included
+  (@ug-config-idtrust). The permission bits protect a user from the others, and not
+  from an authorized program. Releases before 2.0.0 had no check of the bits, and
+  every program could read every file.
 - *Every program can reach UFSD.* A client needs no authority since release
   2.0.0. The common storage can be read by every program on the system, and
   UFSD's requests and answers pass through it: the paths, the names and the

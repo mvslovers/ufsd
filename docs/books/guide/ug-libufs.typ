@@ -41,12 +41,33 @@ The sections on the authority (@ug-libufs-auth), on the identity (@ug-libufs-who
 are the last exception: their programs were built and run with the library and
 the server of the source tree of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
-1.7.0-dev then and was not run in a program of this chapter. The programs #cmd("UFSPIT")
-(@ug-libufs-errors) and #cmd("UFSPERM") (@ug-libufs-auth) were run again on
-release 2.0.0 in the same test system, and the output is the one shown. #cmd("UFSPERM")
+1.7.0-dev then and was not run in a program of this chapter. The program #cmd("UFSPERM")
+(@ug-libufs-auth) was run again on release 2.0.0 in the same test system, and the output is the one shown. #cmd("UFSPERM")
 was run once more on the build that has the identity of a session (@ug-libufs-who),
 on a test system with the mount #cmd("/u/mvsce01") and #cmd("OWNER(MVSCE01)") in place of
 #cmd("/u/herc01") and #cmd("OWNER(HERC01)"), and gave the same return codes in the same order.
+
+*What release 2.0.0 changed for these programs.* UFSD of 2.0.0 asks no authority of a
+client, and it holds every call to the permission bits of the file (@ug-libufs-perm). A
+program that calls #cmd("clib_apf_setup") is authorized, and an authorized program is
+#cmd("nobody") until it names a user (@ug-libufs-who). It then cannot write in a
+directory that belongs to somebody else. Run against the UFSD of 2.0.0, the first
+program of the chapter, as it was written for the earlier releases, ended with
+#cmd("FAILED  mkdir        rc=72"). The programs therefore do not call
+#cmd("clib_apf_setup") any more and run as the user of the job. The exceptions are
+#cmd("UFSWHO"), #cmd("UFSMODE"), #cmd("UFSROOT") and #cmd("UFSPERM"), which need the
+authority to name other users, and #cmd("UFSF2") and #cmd("UFSF2W")
+(@ug-libufs-f2), which were not changed. The programs #cmd("UFSDEMO"),
+#cmd("UFSSYM"), #cmd("UFSPIT"), #cmd("UFSASMA"), #cmd("UFSASMB") and #cmd("UFSASMD") were
+built and run again with the library and the server of the source tree of release
+2.0.0 (the banner reads 2.0.0-DEV) in a job of #cmd("IBMUSER"), uid 1000, and their output
+is shown. It differs from the earlier output in the owner column of
+#cmd("UFSDEMO") and #cmd("UFSSYM"), which is 1000 where it was 0, and in the code that
+#cmd("ufs_last_rc") holds after a refused #cmd("ufs_diropen") (@ug-libufs-errors).
+#cmd("UFSNAMES"), #cmd("UFSLIM") and #cmd("UFSREL") ran again as well. Their lines are
+the same, apart from the numbers of the disk and the mount #cmd("/u/herc01"),
+which the second system did not have, so their output is the one of the first
+measurements.
 
 == What You Need <ug-libufs-need>
 
@@ -55,12 +76,10 @@ on a test system with the mount #cmd("/u/mvsce01") and #cmd("OWNER(MVSCE01)") in
   examples use #cmd("/tmp"), the read/write mount of the sample member
   #cmd("UFSDPRM0") (@ug-config). If you mount nothing else, UFSD is ready when
   #cmd("UFSD001I") has appeared (@ug-ops-start).
-- *No authority.* A program needs none to call UFSD of release 2.0.0 and later.
-  The programs of this chapter still call #cmd("clib_apf_setup"), which uses the
-  SVC 244 of RAKF, because they were written for a UFSD that refused callers
-  that were not authorised (@ug-libufs-auth). They run the same without it,
-  except that a program without authority is the user of its ACEE, where an
-  authorized one is nobody until it names a user (@ug-libufs-who).
+- *No authority.* A program needs none to call UFSD of release 2.0.0 and later. It
+  is the user of its job, and the permission bits of the files decide what it may
+  do (@ug-libufs-perm). The directories that it writes in must belong to that user,
+  or be open to the group or to everybody (@ug-config-perm).
 - *A build host* with CC/370 and LIBC/370, and a way to bring a load module to
   MVS. The examples use MBT, which also fetches the library (@ug-libufs-get).
 
@@ -172,11 +191,10 @@ the #cmd("SYSPRINT") data set of the job, is:
 The two lines of the directory with the names #cmd(".") and #cmd("..") are
 part of every listing. The size of 512 bytes of a directory is one chunk of
 entries on a disk of format 2 (the chapter "Limits and Disk Format" of the
-_UFSD Reference_). The owner is 0 for all three entries. The program is authorized
-(it calls #cmd("clib_apf_setup")), and the session of an authorized program has no
-user ID until the program names one (@ug-libufs-auth). A file in #cmd("/tmp") is
-therefore created without an owner name, and a name that is not a number is stored
-as 0 (@ug-disks-f2-see).
+_UFSD Reference_). The owner is 1000 for the three entries, the uid of
+#cmd("IBMUSER"). The program is not authorized, so its session is the user of the
+job (@ug-libufs-who), and the file that it created belongs to that uid. The
+owner of #cmd(".") and #cmd("..") is the owner of #cmd("/tmp").
 
 === What the Program Does <ug-libufs-steps>
 
@@ -184,8 +202,6 @@ as 0 (@ug-disks-f2-see).
 #tab(caption: [The steps of the first program])[
   #table(columns: (1.9in, 1fr),
     [Call], [What it does and what to check],
-    [#cmd("clib_apf_setup(argv[0])")], [Makes the task authorised. It returns 0
-      on success. The program stops with a message if it does not.],
     [#cmd("ufsnew()")], [Opens a session with UFSD and returns the handle that
       every later call takes, or NULL (@ug-libufs-errors). The session belongs to
       the job that opened it, in its address space.],
@@ -614,9 +630,12 @@ and #cmd("ufs_fputs"), #cmd("ufs_ftruncate"), #cmd("ufs_rename"),
 - A name can have up to 255 characters, and a file or a directory can be made
   with one.
 - The owner and the group of a new object are numbers on the disk. A user ID that
-  is not a number is stored as 0 (@ug-disks-f2-see). The program below runs
-  under #cmd("IBMUSER"), authorized, and its session has no user ID
-  (@ug-libufs-auth). The entries show #cmd("0") and #cmd("0").
+  is not a number is stored as 0 (@ug-disks-f2-see). The program below ran
+  under #cmd("IBMUSER"), authorized, before the release checked permissions, and its session had no user ID
+  (@ug-libufs-auth). The entries show #cmd("0") and #cmd("0"). Run on the
+  released UFSD, an authorized program is #cmd("nobody"), and its objects get the
+  uid 65534. The directory must then allow the others to write, or the program names a
+  user with #cmd("ufs_setuser").
 - A write stops with 44 (NOSPACE) when the free space has reached the reserve
   of the disk, though blocks are free.
 
@@ -709,7 +728,7 @@ each in its own way:
     [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_fputs"),
       #cmd("ufs_fgets")], [Fewer items than asked for, or NULL, or the end-of-file
       value. #cmd("ufs_ferror") on the handle gives the cause.],
-    [#cmd("ufs_diropen")], [NULL. Do not rely on #cmd("ufs_last_rc") (see below).],
+    [#cmd("ufs_diropen")], [NULL. From release 2.0.0 the return code is in #cmd("ufs_last_rc"), except for a path that is refused before a request is sent (see below).],
     [#cmd("ufsnew")], [NULL, and no return code.],
   )
 ]
@@ -738,20 +757,20 @@ or a path of 256 characters or more. #cmd("ufs_rename"), #cmd("ufs_link"),
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
-#cmd("ufs_diropen") sets it in one case only: UFSD accepted the open, and then
-the memory for the entries or a read failed, which gives 52 (IO). If UFSD
-refuses the open, the value stays as it was. After a failed #cmd("ufs_diropen") of a
-directory that does not exist, #cmd("ufs_last_rc") still held 32 from an
-earlier #cmd("ufs_mkdir"), and a program that reports that code names the
-wrong error. To tell a missing directory from other failures, call
-#cmd("ufs_stat") on the path first.
+#cmd("ufs_diropen") sets it to the code that UFSD answered, from release 2.0.0 on,
+and to 52 (IO) if UFSD accepted the open and then the memory for the entries or a
+read failed. Releases before 2.0.0 did so only for the 52: after a refused open
+the value stayed as it was. A path of 256 characters or more is refused before a
+request is sent, and leaves the value as it was.
 
 #screen(raw(read("../ex/ug-libufs/pit.txt")))
 
-Lines 2 to 4 of this output are the case: the existing directory gives 32,
-the missing directory gives NULL, and the code is still 32. The output is the
-run of the program #cmd("ufspit.c") of the examples of this book. The other
-lines are explained in @ug-libufs-stdio.
+Lines 2 to 4 of this output are the case: the existing directory gives 32, the missing
+directory gives NULL, and the code is 28 (NOFILE), the answer of UFSD. (On a
+release before 2.0.0 it was still 32, from the call before, and a program
+that reported it named the wrong error.) The output is the run of the program
+#cmd("ufspit.c") of the examples of this book. The other lines are explained in
+@ug-libufs-stdio.
 
 === When ufsnew Returns NULL <ug-libufs-newnull>
 
@@ -853,14 +872,18 @@ if (clib_apf_setup(argv[0]) != 0) {
 }
 ```)
 
-It uses the SVC 244 of RAKF, which TK4- and TK5 have. The programs of this
-chapter keep the call. They ran this way, from a #cmd("STEPLIB") that is not
-in the APF list. A program of release 2.0.0 can leave it out, and then it also
-runs on a system without RAKF.
+It uses the SVC 244 of RAKF, which TK4- and TK5 have. A program of release 2.0.0
+can leave it out, and then it also runs on a system without RAKF. Four programs
+of this chapter keep it, because they need the authority to name other users:
+#cmd("UFSWHO"), #cmd("UFSMODE"), #cmd("UFSROOT") and #cmd("UFSPERM").
 
-*Whether it may write.* The write check is that of @ug-config-access, and a
-program meets it as a return code. With the mounts of the test system, and a
-session that has just been opened:
+*Whether it may write.* A write is held to the mode and the owner of the mount
+(@ug-config-access) and, from release 2.0.0, to the permission bits of the
+directory and the file (@ug-libufs-perm). A program meets all of it as a return
+code. This is the output of #cmd("UFSPERM") on a system of the first
+measurements, with the mounts of that system, and a session that has just been
+opened (the program is authorized, so the session is #cmd("nobody"), and the mount
+of #cmd("/u/herc01") has an owner):
 
 #screen(raw(read("../ex/ug-libufs/perm.txt")))
 
@@ -872,7 +895,7 @@ refused.
 *Who UFSD thinks the program is.* @ug-libufs-who has the details. A program that
 is not authorized is the user whose ACEE its address space has, and it cannot
 say otherwise: #cmd("ufs_setuser") gets 84 (PERM). An authorized program, the one
-that called #cmd("clib_apf_setup") as every program of this chapter does, is nobody and has
+that called #cmd("clib_apf_setup") as #cmd("UFSPERM") does, is nobody and has
 no user ID until it names one with #cmd("ufs_setuser"), and from then on the write
 check compares that name with the #cmd("OWNER") of the mount. That is the case of the
 output above: the session has just been opened and has no user ID, so #cmd("/u/herc01") refuses
@@ -885,16 +908,14 @@ of the output above show the effect: after the call the same #cmd("ufs_mkdir") r
 An authorized program may name any user, and UFSD does not check the name. The
 fifth line shows it accepting #cmd("MALORY"), which is not a user of the system, with
 the return code 0, and the sixth shows that the owner check then does its job and
-refuses the write. An authorized program is trusted: the check keeps out a program that is not
-authorized and has another user ID, and it does not keep out a program that can
+refuses the write. An authorized program is trusted: the checks keep out a program that is not
+authorized and has another user ID, and they do not keep out a program that can
 authorize itself (@ug-config-idtrust).
 
-The user ID and the group that #cmd("ufs_setuser") names also become the owner and the
-group of new files and directories. A session that has no user ID creates them
-with an empty owner name, which the disk stores as 0 (@ug-disks-f2-see), as the
-first program does in #cmd("/tmp"). Created objects get fixed permission bits (#cmd("rw-r--r--") for a file,
-#cmd("rwxr-xr-x") for a directory). #cmd("ufs_set_create_perm") changes a value
-in the handle that is never sent to UFSD.
+A new file or directory belongs to the uid of the session and to the group of the
+directory that holds it. Its permission bits are #cmd("rw-r--r--") for a file and
+#cmd("rwxr-xr-x") for a directory, unless the program has called
+#cmd("ufs_set_create_perm") (@ug-libufs-perm).
 
 == Who the Program Is <ug-libufs-who>
 
@@ -961,6 +982,149 @@ shows the new numbers, and a further group:
 
 The first line is a new session. The running session of a long-lived program would not
 change.
+
+== Permissions and Owners <ug-libufs-perm>
+
+#idx("libufs", "permissions")
+#idx("ufs_chmod")
+#idx("ufs_chown")
+#idx("ufs_set_create_perm")
+This section is for release 2.0.0 and later. UFSD holds every call to the permission
+bits of the file or the directory that it touches, against the identity of the
+session (@ug-libufs-who): the owner bits if the uid of the session owns the file,
+else the group bits if the session is in the group of the file, else the bits of the
+others. The user 0 passes every check. A directory is searched, with its
+execute bit, on the way to a file, and a directory with the sticky bit lets only
+the owner of an entry remove it. The rules are the ones of Unix, and the table of
+what each call needs is in the section "The Permission Check" of the
+_UFSD Reference_. A program meets a refusal as a return code: 72 (EACCES) for a
+bit that is missing, and 84 (PERM) for an operation that is only for the owner.
+The check of the mode and of the #cmd("OWNER()") of the mount (@ug-config-access)
+comes in addition.
+
+Three things belong to a program that makes files and directories. A new object
+belongs to the uid of the session and to the group of its directory. Its bits are
+#cmd("rw-r--r--") for a file and #cmd("rwxr-xr-x") for a directory, or the value that
+the program gave with #cmd("ufs_set_create_perm"). And the owner can change them
+afterwards with #cmd("ufs_chmod"), and give the file to a group that it is in
+with #cmd("ufs_chown"). The program #cmd("UFSMODE") does all this in a directory of
+its own and tries what is refused:
+
+#code(read("../ex/ug-libufs/ufsmode.c"), numbers: true)
+
+Add it to the project file like the other programs (@ug-libufs-build). It takes the
+parameter #cmd("AUTH"), and without it the program is not authorized and is the user
+of its job. Run without the parameter, in a job of #cmd("IBMUSER"), uid 1000 and gid
+100:
+
+#screen(raw(read("../ex/ug-libufs/mode-plain.txt")))
+
+#tab(caption: [The output of UFSMODE, not authorized])[
+  #table(columns: (1.5in, 1fr),
+    [Line], [What it shows],
+    [#cmd("stat")], [The file was made after #cmd("ufs_set_create_perm(ufs, 0640)"),
+      so it is #cmd("rw-r-----"). It belongs to the uid 1000 and the group 100, the
+      group of the directory #cmd("/tmp/ufsmode"). The listing shows nine bits: the
+      setuid, the setgid and the sticky bit are stored and are not shown.],
+    [#cmd("chmod 0000")], [The owner may change the bits of its file, also to none.
+      With no bit at all, #cmd("fopen") of the file for reading gives 72, to its own
+      owner as well: the owner is held to the owner bits alone, and not given
+      what the group or the others may do.],
+    [#cmd("chmod 0644")], [The owner opens the file again.],
+    [#cmd("chown uid 2000")], [Refused with 84: only the user 0 may give a file to
+      another user.],
+    [#cmd("chown gid 999"), #cmd("chown gid 100")], [The owner may give the file to a
+      group that the session is in, here 100, and not to another one (84).
+      #cmd("UFS_NOID") leaves the owner as it is.],
+  )
+]
+
+With #cmd("PARM=AUTH") the program calls #cmd("clib_apf_setup"), names
+#cmd("IBMUSER") with #cmd("ufs_setuser"), does the same, and then plays three other
+users with #cmd("ufs_setids") against the file, which has the mode #cmd("rw-r-----")
+and the group 100:
+
+#screen(raw(read("../ex/ug-libufs/mode-auth.txt")))
+
+#cmd("ALICE"), uid 2000 and gid 200, is neither the owner nor in the group 100. The
+bits of the others are none, so the open gives 72, and the #cmd("chmod") of a file that
+is not hers gives 84. #cmd("BOB") has the uid 2001 and the further group 100: the group
+bits let him read (0) and not write (72). #cmd("ROOT"), uid 0, opens a file with the
+mode #cmd("0000") for reading. At the end the program is #cmd("IBMUSER") again and
+removes its file and its directory.
+
+Where the directory of your program is open to the users that should write in
+it, is the business of the administrator (@ug-config-perm). A file system that
+#cmd("UFSFMT") has formatted has a root directory that belongs to its #cmd("UID") and
+#cmd("GID"), with the mode #cmd("rwxr-xr-x"). Only that user may make something in
+it, until somebody with the authority gives it other bits.
+
+== Locking a File <ug-libufs-lock>
+
+#idx("libufs", "locking")
+#idx("ufs_flock")
+#idx("flock")
+This section is for release 2.0.0 and later. Two programs that write one file must
+agree who writes when (@ug-intro-limits). #cmd("ufs_flock") lets them agree on the
+whole file: a program asks for a shared lock to read, or for an exclusive lock
+to write, and it waits for the lock, or does not. The lock is advisory. UFSD does not
+keep a program that never asks away from the file, and there is no lock on a part
+of a file. A lock belongs to the open file, so two handles of one file conflict even in
+one program. It ends when the program unlocks it, closes the file, ends the session,
+or ends.
+
+The program #cmd("UFSLOCK") creates a file, or opens it, and asks for the exclusive lock.
+The parameter says how:
+
+#code(read("../ex/ug-libufs/ufslock.c"), numbers: true)
+
+Add it to the project file like the other programs. The three jobs differ only in
+the #cmd("PARM") of the step, as in @ug-libufs-run. #cmd("HOLD 25") makes the file,
+takes the lock, and keeps it for 25 seconds. A second job with #cmd("TRY") was submitted 6 seconds
+after the first, and a third with #cmd("WAIT") 4 seconds after that:
+
+#screen(```
+//RUN      EXEC PGM=UFSLOCK,PARM='HOLD 25'
+//RUN      EXEC PGM=UFSLOCK,PARM='TRY'
+//RUN      EXEC PGM=UFSLOCK,PARM='WAIT'
+```)
+
+The output of the three jobs, in the order of the jobs above:
+
+#screen(raw(read("../ex/ug-libufs/lock-hold.txt")))
+
+#screen(raw(read("../ex/ug-libufs/lock-try.txt")))
+
+#screen(raw(read("../ex/ug-libufs/lock-wait.txt")))
+
+The first job got the lock at once. The second asked with #cmd("UFS_LOCK_NB"), did not
+wait, and got 96 (WOULDBLOCK), and its step ended with the condition code 4 because
+the program returns 4 when it has no lock. The third waited, 13 seconds, until the first job
+unlocked, and then got 0. The wait is in UFSD, which went on serving other clients
+meanwhile.
+
+#tab(caption: [What to know when you use ufs_flock])[
+  #table(columns: (1.9in, 1fr),
+    [Subject], [What it does],
+    [#cmd("UFS_LOCK_SH"), #cmd("UFS_LOCK_EX")], [Any number of handles hold a shared lock
+      together. An exclusive lock is held by one handle, and no shared lock is held
+      beside it.],
+    [Asking again], [A handle that holds a lock and asks again converts it. Without
+      #cmd("UFS_LOCK_NB") the old lock is given up while the call waits.],
+    [The end of the lock], [#cmd("UFS_LOCK_UN"), #cmd("ufs_fclose"),
+      #cmd("ufsfree"), and the end of the address space. A job that abends or is
+      cancelled leaves nothing locked.],
+    [Waiting calls], [At most 16 at a time, for all the programs of the system. The 17th
+      gets 4 (NOREQ), and so does the 5th of one session. They are served oldest first among
+      those that can be granted, so a shared lock can be granted before an older request
+      for an exclusive lock.],
+    [Text not sent yet], [The text that #cmd("ufs_fputs") has collected is sent
+      before the call, so that the next holder sees it.],
+    [Other codes], [92 (BUSY): another call of the same handle waits. 56 (BADFD):
+      the handle was closed while the call waited, or is not an open file.],
+    [UFSD stops], [A call that waits then returns 8 (CORRUPT).],
+  )
+]
 
 == Where libufs Differs from stdio <ug-libufs-stdio>
 
@@ -1208,8 +1372,7 @@ MBT 3 needs the two attributes declared and aborts the build without them. The
 program keeps its save area and its data in the module, in static areas, and
 is therefore not reentrant.
 
-The program asks for authority, opens a session, creates a directory and a
-file, writes a line, reads it back, prints it with #cmd("puts"), removes the
+The program opens a session, creates a directory and a file, writes a line, reads it back, prints it with #cmd("puts"), removes the
 file and the directory, closes the session and ends the C environment:
 
 #code(read("../ex/ug-libufs/ufsasmb.asm"), size: 7.5pt)
@@ -1220,7 +1383,7 @@ It ended with the condition code 0 and printed:
 #screen(raw(read("../ex/ug-libufs/asmb.txt")))
 
 The program writes the line without a line end, so that #cmd("puts") makes
-one. If the authority or the session fails it ends with the code 12, and if
+one. If the session fails it ends with the code 12, and if
 the file cannot be opened with 8, in both cases after a message. Otherwise it
 ends with 0. It does not check the return value of #cmd("ufs_mkdir"); a
 program of your own should.
@@ -1305,7 +1468,11 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       read only. Choose a mount that is read/write (@ug-ops-mount).],
     [The same gives 72], [The mount has an owner, and the user ID of the session
       is not it: for a program that is not authorized the user of its ACEE, for
-      an authorized one the name it gave, or none (@ug-libufs-auth).],
+      an authorized one the name it gave, or none (@ug-libufs-auth). Or, from
+      release 2.0.0, the permission bits of the directory or of the file do not
+      allow the call to the user of the session (@ug-libufs-perm).],
+    [#cmd("ufs_flock") gives 96], [Another handle holds the lock, and the call was
+      not to wait (@ug-libufs-lock).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
       path does not exist.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of

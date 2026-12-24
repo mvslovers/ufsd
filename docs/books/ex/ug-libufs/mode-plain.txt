@@ -1,0 +1,10 @@
+who     uid=1000 gid=100 owner=IBMUSER
+stat    -rw-r----- 1000  100   note.txt
+chmod   0000 rc=0
+stat    ---------- 1000  100   note.txt
+fopen   "r" rc=72
+chmod   0644 rc=0
+fopen   "r" rc=0
+chown   uid 2000 rc=84
+chown   gid 999  rc=84
+chown   gid 100  rc=0

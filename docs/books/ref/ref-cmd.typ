@@ -151,8 +151,14 @@ with #cmd("UFSD053I"). So the sessions of a job that ended come free at the
 next #cmd("SESSIONS PRUNE") or at the next session open from that initiator,
 not at the moment the job ends.
 
-The files that a released session had open are closed. The last close of a file
-without a name frees its blocks (@ref-lib-remove).
+From release 2.0.0 UFSD also looks at the owners of the sessions when a lock of
+#cmd("ufs_flock") conflicts, and every 5 seconds while a call waits for a lock
+(@ref-lib-flock). It releases the session of a job that has ended as
+#cmd("SESSIONS PRUNE") does, with #cmd("UFSD052I"), so that a lock that the job held
+does not keep another job waiting.
+
+The files that a released session had open are closed, and their locks end. The last
+close of a file without a name frees its blocks (@ref-lib-remove).
 
 == MOUNT and MOUNT LIST <ref-cmd-mount>
 

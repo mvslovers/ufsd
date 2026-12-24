@@ -1,0 +1,2 @@
+HOLD    flock rc=0 after 0 seconds
+HOLD    unlock rc=0

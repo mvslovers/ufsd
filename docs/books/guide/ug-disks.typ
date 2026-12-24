@@ -231,9 +231,12 @@ superblock with the mark *clean* (@ug-disks-f2-clean).
 #idx("owner")
 The root directory of a disk of format 2 has an owner and a group, and both are
 numbers. #cmd("UID") and #cmd("GID") give them, and both are 0 when not given.
-They are information stored with the directory. They do not decide who may
-write to the file system. That is decided by the #cmd("OWNER()") of the
-#cmd("MOUNT") statement alone (@ug-config-access).
+From release 2.0.0 they are the owner and the group of the root directory in
+the sense of Unix. The root directory has the mode #cmd("rwxr-xr-x"), so only
+that user may make a file or a directory in it, and the others may list it
+(@ug-config-perm). They do not decide on the #cmd("OWNER()") of the
+#cmd("MOUNT") statement, which limits who may write to the mount at all
+(@ug-config-access).
 
 #cmd("OWNER") and #cmd("GROUP") give names, which is what a disk of format 1
 stores in its root directory. A disk of format 2 stores no names, and

@@ -1,7 +1,7 @@
 after w + a: 7 bytes ("first\n" + "second\n" = 13)
 mkdir existing dir                 last_rc=32
 diropen missing dir: NULL
-after failed diropen               last_rc=32
+after failed diropen               last_rc=28
 after failed fopen                 last_rc=28
 while(!feof) read 1 of 3 lines
 while(fgets)  read 3 of 3 lines

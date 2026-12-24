@@ -1,19 +1,16 @@
 /* UFSASMA - a C main program calls an assembler routine that calls libufs. */
 #include <stdio.h>
-#include <mvs/apf.h>
 #include "libufs.h"
 
 int asmput(UFS *ufs, const char *path, const char *text) asm("ASMPUT");
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS     *ufs;
     UFSFILE *fp;
     char     line[80];
     int      rc;
 
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) return 12;
     ufs = ufsnew();
     if (!ufs) return 12;
 

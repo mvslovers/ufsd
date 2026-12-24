@@ -1,7 +1,6 @@
 /* UFSSYM - make, read, follow and remove symbolic links through UFSD. */
 #include <stdio.h>
 #include <string.h>
-#include <mvs/apf.h>
 #include "libufs.h"
 
 #define DIR_NAME "/tmp/symdemo"
@@ -39,7 +38,7 @@ static void cat(UFS *ufs, const char *path)
     ufs_fclose(&fp);
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS      *ufs;
     UFSDDESC *dd;
@@ -48,11 +47,6 @@ int main(int argc, char **argv)
     char      target[16];
     int       rc;
 
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) {
-        printf("not authorized: cannot call UFSD\n");
-        return 12;
-    }
     ufs = ufsnew();
     if (!ufs) {
         printf("ufsnew failed: is UFSD running?\n");

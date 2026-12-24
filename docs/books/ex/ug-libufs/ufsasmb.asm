@@ -10,13 +10,6 @@ UFSASMB  CSECT
          ST    15,8(,13)
          LR    13,15
 *
-*        authorize the task: clib_apf_setup("UFSASMB")
-         LA    1,PL1
-         L     15,=V(CAPFSET)
-         BALR  14,15
-         LTR   15,15
-         BNZ   NOAUTH
-*
 *        ufs = ufsnew(): no parameters, so R1 must be 0
          SR    1,1
          L     15,=V(CUFSNEW)
@@ -131,9 +124,6 @@ UFSASMB  CSECT
          SR    2,2                return code 0
          B     EXIT
 *
-NOAUTH   LA    0,MSGAUTH
-         LA    2,12
-         B     SAY
 NOSESS   LA    0,MSGSESS
          LA    2,12
          B     SAY
@@ -157,23 +147,20 @@ EXIT     L     15,=V(CCTERM)
 SAVE     DC    18F'0'
 UFS      DC    F'0'
 FILE     DC    F'0'
-PL1      DC    A(PGMNAME+X'80000000')
+PL1      DC    F'0'
 PL2      DC    2F'0'
 PL3      DC    3F'0'
-PGMNAME  DC    C'UFSASMB',X'00'
 DIRNAME  DC    C'/tmp/ufsasm',X'00'
 FILENAME DC    C'/tmp/ufsasm/hello.txt',X'00'
 MODEW    DC    C'w',X'00'
 MODER    DC    C'r',X'00'
 TEXT     DC    C'Hello from assembler',X'00'
-MSGAUTH  DC    C'not authorized: cannot call UFSD',X'00'
 MSGSESS  DC    C'ufsnew failed: is UFSD running?',X'00'
 MSGOPEN  DC    C'ufs_fopen failed',X'00'
 BUF      DC    CL82' '
          LTORG
 *
 *        one stub for each C function, named for the OS-linkage caller
-CAPFSET  CCALL @@APFSET
 CUFSNEW  CCALL UFSNEW
 CUFSFRE  CCALL UFSFREE
 CMKDIR   CCALL UFS#MD
