@@ -295,11 +295,12 @@ file system. The mode, the owner and the group stored in an inode are
 information; UFSD does not look at them to decide on an access. The
 #cmd("OWNER") of the mount is the only protection of a read/write file system.
 
-If #cmd("OWNER()") names another user than the owner stored in the root
-directory of the data set, UFSD warns with #cmd("UFSD125W") and uses the
-owner of the statement. The owner stored on a disk of format 2 is a number (0
-unless #cmd("UID") was given to UFSFMT), so a #cmd("MOUNT") with a user ID in
-#cmd("OWNER()") gets the warning at every mount. It is no sign of a fault.
+If #cmd("OWNER()") and the owner stored in the root directory of the data set
+are both names or both numbers, and they differ, UFSD warns with
+#cmd("UFSD125W") and uses the owner of the statement. A number is not compared
+with a name. The owner stored on a disk of format 2 is a number (0 unless
+#cmd("UID") was given to UFSFMT), so a #cmd("MOUNT") with a user ID in
+#cmd("OWNER()") gets no warning.
 
 == SVC <ref-cfg-svc>
 

@@ -30,13 +30,11 @@ release 2.0.0:
 The messages come in the order of the table. The ones in the table that do
 not appear above appear only in some cases.
 
-The three lines #cmd("UFSD125W") are no fault. UFSD compares the owner that
-the disk holds for its root directory with the #cmd("OWNER()") of the
-#cmd("MOUNT") statement. On a disk of format 2 the owner of the root directory
-is a number, which #cmd("UFSFMT") sets to 0 when the job gives no #cmd("UID"). A
-user ID such as #cmd("IBMUSER") is not a number, so every mount with such an
-#cmd("OWNER()") gets the warning. The mount goes on, and #cmd("OWNER()")
-decides who may write (@ug-config-access).
+The three home disks of the example were formatted without a #cmd("UID"), so
+the owner of their root directory is the number 0, and their mounts name a
+user ID in #cmd("OWNER()"). UFSD does not compare a number with a name, so
+there is no #cmd("UFSD125W") for them. The message is for the case of two names
+or two numbers that differ (@ug-config-access).
 
 #tab(caption: [The messages of a start, in order])[
   #table(columns: (1.4in, 1fr),
@@ -57,7 +55,8 @@ decides who may write (@ug-config-access).
       open files.],
     [#cmd("UFSD060I")], [One line for each file system mounted.],
     [#cmd("UFSD125W")], [Only for a mount with #cmd("OWNER()"): the owner of the
-      root directory of the disk is not the one that the statement names.],
+      root directory of the disk and the one that the statement names are both
+      numbers or both names, and they differ.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
     [#cmd("UFSD167I")], [UFSD has taken the SVC (@ug-config-svc). The message
       says which number, what the slot held and where the routine is.],
@@ -247,7 +246,8 @@ as #cmd("/PROJ") and #cmd("/U/HERC01"), not as typed. Neither directory is on
 the root disk of the system of the example, so each mount gives the warning
 #cmd("UFSD126W") first (the fourth rule below). The disk of the second mount
 has a root directory that belongs to the number 0, and the mount names
-#cmd("HERC01"), so it also gets #cmd("UFSD125W") (@ug-ops-start):
+#cmd("HERC01"). A number is not compared with a name, so the mount gets no
+#cmd("UFSD125W") (@ug-config-access):
 
 #screen(raw(read("../ex/ug-ops/mount-case.txt")))
 
