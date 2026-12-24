@@ -175,7 +175,7 @@ of `if (format == 2)` and leaves room for further filesystems later.
 taken out of the load module (25,160 bytes less, measured on a throwaway
 build; 512 bytes less address space per mount), so the identity work of step C
 fits the limit. A format 1 disk is refused at mount with a message that names
-UFSCONV, and is never written; as root it ends the server cleanly. UFSCONV
+UFSMIGR, and is never written; as root it ends the server cleanly. UFSMIGR
 (B.6) converts an old disk. The text of this plan that speaks of format 1
 working side by side with format 2 describes the interface; the server no
 longer implements the format 1 side of it.
@@ -196,7 +196,7 @@ group 0, at `fs_sblkno` 16 x 1024. That copy repeats the magic; detection
 reads only byte 9564.
 
 UFSD 2.0.0 checks for the format 1 boot block first, only to refuse it with the
-UFSCONV message, then for the UFS1 magic at byte 9564 (`ufsd_fs_detect`). A disk that is neither is refused with
+UFSMIGR message, then for the UFS1 magic at byte 9564 (`ufsd_fs_detect`). A disk that is neither is refused with
 `UFSD044E`, and the message says what was found: the first two halfwords of
 the boot block and the word at bytes 9564 to 9567, for example
 `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=0000 CHECK=0000, NO UFS1 MAGIC:
@@ -273,7 +273,7 @@ image into a new format 2 image: names unchanged, owners mapped through a
 `passwd` file, timestamps converted. Converting happens on the host because it
 needs a second image anyway.
 
-**UFSCONV** (MVS, batch) does the same on the system, for an installation
+**UFSMIGR** (MVS, batch) does the same on the system, for an installation
 that has no host to convert on. It is its own load module, not part of the
 server, and runs without the server from the LINKLIB of the release. It reads
 the format 1 disk only, never writes it, and copies into a format 2 data set
@@ -284,16 +284,16 @@ is, which is the way back to the previous release.
 
 ### B.7 Done when
 
-- UFSD 2.0.0 mounts format 2 disks and refuses format 1 disks, naming UFSCONV, without writing them.
+- UFSD 2.0.0 mounts format 2 disks and refuses format 1 disks, naming UFSMIGR, without writing them.
 - A UFSD that has no format 2 refuses a format 2 data set (measured with the
   tree before step B, UFSD044E).
 - An image written by UFSD on MVS, downloaded unchanged, passes `fsck_ffs`
   after a test run that creates, grows, truncates, renames and removes files
   and directories.
 - An image made by `makefs` mounts on UFSD and lists the same tree.
-- A format 1 image converted by `ufsd-utils convert` or by UFSCONV mounts and
+- A format 1 image converted by `ufsd-utils convert` or by UFSMIGR mounts and
   lists the same tree, and UFSFSCK reports nothing.
-- The upgrade from 1.x (stop, install, UFSFMT, UFSCONV, UFSFSCK, PARMLIB, start,
+- The upgrade from 1.x (stop, install, UFSFMT, UFSMIGR, UFSFSCK, PARMLIB, start,
   and the way back with the unchanged old disk) is played through in a throwaway
   container and written down in the book.
 
@@ -1288,7 +1288,7 @@ Step D starts when a Unix layer that will use it is ready to.
 | Disk format 2 | 4.4BSD UFS1, big-endian, if the spike (B.1) confirms it is practical |
 | Default disk format of UFSFMT from 2.0.0 | Format 2; format 1 with `FORMAT 1` |
 | Storage layer | One per format behind an internal interface (B.2); the server carries format 2 only (board, 2026-12-24) |
-| Format 1 in the server | Removed in 2.0.0. A format 1 disk is refused with a message that names UFSCONV and is never written. UFSCONV, a batch program that runs without the server, copies it to a format 2 disk (board, 2026-12-24) |
+| Format 1 in the server | Removed in 2.0.0. A format 1 disk is refused with a message that names UFSMIGR and is never written. UFSMIGR, a batch program that runs without the server, copies it to a format 2 disk (board, 2026-12-24) |
 | Memory limit of the UFSD load module | 242,576 bytes stays; it is not raised (board, 2026-12-24) |
 | `/etc/passwd` source | The root filesystem only; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
