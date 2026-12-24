@@ -472,27 +472,30 @@ minimum you need the `ROOT` dataset before the first start.
 
 Use `UFSD.SAMPLIB(UFSFMT)`. It is a complete job that allocates the
 dataset and formats it in two steps, on MVS, with nothing to install and
-nothing to upload. Edit the dataset name, the `SPACE` and the `OWNER`, then
-submit it once per filesystem.
+nothing to upload. Edit the dataset name, the `SPACE` and the `UID` and `GID`,
+then submit it once per filesystem.
 
-The job formats **format 1**, because its `SYSIN` carries `FORMAT 1`. Keep
-that statement for the root: a disk of format 2 as the root was not tried. From
-release 2.0.0 `UFSFMT` writes **format 2** (4.4BSD UFS1) when `SYSIN` has no
-`FORMAT` statement, and UFSD reads and writes it. A `MOUNT` with `MODE(RW)` of
-a disk of format 2 that `UFSFMT` wrote is mounted read/write; the `UFSFMT91I`
-line of the report says `MODE(RO)`, so change it for a disk that is to be
-written. A disk that UFSD cannot write (block size 8192, groups with cluster
-maps) is mounted read only with `UFSD164I`. `OWNER` and
-`GROUP` are statements of format 1; format 2 takes `UID` and `GID`
+UFSD 2.0.0 mounts disks of **format 2** (4.4BSD UFS1) only, and so does the
+root. `UFSFMT` writes format 2 when `SYSIN` has no `FORMAT` statement. A disk
+of format 1, which the releases before 2.0.0 wrote, is refused with `UFSD041E`
+and never written; as the root it ends the start (see section 10).
+
+The job of the sample library has `BLKSIZE`, `UID` and `GID` in its `SYSIN`
+and no `FORMAT`, so it makes a disk of format 2; give other `UID` and `GID`
+if the root directory of the disk is to belong to other numbers than 0 and 0.
+`OWNER` and `GROUP` are statements of format 1; format 2 takes `UID` and `GID`
 instead. A job of an earlier release that has `OWNER` or `GROUP` and no
-`FORMAT` ends with return code 8 and `UFSFMT104E`, and writes nothing; put
-`FORMAT 1` in front of the statements to get the old result.
+`FORMAT` ends with return code 8 and `UFSFMT104E`, and writes nothing.
 
-The member carries a space-planning table for format 1 in its comments. At `BLKSIZE=4096`,
-256 blocks is about 1 MB. The number of inodes is fixed when the disk is
-formatted and follows the block count, but the inode list is never shorter than
-two blocks: at the defaults a disk of up to 799 blocks (3.1 MB) holds at most
-62 files, however much space is free. Subdirectories consume an inode too.
+A `MOUNT` with `MODE(RW)` of a disk of format 2 that `UFSFMT` wrote is mounted
+read/write; the `UFSFMT91I` line of the report says `MODE(RO)`, so change it
+for a disk that is to be written. A disk that UFSD cannot write (block size
+8192, groups with cluster maps) is mounted read only with `UFSD164I`.
+
+The comments of the job carry a space-planning table for format 1, which does
+not apply to the disks that UFSD mounts. At `BLKSIZE=4096`, 256 blocks is about
+1 MB, and a disk of format 2 is at least one cylinder of 1 MB. The planning of a
+disk of format 2 is in the _UFSD User's Guide_, chapter 3, "Creating Disks".
 
 Two constraints the job explains and it is worth repeating:
 
@@ -506,7 +509,7 @@ Two constraints the job explains and it is worth repeating:
   instance 0 or 32760): then an existing filesystem is overwritten without
   `FORCE`. Give the same `BLKSIZE` in the allocation as in the format step.
   UFSD takes the block size from the data set label when it mounts, so a
-  difference fails the mount with `UFSD062E` and `UFSD124E`.
+  difference fails the mount with `UFSD124E`.
 
 It reports what it actually did as `UFSFMT26I` — MVS rounds an allocation up to
 a track boundary, so the disk is often slightly larger than you asked for.
@@ -639,34 +642,34 @@ Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS153`
 `TUFS151` and `TUFS150`. An owner of `MOD(UFSD)` that is not in that list (1.4.0
 and older) is left in place, and then SMP installs nothing.
 
-**The first read/write mount of 1.5.3 or 2.0.0 scans the file system, whichever you run first.**
-A free list that an earlier release built by a scan can end on a block that still
-looks like a chain block from format time, and the first write that empties it then
-takes blocks that files are using. The list of 1.5.3 and 2.0.0 ends with an end mark, which
-prevents that. An upgrade from 1.5.3 to 2.0.0 does not scan again. UFSD rebuilds a list without the mark by itself, once, at the first
-read/write mount, so there is no `F UFSD,REBUILD` to enter. Each such file system
-shows the messages of the scan and then `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
-END MARK, REBUILT (FREEBLK=n)` at the start, and the next start is silent. The scan
-takes as long as a `REBUILD` of that file system, so the first start can take longer
-on a large disk. A read-only mount neither scans nor writes. If the scan fails,
-`UFSD159W` says so and the file system is mounted all the same. If the scan itself
-failed, nothing has been written. If only the write of the superblock failed, the list
-in memory is complete, but the disk may not carry the mark. Either way the next mount
-scans again: remove the cause and enter `F UFSD,REBUILD`. Files that already share a
-block stay damaged (see 1.5.2 in `CHANGELOG.md`).
+**Release 2.0.0 mounts disks of format 2 only.** An upgrade changes nothing on the
+disks you have, but every disk of the earlier releases is a disk of format 1, and
+UFSD 2.0.0 refuses it, as the root and as a mount. It reads such a data set only to
+tell what it is, and it never writes it. The root gives
 
-**Release 2.0.0 adds disk format 2, and changes nothing on the disks you have.**
-Every disk of the earlier releases is a disk of format 1, which UFSD 2.0.0 mounts and
-writes as before; nothing is left to do after the upgrade. Two things are new.
-`UFSFMT` writes format 2 unless its `SYSIN` says `FORMAT 1`, so a job that has
-`OWNER` or `GROUP` and no `FORMAT` ends with return code 8 and `UFSFMT104E` and writes
-nothing; put `FORMAT 1` into it, or use `UID` and `GID`. And `ufsd-utils` from its
-release 2.0.0 converts an image of format 1 into one of format 2 (_UFSD User's Guide_,
-chapter 3, "Converting a Disk of Format 1"). Going back is another matter: a release
-before 2.0.0 does not know format 2 and refuses such a data set with `UFSD044E`; as a
-mount, UFSD goes on with its other disks, as the root, it ends with `UFSD061E` and
-return code 8. Take every disk of format 2 out of the member before you run an earlier
-release. There is no tool that converts format 2 back into format 1.
+```
+UFSD041E UFD00001: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR
+UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN
+```
+
+and the server ends with return code 8. A `MOUNT` statement of the member gives
+`UFSD041E` and `UFSD123W`, and the server starts without that disk; the console
+command `MOUNT` gives `UFSD041E` alone. So the disks of the member, the root first,
+must be disks of format 2 before you start the server of 2.0.0 on them. The message
+names `UFSMIGR`, the program that converts a disk of format 1 to format 2. This
+edition does not describe it. `ufsd-utils` from its release 2.0.0 converts an image of
+format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 3,
+"Converting a Disk of Format 1"). `UFSFMT` writes format 2 unless its `SYSIN` says
+`FORMAT 1`, so a job that has `OWNER` or `GROUP` and no `FORMAT` ends with return
+code 8 and `UFSFMT104E` and writes nothing; take `OWNER` and `GROUP` out and use `UID`
+and `GID`. The job of the sample library already uses `UID` and `GID`.
+
+Going back is another matter: a release before 2.0.0 does not know format 2 and
+refuses such a data set with `UFSD044E`; as a mount, UFSD goes on with its other
+disks, as the root, it ends with `UFSD061E` and return code 8. Take every disk of
+format 2 out of the member before you run an earlier release. Only the releases
+before 2.0.0 mount a disk of format 1. There is no tool that converts format 2 back
+into format 1.
 
 An upgrade from the immediately preceding release is **step 3 and step 5, and
 then the accept job** (step 5, [The accept job](#the-accept-job)), and nothing
@@ -711,7 +714,7 @@ using it, so an upgrade that skips this looks like it did nothing.
 **What the upgrade to 1.5.2 does not do.** Release 1.5.2 fixes the server so
 that it no longer gives one block of a disk to two files, but it does not
 repair a file system where that has happened already: the files that share a
-block stay as they are, and `F UFSD,REBUILD` is not a repair for them. Read
+block stay as they are. Read
 "Read this first" in `CHANGELOG.md` before you upgrade a system whose disks
 ran an earlier release under load.
 
@@ -1007,9 +1010,11 @@ only, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
 | `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end — a medium or DCB problem, not a configuration one |
 | `UFSD105W PARMLIB: ROOT STATEMENT MISSING` and `UFSD061E` | The member has no `ROOT` statement |
 | `UFSD120E` for the root or a mount | The data set cannot be allocated: it does not exist, or it is in use. Create it first — step 7 |
-| `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)` | The data set exists, but it is neither a UFS file system of format 1 (its first block is not the boot block) nor one of format 2 (the four bytes at 9564 are not the UFS1 magic `00011954`). It was not formatted with UFSFMT, or it is not the data set you meant — step 7. The message names what was found. Releases before 2.0.0 print `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)` and refuse a data set of format 2 the same way |
+| `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR`, and for the root `UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN` | The data set is a disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. As the root it ends the start with RC 8 — section 10 |
+| `UFSD041E` and `UFSD123W CANNOT MOUNT DSN=dsn ON path` | A `MOUNT` statement of the member names a disk of format 1. The server starts without that disk. The console command `MOUNT` gives `UFSD041E` alone |
+| `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)` | The data set exists, but it is not a file system that UFSD mounts: its first block is not the boot block of format 1 (that gives `UFSD041E`), and the four bytes at 9564 are not the UFS1 magic `00011954` of format 2. It was not formatted with UFSFMT, or it is not the data set you meant — step 7. The message names what was found. Releases before 2.0.0 print `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)` and refuse a data set of format 2 the same way |
 | `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)` or `(BOOT BLOCK UNREADABLE)` | UFSD could not read the data set to the end of the word at byte 9564 (the data set is too short), or could not read block 0 at all. Check the allocation of the data set — step 7 |
-| `UFSD062E` or `UFSD124E` | A check of the superblock failed. The data set was not formatted with UFSFMT, or it is damaged |
+| `UFSD124E` | The superblock of the disk of format 2 is one that UFSD does not accept, or it could not be read. The data set was not formatted with UFSFMT, or it is damaged |
 | `S106` at start on a freshly installed library | The XMIT was uploaded in text mode. Re-upload in **binary** and re-run the install job |
 
 The meaning of every message, with the action to take, is in the _UFSD

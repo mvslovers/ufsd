@@ -77,7 +77,8 @@ enough, because the root holds only the directories where the other file
 systems are mounted. Clients can never write to the root: UFSD makes it
 writable only while it creates the mount points, and switches it to read
 only before the first client can reach it. A second #cmd("ROOT") statement
-replaces the first.
+replaces the first. The root must be a disk of format 2. A disk of format 1 is
+refused, and the server ends (@ug-config-f1).
 
 *MOUNT.* A #cmd("MOUNT") statement names a data set, the path where it is
 mounted, and optionally the mode and the owner:
@@ -88,7 +89,7 @@ mounted, and optionally the mode and the owner:
     [#cmd("DSN(name)")], [Required. The data set to mount.],
     [#cmd("PATH(/path)")], [Required. The absolute path of the mount point.],
     [#cmd("MODE(RO)") or #cmd("MODE(RW)")], [Read only or read/write. The
-      default is read only. A file system of format 2 is mounted read/write
+      default is read only. A file system is mounted read/write
       when it can be written. If it cannot, UFSD mounts it read only, also
       with #cmd("MODE(RW)"), and says #cmd("UFSD164I")
       (@ug-disks-f2-mount).],
@@ -134,7 +135,7 @@ allocated with #cmd("DISP=OLD") if it is mounted read/write, and with
   that needs it must wait, or fail with an allocation error.
 - A read only file system can be read by another job at the same time.
 
-A file system of format 2 (@ug-disks-f2) that is asked for read/write is
+A file system that is asked for read/write is
 allocated with #cmd("DISP=OLD") even when UFSD mounts it read only because it
 cannot write it (#cmd("UFSD164I")). Give it #cmd("MODE(RO)") if another job is
 to read it.
@@ -154,9 +155,8 @@ A mount that is made later with the console command (@ug-ops-mount) meets
 the same limit of 64: on a full table it gets
 #cmd("UFSD061E MOUNT: DISK TABLE FULL (64 SLOTS)").
 
-With the root and 63 #cmd("MOUNT") statements, 31 file systems of format 1 and
-32 of format 2, and a group cache of 4 buffers (@ug-config-cgbuf), the start
-says:
+With the root and 63 #cmd("MOUNT") statements, all of them disks of format 2, and
+a group cache of 4 buffers (@ug-config-cgbuf), the start says:
 
 #screen(raw(read("../ex/ug-config/mount64.txt")))
 
@@ -232,17 +232,20 @@ every mounted file system. UFSD has no permission check for single files.
 The mode bits, the owner and the group stored with each inode are
 information. They appear in the answer to a #cmd("stat") and in a directory
 listing, and nothing reads them to decide on an access. A new object gets the
-user ID and the group of the session as its owner and group. On a disk of
-format 2, which stores numbers, a name that is not a number is stored as 0
+user ID and the group of the session as its owner and group. A disk of
+format 2 stores numbers, so a name that is not a number is stored as 0
 (@ug-disks-f2-see).
 
 Because of this, the owner stored in the root directory of a disk (the
-#cmd("OWNER") of #cmd("UFSFMT") on format 1, the #cmd("UID") on format 2)
-and the #cmd("OWNER()") of the #cmd("MOUNT") statement can differ. UFSD
-points out the difference with #cmd("UFSD125W") when it mounts, and it
-follows the #cmd("OWNER()"). To change who may write, change the
-#cmd("OWNER()"). Formatting again or changing the owners in the inodes has
-no effect on access.
+#cmd("UID") of #cmd("UFSFMT")) and the #cmd("OWNER()") of the #cmd("MOUNT")
+statement can differ. UFSD points out the difference with #cmd("UFSD125W") when
+it mounts, and it follows the #cmd("OWNER()"). The owner stored on a disk of
+format 2 is a number, and #cmd("UFSFMT") writes 0 unless it is given a
+#cmd("UID"). A #cmd("MOUNT") statement with #cmd("OWNER(IBMUSER)") on such a
+disk therefore gets #cmd("UFSD125W dsn ROOT OWNER=0, MOUNTED OWNER=IBMUSER") at
+every mount, and the mount goes on (the start in @ug-ops-start has three). To
+change who may write, change the #cmd("OWNER()"). Formatting again or changing
+the owners in the inodes has no effect on access.
 
 If a file system holds data that not every client may see, do not mount it
 for a server that serves everybody, or let the server decide who may read.
@@ -298,11 +301,10 @@ has caught somebody.
 
 #idx("BLKBUF")
 #idx("block buffer")
-This section applies to release 2.0.0 and later, and only to file systems of
-format 2 that are mounted read/write. A file system of format 1 and a file
-system of format 2 that is mounted read only do not use block buffers. If you
-mount none of format 2 read/write, you can leave #cmd("BLKBUF") out: UFSD takes
-no storage for the buffers.
+This section applies to release 2.0.0 and later, and only to file systems
+that are mounted read/write. A file system that is mounted read only does not
+use block buffers. If you mount none read/write, you can leave #cmd("BLKBUF")
+out: UFSD takes no storage for the buffers.
 
 A file system of format 2 keeps its data in blocks of 4096 bytes, and a change
 to part of a block means that the block is read, changed and written again.
@@ -339,11 +341,10 @@ file system before you use it again (@ug-recover).
 #idx("CGBUF")
 #idx("group cache")
 #idx("group buffer")
-This section applies to release 2.0.0 and later, and only to file systems of
-format 2 that are mounted read/write. A file system of format 1 and a file
-system of format 2 that is mounted read only do not use group buffers. If you
-mount none of format 2 read/write, you can leave #cmd("CGBUF") out: UFSD takes
-no storage for the buffers.
+This section applies to release 2.0.0 and later, and only to file systems
+that are mounted read/write. A file system that is mounted read only does not
+use group buffers. If you mount none read/write, you can leave #cmd("CGBUF")
+out: UFSD takes no storage for the buffers.
 
 A file system of format 2 is divided into cylinder groups. Each group has a
 block of its own with the tables of the free inodes and of the free blocks of
@@ -396,12 +397,13 @@ Some faults in the member make the start fail, and some are only reported.
     [There is no #cmd("ROOT") with a #cmd("DSN()") (#cmd("UFSD105W")).], [The
       same: #cmd("UFSD061E") and RC 8.],
     [The root cannot be mounted.], [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") and RC 8. The message before it says why: a
-      data set that does not exist (#cmd("UFSD120E")), a data set that is not a
-      file system (#cmd("UFSD044E")), a damaged superblock (#cmd("UFSD062E"),
-      #cmd("UFSD124E")), or, for a file system of format 2, a superblock that
-      UFSD does not accept (#cmd("UFSD124E") alone, @ug-disks-f2-ds).],
+      data set that does not exist (#cmd("UFSD120E")), a disk of
+      format 1 (#cmd("UFSD041E"), @ug-config-f1), a data set that is not a
+      file system (#cmd("UFSD044E")), or a superblock that UFSD does not accept
+      (#cmd("UFSD124E"), @ug-disks-f2-ds).],
     [A child cannot be mounted.], [#cmd("UFSD123W CANNOT MOUNT DSN=... ON ...") and the
-      same messages as for the root. UFSD starts without that file system.],
+      same messages as for the root, #cmd("UFSD041E") for a disk of format 1
+      among them. UFSD starts without that file system.],
     [A statement is wrong (#cmd("UFSD101W") to #cmd("UFSD104W")).], [UFSD skips
       the statement and goes on.],
     [The #cmd("SVC") statement has no #cmd("NUMBER()") (#cmd("UFSD174E")), or
@@ -422,6 +424,54 @@ The start of a server that comes up with a file system missing is the
 worst case, because it looks healthy. After every change of the member, read
 the lines #cmd("UFSD060I") and #cmd("UFSD040I") of the start (@ug-ops-start),
 and check the table with #cmd("/F UFSD,MOUNT LIST").
+
+== A Disk of Format 1 <ug-config-f1>
+
+#idx("format 1", "refused")
+#idx("UFSD041E")
+#idx("UFSD123W")
+UFSD 2.0.0 mounts disks of format 2 only. A data set of format 1 is what the
+releases before 2.0.0 wrote, and what #cmd("UFSFMT") writes when it is told
+#cmd("FORMAT 1"). UFSD opens the data set and reads it only far enough to tell
+what it is. It finds the boot block of format 1, says #cmd("UFSD041E") with the
+generated DD name of the data set, releases the data set and goes on. It never
+writes to the data set.
+
+*As the root,* the refusal ends the start. #cmd("UFSD061E") follows, the server
+shuts down by itself without #cmd("UFSD001I"), and the step ends with the return
+code 8:
+
+#screen(raw(read("../ex/ug-config/root-f1.txt")))
+
+*As a #cmd("MOUNT") statement of the member,* only that mount fails. UFSD says
+#cmd("UFSD041E") and then #cmd("UFSD123W"), reads on, and the server comes up
+with the other file systems. The example is the member
+
+#screen(```
+ROOT     DSN(UFSD.ROOT)
+MOUNT    DSN(IBMUSER.DOC.F1)     PATH(/f1)    MODE(RW)
+MOUNT    DSN(IBMUSER.DOC.HOME)   PATH(/f2)    MODE(RW)
+```)
+
+where the second statement names a disk of format 1 and the third one a disk of
+format 2:
+
+#screen(raw(read("../ex/ug-config/member-f1.txt")))
+
+The mount point #cmd("/f1") was made in the root before the mount was tried,
+and it stays there (@ug-config-points).
+
+*As the console command #cmd("MOUNT"),* the refusal is #cmd("UFSD041E") and
+nothing else. Nothing is mounted, and the server goes on. The example gives the
+same data set twice, with #cmd("MODE=RO") and with #cmd("MODE=RW"). The DD names
+differ because the number counts up with each try:
+
+#screen(raw(read("../ex/ug-ops/mount-f1.txt")))
+
+The message names #cmd("UFSMIGR"), the program that converts a disk of format 1
+to format 2. This edition does not describe it. The section "Converting a Disk
+of Format 1" (@ug-disks-convert) describes the way over a host with
+#cmd("ufsd-utils"). The upgrade to release 2.0.0 is in @ug-install-format2.
 
 == Examples <ug-config-examples>
 

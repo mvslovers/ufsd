@@ -364,7 +364,8 @@ The statements are described in @ug-config.
 Each mounted file system is one data set that holds a formatted image. You
 need at least the data set of the root before the first start. @ug-disks
 describes how to size, allocate and format them with the job
-#cmd("UFSD.SAMPLIB(UFSFMT)").
+#cmd("UFSD.SAMPLIB(UFSFMT)"). Every disk, the root too, must be of format 2
+(@ug-install-format2).
 
 == Starting UFSD and Checking the Start <ug-install-start>
 
@@ -530,38 +531,6 @@ release, deletes #cmd("TUFS153"). There is no release 1.6.0 and no release 1.7.0
 what was planned for them ships with 2.0.0. An older owner of #cmd("MOD(UFSD)") stays,
 and then SMP installs nothing.
 
-=== After the Upgrade to 1.5.3 or 2.0.0: the First Mount Scans <ug-install-rebuild-once>
-
-#idx("REBUILD")
-#idx("upgrade")
-#idx("UFSD158I")
-Nothing is left to do for the free lists after an upgrade to 1.5.3 or 2.0.0, whichever
-release you come from. A list of free blocks that an earlier release built by a
-scan can end on a block that still looks like a chain block from format time,
-and the first write that empties such a list then takes blocks that files are
-using. The list that the releases 1.5.3 and 2.0.0 build ends with the end mark, which prevents
-that (@ug-ops-rebuild). The first read/write mount of either scans the file system,
-whichever you run first, and an upgrade from 1.5.3 to 2.0.0 does not scan again. UFSD rebuilds a list without the mark by itself, once, at
-the first read/write mount of the file system, which is the start of UFSD for
-the file systems of the configuration member. You do not need to enter
-#cmd("F UFSD,REBUILD").
-
-For each such file system the start shows the messages of the scan and then
-#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"). The
-disk carries the mark after that, and the next start is silent. A file system
-that is mounted read-only is not scanned and not written. It is rebuilt at its
-first read/write mount. The scan holds up UFSD for as long as a #cmd("REBUILD") of that file
-system takes, so the first start after the upgrade can take longer on a large disk, and
-clients wait until it is over. If the scan fails, #cmd("UFSD159W") says so, the file
-system is mounted all the same. If the scan itself failed, nothing has been written. If
-only the write of the superblock failed, the list in memory is complete, but the disk may
-not carry the mark. Either way the next mount scans again. Remove the cause and
-enter #cmd("F UFSD,REBUILD"). Both messages are in the appendix "Messages" of the
-_UFSD Reference_.
-
-Files that already share a block, which releases before 1.5.2 could cause,
-stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
-
 === After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
 
 #idx("upgrade", "SVC")
@@ -578,7 +547,7 @@ from UFSD, so a client needs no change when the number does.
 
 *The router is gone.* The load module #cmd("UFSDSSIR") is not in release 2.0.0.
 The module #cmd("UFSDSVC") takes its place, and UFSD loads it into the common
-storage in the same way. It is 1,592 bytes (message #cmd("UFSD035I")).
+storage in the same way. It is 1,568 bytes (message #cmd("UFSD035I")).
 Install #cmd("UFSD"),
 #cmd("UFSDSVC") and #cmd("UFSDCLNP") together, from the same release. The
 install job of the release does that. The subsystem name is now #cmd("UFS2").
@@ -606,44 +575,47 @@ relinked clients.
 #idx("file size")
 Release 2.0.0 follows the double indirect block of an inode. A file can then
 grow past the 4.06 MB that releases before 2.0.0 allowed at the block size 4096, and
-a directory past its 16 direct blocks (@ug-intro-limits). The format of the disk
-does not change, and nothing is left to do after the upgrade: no #cmd("UFSFMT"),
-and no #cmd("F UFSD,REBUILD").
-
-Going back is another matter. Once a file or a directory uses the double
-indirect block, a release before 2.0.0 reads the file only up to 4.06 MB (block
-size 4096) and the directory only through its 16 direct blocks, and its scan of
-the free blocks can give the blocks behind the double indirect block to other
-files (the chapter "Limits and Disk Format" of the _UFSD Reference_). Before you
-run an earlier release again, remove such files and directories.
-
-A file that has a hole (@ug-libufs-stdio, #cmd("ufs_ftruncate")) is a smaller
-matter. The disk mounts on an earlier release, but there the read of the file
-ends at the first hole, as at the end of the file.
+a directory past the 16 direct blocks that releases before 2.0.0 followed (@ug-intro-limits). Nothing is left to do
+after the upgrade: no #cmd("UFSFMT") for this, and no change in the member.
 
 === After the Upgrade to 2.0.0: Format 2 <ug-install-format2>
 
 #idx("upgrade")
 #idx("format 2", "upgrade")
+#idx("format 1", "refused")
+#idx("UFSD041E")
 #idx("UFSFMT", "default format")
-Release 2.0.0 adds a second format for the disks (@ug-disks-f2), and an upgrade
-changes nothing on the disks you have. Every disk of the earlier releases is a
-disk of format 1. UFSD 2.0.0 mounts it and reads and writes it as before, and nothing
-is left to do after the upgrade: no #cmd("UFSFMT"), no conversion. Two things
-are new.
+Release 2.0.0 mounts disks of format 2 only (@ug-disks-f2). An upgrade changes
+nothing on the disks you have, but every disk that an earlier release made is a
+disk of format 1, and UFSD 2.0.0 refuses it, as the root and as a mount
+(@ug-config-f1). It reads the disk only to tell what it is, and it never writes
+it. The refusal of a root looks like this:
+
+#screen(raw(read("../ex/ug-config/root-f1.txt")))
+
+The root gives #cmd("UFSD041E") and #cmd("UFSD061E"), and the server ends with the
+return code 8. A #cmd("MOUNT") statement of the member gives #cmd("UFSD041E") and
+#cmd("UFSD123W"), and the server starts without that disk. So the disks of the
+member, the root first, must be disks of format 2 before the server of release
+2.0.0 is started on them. The message names #cmd("UFSMIGR"), the program that
+converts a disk of format 1 to format 2. This edition does not describe it. A
+disk of format 1 can also be converted on a host, with #cmd("ufsd-utils") from its release
+2.0.0 (@ug-disks-convert). The data set of the old disk is not changed by that.
+
+Two things are new for #cmd("UFSFMT"):
 
 - *#cmd("UFSFMT") writes format 2 unless it is told #cmd("FORMAT 1").* A job
   that formats a new disk and has no #cmd("FORMAT") statement makes a disk of format 2.
   A job of an earlier release that has #cmd("OWNER") or #cmd("GROUP") is refused at
   its first run, with #cmd("UFSFMT104E") and the return code 8, and nothing is written
-  (@ug-disks-format-f2-refused). Put #cmd("FORMAT 1") into the job to keep the old
-  result, or take #cmd("OWNER") and #cmd("GROUP") out and give #cmd("UID") and
-  #cmd("GID") to make a disk of format 2. The job of the sample library
-  (#cmd("UFSD.SAMPLIB(UFSFMT)")) has #cmd("FORMAT 1") and formats the root of the
-  server as format 1.
-- *A disk of format 1 can be converted* to format 2 on a host, with
-  #cmd("ufsd-utils") from its release 2.0.0. @ug-disks-convert describes the steps. The
-  data set of the old disk is not changed by them.
+  (@ug-disks-format-f2-refused). Take #cmd("OWNER") and #cmd("GROUP") out and give
+  #cmd("UID") and #cmd("GID") to make a disk of format 2. #cmd("FORMAT 1") still makes
+  a disk of format 1, which UFSD 2.0.0 does not mount.
+- *The job of the sample library formats format 2.* #cmd("UFSD.SAMPLIB(UFSFMT)")
+  of release 2.0.0 has #cmd("BLKSIZE"), #cmd("UID") and #cmd("GID") in its
+  #cmd("SYSIN") and a table of space for format 2 in its comments
+  (@ug-disks-format). A copy of the job that you made from an earlier release
+  is not changed by the upgrade.
 
 Going back is another matter. A release before 2.0.0 does not know format 2. It
 refuses a data set of format 2 with #cmd("UFSD044E") and writes nothing to it. A
@@ -651,9 +623,9 @@ file system of the member that it refuses is left out, and the server goes on wi
 the others (#cmd("UFSD123W")). If the refused file system is the root, the server
 stops with #cmd("UFSD061E") and the return code 8. Before you run an earlier
 release again, take every disk of format 2 out of the member, or the server
-that is started does not mount it. Your disks of format 1 are mounted by every
-release, with the limits of @ug-install-large. There is no tool that converts a
-disk of format 2 into format 1 (@ug-disks-convert).
+that is started does not mount it. Only the releases before 2.0.0 mount a disk of
+format 1. There is no tool that converts a disk of format 2 into format 1
+(@ug-disks-convert).
 
 === From 1.5.3 <ug-install-from153>
 
@@ -946,9 +918,17 @@ That case has not been run.
     [#cmd("UFSD120E") for the root or a mount.], [The data set cannot be
       allocated. It does not exist, or it is in use. Create it first
       (@ug-disks).],
+    [#cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR"), and with it #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") for the root.], [The data set is a
+      disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. The
+      server ends with RC 8 when it is the root (@ug-install-format2,
+      @ug-config-f1).],
+    [#cmd("UFSD041E") and #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path").], [A #cmd("MOUNT")
+      statement of the member names a disk of format 1. The server starts without
+      that disk. The same disk given to the console command #cmd("MOUNT") gives
+      #cmd("UFSD041E") alone (@ug-ops-mount).],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)").], [The data
-      set exists, but it is not a file system of either format: its first
-      block is not the boot block of format 1, and the four bytes at byte
+      set exists, but it is not a file system that UFSD mounts: its first
+      block is not the boot block of format 1 (that would give #cmd("UFSD041E")), and the four bytes at byte
       9564 are not the UFS1 magic number #cmd("00011954") of format 2 (@ug-disks-f2). It was not
       formatted with UFSFMT, or it is not the data set you meant. The message
       shows what UFSD found. Releases before 2.0.0 print only
@@ -958,10 +938,9 @@ That case has not been run.
       [UFSD could not read the word at byte 9564 because the data set is too
       short, or it could not read block 0. Check the allocation of the data
       set (@ug-disks).],
-    [#cmd("UFSD062E") or #cmd("UFSD124E").], [A check of the superblock
-      failed. The data set was not formatted with UFSFMT, or it is damaged. For a
-      disk of format 2, the superblock is one that UFSD does not accept
-      (@ug-disks-f2-ds).],
+    [#cmd("UFSD124E").], [The superblock of the disk of format 2 is one that UFSD does
+      not accept, or it could not be read. The data set was not formatted with UFSFMT,
+      or it is damaged (@ug-disks-f2-ds).],
     [S106 at the start on a new library.], [The XMIT was sent in text mode.
       Send it again in binary and run the install job again.],
   )

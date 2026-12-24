@@ -43,7 +43,7 @@ All answers are console messages of the kind #cmd("UFSDnnnx"), listed in
     [#cmd("MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]")], [Mounts a file system.],
     [#cmd("UNMOUNT PATH=/path")], [Unmounts a file system (@ref-cmd-umount).],
     [#cmd("TRACE ON"), #cmd("TRACE OFF"), #cmd("TRACE DUMP")], [The request trace (@ref-cmd-trace).],
-    [#cmd("REBUILD")], [Rebuilds the free caches (@ref-cmd-rebuild).],
+    [#cmd("REBUILD")], [Skips every file system and says so. It rebuilds nothing (@ref-cmd-rebuild).],
     [#cmd("HELP")], [Lists the commands (@ref-cmd-help).],
     [#cmd("SHUTDOWN")], [Stops UFSD (@ref-cmd-shutdown).],
   )
@@ -85,24 +85,17 @@ for each mounted file system.
     [#cmd("UFSD017I")], [Requests that were put on a queue that was not empty, so that the server did not have to be posted. A measure of how busy the server is.],
     [#cmd("UFSD016I")], [Requests inside the SVC routine at this moment.],
     [#cmd("UFSD018I")], [One file system. The path is padded to 12 characters and the data set name to 20; a longer name is not cut, so the columns after it move. The mode is #cmd("RO"), #cmd("RW"), or #cmd("RW(owner)") when the mount has an owner.
-      A file system of format 2 has #cmd("0") for #cmd("a") (see below) and the free blocks and inodes of its superblock for #cmd("b").],
+      #cmd("a") is always #cmd("0") (see below), and #cmd("b") is the free blocks and the free inodes of the superblock.],
   )
 ]
 
-*FREEBLK and FREEINODE.* Each shows two numbers, #cmd("a/b"). The second, #cmd("b"),
-is the number of free blocks (or inodes) of the whole file system. The first,
-#cmd("a"), is the number of entries in the list of free blocks (or inodes)
-that UFSD keeps in memory. That list has room for 51 entries for blocks and 64
-for inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
-that you can measure. After a scan, one entry of the list of blocks is the end
-mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list from the disk when it runs empty
-(#cmd("UFSD070I"), #cmd("UFSD076I")). Read the free space from #cmd("b").
-
-For a file system of format 2 (release 2.0.0 and later), #cmd("a") is always 0,
-because UFSD keeps no list of free blocks or inodes for it. #cmd("b") is
-what the superblock of the disk counts: the free whole blocks (free fragments
-are not counted) and the free inodes. UFSD does not change them, and they stay
-as the disk had them.
+*FREEBLK and FREEINODE.* Each shows two numbers, #cmd("a/b"). The first,
+#cmd("a"), is always 0: UFSD keeps no list of free blocks or inodes in memory.
+The second, #cmd("b"), is what the superblock of the disk counts: the free
+whole blocks (free fragments are not counted) and the free inodes of the whole
+file system. UFSD changes them with every write to a disk that is mounted
+read/write, and they stay as the disk had them on a disk that is mounted read
+only.
 
 == SESSIONS <ref-cmd-sessions>
 
@@ -180,7 +173,7 @@ UFSD069I   path          DSN=dsn                                           RW OW
 The path is padded to 12 characters (it reads #cmd("(none)") if empty) and the
 data set name to 44. The mode is #cmd("RW") or #cmd("RO"), and #cmd("OWNER=")
 appears only if the mount has an owner. Release 2.0.0 and later: #cmd("FORMAT=2")
-ends the line of a file system of format 2 (the section "Disks of Format 2" of the _UFSD User's Guide_). A line of a file system of format 1 has no such word.
+ends every line, because every file system that UFSD mounts is of format 2 (the section "Disks of Format 2" of the _UFSD User's Guide_).
 
 #cmd("MOUNT DSN=...") mounts a data set while UFSD runs.
 
@@ -189,7 +182,7 @@ ends the line of a file system of format 2 (the section "Disks of Format 2" of t
     [Operand], [Meaning],
     [#cmd("DSN=dsn")], [Required. The data set name, up to 44 characters. It ends at the next comma.],
     [#cmd("PATH=/path")], [Required. The mount point, up to 127 characters. It ends at the next comma. It must begin with a slash.],
-    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only. A file system of format 2 is mounted read/write if UFSD can write it, and read only, with #cmd("UFSD164I"), if it cannot (release 2.0.0 and later, @ref-cfg-mount-start).],
+    [#cmd("MODE=RW")], [Optional. The mount is read/write only if the value begins with #cmd("RW"). Any other value, and no #cmd("MODE=") at all, mounts it read only. A file system is mounted read/write if UFSD can write it, and read only, with #cmd("UFSD164I"), if it cannot (release 2.0.0 and later, @ref-cfg-mount-start).],
     [#cmd("OWNER=user")], [Optional. The user ID that may write, up to 8 characters.],
   )
 ]
@@ -206,13 +199,13 @@ is compared, and a path that differs in any character is a different path. The
 command #cmd("F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW") on a system that
 has this data set on #cmd("/tmp") gives the answer #cmd("UFSD060I MOUNTED
 UFSD.SCRATCH ON /TMP (RW)"), because the console made the path upper case. The
-data set is then open twice for writing, with two copies of its superblock in
-storage, and each copy will be written back. Check #cmd("MOUNT LIST") before
+data set is then open twice for writing. Each mount keeps its own copy of what it
+read from the superblock and of the groups it uses, and writes them back. Check #cmd("MOUNT LIST") before
 you mount, and never mount a read/write data set twice.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
-system of format 2 asked for with #cmd("MODE=RW") that UFSD cannot write,
+system asked for with #cmd("MODE=RW") that UFSD cannot write,
 #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") comes first, and the mode
 in #cmd("UFSD060I") is #cmd("RO"). If the mount point does not exist
 in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
@@ -220,12 +213,21 @@ DISK") comes first, and the mount is made all the same. The causes of failure ar
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
-#cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"), #cmd("UFSD062E") and
+#cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E") and
 #cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
 blank between the words; with two blanks the text is read as a mount and ends
 in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose owner differs from the owner stored in the
 root directory of the disk is mounted with the warning #cmd("UFSD125W").
 @apx-messages explains each of them.
+
+*A disk of format 1 is not mounted.* Release 2.0.0 and later mounts disks of
+format 2 only. A data set whose block 0 is the boot block of format 1 is
+refused with #cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR").
+Nothing else is issued, nothing is mounted, #cmd("MOUNT LIST") does not show the
+disk, and the data set is not written. The same message comes for a
+#cmd("MOUNT") statement of the member (followed by #cmd("UFSD123W")) and for
+the #cmd("ROOT") (followed by #cmd("UFSD061E"), @ref-stc-start). The row of
+#cmd("UFSD041E") in @apx-messages-init has the rest.
 
 == UNMOUNT <ref-cmd-umount>
 
@@ -327,41 +329,23 @@ The table is meant for the support of the product, not for the operator.
 #idx("REBUILD")
 *Syntax:* #cmd("F UFSD,REBUILD")
 
-REBUILD scans the inodes of every read/write file system of format 1 and rebuilds the lists
-of free blocks and free inodes in memory from the blocks and inodes that the
-files use. The blocks of a file are its direct blocks, its single and its double
-indirect block (release 2.0.0 and later), and the blocks listed in them
-(@ref-lim-file). It does not repair files that were stored wrongly before: files that
-already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.5.3 it guarantees this
-about the list of free blocks: after the scan the list names only blocks that
-no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
-"no chain block follows" and scans the inodes again when the list is used up
-down to the mark, so the list keeps naming only free blocks while it is used
-up. The scan puts the mark first and then up to 50 blocks, so the list holds
-at most 51 entries and #cmd("FREEBLK=") in #cmd("UFSD074I") counts the mark. A
-list that a scan of an earlier release built has no end mark. UFSD rebuilds such a
-list by itself at the first read/write mount of the file system, with the same scan
-(#cmd("UFSD158I"), #cmd("UFSD159W")), so REBUILD is not needed for that. For each file
-system it answers:
+REBUILD scans nothing in release 2.0.0 and later. The disks that UFSD mounts
+are of format 2, which has no list of free blocks and no cache of free blocks or
+inodes to rebuild: the allocator keeps maps, and the check of them is the
+program UFSFSCK (@ref-fsck). For each mounted file system REBUILD answers with
+one line, and changes nothing on the disk:
 
-#screen(```
-UFSD073I REBUILD: SCANNING ddname ...
-UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n
-```)
+#screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A file system mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname
-(READ-ONLY)") and is not scanned. The root is the exception: #cmd("MOUNT LIST")
-shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets #cmd("UFSD075E ... FAILED
-RC=n") and the command goes on with the next file system. A file system of
-format 2 that is mounted read/write gets #cmd("UFSD072I REBUILD: SKIPPING ddname
-(FORMAT 2)") and is not scanned: it has no free list to scan, and nothing on
-the disk is changed (release 2.0.0 and later). The scan messages
-#cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
-mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages
-is the name that UFSD allocated for the data set, not the data set name.
+A file system that is mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING
+ddname (READ-ONLY)"), every other one #cmd("UFSD072I REBUILD: SKIPPING ddname
+(FORMAT 2)"). The root is among the others: #cmd("MOUNT LIST") shows it as
+#cmd("RO"), but it is not flagged read only, and the line says #cmd("FORMAT 2").
+Without a mounted file system, the answer is #cmd("UFSD071W"). The ddname in the
+messages is the name that UFSD allocated for the data set, not the data set
+name. The lines are no sign of a fault.
 
-UFSD does one thing at a time. While REBUILD runs, no client request is
-handled, so on a large disk run it at a quiet time.
+REBUILD reads no disk, so it returns at once.
 
 == HELP <ref-cmd-help>
 
@@ -377,7 +361,7 @@ UFSD020I   MOUNT LIST
 UFSD020I   UNMOUNT PATH=/path
 UFSD020I   TRACE ON|OFF|DUMP
 UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)
-UFSD020I   REBUILD  -- SCAN INODES, REBUILD FREE BLOCK/INODE CACHE
+UFSD020I   REBUILD  -- NO FREE LIST TO REBUILD, EACH DISK IS REPORTED AS SKIPPED
 ```)
 
 The text above is what the console of TK5 shows. UFSD sends square brackets

@@ -29,12 +29,13 @@ its own.
   [CSA], [The common service area. The storage that all address spaces can
     reach. UFSD keeps its _anchor_, its pools and its _SVC routine_ there
     (@ug-intro-how).],
-  [file system], [One formatted BDAM data set with a boot block, a
-    _superblock_, an inode list and data blocks (@ug-intro-fs).],
-  [format 1, format 2], [The two kinds of _file system_ that UFSD mounts.
-    Format 1 is the V7 layout that UFSD reads and writes. Format 2 is UFS of 4.4BSD
-    (UFS1), which UFSD reads and writes from release 2.0.0.
-    UFSFMT writes both, and format 2 by default (@ug-disks-f2).],
+  [file system], [One formatted BDAM data set with a _superblock_,
+    tables of inodes and data blocks (@ug-intro-fs).],
+  [format 1, format 2], [The two kinds of _file system_ that UFSFMT writes.
+    Format 2 is UFS of 4.4BSD (UFS1), the only format that UFSD mounts from release
+    2.0.0 (@ug-disks-f2). Format 1 is the V7 layout of the earlier releases. UFSFMT
+    writes it on request, and UFSD 2.0.0 refuses a disk of it at the mount
+    (@ug-config-f1). UFSFMT writes format 2 by default.],
   [FMID], [The function modification identifier. The identifier of the
     release in the SMP inventory, #cmd("TUFS200") for UFSD 2.0.0
     (@ug-remove).],
@@ -65,8 +66,8 @@ its own.
   [SVC routine], [The module #cmd("UFSDSVC") in the _CSA_. UFSD points an SVC
     at it. It takes the request of a _client_ in the client's own task and
     queues it for the server (@ug-intro-how).],
-  [superblock], [The second block of a _file system_. It describes the
-    geometry and the free space, and UFSD writes it back at a stop and at an
+  [superblock], [The record of a _file system_ that starts at byte 8192
+    of the data set. It describes the geometry and the free space, and UFSD writes it back at a stop and at an
     unmount (@ug-ops-stop).],
   [symbolic link], [A name that holds the text of another path, its target. A
     path that crosses it goes on at the target. UFSD stores symbolic links from

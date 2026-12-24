@@ -18,7 +18,7 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,592 bytes of assembler, loaded
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,568 bytes of assembler, loaded
       as type 3 into the common storage (CSA) with no C runtime. It is not a job
       step. UFSD loads it at the start, points an SVC at it, and frees it at the
       end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
@@ -203,16 +203,14 @@ points where an error is listed, and the task is not usable then.
       storage for its statements, or has an #cmd("SVC") statement that cannot be
       used (@ref-cfg-errors). Return code 8, after the end procedure below.],
     [#cmd("UFSD060I"), #cmd("UFSD122W"), #cmd("UFSD123W"), #cmd("UFSD125W"),
-      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount). Before
-      the #cmd("UFSD060I") of a read/write file system whose list of free blocks
-      has no end mark come #cmd("UFSD070I"), #cmd("UFSD076I") and
-      #cmd("UFSD158I"), or #cmd("UFSD159W") (see the section on mounting in
-      the _UFSD User's Guide_). Release 2.0.0 and later: #cmd("UFSD160I") or
-      #cmd("UFSD161W") follows them, still before the #cmd("UFSD060I") of that
-      file system (@ref-stc-unlinked). In the same release,
-      #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system of
-      format 2 that the member asked for read/write and that UFSD cannot
-      write.],
+      #cmd("UFSD126W")], [Each file system is mounted (@ref-cfg-mount). Nothing
+      is scanned at the mount: no scan of free lists and no freeing of unlinked
+      inodes (@ref-stc-unlinked). Release 2.0.0 and later:
+      #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system that
+      the member asked for read/write and that UFSD cannot write. A disk of
+      format 1 is refused with #cmd("UFSD041E"), for the root
+      followed by #cmd("UFSD061E"), for a #cmd("MOUNT") statement by
+      #cmd("UFSD123W").],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD167I")], [The SVC slot is taken, last of all. The text names the
       number, the entry that was in the slot, and the address of the routine. A
@@ -227,7 +225,8 @@ points where an error is listed, and the task is not usable then.
 ]
 
 If the mount of the root file system or the reading of the configuration
-fails, the start runs the normal end procedure of @ref-stc-stop for what it has
+fails, for example because the root is a disk of format 1
+(#cmd("UFSD041E"), #cmd("UFSD061E")), the start runs the normal end procedure of @ref-stc-stop for what it has
 set up so far and then ends with return code 8. There are no clients yet,
 so this is quick and leaves no common storage behind.
 
@@ -253,29 +252,19 @@ chapter on recovery of the _UFSD User's Guide_. In short:
 - if clients are still inside the SVC routine, the reclaim waits for them for
   about 12 seconds, then prints #cmd("UFSD152W") and goes on.
 
-=== Unlinked Inodes at the Mount <ref-stc-unlinked>
+=== Unlinked Inodes <ref-stc-unlinked>
 
 #idx("unlinked inodes")
-#idx("UFSD160I")
 Release 2.0.0 and later. A file that is open when its last name is removed
 keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
-If UFSD stops first, no one has the file open at the next start, and nothing
-names the inode. Every mount of a read/write file system therefore reads the
-inode list once, from the first inode to the last block of the list, and frees
-each inode that is in use (its mode is not 0) and has a link count of 0, with
-its blocks and with the same routine that #cmd("ufs_remove") uses. Then the
-superblock is written. This is done for the root, for the file systems of the
-member and for #cmd("MOUNT") from the console, after the check of the free list
-(@ref-stc-start) and before the file system is entered in the table. A read-only
-mount never scans and never writes. A file system of format 2 is not scanned: an
-inode of it that was in use without a name stays in use (the section "Checking a
-Disk of Format 2" of the _UFSD User's Guide_).
+While the server runs, an open count in the table of open files keeps the
+inode and frees it, with its blocks, at the last close or when the session ends.
 
-The scan costs one read of each block of the inode list. It writes nothing if it
-finds nothing, and it says nothing. If it frees inodes, the console shows
-#cmd("UFSD160I") with their number and the blocks that came free\; if it
-cannot finish, #cmd("UFSD161W") (@apx-messages-mount). A failure does not stop
-the mount, and does not change the inodes it did not reach.
+If UFSD stops first, no one has the file open at the next start, and nothing
+names the inode. UFSD does not look for such inodes at a mount: the mount of a
+file system reads no inode list, and no message tells of it. The inode stays in
+use, with its blocks, until #cmd("UFSFSCK") finds it and frees it (the section
+"Checking a Disk of Format 2" of the _UFSD User's Guide_ and @ref-fsck).
 
 == Stopping <ref-stc-stop>
 
@@ -356,8 +345,7 @@ progress. The routine reads it. If one is, the group cache and the block buffer
 of the disk are dropped without a write, and the disk holds what was written
 before. If none is, everything finished is on the disk already, and the routine
 writes what is still in storage. In both cases the superblock keeps the mark
-#cmd("fs_clean") 0 that the mount wrote. The superblock of a file system of
-format 1 is written as it is at a stop. The same holds when the routine could
+#cmd("fs_clean") 0 that the mount wrote. The same holds when the routine could
 not enter supervisor state (#cmd("UFSD097E") below). A stop and #cmd("UNMOUNT")
 write the clean mark as before.
 

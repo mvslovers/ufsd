@@ -23,7 +23,7 @@ built from it (see the _UFSD User's Guide_); where an entry says "from release
 2.0.0", an earlier library or server does not have the behaviour.
 #cmd("ufs_ftruncate") is new in release 2.0.0, too. Its entry was checked
 against the source of that tree only. The changes of release 2.0.0
-for file systems of format 2 (names of up to 255 characters, #cmd("UFS_FNAME_MAX"),
+for file systems of format 2, which UFSD 2.0.0 mounts alone (names of up to 255 characters, #cmd("UFS_FNAME_MAX"),
 the request #cmd("DIRNAME"), the path of #cmd("ufs_fopen")) were checked against
 the source of that release and run against a server built from it. Where an
 entry says "from release 2.0.0", an earlier library or server does not have the
@@ -163,9 +163,10 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("UFS_PATH_MAX")], [256, the size of a path buffer, the end mark
       included.],
     [#cmd("UFS_FNAME_MAX")], [255, the longest name of a directory entry, without
-      its end mark. Release 2.0.0 and later. A file system of format 1 holds
-      names of up to 59 characters, one of format 2 up to 255
-      (#cmd("ufs_statfs") gives the number of the file system).],
+      its end mark. Release 2.0.0 and later. Every file system that UFSD 2.0.0
+      mounts holds names of up to 255 characters (#cmd("ufs_statfs") gives the
+      number of the file system). The server of an earlier release held names of
+      up to 59.],
     [#cmd("UFS_EOF")], [-1, the end-of-file value of the functions that read a
       character.],
     [#cmd("UFS_SEEK_SET"), #cmd("UFS_SEEK_CUR"), #cmd("UFS_SEEK_END")], [0, 1 and 2.
@@ -183,18 +184,19 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
       release 2.0.0 the field was #cmd("char[60]") and cut a name at 59
       characters. From release 2.0.0 it holds a name of up to 255 characters
       (#cmd("UFS_FNAME_MAX") + 1 bytes), so a #cmd("UFSDLIST") is 200 bytes larger.
-      A name of 60 or more characters occurs only on a file system of format 2.],
+      A name of 60 or more characters can occur from release 2.0.0.],
     [#cmd("attr")], [char[11]], [Ten characters and a null character. The first
       is #cmd("d") for a directory, #cmd("l") for a symbolic link (from release
       2.0.0) or #cmd("-") for anything else (no other type character occurs),
       then #cmd("rwx") for the owner, the group and the others, with #cmd("-")
       for a missing bit.],
-    [#cmd("owner")], [char[9]], [The owner, which is empty for a file that was
-      created without one. On a file system of format 2 (release 2.0.0 and later)
-      it is the number of the user as decimal text, such as #cmd("1000"), and
-      empty if the number has more than 8 digits.],
-    [#cmd("group")], [char[9]], [The group. On a file system of format 2 the number
-      of the group as decimal text, as for the owner.],
+    [#cmd("owner")], [char[9]], [The owner. From release 2.0.0 it is the number
+      of the user that the inode holds, as decimal text, such as #cmd("1000") or
+      #cmd("0"), and empty if the number has more than 8 digits. (Servers of
+      earlier releases gave a name, empty for a file that was created without
+      one.)],
+    [#cmd("group")], [char[9]], [The group: the number of the group as decimal
+      text, as for the owner.],
     [#cmd("nlink")], [unsigned short], [The number of links: for a file, the
       number of its names\; for a directory, 2 plus its subdirectories (release
       2.0.0 and later, see @ref-lib-mkdir).],
@@ -298,9 +300,8 @@ empty target or a target and a path of 255 characters or more together).
 == Directory Functions <ref-lib-dir>
 
 A path is absolute if it begins with a slash. Otherwise UFSD takes it from the
-working directory of the session. A name in a path has at most 59
-characters on a file system of format 1 and at most 255 on one of format 2
-(release 2.0.0 and later). How UFSD resolves a path, and what a symbolic link in it does, is in
+working directory of the session. A name in a path has at most 255
+characters (release 2.0.0 and later\; 59 before). How UFSD resolves a path, and what a symbolic link in it does, is in
 @ref-lib-links.
 A directory grows by one block when no entry is free, as a file does, and
 has no fixed number of entries (@ref-lim-limits). The next #cmd("ufs_fopen")
@@ -356,9 +357,8 @@ UFSD, and UFSD resolves it name by name:
   path, by whole names; if there is none, it is the root file system. Any other
   path starts at the working directory of the session, on the file system that
   holds it.
-+ *The names.* Repeated slashes count as one. A name has at most 59 characters
-  (255 on a file system of format 2, release 2.0.0 and later: the length is that of
-  the file system in which the name is looked up)\; a longer one gives 64
++ *The names.* Repeated slashes count as one. A name has at most 255 characters
+  (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
   exist gives 28 (NOFILE), one that is a file gives 36 (NOTDIR). Before release
   2.0.0 a longer name gave 28 (NOFILE), and a file in the directory part was
@@ -498,8 +498,8 @@ blocks, until the last close of the file. The name is free at once. The
 open handles go on reading and writing. The blocks are freed at the last
 #cmd("ufs_fclose") of the file, when the session of the last handle ends with
 #cmd("ufsfree"), when UFSD releases the session of a client that is gone
-(@ref-cmd-sessions), or at the next mount of the file system if UFSD stops first
-(@ref-stc-unlinked). Only open files count, those of all sessions
+(@ref-cmd-sessions), or, if UFSD stops first, when #cmd("UFSFSCK") frees the
+inode (@ref-stc-unlinked). Only open files count, those of all sessions
 together\; an open directory does not. The same holds for a
 #cmd("ufs_rename") that replaces a file. Earlier releases freed the blocks at the
 removal, also for a file that was open.
@@ -535,8 +535,7 @@ returned.
 An entry whose name has more than 59 characters comes from UFSD cut at 59, and
 #cmd("ufs_diropen") asks for the whole name with one more request, #cmd("DIRNAME")
 (@ref-lib-codes). If that request fails, #cmd("ufs_diropen") fails, so that a
-name is never shown cut. This holds from release 2.0.0 and for a file system of
-format 2 only, because no name of format 1 is longer than 59 characters.
+name is never shown cut. This holds from release 2.0.0.
 
 The table of entries starts with room for 32 entries and doubles when it is
 full, and the buffer of the names starts with 512 bytes and doubles in the same
@@ -590,7 +589,7 @@ From release 2.0.0 a symbolic link in the last name of the path is followed:
 describes the link. For the root of a file system and for a mount point the
 name is #cmd("/").
 
-Release 2.0.0 and later: for a file system of format 2, a name of more than 59
+Release 2.0.0 and later: a name of more than 59
 characters does not come with the answer of UFSD, which marks it. The library
 then fills #cmd("name") with the last name of the path that was passed (up to
 255 characters, the part after the last slash). That is the name of the entry,
@@ -669,7 +668,7 @@ possible length, 255 characters, needs 256 bytes.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_LOOP"), #cmd("UFSD_RC_NAMETOOLONG") (a
-name of the path longer than 59 characters, or a buffer that is too small),
+name of the path longer than 255 characters, or a buffer that is too small),
 #cmd("UFSD_RC_IO") (a link that is damaged on the disk) and
 #cmd("UFSD_RC_INVALID"): the path is not a symbolic link (a file, a directory,
 the root or a mount point), or a NULL or empty path, a NULL #cmd("buf"), a
@@ -686,7 +685,7 @@ times of objects that exist, and on the totals of a file system. A server of an
 earlier release answers each of them with #cmd("UFSD_RC_NOTIMPL") (24). Each
 stores its code for #cmd("ufs_last_rc") (@ref-lib-lastrc). Paths are those of
 @ref-lib-dir: absolute, or from the working directory of the session, with names
-of at most 59 characters, and the length limits of the table there. UFSD
+of at most 255 characters, and the length limits of the table there. UFSD
 resolves them as @ref-lib-links says, so the codes 28, 36, 64 and 76 can come
 from any of them, in addition to the codes of the entry.
 
@@ -735,7 +734,7 @@ name or as the new name of an existing object, for #cmd(".") or #cmd("..") as
 the last component of either path, and for a directory that is to go below
 itself\; #cmd("UFSD_RC_NOFILE") (the old name, or a directory of the new name,
 does not exist), #cmd("UFSD_RC_NAMETOOLONG") (the last component of the new name
-has more than 59 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the new
+has more than 255 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the new
 name is a file, or see the table), #cmd("UFSD_RC_XDEV") (the two names are on
 different file systems), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_BUSY") (a directory with a file system mounted on it is the object
@@ -763,7 +762,7 @@ added.
 #cmd("UFSD_RC_INVALID") (a NULL or empty path, or two paths longer than 254
 characters together), #cmd("UFSD_RC_NOFILE") (the old name, or a directory of the
 new name, does not exist), #cmd("UFSD_RC_NAMETOOLONG") (the last component of the
-new name has more than 59 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the
+new name has more than 255 characters), #cmd("UFSD_RC_NOTDIR") (a directory of the
 new name is a file), #cmd("UFSD_RC_EXIST") (the new name exists, also when it is
 the old one), #cmd("UFSD_RC_XDEV"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_PERM") (the old name is a directory: a directory gets no second
@@ -817,16 +816,16 @@ is mounted read only.
       the blocks of the data set without the boot block, the superblock and the
       inode list.],
     [#cmd("bfree")], [unsigned], [The free data blocks, as the second number
-      after #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-lim-free). The blocks of a
-      file that has lost its last name and is still open are not free. On a file
-      system of format 2 these are the whole free blocks, with the part that a
+      after #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-cmd-stats). The blocks of a
+      file that has lost its last name and is still open are not free. These are
+      the whole free blocks, with the part that a
       write may not use (@ref-lim-format2-write), and a free fragment is not a
       block.],
     [#cmd("files")], [unsigned], [The inodes that the file system can hold. The
       inode 1 is reserved and not counted, the inode of the root directory is.],
     [#cmd("ffree")], [unsigned], [The free inodes.],
-    [#cmd("namemax")], [unsigned], [The longest name of the file system: 59, or 255
-      for a file system of format 2 (release 2.0.0 and later).],
+    [#cmd("namemax")], [unsigned], [The longest name of the file system: 255 (release 2.0.0
+      and later\; a server of an earlier release said 59).],
     [#cmd("flags")], [unsigned], [#cmd("UFS_STFS_RDONLY") (0x01), the file system
       is mounted read only, and #cmd("UFS_STFS_OWNER") (0x02), the mount has an
       #cmd("OWNER()") (@ref-cfg-access). Other bits are 0.],
@@ -859,16 +858,14 @@ the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
 *Return value:* the handle, or NULL with the code in #cmd("ufs_last_rc"):
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if a directory of the path
 is missing\; a name longer than 59 characters gave this code before release 2.0.0,
-and gives 64 from release 2.0.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
+and a name longer than 255 characters gives 64 from release 2.0.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
 #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD releases
 before 2.0.0 also when the directory held 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
 256), #cmd("UFSD_RC_INVALID"), and #cmd("UFSD_RC_IO") if the file system cannot
 be read or the program has no memory for the handle. A path of 256 characters or more,
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was (a path
-of 252 characters or more before release 2.0.0). A file system of format 2 is read
-only, so opening for writing gives #cmd("UFSD_RC_ROFS") there, also for a file
-that does not exist (release 2.0.0 and later).
+of 252 characters or more before release 2.0.0).
 
 === ufs_fclose <ref-lib-fclose>
 
@@ -886,7 +883,7 @@ message, and the pointer keeps its value. If the file has lost its last name
 (@ref-lib-remove), the close of its last handle frees its blocks. When that
 fails (an input/output error, for instance), UFSD still closes the file, the
 call still frees the handle, and nothing is reported\; the inode stays with no
-link until the next mount of the file system frees it (@ref-stc-unlinked).
+link until #cmd("UFSFSCK") frees it (@ref-stc-unlinked).
 
 === ufs_fsync <ref-lib-fsync>
 
@@ -1030,17 +1027,15 @@ double indirect blocks that become empty. The blocks are free again, and
 #cmd("ufs_statfs") (@ref-lib-statfs) shows them in #cmd("bfree"). When
 #cmd("length") falls inside a block, UFSD sets the rest of that block to zeros,
 so that a file made longer again reads zeros and not the data that was cut away.
-On a file system of format 2 (release 2.0.0 and later) the last block that is
+The last block that is
 kept can be a run of fragments: UFSD gives back the fragments past the new end
 and keeps the ones before it.
 
-*A longer size* sets the size and nothing else, on a file system of format 1. The
-range between the old and the new end is a hole (@ref-lim-hole): it takes no
-block and reads as zeros, so #cmd("bfree") does not change. A later write into
-the hole takes a block for each block that it touches. On a file system of
-format 2 UFSD allocates the block that holds the new last byte (the fragments up
-to that byte), and the range before it is the hole. #cmd("bfree") then goes down
-by what that block takes, and the call can fail with #cmd("UFSD_RC_NOSPACE") when
+*A longer size:* UFSD allocates the block that holds the new last byte (the
+fragments up to that byte), and the range before it is a hole (@ref-lim-hole):
+it takes no block and reads as zeros. A later write into the hole takes a block
+for each block that it touches. #cmd("bfree") goes down by what the block of the
+new last byte takes, and the call can fail with #cmd("UFSD_RC_NOSPACE") when
 there is no room.
 
 *The same size* does nothing. When the size changes, UFSD sets the three times
@@ -1077,10 +1072,8 @@ by UFSD does not set the error flag of the handle, which stays usable.
       largest file of this file system has (@ref-lim-file). The size does not
       change. At the block size 4096 and above no #cmd("length") is refused
       for this reason, because the 32-bit size ends before the block map does.
-      On a file system of format 1 a longer size never fails for lack of free
-      blocks, because it takes none. On a file system of format 2 it takes the
-      block of the new last byte and gives this code when none is free above
-      the reserve (@ref-lim-format2-write).],
+      A longer size takes the block of the new last byte and gives this code
+      when none is free above the reserve (@ref-lim-format2-write).],
     [#cmd("UFSD_RC_IO") (52)], [An input/output error.],
   )
 ]
@@ -1225,8 +1218,8 @@ from the way the program uses it:
     [Memory for each directory entry], [Release 2.0.0 and later: 48 bytes of the
       heap and the name with its null character, while the directory is open. About
       112 bytes before release 2.0.0.],
-    [Name in a directory entry], [59 characters on a file system of format 1, 255
-      on one of format 2 (release 2.0.0 and later).],
+    [Name in a directory entry], [255 characters (release 2.0.0 and later\; 59
+      before).],
     [Path], [255 characters; 254 for the two paths of
       #cmd("ufs_rename") and #cmd("ufs_link") together; 235 for
       #cmd("ufs_utime"). The table in @ref-lib-dir says what a longer path

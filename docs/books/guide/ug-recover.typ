@@ -82,8 +82,7 @@ was in progress, everything finished is on the disk already, and UFSD writes
 what is still in storage. In both cases the disk is not clean. Check it with
 #cmd("UFSFSCK") (@ug-recover-f2). A stop, #cmd("P UFSD") or
 #cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") are unchanged and mark the disk
-clean. A file system of format 1 has no such mark, and the abend path writes its
-superblock as before.
+clean.
 
 The example is a cancel while a disk of format 2 is mounted read/write. The
 messages are those of any abend. The superblock of that disk, downloaded after
@@ -136,9 +135,8 @@ This covers every abnormal end of the server that MVS lets happen, including
 
 A file that a client had open when UFSD ended, and whose last name had been
 removed (@ug-libufs-open), is not in the common storage but on its disk: the
-inode stays with no link. The mount of that file system in this start frees it,
-and the console shows #cmd("UFSD160I") before the #cmd("UFSD060I") of the mount
-(@ug-ops-mount). There is nothing for you to do.
+inode stays with no link. The start does not free it: the inode and its blocks
+stay in use until #cmd("UFSFSCK") frees them (@ug-recover-f2-unlinked).
 
 == When the Start Refuses <ug-recover-guard>
 
@@ -272,13 +270,10 @@ another address space (#cmd("UFSD155W")). After #cmd("UFSD156W"),
 #cmd("UFSDCLNP") reclaims. After #cmd("UFSD155W") it refuses as well (see the
 table above). This path was read from the source and has not been run.
 
-After a restart that followed an abend you can have the caches of free blocks
-and free inodes of the read/write file systems rebuilt with #cmd("REBUILD")
-(@ug-ops-rebuild). That is a repair of the caches, not of the files, and the
-guide has not measured that it is needed after an abend. A file system of
-format 2 has no such cache and is not rebuilt: #cmd("REBUILD") says
-#cmd("UFSD072I") (#cmd("FORMAT 2")) for it. Check a disk of format 2 as the next
-section says.
+After a restart that followed an abend, #cmd("F UFSD,REBUILD") repairs
+nothing: it answers #cmd("UFSD072I") for every file system and changes no disk
+(@ug-ops-rebuild). Check a disk that was mounted read/write at the abend as the
+next section says.
 
 == Checking a Disk of Format 2 <ug-recover-f2>
 
@@ -291,10 +286,10 @@ repaired, by the batch program #cmd("UFSFSCK"). It is the load module
 own, not a command of the server: it reads the whole disk and needs the disk to
 itself. It is not authorised, so the library need not be in the APF list.
 
-#cmd("UFSFSCK") is for format 2 what #cmd("F UFSD,REBUILD") is for format 1
-(@ug-ops-rebuild). #cmd("REBUILD") rebuilds the caches of free blocks and
-inodes. #cmd("UFSFSCK") reads the directories, the inodes and the block maps,
-and compares them with the maps and the counts that the disk keeps. What the
+#cmd("UFSFSCK") is the check of a disk. The operator command #cmd("F UFSD,REBUILD")
+checks nothing (@ug-ops-rebuild). #cmd("UFSFSCK") reads the directories, the
+inodes and the block maps, and compares them with the maps and the counts that
+the disk keeps. What the
 inodes decide, it sets right. What they do not decide, it reports and leaves. A
 data set of format 1 is not its business: it ends with #cmd("UFSFSC150E")
 (@ug-recover-f2-fatal).
@@ -337,9 +332,8 @@ Run it on a disk
 - after #cmd("UFSD130W"), #cmd("UFSD163W") or #cmd("UFSD165W") for the disk,
   which say that something that UFSD held was not written, and
 - when a file was open while its last name was removed and the server ended
-  before the close. A disk of format 1 gives such an inode back at the next
-  mount (@ug-ops-mount). UFSD does not do this for a disk of format 2, so the
-  inode stays in use until #cmd("UFSFSCK") repairs the disk
+  before the close. UFSD does not free such an inode at the next mount, so it
+  stays in use until #cmd("UFSFSCK") repairs the disk
   (@ug-recover-f2-unlinked).
 
 === Before You Run It <ug-recover-f2-before>
@@ -388,7 +382,7 @@ checks too. The report goes to #cmd("SYSPRINT"), and errors also to
 #cmd("SYSTERM"). The statements #cmd("DDNAME"), #cmd("QUIET"), #cmd("VERBOSE") and
 #cmd("HELP") are in the _UFSD Reference_, chapter "The UFSFSCK Utility".
 
-The disk of the example is the disk of 4 MB of @ug-disks-format-f2. UFSD mounted
+The disk of the example is the disk of 4 MB of @ug-disks-report. UFSD mounted
 it read/write, the program of @ug-libufs-f2-write wrote to it, and the operator
 cancelled UFSD with #cmd("C UFSD"), the abend of @ug-recover-ends. The check of
 that disk:
@@ -475,9 +469,8 @@ that had no name was in #cmd("/lost+found") (@ug-recover-f2-lf).
 
 #idx("UFSFSCK", "unlinked inode")
 A file that was open when its last name was removed, and that the server still
-held when it ended, is an inode with link count 0 and no name. UFSD frees it at
-the mount on a disk of format 1 and not on a disk of format 2. #cmd("UFSFSCK")
-frees it. The example is the same copy of the disk, with the name of one file
+held when it ended, is an inode with link count 0 and no name. UFSD does not
+free it at the next mount. #cmd("UFSFSCK") frees it. The example is the same copy of the disk, with the name of one file
 removed and its link count set to 0, which is what such a file looks like. The
 check finds one thing:
 

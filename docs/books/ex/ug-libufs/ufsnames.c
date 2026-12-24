@@ -10,6 +10,10 @@
 #define FILE_B   DIR_NAME "/b.txt"
 #define FILE_C   DIR_NAME "/c.txt"
 
+#define FILE_SIZE 16384U             /* four blocks of 4096 */
+
+static char fill[FILE_SIZE];
+
 static unsigned bfree(UFS *ufs)
 {
     UFSSTATFS fs;
@@ -37,7 +41,7 @@ int main(int argc, char **argv)
     mtime64_t t;
     char      line[80];
     unsigned  held;
-    int       rc;
+    int       rc, i;
 
     (void)argc;
     if (clib_apf_setup(argv[0]) != 0) return 12;
@@ -49,6 +53,9 @@ int main(int argc, char **argv)
     if (!fp) return 8;
     ufs_fputs("first line\n", fp);
     ufs_fputs("second line\n", fp);
+    ufs_fsync(fp);
+    memset(fill, 'x', sizeof(fill));
+    ufs_fwrite(fill, 1, FILE_SIZE - 23U, fp);
     ufs_fclose(&fp);
 
     rc = ufs_statfs(ufs, DIR_NAME, &fs);
@@ -92,7 +99,7 @@ int main(int argc, char **argv)
     links(ufs, FILE_A);
     printf("blocks  free while open %u, before the remove %u\n",
            bfree(ufs), held);
-    while (ufs_fgets(line, sizeof(line), fp))
+    for (i = 0; i < 2 && ufs_fgets(line, sizeof(line), fp); i++)
         printf("read    %s", line);
     ufs_fclose(&fp);
     printf("blocks  free after the close %u\n", bfree(ufs));

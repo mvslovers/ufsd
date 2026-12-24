@@ -14,7 +14,8 @@ UFSFMT writes one of two formats. *Format 1* is the V7 layout that UFSD has
 written since its first release. *Format 2* is the file system UFS of 4.4BSD
 (UFS1). From release 2.0.0 UFSFMT writes format 2 unless the control
 statements say #cmd("FORMAT 1"), and the report says which one it wrote. UFSD
-reads and writes both formats (@ref-fmt-formats).
+2.0.0 mounts format 2 only: a disk of format 1 is refused with #cmd("UFSD041E")
+and is never written (@ref-fmt-formats).
 
 == Job Control <ref-fmt-jcl>
 
@@ -48,7 +49,7 @@ reads and writes both formats (@ref-fmt-formats).
 /*
 ```)
 
-The example formats a disk of format 1, which UFSD can write. A job that omits
+The example formats a disk of format 1, which UFSD 2.0.0 does not mount. A job that omits
 #cmd("FORMAT") formats format 2, and with #cmd("OWNER") or #cmd("GROUP")
 in it, it ends with #cmd("UFSFMT104E") (@ref-fmt-formats).
 
@@ -155,6 +156,13 @@ What a statement means depends on the format, so UFSFMT reads the whole of
 #cmd("SYSIN") before it decides. The format is 2 unless #cmd("FORMAT 1") is
 given.
 
+*UFSD 2.0.0 mounts format 2 only.* UFSFMT still writes format 1 when it is told
+#cmd("FORMAT 1"), and says so in #cmd("UFSFMT18I"): "UFSD 2.0.0 does not mount
+it, UFSMIGR converts it to format 2". A disk of format 1 as the #cmd("ROOT") or in a
+#cmd("MOUNT") statement is refused with #cmd("UFSD041E"), and UFSD does not
+write it (@apx-messages-init). The program UFSMIGR is not described in this
+edition.
+
 #tab(caption: [The statements of each format])[
   #table(columns: (1.4in, 1fr),
     [Format], [Statements that apply],
@@ -208,7 +216,9 @@ to be written.
 #idx("HELP", "UFSFMT")
 When #cmd("HELP") is given, UFSFMT prints a table of the keywords and the DD
 statements, an explanation of the extent and an example job, and ends with
-return code 4. It writes nothing to the data set. The text goes to
+return code 4. It writes nothing to the data set. The text says that format 2
+(4.4BSD UFS1) is written unless #cmd("FORMAT 1") is given, that UFSD 2.0.0 mounts
+format 2 only, and that UFSMIGR converts a disk of format 1. The text goes to
 #cmd("SYSPRINT") and is not suppressed by #cmd("QUIET"). #cmd("HELP") wins over
 parameter errors: the errors are shown, but the return code is 4 and the help
 text is printed.
@@ -531,28 +541,10 @@ cylinders are not used, and the line reports them.)
 The second run formatted a data set of 256 blocks as format 1, with
 #cmd("FORMAT 1"), #cmd("OWNER HERC01") and #cmd("GROUP ADMIN"). Format 1 has two
 lines more than before release 2.0.0: #cmd("UFSFMT18I") after the banner, which
-says that format 1 was asked for, and #cmd("UFSFMT87I") in the summary.
+says that format 1 was asked for and that UFSD 2.0.0 does not mount it, and #cmd("UFSFMT87I")
+in the summary. The banner of this run reads 2.0.0-dev.
 
-#screen(```
-UFSFMT10I UFSFMT 1.6.0-dev -- UFS370 disk format utility
-UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is format 2
-UFSFMT26I Initialized 256 blocks (1.00 MB)
-UFSFMT51I Formatted 2 index blocks, 64 inode slots
-UFSFMT52I Formatted 252 data blocks
-UFSFMT71I Root directory created, owner=HERC01, group=ADMIN, mode=0755
- 
-UFSFMT80I Format summary
-UFSFMT81I   Dataset . . . . . IBMUSER.DOC.F1
-UFSFMT87I   Format  . . . . . 1 (V7)
-UFSFMT82I   Block size  . . . 4096
-UFSFMT83I   Total blocks  . . 256           (1.00 MB)
-UFSFMT84I   Inode blocks  . . 2             (64 slots, 62 free)
-UFSFMT85I   Data blocks . . . 252           (251 free)
-UFSFMT86I   Root owner  . . . HERC01/ADMIN
- 
-UFSFMT90I Add to your UFSD parmlib member:
-UFSFMT91I   MOUNT    DSN(IBMUSER.DOC.F1) PATH(/your/mount/point) MODE(RW) OWNER(HERC01)
-```)
+#screen(raw(read("../ex/ug-disks/format-report.txt")))
 
 The root directory gets the mode 0755 (#cmd("drwxr-xr-x")). The block size of
 the format 1 example is 4096, so a block holds 32 inodes, and #cmd("INODES 10.0") of 256

@@ -8,9 +8,11 @@ UFSFSCK is the batch program that checks a disk of format 2 and repairs what
 the inodes decide. It exists from release 2.0.0. It is the load module
 #cmd("UFSFSCK") of #cmd("UFSD.LINKLIB"), the member #cmd("UFSD.SAMPLIB(UFSFSCK)")
 is a job for it, and it is not authorised, so it runs as a normal job step. It is
-to a disk of format 2 what #cmd("REBUILD") is to a disk of format 1
-(@ref-cmd-rebuild), and it is not a command of the server: it reads the whole disk and
-needs the disk to itself. How to use it after a failure is the subject of the
+the check of a disk that UFSD mounts: #cmd("REBUILD") scans nothing
+(@ref-cmd-rebuild). It is not a command of the server: it reads the whole disk and
+needs the disk to itself. It also frees an inode that lost its last name while a
+client had the file open and the server stopped before the close
+(@ref-stc-unlinked). How to use it after a failure is the subject of the
 _UFSD User's Guide_ (chapter "Recovery After a Failure"). This chapter
 describes the program itself.
 

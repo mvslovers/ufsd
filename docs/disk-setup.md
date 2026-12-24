@@ -20,8 +20,8 @@ A disk that should arrive with files on it can be built on a host with
 `ufsd-utils create` writes a disk of **format 2** unless you give `--format 1`,
 the format that `UFSFMT` writes with `FORMAT 1`. The tool fills the image with
 files, uploads it as a data set, and converts an image of format 1 into one of
-format 2. Release 2.0.0 of UFSD mounts both formats; a release before 2.0.0
-refuses a data set of format 2.
+format 2. Release 2.0.0 of UFSD mounts format 2 only and refuses a disk of
+format 1 (`UFSD041E`); a release before 2.0.0 refuses a data set of format 2.
 
 ```
 Host                              MVS
