@@ -753,7 +753,7 @@ the owner and the group of a file, and a disk of format 2 numbers them
 UFSMIGR is the load module #cmd("UFSMIGR") of #cmd("UFSD.LINKLIB"), and
 #cmd("UFSD.SAMPLIB(UFSMIGR)") is a job for it. It copies the old disk into a new
 data set that #cmd("UFSFMT") formatted as format 2, and it looks at everything
-before it writes anything. It is not authorised, so the library need not be in the
+before it writes anything (it does not read the data of the files until the copy). It is not authorised, so the library need not be in the
 APF list, and the job needs no more than a user who may read the old data set and
 write the new one. The statements, the stages and the messages are described in the
 _UFSD Reference_ (chapter 8, "The UFSMIGR Utility").
@@ -895,7 +895,7 @@ replace the files that #cmd("UFSFMT") wrote, so UFSMIGR does not take it
 (@ug-disks-migr-trouble).
 
 A time after 19 January 2038 becomes that day, 03:14:07 UTC, and the report counts
-such objects (#cmd("UFSMIG116W")); the return code is 4. An object that is no
+the times that were cut (#cmd("UFSMIG116W")); the return code is 4. An object that is no
 directory, no file and no symbolic link, a device or a pipe, is not converted, and
 #cmd("UFSMIG113W") names it; the return code is 4 as well. The link counts are not
 taken over from the old disk. A directory has 2 plus the number of its directories,
@@ -938,7 +938,10 @@ The old disk is never touched. If the report has #cmd("UFSMIG152E THE TARGET IS
 INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN") or #cmd("UFSMIG153E"), the copy had
 begun, and the new disk is not one to use: format it again with #cmd("FORCE"), and
 run the job again. Without these, the program only read the new disk, and it
-needs no new #cmd("UFSFMT"). Ask for a larger region if the report says
+needs no new #cmd("UFSFMT"). A block of a file that cannot be read shows only in the
+copy, because #cmd("CHECK") does not read the data of the files: that run ends with
+#cmd("UFSMIG111E") and the path of the file, #cmd("UFSMIG152E") follows, and the new
+disk is formatted again. Ask for a larger region if the report says
 #cmd("NO STORAGE"): the sample job asks for 2 MB.
 
 === Converting on a Host with ufsd-utils <ug-disks-convert-host>
