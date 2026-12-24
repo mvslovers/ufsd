@@ -77,6 +77,11 @@ lists carry the mark and `UFSD158I` does not appear again.
   `UFSD072I`) and the reclaim of unlinked inodes at mount (`UFSD160I`,
   `UFSD161W`): a format 2 disk is checked with `UFSFSCK`. `UFSFMT` still writes
   format 1 when `FORMAT 1` is given, and says so in `UFSFMT18I`.
+- The load module `UFSD` is 1,760 bytes shorter (ufsd#330): the DD name of a
+  mount (`UFD00001`, `UFD00002`, ...) is built by hand, and the C library's
+  formatted-output code is no longer linked into the module for it. The names
+  are the same as before. After 99,999 mounts in one run the number wraps to
+  `UFD00000` and on; the old code wrote one byte past its buffer there.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
