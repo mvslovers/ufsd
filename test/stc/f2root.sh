@@ -112,7 +112,7 @@ console "/S UFSD" 1 >/dev/null
 wait_for "UFSD001I UFSD " $((n + 1)) 90 || die "UFSD did not come up on the format 2 disks"
 echo "== check"
 # the last start: from the last UFSD000I on
-console "" 4000 | awk '/UFSD000I/ {buf=""} {buf = buf $0 "\n"} END {printf "%s", buf}' > "$tmp/start.txt"
+console "" | awk '/UFSD000I/ {buf=""} {buf = buf $0 "\n"} END {printf "%s", buf}' > "$tmp/start.txt"
 grep -a -E "UFSD0(00|01|40|60|64)I|UFSD1(58|64)" "$tmp/start.txt" | sed 's/^/   /'
 check "the server is READY" 1 "$(grep -a -c "UFSD001I UFSD .* READY" "$tmp/start.txt")"
 check "one UFSD060I for each disk" "${#dsns[@]}" "$(grep -a -c "UFSD060I MOUNTED" "$tmp/start.txt")"

@@ -130,6 +130,40 @@ with `mbt test --mvs -only LIBUFTST`. What they run against is the server that i
 running, so put the build into the started task first (`swap_in` of
 `test/stc/stclib.sh`, or `test/stc/svcslot.sh`, which does it).
 
+**The container images carry format 1 disks: `test/stc/f2root.sh` (#323).** The
+MVS/CE and TK5 images hold the UFS disks of the UFSD release they were built
+with, which are format 1; a server that does not read format 1 (2.0.0 removes it)
+needs a format 2 root before it starts, and so do the tests. The tests get one the
+way a user does, with UFSFMT, and not from a new image: `f2root.sh` stops UFSD,
+swaps the build in, runs the UFSFMT of the build over every data set that
+`SYS2.PARMLIB(UFSDPRM0)` names (`FORMAT 2`, `FORCE`; the root, `/www`, `/tmp` and
+the user homes keep their names and sizes, and what was on them is gone), reads
+every superblock back (magic `0x00011954` at byte 9564), and starts UFSD again: six
+`UFSD060I`, no `UFSD164I`, no `UFSD158I`, no error. A new image would have to be
+made again for each UFSD release and would hide the very step a user takes; the
+script needs nothing but the build. The `/etc/passwd` and `/etc/group` of plan C.4
+are written by UFSFMT itself (step C2, #288), so the script adds nothing to the root.
+
+```sh
+eval "$(mvsce-target up NAME)"                 # or: mvsce-target status NAME
+mbt build --all && mbt deploy --target env     # -> UFSD.DEV.LINKLIB
+test/stc/f2root.sh                             # the container on format 2 disks
+mbt test --mvs --target env                    # and anything else on top of it
+mvsce-target down NAME
+```
+
+**The whole acceptance: `test/stc/accept.sh`.** Host tests and the three `tools/`
+checkers, `f2root.sh`, `mbt test --mvs` and every started task script of
+`test/stc`, each starting from a server that was just started, and one table at the
+end (exit code, PASS and FAIL lines of each step; `--keep DIR` keeps the output of
+each, `--no-root` leaves the disks of the image as they are, which is how to see
+what the same build does on format 1). Throwaway container only, run locally: the
+scripts accept a loopback URL only. About 70 minutes on a loaded 4-CPU host. A test that
+holds on a format 1 and a format 2 disk both must not assume a name length (59 or
+255), a block accounting (16 or 12 direct blocks, whole blocks or fragments at the
+end of a file), the owner of a file (a name or a number), or a time that only
+format 1 keeps byte for byte.
+
 **The SVC slot after a stop, a cancel, an abend and an orphan:
 `test/stc/svcslot.sh`.** It reads the SVC table back with `TSTUFSSV
 PARM='PEEK 238'` (an unauthorized batch job) before and after each end of the

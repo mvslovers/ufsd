@@ -26,11 +26,13 @@ stc_env() {
 }
 
 # console "COMMAND" [COUNT]   send an operator command (no command: only fetch)
+# Without a COUNT the whole console log comes back: a count() of an old message
+# must not lose it when 4000 lines of tests have been written since (#323).
 console() {
     local cmd
     cmd=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "${1:-}")
     curl -s -u "$hauth" \
-        "$MBT_TARGET_HERCULES_URL/cgi-bin/tasks/syslog?command=$cmd&msgcount=${2:-4000}" |
+        "$MBT_TARGET_HERCULES_URL/cgi-bin/tasks/syslog?command=$cmd&msgcount=${2:-100000}" |
         sed 's/<[^>]*>//g' | grep -a -v '^\s*$'
 }
 
