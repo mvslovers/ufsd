@@ -110,4 +110,21 @@ int ufsd_mount_child(const UFSD_MOUNTPT *tab, unsigned ntab,
 void ufsd_mount_remove(UFSD_MOUNTPT *tab, unsigned ntab,
                        unsigned removed)          UFSD_MNT_EXTNAME("UFSD@MNR");
 
+/* ============================================================
+** ufsd_mount_ddname
+**
+** The DD name UFSD gives the data set of a mount: "UFD" and the
+** sequence number as five decimal digits, "UFD00001", "UFD00002", ...
+**
+**   out  at least 9 bytes; receives the name and the terminating NUL
+**   seq  the sequence number, 1 for the first mount
+**
+** Built by hand, not with sprintf: the one call in UFSD was the only
+** reason the formatted-output core of the C library was linked into
+** the load module.  seq above 99999 keeps its low five digits.  The
+** call with "%05u" it replaced would have written a nine character name
+** and its NUL into the nine bytes of the caller's buffer.
+** ============================================================ */
+void ufsd_mount_ddname(char *out, unsigned seq)   UFSD_MNT_EXTNAME("UFSD@MDN");
+
 #endif /* UFSDMNT_H */

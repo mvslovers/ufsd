@@ -425,7 +425,7 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     }
 
     /* Generate DD name: UFD00001, UFD00002, ... */
-    sprintf(ddname, "UFD%05u", ++stc->ddn_seq);
+    ufsd_mount_ddname(ddname, ++stc->ddn_seq);
 
     /* DYNALLOC: DISP=OLD for RW (exclusive), DISP=SHR for RO */
     if (ufsd_dynalloc(ddname, dsname, mode) != 0)
