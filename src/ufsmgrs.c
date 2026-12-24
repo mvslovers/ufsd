@@ -177,8 +177,7 @@ f1_time(const unsigned char *p, unsigned *sec, unsigned *usec,
         }
     }
     if (*sec > MIG_TIME_MAX) {
-        *sec  = MIG_TIME_MAX;
-        *usec = 0U;
+        *sec = MIG_TIME_MAX;                /* the microseconds stay, as in ufsd-utils */
         (*clamped)++;
     }
 }

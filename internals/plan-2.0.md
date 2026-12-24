@@ -282,6 +282,23 @@ that UFSFMT made. Owner and group names become uid and gid as in
 write; a target that already holds files is refused. The old disk stays as it
 is, which is the way back to the previous release.
 
+Built (#324): `src/ufsmigr.c` (the job step: SYSIN `CHECK`, `NOBODY`, `QUIET`,
+`VERBOSE`, `HELP`; DDs `SOURCE`, `TARGET`, optional `PASSWD` and `GROUP`),
+`src/ufsmgrs.c` (the reader of format 1, read only, with no part of the server's
+removed storage layer), `src/ufsmgri.c` (the names), `src/ufsmgrc.c` (plan and
+copy). The target is written through `ufsd_fs_*` with the format 2 modules of
+the server linked in, so what UFSFSCK checks afterwards is what the server
+makes. The target must be empty but for the `/etc` UFSFMT writes; a source
+`/etc` joins it, a source `passwd` or `group` there stops the run. The walk is
+one pass that only looks (names, counts, room) and a second one that writes;
+link counts come from the names found, not from the source. Return codes 0, 4
+(objects left out, times after 2038), 8 (refused, nothing written), 12 (a read
+or write failed). A small disk runs in the default region of 512 KB (measured, 412 KB of it, with a source of 6 MB;
+the stack is set to 64 KB with `@@STKLEN`); the sample job asks for 2 MB, for the
+tables of a disk with many files. Tests: `TSTUFSMG` (host), `test/stc/migrate.sh` (a
+throwaway container, with `test/stc/f1cmp.py` as the reader that shares nothing
+with the program).
+
 ### B.7 Done when
 
 - UFSD 2.0.0 mounts format 2 disks and refuses format 1 disks, naming UFSMIGR, without writing them.

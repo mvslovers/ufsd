@@ -61,6 +61,12 @@
 
 #define MIGR_CARD_COLS  72
 
+/* The C stack of the step: libc370 takes 256 KB unless the program says how
+** much it needs (@@STKLEN), and the default region is 512 KB.  The deepest
+** path here is a message through printf and the lazy open of a stream; the
+** walk keeps its state on the heap, so 64 KB is more than enough. */
+const unsigned migr_stklen asm("@@STKLEN") = 65536U;
+
 static const char *help_text[] = {
 "UFSMIGR -- UFSD conversion of a disk of format 1 to format 2",
 " ",
@@ -150,14 +156,19 @@ say(void *arg, const char *line)
     }
 }
 
+/* An error of the job step: SYSTERM, and SYSPRINT, so that the listing holds
+** the reason whoever reads it. */
 static void
 err(const char *fmt, ...)
 {
+    char    line[512];
     va_list ap;
 
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
+    fputs(line, stderr);
+    fputs(line, stdout);
 }
 
 static void
@@ -507,8 +518,8 @@ main(int argc, char **argv)
         rc = 12;
         goto done;
     }
-    stc->bc_max = 16U;
-    stc->cg_max = 16U;
+    stc->bc_max = 8U;                   /* the server's defaults: 32 KB each  */
+    stc->cg_max = 8U;
 
     rc = names_dd(ids, "PASSWD", MIG_PASSWD);
     if (rc == 0) rc = names_dd(ids, "GROUP", MIG_GROUP);

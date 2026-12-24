@@ -49,8 +49,8 @@ typedef int (*MIG_READFN)(void *arg, unsigned rec, void *buf);
 /* The inode as the converter needs it, in host byte order.  The three times
 ** are ctime, mtime and atime, as seconds and microseconds, the two forms of
 ** UFSTIMEV already put into one.  A time that format 2 cannot hold (after
-** January 2038, the end of its 32-bit seconds) is the last second it holds
-** and is counted in `clamped`. */
+** January 2038, the end of its 32-bit seconds) has the last second it holds,
+** with its microseconds, and is counted in `clamped` (as ufsd-utils convert). */
 typedef struct mig_inode MIG_INODE;
 struct mig_inode {
     unsigned short mode;

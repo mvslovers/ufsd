@@ -23,7 +23,7 @@
 ** A file with a link count above 1 is remembered by its inode, so that its
 ** next name becomes a link and not a second copy.
 **
-** Storage: the stack of the walk (MIG_MAXDEPTH directories, about 54 KB), the
+** Storage: the stack of the walk (MIG_MAXDEPTH directories, about 26 KB), the
 ** name table, the table of the directories seen and the table of the files with
 ** several names, each one allocation that doubles; one block of the source.
 ** No recursion.
@@ -35,7 +35,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MIG_MAXDEPTH    256U        /* directories one inside the other     */
+#define MIG_MAXDEPTH    128U        /* directories one inside the other: a path
+                                    ** of 255 characters holds 127          */
 #define MIG_MAXNAMES    4096U       /* distinct owner and group names       */
 #define MIG_ETC_MAX     (1U << 20)  /* the largest passwd or group we read  */
 #define MIG_ID_MAX      99999999U   /* what UFSD_DINODE.owner holds as text */
@@ -580,6 +581,243 @@ add_frags(MIG_CTX *c, unsigned n)
                                                       : c->need_frags + n;
 }
 
+/* One entry of a directory of the source, as the walk meets it. */
+typedef struct mig_ent MIG_ENT;
+struct mig_ent {
+    MIG_INODE mi;
+    unsigned  ino;                  /* its number in the source             */
+    unsigned  type;                 /* mode and UFSD_IFMT                   */
+    char      name[MIGS_NAME_MAX + 1U];
+    char      path[256];
+};
+
+#define WALK_NOMEM   (-1)           /* the tables could not grow            */
+#define WALK_SKIP    (-2)           /* the entry is dealt with: go on       */
+#define WALK_PUSH    (-3)           /* a directory: walk into it            */
+#define NEXT_END     (-4)           /* next_entry: no further entry         */
+#define NEXT_DOT     (-5)           /* next_entry: "." or "..": not one     */
+
+static int
+nomem(MIG_CTX *c)
+{
+    msg(c, "UFSMIG110E NO STORAGE FOR THE TABLES, OR MORE THAN %u OWNER AND GROUP NAMES",
+        MIG_MAXNAMES);
+    return MIG_RC_FAILED;
+}
+
+static int
+fail_tgt(MIG_CTX *c, const MIG_ENT *e, int rc)
+{
+    msg(c, "UFSMIG150E %s: %s", e->path, tgt_text(rc));
+    return MIG_RC_FAILED;
+}
+
+/* The source has a file where the /etc of the target holds one UFSFMT wrote,
+** or an /etc that is not a directory. */
+static int
+etc_collides(MIG_CTX *c, unsigned depth, const MIG_FRAME *f, const MIG_ENT *e)
+{
+    if (depth > 1U && f->is_etc
+        && (strcmp(e->name, "passwd") == 0 || strcmp(e->name, "group") == 0)) {
+        msg(c, "UFSMIG112E %s OF THE SOURCE COLLIDES WITH THE FILE UFSFMT WROTE", e->path);
+        return 1;
+    }
+    if (depth == 1U && c->etc_ino != 0U && strcmp(e->name, "etc") == 0
+        && e->type != UFSD_IFDIR) {
+        msg(c, "UFSMIG112E /etc OF THE SOURCE IS NOT A DIRECTORY, THE TARGET HAS ONE");
+        return 1;
+    }
+    return 0;
+}
+
+/* The plan counts a name once for each object, a time that does not fit once. */
+static int
+note_object(MIG_CTX *c, const MIG_INODE *mi)
+{
+    if (name_note(c, 'O', mi->owner) || name_note(c, 'G', mi->group)) return -1;
+    c->res->clamped += mi->clamped;
+    return 0;
+}
+
+/* A directory: plan, or make it.  The frame to walk into is n. */
+static int
+entry_dir(MIG_CTX *c, int copy, unsigned depth, const MIG_FRAME *f,
+          const MIG_ENT *e, MIG_FRAME *n)
+{
+    int etc = depth == 1U && c->etc_ino != 0U && strcmp(e->name, "etc") == 0;
+    int rc;
+
+    if (depth >= MIG_MAXDEPTH) {
+        msg(c, "UFSMIG111E %s: DIRECTORIES ARE NESTED MORE THAN %u DEEP",
+            e->path, MIG_MAXDEPTH);
+        return MIG_RC_FAILED;
+    }
+    n->ino = e->mi;
+    memset(&n->pos, 0, sizeof n->pos);
+    n->is_etc = (unsigned char)etc;
+    strcpy(n->name, e->name);
+
+    if (!copy) {
+        rc = dir_seen(c, e->ino);
+        if (rc < 0) return WALK_NOMEM;
+        if (rc > 0) {
+            msg(c, "UFSMIG111E %s: DIRECTORY INODE %u HAS ANOTHER NAME ALREADY",
+                e->path, e->ino);
+            return MIG_RC_FAILED;
+        }
+        if (note_object(c, &e->mi)) return WALK_NOMEM;
+        if (!etc) { c->res->dirs++; c->res->inodes++; add_frags(c, 1U); }
+        return WALK_PUSH;
+    }
+    if (c->opt & MIG_VERBOSE) msg(c, "UFSMIG151I DIRECTORY %s", e->path);
+    if (etc) {
+        n->tino = c->etc_ino;
+        return WALK_PUSH;
+    }
+    rc = make_dir(c, f->tino, e->name, &e->mi, &n->tino);
+    if (rc != UFSD_RC_OK) return fail_tgt(c, e, rc);
+    c->res->dirs++;
+    return WALK_PUSH;
+}
+
+/* A further name of a file that has been seen: a link in the target, no copy. */
+static int
+entry_link(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e,
+           const MIG_LINK *hl)
+{
+    int rc;
+
+    if (copy) {
+        rc = ufsd_fs_dir_add(c->t, f->tino, e->name, hl->tino);
+        if (rc == UFSD_RC_OK) rc = bump_nlink(c, hl->tino, 1);
+        if (rc != UFSD_RC_OK) return fail_tgt(c, e, rc);
+    }
+    c->res->hardlinks++;
+    return WALK_SKIP;
+}
+
+/* A regular file or a symbolic link, in the plan or in the copy. */
+static int
+entry_leaf(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e)
+{
+    const MIG_INODE *mi = &e->mi;
+    MIG_LINK *hl = NULL;
+    unsigned  at = 0U;
+    char      target[256];
+    unsigned  tlen = 0U;
+    unsigned  tino = 0U;
+    int       srcrc = MIGS_OK;
+    int       rc;
+
+    if (e->type == UFSD_IFREG && mi->nlink > 1U) {
+        hl = link_find(c, e->ino, &at);
+        if (hl) return entry_link(c, copy, f, e, hl);
+    }
+    if (e->type == UFSD_IFLNK) {
+        if (migs_link(c->src, mi, target, sizeof target, &tlen) != MIGS_OK) {
+            if (!copy) {
+                msg(c, "UFSMIG113W %s: THE SYMBOLIC LINK HAS NO USABLE TARGET AND IS NOT CONVERTED",
+                    e->path);
+                c->res->skipped++;
+            }
+            return WALK_SKIP;
+        }
+    }
+
+    if (!copy) {
+        if (note_object(c, mi)) return WALK_NOMEM;
+        if (e->type == UFSD_IFREG && mi->nlink > 1U && link_add(c, at, e->ino, 0U))
+            return WALK_NOMEM;
+        c->res->inodes++;
+        if (e->type == UFSD_IFLNK) {
+            c->res->symlinks++;
+        } else {
+            c->res->files++;
+            c->res->kbytes += mi->size / 1024U + (mi->size % 1024U != 0U);
+            add_frags(c, frags_of(c, mi->size));
+        }
+        return WALK_SKIP;
+    }
+
+    if (e->type == UFSD_IFLNK) {
+        rc = make_symlink(c, f->tino, e->name, mi, target, tlen);
+        if (rc != UFSD_RC_OK) return fail_tgt(c, e, rc);
+        c->res->symlinks++;
+        return WALK_SKIP;
+    }
+    rc = make_file(c, f->tino, e->name, mi, &tino, &srcrc);
+    if (rc != UFSD_RC_OK) {
+        if (srcrc != MIGS_OK) {
+            msg(c, "UFSMIG111E %s: %s", e->path, src_text(srcrc));
+            return MIG_RC_FAILED;
+        }
+        return fail_tgt(c, e, rc);
+    }
+    c->res->files++;
+    c->res->kbytes += mi->size / 1024U + (mi->size % 1024U != 0U);
+    if (mi->nlink > 1U) {
+        (void)link_find(c, e->ino, &at);
+        if (link_add(c, at, e->ino, tino)) return WALK_NOMEM;
+    }
+    return WALK_SKIP;
+}
+
+/* The next entry of the directory in hand: 0 for an entry, NEXT_END, NEXT_DOT,
+** else the return code of the step. */
+static int
+next_entry(MIG_CTX *c, unsigned depth, MIG_FRAME *f, MIG_ENT *e)
+{
+    char path[256];
+    int  rc;
+
+    rc = migs_dir_next(c->src, &f->ino, &f->pos, &e->ino, e->name);
+    if (rc == MIGS_END) return NEXT_END;
+    if (rc != MIGS_OK) {
+        path_of(c, depth, NULL, path, sizeof path);
+        msg(c, "UFSMIG111E %s: %s", path, src_text(rc));
+        return MIG_RC_FAILED;
+    }
+    if (strcmp(e->name, ".") == 0 || strcmp(e->name, "..") == 0) return NEXT_DOT;
+
+    path_of(c, depth, e->name, e->path, sizeof e->path);
+    rc = migs_inode(c->src, e->ino, &e->mi);
+    if (rc != MIGS_OK) {
+        msg(c, "UFSMIG111E %s: INODE %u: %s", e->path, e->ino, src_text(rc));
+        return MIG_RC_FAILED;
+    }
+    if (e->mi.mode == 0U || e->mi.mode == 0xFFFFU) {
+        msg(c, "UFSMIG111E %s: THE ENTRY NAMES INODE %u, WHICH IS FREE",
+            e->path, e->ino);
+        return MIG_RC_FAILED;
+    }
+    e->type = e->mi.mode & UFSD_IFMT;
+    return 0;
+}
+
+/* The root of the source is the first frame. */
+static int
+walk_start(MIG_CTX *c, int copy)
+{
+    MIG_FRAME *r = &c->stack[0];
+    int        rc = migs_inode(c->src, UFSD_ROOT_INO, &r->ino);
+
+    if (rc != MIGS_OK) {
+        msg(c, "UFSMIG111E THE ROOT OF THE SOURCE CANNOT BE READ: %s", src_text(rc));
+        return MIG_RC_FAILED;
+    }
+    if ((r->ino.mode & UFSD_IFMT) != UFSD_IFDIR) {
+        msg(c, "UFSMIG111E THE ROOT OF THE SOURCE IS NOT A DIRECTORY");
+        return MIG_RC_FAILED;
+    }
+    memset(&r->pos, 0, sizeof r->pos);
+    r->tino    = UFSD_ROOT_INO;
+    r->is_etc  = 0U;
+    r->name[0] = '\0';
+    if (!copy && (dir_seen(c, UFSD_ROOT_INO) < 0 || note_object(c, &r->ino)))
+        return WALK_NOMEM;
+    return MIG_RC_OK;
+}
+
 /* One pass over the source tree.  copy 0: look, count, collect the names.
 ** copy 1: make everything in the target.  Returns MIG_RC_OK, MIG_RC_REFUSED
 ** (nothing could be written, the report says why) or MIG_RC_FAILED. */
@@ -587,221 +825,53 @@ static int
 walk(MIG_CTX *c, int copy)
 {
     MIG_FRAME *st = c->stack;
-    MIG_FRAME *f;
-    MIG_INODE  mi;
-    unsigned   depth;
-    unsigned   eino;
-    unsigned   type;
-    char       name[MIGS_NAME_MAX + 1U];
-    char       path[256];
+    MIG_ENT   *e;
+    unsigned   depth = 1U;
     int        rc;
 
-    rc = migs_inode(c->src, UFSD_ROOT_INO, &st[0].ino);
-    if (rc != MIGS_OK) {
-        msg(c, "UFSMIG111E THE ROOT OF THE SOURCE CANNOT BE READ: %s", src_text(rc));
-        return MIG_RC_FAILED;
-    }
-    if ((st[0].ino.mode & UFSD_IFMT) != UFSD_IFDIR) {
-        msg(c, "UFSMIG111E THE ROOT OF THE SOURCE IS NOT A DIRECTORY");
-        return MIG_RC_FAILED;
-    }
-    memset(&st[0].pos, 0, sizeof st[0].pos);
-    st[0].tino   = UFSD_ROOT_INO;
-    st[0].is_etc = 0U;
-    st[0].name[0] = '\0';
-    depth = 1U;
-    if (!copy) {
-        if (dir_seen(c, UFSD_ROOT_INO) < 0
-            || name_note(c, 'O', st[0].ino.owner) || name_note(c, 'G', st[0].ino.group))
-            goto nomem;
-        c->res->clamped += st[0].ino.clamped;
-    }
+    e = (MIG_ENT *)malloc(sizeof *e);
+    if (!e) return nomem(c);
+    rc = walk_start(c, copy);
+    while (rc == MIG_RC_OK && depth > 0U) {
+        MIG_FRAME *f = &st[depth - 1U];
 
-    while (depth > 0U) {
-        f  = &st[depth - 1U];
-        rc = migs_dir_next(c->src, &f->ino, &f->pos, &eino, name);
-        if (rc == MIGS_END) {
-            if (copy) {
-                rc = finish_dir(c, f);
-                if (rc != UFSD_RC_OK) {
-                    path_of(c, depth, NULL, path, sizeof path);
-                    msg(c, "UFSMIG150E %s: %s", path, tgt_text(rc));
-                    return MIG_RC_FAILED;
-                }
+        rc = next_entry(c, depth, f, e);
+        if (rc == NEXT_END) {                   /* the end of this directory */
+            rc = copy ? finish_dir(c, f) : UFSD_RC_OK;
+            if (rc != UFSD_RC_OK) {
+                path_of(c, depth, NULL, e->path, sizeof e->path);
+                msg(c, "UFSMIG150E %s: %s", e->path, tgt_text(rc));
+                rc = MIG_RC_FAILED;
+                break;
             }
             depth--;
             continue;
         }
-        if (rc != MIGS_OK) {
-            path_of(c, depth, NULL, path, sizeof path);
-            msg(c, "UFSMIG111E %s: %s", path, src_text(rc));
-            return MIG_RC_FAILED;
-        }
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (rc == NEXT_DOT) { rc = MIG_RC_OK; continue; }
+        if (rc != 0) break;
 
-        path_of(c, depth, name, path, sizeof path);
-        rc = migs_inode(c->src, eino, &mi);
-        if (rc != MIGS_OK) {
-            msg(c, "UFSMIG111E %s: INODE %u: %s", path, eino, src_text(rc));
-            return MIG_RC_FAILED;
-        }
-        if (mi.mode == 0U || mi.mode == 0xFFFFU) {
-            msg(c, "UFSMIG111E %s: THE ENTRY NAMES INODE %u, WHICH IS FREE",
-                path, eino);
-            return MIG_RC_FAILED;
-        }
-        type = mi.mode & UFSD_IFMT;
-
-        /* Where the source has a file the /etc of the target already has. */
-        if (!copy && depth > 1U && f->is_etc
-            && (strcmp(name, "passwd") == 0 || strcmp(name, "group") == 0)) {
-            msg(c, "UFSMIG112E %s OF THE SOURCE COLLIDES WITH THE FILE UFSFMT WROTE", path);
+        if (!copy && etc_collides(c, depth, f, e)) {
             c->conflicts++;
+            rc = MIG_RC_OK;
             continue;
         }
-        if (!copy && depth == 1U && c->etc_ino != 0U && strcmp(name, "etc") == 0
-            && type != UFSD_IFDIR) {
-            msg(c, "UFSMIG112E /etc OF THE SOURCE IS NOT A DIRECTORY, THE TARGET HAS ONE");
-            c->conflicts++;
-            continue;
-        }
-
-        if (type == UFSD_IFDIR) {
-            MIG_FRAME *n;
-            unsigned   etc = depth == 1U && c->etc_ino != 0U && strcmp(name, "etc") == 0;
-
-            if (depth >= MIG_MAXDEPTH) {
-                msg(c, "UFSMIG111E %s: DIRECTORIES ARE NESTED MORE THAN %u DEEP",
-                    path, MIG_MAXDEPTH);
-                return MIG_RC_FAILED;
-            }
-            n = &st[depth];
-            n->ino = mi;
-            memset(&n->pos, 0, sizeof n->pos);
-            n->is_etc = (unsigned char)etc;
-            strcpy(n->name, name);
+        if (e->type == UFSD_IFDIR)
+            rc = entry_dir(c, copy, depth, f, e, &st[depth]);
+        else if (e->type == UFSD_IFREG || e->type == UFSD_IFLNK)
+            rc = entry_leaf(c, copy, f, e);
+        else {                                  /* a device, a pipe, a socket */
             if (!copy) {
-                int seen = dir_seen(c, eino);
-
-                if (seen < 0) goto nomem;
-                if (seen) {
-                    msg(c, "UFSMIG111E %s: DIRECTORY INODE %u HAS ANOTHER NAME ALREADY",
-                        path, eino);
-                    return MIG_RC_FAILED;
-                }
-                if (name_note(c, 'O', mi.owner) || name_note(c, 'G', mi.group))
-                    goto nomem;
-                c->res->clamped += mi.clamped;
-                if (!etc) { c->res->dirs++; c->res->inodes++; add_frags(c, 1U); }
-            } else {
-                if (c->opt & MIG_VERBOSE) msg(c, "UFSMIG151I DIRECTORY %s", path);
-                if (etc) {
-                    n->tino = c->etc_ino;
-                } else {
-                    rc = make_dir(c, f->tino, name, &mi, &n->tino);
-                    if (rc != UFSD_RC_OK) {
-                        msg(c, "UFSMIG150E %s: %s", path, tgt_text(rc));
-                        return MIG_RC_FAILED;
-                    }
-                    c->res->written = 1U;
-                    c->res->dirs++;
-                }
+                msg(c, "UFSMIG113W %s (TYPE %04X) IS NOT A DIRECTORY, A FILE OR A SYMBOLIC LINK AND IS NOT CONVERTED",
+                    e->path, e->type);
+                c->res->skipped++;
             }
-            depth++;
-            continue;
+            rc = WALK_SKIP;
         }
-
-        if (type == UFSD_IFREG || type == UFSD_IFLNK) {
-            unsigned at = 0U;
-            MIG_LINK *hl = NULL;
-            char      target[256];
-            unsigned  tlen = 0U;
-            int       srcrc;
-
-            if (type == UFSD_IFREG && mi.nlink > 1U) {
-                hl = link_find(c, eino, &at);
-                if (hl && !copy) { c->res->hardlinks++; continue; }
-                if (hl && copy) {
-                    rc = ufsd_fs_dir_add(c->t, f->tino, name, hl->tino);
-                    if (rc == UFSD_RC_OK) rc = bump_nlink(c, hl->tino, 1);
-                    if (rc != UFSD_RC_OK) {
-                        msg(c, "UFSMIG150E %s: %s", path, tgt_text(rc));
-                        return MIG_RC_FAILED;
-                    }
-                    c->res->hardlinks++;
-                    continue;
-                }
-            }
-            if (type == UFSD_IFLNK) {
-                rc = migs_link(c->src, &mi, target, sizeof target, &tlen);
-                if (rc != MIGS_OK) {
-                    if (!copy) {
-                        msg(c, "UFSMIG113W %s: THE SYMBOLIC LINK HAS NO USABLE TARGET AND IS NOT CONVERTED",
-                            path);
-                        c->res->skipped++;
-                    }
-                    continue;
-                }
-            }
-            if (!copy) {
-                if (name_note(c, 'O', mi.owner) || name_note(c, 'G', mi.group))
-                    goto nomem;
-                if (hl == NULL && type == UFSD_IFREG && mi.nlink > 1U
-                    && link_add(c, at, eino, 0U))
-                    goto nomem;
-                c->res->clamped += mi.clamped;
-                c->res->inodes++;
-                if (type == UFSD_IFREG) {
-                    c->res->files++;
-                    c->res->kbytes += mi.size / 1024U + (mi.size % 1024U != 0U);
-                    add_frags(c, frags_of(c, mi.size));
-                } else {
-                    c->res->symlinks++;
-                }
-            } else {
-                unsigned tino = 0U;
-
-                if (type == UFSD_IFREG) {
-                    rc = make_file(c, f->tino, name, &mi, &tino, &srcrc);
-                    if (rc != UFSD_RC_OK) {
-                        if (srcrc != MIGS_OK)
-                            msg(c, "UFSMIG111E %s: %s", path, src_text(srcrc));
-                        else
-                            msg(c, "UFSMIG150E %s: %s", path, tgt_text(rc));
-                        return MIG_RC_FAILED;
-                    }
-                    c->res->files++;
-                    c->res->kbytes += mi.size / 1024U + (mi.size % 1024U != 0U);
-                    if (mi.nlink > 1U) {
-                        link_find(c, eino, &at);
-                        if (link_add(c, at, eino, tino)) goto nomem;
-                    }
-                } else {
-                    rc = make_symlink(c, f->tino, name, &mi, target, tlen);
-                    if (rc != UFSD_RC_OK) {
-                        msg(c, "UFSMIG150E %s: %s", path, tgt_text(rc));
-                        return MIG_RC_FAILED;
-                    }
-                    c->res->symlinks++;
-                }
-                c->res->written = 1U;
-            }
-            continue;
-        }
-
-        /* A device, a pipe, a socket: UFSD never made one. */
-        if (!copy) {
-            msg(c, "UFSMIG113W %s (TYPE %04X) IS NOT A DIRECTORY, A FILE OR A SYMBOLIC LINK AND IS NOT CONVERTED",
-                path, type);
-            c->res->skipped++;
-        }
+        if (rc == WALK_PUSH) { depth++; rc = MIG_RC_OK; }
+        else if (rc == WALK_SKIP) rc = MIG_RC_OK;
     }
-    return MIG_RC_OK;
-
-nomem:
-    msg(c, "UFSMIG110E NO STORAGE FOR THE TABLES, OR MORE THAN %u OWNER AND GROUP NAMES",
-        MIG_MAXNAMES);
-    return MIG_RC_FAILED;
+    free(e);
+    return rc == WALK_NOMEM ? nomem(c) : rc;
 }
 
 /* ============================================================
@@ -991,6 +1061,7 @@ mig_copy(MIG_CTX *c, UFSD_DISK *t)
     c->ndirs = 0U;
     c->nlinks = 0U;
 
+    c->res->written = 1U;                /* from here on the target changes */
     rc = walk(c, 1);
     if (rc == MIG_RC_OK)
         rc = ufsd_fs_sync(t) == UFSD_RC_OK ? MIG_RC_OK : MIG_RC_FAILED;

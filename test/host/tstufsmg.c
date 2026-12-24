@@ -87,6 +87,7 @@ static unsigned       s_dstart;     /* first data record                   */
 static unsigned       s_next;       /* next record to hand out             */
 static unsigned       s_nino;       /* next inode number                   */
 static unsigned       s_reads;
+static unsigned       s_fail;       /* s_read fails at this record, 0 never  */
 
 static void
 put16(unsigned char *p, unsigned v)
@@ -331,7 +332,7 @@ s_read(void *arg, unsigned rec, void *buf)
 {
     (void)arg;
     s_reads++;
-    if (rec >= s_nrec) return 1;
+    if (rec >= s_nrec || (s_fail != 0U && rec == s_fail)) return 1;
     memcpy(buf, s_rec(rec), s_bs);
     return 0;
 }
@@ -778,7 +779,7 @@ verify_tree(unsigned sbs)
     CHECK_EQ(t_lookup("/www/index.html", d), t_lookup("/www/index-again.html", d),
              "the hard link is the same inode");
     w = W("/www/big.bin", 0x81EDU, 1U, "1003", "300", (16U + sbs / 4U + 40U) * sbs + 5U, 5U,
-          MIG_TIME_MAX, 0U);
+          MIG_TIME_MAX, 7U);
     w.sbs = sbs;
     expect(d, &w);
     w = W("/home/sparse", 0x81A4U, 1U, "1001", "200", 30U * sbs, 6U, 1200000000U, 0U);
@@ -1241,7 +1242,7 @@ check_reader(void)
         CHECK_EQ(migs_open(&s, s_read, NULL, 1024U), MIGS_OK, "opens again");
         CHECK_EQ(migs_inode(s, 3U, &in), MIGS_OK, "another inode reads");
         CHECK_EQ(in.sec[MIG_T_CTIME], 0x7FFFFFFFU, "a second past it is the last");
-        CHECK_EQ(in.usec[MIG_T_CTIME], 0U, "with no microseconds");
+        CHECK_EQ(in.usec[MIG_T_CTIME], 5U, "with its microseconds");
         CHECK_EQ(in.sec[MIG_T_MTIME], 0U, "zero is zero");
         CHECK_EQ(in.sec[MIG_T_ATIME], 0x7FFFFFFFU, "milliseconds of the year 2^47 are the last second");
         CHECK_EQ((unsigned)in.clamped, 2U, "two times were cut");
@@ -1295,6 +1296,77 @@ check_names(void)
     }
 }
 
+static void
+check_failures(void)
+{
+    RUN_RES   r;
+    MIG_IDS  *ids = ids_all();
+    TV        t = V1(1100000000U, 0U);
+    unsigned  d;
+    unsigned  file;
+    unsigned  phys;
+    UFSD_FSSTAT st;
+
+    /* The target fills up in the middle of the copy: the plan could not know
+    ** (it counts the data, not the indirect blocks). */
+    s_format(4096U, 1024U, 4U);
+    t_format(256U, 65536U, 1, "", "", 0U, 0U);
+    CHECK(t_mount(0), "mounts");
+    ufsd_fs_stat(&g_disk, &st);
+    file = (st.bfree * g_disk.f2->frag + g_disk.f2->nffree - 1U) * 1024U;
+    t_unmount(0);
+    s_file(2U, "full", 0644U, file, 1U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.plan_rc, MIG_RC_OK, "the plan counts the data and lets it through");
+    CHECK_EQ(r.copy_rc, MIG_RC_FAILED, "the copy fails for want of space");
+    CHECK_EQ(said("UFSMIG150E"), 1U, "and says so once");
+    CHECK(said_text("UFSMIG150E", "NO SPACE"), "with the reason");
+    CHECK_EQ(said("UFSMIG152E"), 1U, "and that the target is incomplete");
+    CHECK_EQ(r.res.written, 1U, "it was written to");
+
+    /* A record of the source that cannot be read: in a directory, the plan
+    ** stops; in the data of a file, the copy stops. */
+    s_format(1024U, 4096U, 8U);
+    d = s_dir(2U, "dir", 0755U, "IBMUSER", "STAFF", t);
+    file = s_file(d, "f", 0644U, 3000U, 5U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+    phys = get32(s_inode(file) + 0x34U + 4U);       /* its second block */
+    t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+    s_fail = phys;
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.plan_rc, MIG_RC_OK, "the plan reads no data");
+    CHECK_EQ(r.copy_rc, MIG_RC_FAILED, "a data block that cannot be read fails the copy");
+    CHECK(said_text("UFSMIG111E", "/dir/f"), "and the message names the file");
+    s_fail = get32(s_inode(d) + 0x34U);             /* the block of /dir */
+    t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.plan_rc, MIG_RC_FAILED, "a directory that cannot be read fails the plan");
+    CHECK_EQ(r.res.written, 0U, "and nothing was written");
+    CHECK(said_text("UFSMIG111E", "/dir"), "and the message names it");
+    s_fail = 0U;
+    mig_ids_free(ids);
+
+    /* An id that UFSD_DINODE cannot carry (more than eight digits) is refused
+    ** with the name, before anything is written. */
+    {
+        static const char pw[] = "ibmuser:x:123456789:200::\n";
+        static const char gr[] = "staff:x:200:\n";
+
+        ids = mig_ids_new();
+        mig_ids_text(ids, MIG_PASSWD, pw, (unsigned)strlen(pw), NULL, NULL);
+        mig_ids_text(ids, MIG_GROUP, gr, (unsigned)strlen(gr), NULL, NULL);
+        s_format(1024U, 4096U, 8U);
+        s_file(2U, "x", 0644U, 5U, 1U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+        t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+        CHECK(convert(ids, 0U, &r), "the run");
+        CHECK_EQ(r.plan_rc, MIG_RC_REFUSED, "an id of nine digits is refused");
+        CHECK_EQ(said("UFSMIG124E"), 1U, "once");
+        CHECK(said_text("UFSMIG124E", "IBMUSER") && said_text("UFSMIG124E", "123456789"),
+              "with the name and the id");
+        CHECK_EQ(r.res.written, 0U, "nothing was written");
+        mig_ids_free(ids);
+    }
+}
+
 int
 main(void)
 {
@@ -1311,6 +1383,7 @@ main(void)
     check_too_small();
     check_skipped();
     check_wide_and_deep();
+    check_failures();
     free(g_img);
     free(s_img);
     return mbt_test_summary("TSTUFSMG");
