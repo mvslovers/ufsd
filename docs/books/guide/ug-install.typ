@@ -282,9 +282,10 @@ place of the member on the volume and differs from library to library.
 
 If the list is empty although the job said success, the #cmd("APPLY") printed
 #cmd("NOT SEL") instead of #cmd("HMA2380"). Another SYSMOD owns the module
-names in the SMP inventory. Each release deletes only the release just
-before it, so the owner goes away with the installation only if you come from
-that release. The usual cause is a skipped release (@ug-install-upgrade).
+names in the SMP inventory. A release deletes only the FMIDs of its
+#cmd("DELETE") list (for 2.0.0: #cmd("TUFS153") to #cmd("TUFS150")), so the owner
+goes away with the installation only if you come from one of them. The usual
+cause is a skipped release (@ug-install-upgrade).
 The command #cmd("LIST CDS MOD(UFSD) .") names the owner. The UCLIN job of the
 fallback in the removal chapter (@ug-remove-uclin) removes it.
 
@@ -425,9 +426,7 @@ the same data sets as the install job.
 
 #screen(raw(read("../ex/ug-install/accept.txt")))
 
-The screen shows the #cmd("ACCEPT") step, with the FMID of the package it
-was measured on, a build of the source tree that was 1.6.0-dev then (#cmd("TUFS160")).
-The FMID of release 2.0.0 is #cmd("TUFS200"). The job ends with #cmd("COND CODE 0000").
+The screen shows the #cmd("ACCEPT") step. The job ends with #cmd("COND CODE 0000").
 
 What the system looks like between the two jobs, and after the second:
 
@@ -450,9 +449,9 @@ What the system looks like between the two jobs, and after the second:
 This is the entry of the FMID in the target zone after the install job, and
 after the accept job:
 
-#screen(raw(read("../ex/ug-install/list-tufs160-applied.txt")))
+#screen(raw(read("../ex/ug-install/list-tufs200-applied.txt")))
 
-#screen(raw(read("../ex/ug-install/list-tufs160-accepted.txt")))
+#screen(raw(read("../ex/ug-install/list-tufs200-accepted.txt")))
 
 The same #cmd("LIST") against the distribution zone (#cmd("LIST ACDS")) shows
 the function as #cmd("REC APP ACC RGN") after the accept job, and finds nothing
@@ -464,35 +463,37 @@ Until the accept job has run, the staging library is on the system, and
 it does not work, because SMP refuses to restore a function that deletes
 another one, whether the accept job has run or not (@ug-remove-why). After a
 #cmd("RESTORE") the accept job does not run: #cmd("GUARD") ends with RC 4, the
-step #cmd("ACCEPT") is not applicable and ends with RC 8, and nothing is
-accepted or scratched. Run the install job again first.
+step #cmd("NOTAPPL") ends with RC 8 so that the step #cmd("ACCEPT") does not run,
+and nothing is accepted or scratched. Run the install job again first. A
+#cmd("RESTORE") leaves the marks of #cmd("TUFS150") to #cmd("TUFS153") in the
+target zone, so a #cmd("RESTORE") after that second install is refused as in an
+upgrade (@ug-remove-why).
 
 *A second run of the accept job* ends with #cmd("JCL ERROR"). The first run
 scratched the staging library, and the #cmd("ACCEPT") step names it:
-#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND").
-#cmd("GUARD") ends with RC 0, no step after it runs, and the second run changes
-nothing.
+#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND"). No step
+runs, not even #cmd("GUARD"), and the second run changes nothing.
 
 Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the five members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the
 #cmd("LIST") of the FMID shows #cmd("REC APP ACC").
 
 *What was measured, and with what.* The screens and the statements of this
-section were measured on a TK5 test
-container with a package of the source tree that was 1.6.0-dev then (it is
-2.0.0-dev now), built locally with mbt 3.0.1 (FMID
-#cmd("TUFS160"), #cmd("DELETE(TUFS140)")): a first install, an upgrade from
-1.4.0, the accept job after both, a second run, a #cmd("RESTORE") before the
-accept on a first install, and the accept job after it. The refusal of
-#cmd("RESTORE") on an upgrade was measured with a second local package, whose
-function deletes #cmd("TUFS160"), applied over an accepted package of that tree.
-Not measured: the accept job on MVS/CE.
+section were measured on TK5 test containers with a package of release 2.0.0
+(FMID #cmd("TUFS200"), #cmd("DELETE(TUFS153,TUFS152,TUFS151,TUFS150)")) built
+locally with #cmd("mbt") 3.0.1: a first install, an upgrade from 1.5.3 (installed
+from its published package), the accept job after both, a second run, a
+#cmd("RESTORE") before the accept on a first install, and the accept job after
+it. The refusal of #cmd("RESTORE") before the accept was measured on the upgrade.
+The UFSD server of the image (1.4.0) was stopped before the libraries were
+changed. Not measured: the accept job on MVS/CE, and on a system with more than
+one SMP product in the zones.
 
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
 #idx("upgrade")
-Ask SMP first which FMID owns the modules, because each release deletes only
-the one just before it. Run this under the SMP procedure:
+Ask SMP first which FMID owns the modules, because a release deletes only the
+FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 
 #screen(```
 //LIST    EXEC SMPAPP
@@ -507,13 +508,10 @@ the one just before it. Run this under the SMP procedure:
     [Owner], [What to do],
     [#cmd("TUFS153")], [An upgrade from 1.5.3. Stop UFSD, run the install
       job, start UFSD.],
-    [#cmd("TUFS152")], [From 1.5.2. This release deletes only 1.5.3. Install
-      1.5.3 first (it deletes #cmd("TUFS152")) and this release after it, or
-      read the part for 1.5.0 below.],
-    [#cmd("TUFS151")], [From 1.5.1. Install 1.5.2 and 1.5.3 first, each an
-      ordinary upgrade, or read the part for 1.5.0 below.],
-    [#cmd("TUFS150")], [From 1.5.0. This release deletes only 1.5.3, so read
-      the part for 1.5.0 below.],
+    [#cmd("TUFS152")], [From 1.5.2. This release deletes it as well, so the
+      upgrade is direct, without 1.5.3 first (@ug-install-from15).],
+    [#cmd("TUFS151")], [From 1.5.1. Direct as well (@ug-install-from15).],
+    [#cmd("TUFS150")], [From 1.5.0. Direct as well (@ug-install-from15).],
     [#cmd("TUFS140")], [From 1.4.0. This release does not delete 1.4.0, so
       read the part for 1.4.0 below.],
     [#cmd("TUFS130")], [From 1.3.0. This release does not delete 1.3.0, so
@@ -525,11 +523,12 @@ the one just before it. Run this under the SMP procedure:
   )
 ]
 
-Every release has an FMID of its own and deletes only that of its
-predecessor. #cmd("TUFS153") is 1.5.3, and #cmd("TUFS200"), the FMID of this
-release, deletes #cmd("TUFS153"). There is no release 1.6.0 and no release 1.7.0:
-what was planned for them ships with 2.0.0. An older owner of #cmd("MOD(UFSD)") stays,
-and then SMP installs nothing.
+Every release has an FMID of its own. #cmd("TUFS200"), the FMID of this
+release, deletes #cmd("TUFS153") (1.5.3) and the FMIDs of the releases before it
+in the 1.5.x line: #cmd("TUFS152"), #cmd("TUFS151") and #cmd("TUFS150"). There is
+no release 1.6.0 and no release 1.7.0: what was planned for them ships with
+2.0.0. An owner of #cmd("MOD(UFSD)") that is not in that list (1.4.0 and older)
+stays, and then SMP installs nothing.
 
 === After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
 
@@ -703,60 +702,38 @@ Read #cmd("UFSD000I") after the restart as the last word: it names the
 version and the commit of the running module. (#cmd("UFSD005I") names the
 LIBC/370 it was linked with and does not tell you whether the upgrade took.)
 
-=== From 1.5.0 <ug-install-from15>
+=== From 1.5.0, 1.5.1 or 1.5.2 <ug-install-from15>
 
-1.5.0 (#cmd("TUFS150")) installs into #cmd("UFSD.*") like this release, so
-there is nothing to allocate and no #cmd("STEPLIB") to change. But this
-release deletes only #cmd("TUFS153"), and a system that went from 1.5.0
-straight to 2.0.0 never had it. #cmd("TUFS150") still owns #cmd("MOD(UFSD)"):
+These releases (#cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152")) install into
+#cmd("UFSD.*") like this release, so there is nothing to allocate and no
+#cmd("STEPLIB") to change. This release deletes all three, and #cmd("TUFS153")
+as well, so the upgrade is the plain one described in @ug-install-from153:
+#cmd("/P UFSD"), the steps in @ug-install-upload and @ug-install-job, then
+#cmd("/S UFSD"), and read #cmd("UFSD000I"): it must name the version and the
+commit you just installed. The #cmd("APPLY") ends with RC 04 (#cmd("HMA2461")),
+and no fallback is needed. 1.5.3 does not have to be installed in between.
 
-#screen(```
- LIST CDS  MOD(UFSD) .
-SMPCDS  MODULE ENTRIES
-  NAME
-UFSD      LASTUPD         = TUFS150  TYPE=ADD
-          LIBRARIES       = DISTLIB=AUFSDLOD
-          FMID            = TUFS150
-          RMID            = TUFS150
-          LMOD            = UFSD
-```)
+Run #cmd("LIST CDS MOD(UFSD)") first, as at the top of this section, and check
+that the #cmd("FMID") is one of #cmd("TUFS150") to #cmd("TUFS153"). SMP does not
+complain when it is not: it prints #cmd("NOT SEL") and ends with RC 00.
 
-A plain install then changes nothing, and says so only where it is easy to
-overlook. This is the #cmd("APPLY") step of the install job on such a system.
-It ends with RC 00, there is no #cmd("HMA2380") and no #cmd("HMA2240"), and
-every module reads #cmd("NOT SEL"):
-
-#screen(raw(read("../ex/ug-install/apply-wall.txt")))
-
-The server that is started afterwards is still 1.5.0: #cmd("UFSD000I") names
-that version. Either install 1.5.1, 1.5.2 and 1.5.3 first and this release after them (four
-ordinary upgrades), or release the inventory by hand:
-
-+ Stop UFSD with #cmd("/P UFSD").
-+ Run the UCLIN job of the fallback in the removal chapter
-  (@ug-remove-uclin) and nothing else. Do not run the dummy function
-  (@ug-remove-dummy) and do not scratch the libraries (@ug-remove-scratch). If
-  you have already run the plain install once, as above, the fallback also
-  removes the #cmd("TUFS200") entries that run left behind.
-+ Run the steps in @ug-install-upload and @ug-install-job. Start UFSD and read
-  #cmd("UFSD000I"): it must name the version and the commit you just
-  installed.
-
-This route was run once, on a throwaway system that had 1.5.0 installed under
-SMP and its server running, after the plain install above had failed in the way
-shown. The fallback ended with RC 08 because of the ids that the system never
-had (see the removal chapter), the install job then ended with RC 00 and copied
-the four modules (#cmd("HMA2380"), once for each module and library), and the
-server came up as 1.5.2 (the release to install was 1.5.2 then). The 1.5.0 server was cancelled, not stopped with
-#cmd("/P UFSD") as step 1 says; the start of 1.5.2 then reclaimed the anchor
-that it had left (@ug-recover-auto). A stop is what you should do.
+This direct upgrade was run from each of the three, on throwaway TK5 systems with
+the published packages of 1.5.0, 1.5.1 and 1.5.2 (their install job accepts in
+the same job) and the package of 2.0.0: the #cmd("APPLY") ended with RC 04 and
+#cmd("HMA2461") naming #cmd("TUFS150"), #cmd("TUFS151") or #cmd("TUFS152"),
+printed #cmd("HMA2240") for the four modules of the old release (with
+#cmd("UFSDSSIR")) and #cmd("HMA2380") for the five of 2.0.0, the accept job
+ended with RC 00, #cmd("LIST CDS MOD(UFSD)") named #cmd("TUFS200") as the owner,
+and both libraries listed the five modules and no #cmd("UFSDSSIR"). The server
+was not started in these runs.
 
 === From 1.4.0 <ug-install-from14>
 
 1.4.0 (#cmd("TUFS140")) installs into #cmd("UFSD.*") like this release, so
 there is nothing to allocate and no #cmd("STEPLIB") to change. But this
-release deletes only #cmd("TUFS153"), and a system that went from 1.4.0
-straight to 2.0.0 never had it. #cmd("TUFS140") still owns #cmd("MOD(UFSD)"):
+release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS153")) only, and a
+system that went from 1.4.0 straight to 2.0.0 never had any of them.
+#cmd("TUFS140") still owns #cmd("MOD(UFSD)"):
 
 #screen(```
  LIST CDS  MOD(UFSD) .
@@ -769,43 +746,56 @@ UFSD      LASTUPD         = TUFS140  TYPE=ADD
           LMOD            = UFSD
 ```)
 
-A plain install then changes nothing, and says so only where it is easy to
-overlook. This is the #cmd("APPLY") step of the install job on such a system.
-It ends with RC 00, there is no #cmd("HMA2380") and no #cmd("HMA2240"), and
-every module reads #cmd("NOT SEL"):
+A plain install does not install the server, and says so only where it is easy to
+overlook. This is the #cmd("APPLY") step of the install job on such a system. It
+ends with RC 00. The modules that 1.4.0 has and 2.0.0 keeps (#cmd("UFSD"),
+#cmd("UFSDCLNP") and #cmd("UFSFMT")) read #cmd("NOT SEL"): there is no
+#cmd("HMA2240") and they are not copied. The two modules that 1.4.0 does not
+have, #cmd("UFSDSVC") and #cmd("UFSFSCK"), have no owner and are copied
+(#cmd("HMA2380")), so the library is not empty afterwards:
 
 #screen(raw(read("../ex/ug-install/apply-wall.txt")))
 
 The server that is started afterwards is still 1.4.0: #cmd("UFSD000I") names
-that version. Either install 1.5.0, 1.5.1, 1.5.2 and 1.5.3 first and this release after
-them (five ordinary upgrades), or release the inventory by hand:
+that version. Either install 1.5.0 first and this release after it (two
+ordinary upgrades), or release the inventory by hand:
 
 + Stop UFSD with #cmd("/P UFSD").
 + Run the UCLIN job of the fallback in the removal chapter
   (@ug-remove-uclin) and nothing else. Do not run the dummy function
   (@ug-remove-dummy) and do not scratch the libraries (@ug-remove-scratch). If
-  you have already run the plain install once, as above, the fallback also
-  removes the #cmd("TUFS200") entries that run left behind.
+  you have already run the plain install once, as above, it has applied
+  #cmd("TUFS200") and entered #cmd("UFSDSVC") and #cmd("UFSFSCK") as its
+  modules. The fallback names #cmd("TUFS200") and the five modules, so it
+  removes them from the zones again. It does not touch the #cmd("SMPPTS"),
+  where the received #cmd("TUFS200") stays: a second install job ends in its
+  #cmd("RECV") step with RC 08 (#cmd("HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED")), and no step after it runs. Take it out first with the
+  #cmd("REJECT") job that the removal chapter shows after the fallback; it ended
+  with RC 04 (#cmd("HMA4081")), and the #cmd("SMPPTS") then no longer held
+  #cmd("TUFS200").
 + Run the steps in @ug-install-upload and @ug-install-job. Start UFSD and read
   #cmd("UFSD000I"): it must name the version and the commit you just
   installed.
 
-This route was run once, on a throwaway system that had 1.4.0 installed under
-SMP, after the plain install above had failed in the way shown. The fallback
-ended with RC 08 because of the ids that the system never had (see the removal
-chapter), the install job then ended with RC 00 and copied the four modules
-(#cmd("HMA2380"), once for each module and library), and the server came up as
-1.5.2 (the release to install was 1.5.2 then).
+This route was run once with release 2.0.0, on a throwaway system that had 1.4.0
+installed under SMP, after the plain install above had failed in the way shown.
+The fallback ended with RC 08 because of the ids that the system never had (see
+the removal chapter), the #cmd("REJECT") ended with RC 04, and the install job
+then ended with RC 00 and copied the five modules (#cmd("HMA2380"), once for each
+module and library). The server was not started in that run.
+*#cmd("UFSDSSIR") of 1.4.0 stays* in both libraries: SMP no longer owns it, and
+release 2.0.0 has no module of that name that it could replace. Nothing in 2.0.0
+loads it. The removal of UFSD lists it once more (@ug-remove-dummy).
 
 === From 1.3.0 <ug-install-from13>
 
 1.3.0 (#cmd("TUFS130")) installs into #cmd("UFSD.*") already, so no name
 changes, and there is nothing to allocate and no #cmd("STEPLIB") to change.
-But this release deletes only #cmd("TUFS153"), so #cmd("TUFS130") still owns
+But this release deletes the 1.5.x FMIDs only, so #cmd("TUFS130") still owns
 #cmd("MOD(UFSD)"), and a plain install prints #cmd("NOT SEL") and ends with
 RC 00 with nothing copied.
 
-Either install 1.4.0, 1.5.0, 1.5.1, 1.5.2 and 1.5.3 first and this release after them (six
+Either install 1.4.0 and 1.5.0 first and this release after them (three
 ordinary upgrades), or release the inventory by hand:
 
 + Stop UFSD with #cmd("/P UFSD").
@@ -871,7 +861,7 @@ chose and then close.
 
 Each step of this route was measured on its own. The sequence as a whole has
 not been run from 1.2.x to 2.0.0 (the last one tried was 1.5.2). The alternative is to walk through the
-releases in order, 1.3.0, 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3 and then this one, each an ordinary
+releases in order, 1.3.0, 1.4.0, 1.5.0 and then this one, each an ordinary
 upgrade after the first.
 
 === From a System Without SMP <ug-install-fromnosmp>
