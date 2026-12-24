@@ -118,6 +118,14 @@ sources = ["src/ufsfsck.c", "src/ufsfsckf.c"]
 
 # ── Tests ────────────────────────────────────────────────
 # Defaults for every test; test/**/*.c and *.asm are tests unless excluded.
+[module.UFSMIGR]
+rent = false          # the DD statements and SYSIN are read at start, as UFSFMT
+reus = true
+ac = 0
+sources = ["src/ufsmigr.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgrc.c",
+           "src/ufsd#blk.c", "src/ufsd#fs.c", "src/ufsd#bmp.c", "src/ufsd#u1.c", "src/ufsd#u1a.c",
+           "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 [tests]
 rent = false
 reus = false
@@ -342,6 +350,13 @@ sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#bmp.c",
 # volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
 # checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
 # request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
+[test.TSTUFSMG]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own block device
+sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgrc.c",
+           "src/ufsd#fs.c", "src/ufsd#bmp.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsfmtf.c", "src/ufsfsckf.c"]
+
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
