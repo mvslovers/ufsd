@@ -122,6 +122,7 @@ s_inode(unsigned ino)
 {
     unsigned ipb = s_bs / 128U;
 
+    if (ipb == 0U) { fprintf(stderr, "the test source is not formatted\n"); exit(2); }
     return s_rec(2U + (ino - 1U) / ipb) + ((ino - 1U) % ipb) * 128U;
 }
 
@@ -492,6 +493,8 @@ convert(MIG_IDS *ids, unsigned opt, RUN_RES *out)
     int      rc;
 
     g_nline = 0U;
+    memset(out, 0, sizeof *out);
+    out->plan_rc = -1;
     out->copy_rc = -1;
     rc = migs_open(&src, s_read, NULL, s_bs);
     CHECK_EQ(rc, MIGS_OK, "the source opens");
@@ -632,7 +635,7 @@ expect(UFSD_DISK *d, const WANT *w)
 
         snprintf(what, sizeof what, "%s: size", w->path);
         CHECK_EQ(di.filesize, w->size, what);
-        got = (unsigned char *)malloc(w->size + 1U);
+        got = (unsigned char *)calloc(w->size + 1U, 1U);
         CHECK_EQ(t_read(d, ino, &di, got), w->size, "all of it reads");
         for (j = 0U; j < w->size; j++) {
             unsigned b = j / w->sbs;
@@ -696,7 +699,8 @@ W(const char *path, unsigned mode, unsigned nlink, const char *uid, const char *
     memset(&w, 0, sizeof w);
     w.path = path; w.mode = mode; w.nlink = nlink; w.uid = uid; w.gid = gid;
     w.size = size; w.seed = seed; w.mtime = sec; w.mtime_us = us;
-    w.hole_from = w.hole_to = 0U;
+    w.hole_from = 0U;
+    w.hole_to   = 0U;
     return w;
 }
 
@@ -1194,10 +1198,8 @@ check_reader(void)
 {
     MIG_SRC  *s;
     MIG_INODE in;
-    unsigned char zero[1024];
 
     /* Not format 1. */
-    memset(zero, 0, sizeof zero);
     s_format(1024U, 256U, 4U);
     memset(s_rec(0), 0, 8U);
     CHECK_EQ(migs_open(&s, s_read, NULL, 1024U), MIGS_NOTF1, "a zero boot block is not format 1");

@@ -273,58 +273,73 @@ list_item(MIG_CTX *c, unsigned *n, const char *where, const char *name)
     (*n)++;
 }
 
-/* The files UFSFMT leaves in /etc: a directory with passwd and group, and
-** nothing else.  Returns the number of objects that are something else. */
+/* Is the entry of the target's root what UFSFMT leaves there: "etc", a
+** directory (its inode number is kept)?  1 yes, 0 something else, -1 an inode
+** that cannot be read. */
+static int
+root_entry_ok(MIG_CTX *c, const UFSD_DIRITEM *item)
+{
+    UFSD_DINODE d;
+
+    if (strcmp(item->name, "etc") != 0) return 0;
+    if (ufsd_fs_ino_read(c->t, item->ino, &d) != UFSD_RC_OK) return -1;
+    if ((d.mode & UFSD_IFMT) != UFSD_IFDIR) return 0;
+    c->etc_ino = item->ino;
+    return 1;
+}
+
+/* ... and in /etc: passwd and group, regular files. */
+static int
+etc_entry_ok(MIG_CTX *c, const UFSD_DIRITEM *item)
+{
+    UFSD_DINODE d;
+
+    if (strcmp(item->name, "passwd") != 0 && strcmp(item->name, "group") != 0)
+        return 0;
+    if (ufsd_fs_ino_read(c->t, item->ino, &d) != UFSD_RC_OK) return -1;
+    return (d.mode & UFSD_IFMT) == UFSD_IFREG;
+}
+
+/* Every entry of a directory of the target but "." and ".." goes to ok();
+** those it does not accept are listed and counted in *others. */
+static int
+target_each(MIG_CTX *c, const UFSD_DINODE *dir, const char *where,
+            int (*ok)(MIG_CTX *, const UFSD_DIRITEM *), unsigned *others)
+{
+    UFSD_DIRITEM item;
+    unsigned     pos = 0U;
+    int          rc;
+
+    while ((rc = ufsd_fs_dir_next(c->t, dir, &pos, &item)) == UFSD_RC_OK) {
+        int fine;
+
+        if (strcmp(item.name, ".") == 0 || strcmp(item.name, "..") == 0)
+            continue;
+        fine = ok(c, &item);
+        if (fine < 0) return UFSD_RC_IO;
+        if (!fine) list_item(c, others, where, item.name);
+    }
+    return rc == UFSD_FS_END ? UFSD_RC_OK : UFSD_RC_IO;
+}
+
+/* The target holds nothing but what UFSFMT leaves: /etc, a directory with
+** passwd and group.  *others counts the objects that are something else. */
 static int
 target_check(MIG_CTX *c, unsigned *others)
 {
-    UFSD_DINODE  root;
-    UFSD_DINODE  etc;
-    UFSD_DINODE  ent;
-    UFSD_DIRITEM item;
-    unsigned     pos;
-    int          rc;
+    UFSD_DINODE root;
+    UFSD_DINODE etc;
+    int         rc;
 
     *others = 0U;
     c->etc_ino = 0U;
-    if (ufsd_fs_ino_read(c->t, UFSD_ROOT_INO, &root) != UFSD_RC_OK)
+    if (ufsd_fs_ino_read(c->t, UFSD_ROOT_INO, &root) != UFSD_RC_OK
+        || (root.mode & UFSD_IFMT) != UFSD_IFDIR)
         return UFSD_RC_IO;
-    if ((root.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_IO;
-
-    pos = 0U;
-    while ((rc = ufsd_fs_dir_next(c->t, &root, &pos, &item)) == UFSD_RC_OK) {
-        if (strcmp(item.name, ".") == 0 || strcmp(item.name, "..") == 0)
-            continue;
-        if (strcmp(item.name, "etc") == 0) {
-            if (ufsd_fs_ino_read(c->t, item.ino, &etc) != UFSD_RC_OK)
-                return UFSD_RC_IO;
-            if ((etc.mode & UFSD_IFMT) == UFSD_IFDIR) {
-                c->etc_ino = item.ino;
-                continue;
-            }
-        }
-        list_item(c, others, "/", item.name);
-    }
-    if (rc != UFSD_FS_END) return UFSD_RC_IO;
-
-    if (c->etc_ino != 0U) {
-        if (ufsd_fs_ino_read(c->t, c->etc_ino, &etc) != UFSD_RC_OK)
-            return UFSD_RC_IO;
-        pos = 0U;
-        while ((rc = ufsd_fs_dir_next(c->t, &etc, &pos, &item)) == UFSD_RC_OK) {
-            if (strcmp(item.name, ".") == 0 || strcmp(item.name, "..") == 0)
-                continue;
-            if (strcmp(item.name, "passwd") == 0
-                || strcmp(item.name, "group") == 0) {
-                if (ufsd_fs_ino_read(c->t, item.ino, &ent) != UFSD_RC_OK)
-                    return UFSD_RC_IO;
-                if ((ent.mode & UFSD_IFMT) == UFSD_IFREG) continue;
-            }
-            list_item(c, others, "/etc/", item.name);
-        }
-        if (rc != UFSD_FS_END) return UFSD_RC_IO;
-    }
-    return UFSD_RC_OK;
+    rc = target_each(c, &root, "/", root_entry_ok, others);
+    if (rc != UFSD_RC_OK || c->etc_ino == 0U) return rc;
+    if (ufsd_fs_ino_read(c->t, c->etc_ino, &etc) != UFSD_RC_OK) return UFSD_RC_IO;
+    return target_each(c, &etc, "/etc/", etc_entry_ok, others);
 }
 
 /* The bytes of a small file of the target, NUL-terminated.  0 and *out
@@ -696,48 +711,34 @@ entry_link(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e,
     return WALK_SKIP;
 }
 
-/* A regular file or a symbolic link, in the plan or in the copy. */
+/* A file or a link, in the plan: what it needs, the names it brings. */
 static int
-entry_leaf(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e)
+leaf_plan(MIG_CTX *c, const MIG_ENT *e, unsigned at, int first_of_many)
 {
     const MIG_INODE *mi = &e->mi;
-    MIG_LINK *hl = NULL;
-    unsigned  at = 0U;
-    char      target[256];
-    unsigned  tlen = 0U;
-    unsigned  tino = 0U;
-    int       srcrc = MIGS_OK;
-    int       rc;
 
-    if (e->type == UFSD_IFREG && mi->nlink > 1U) {
-        hl = link_find(c, e->ino, &at);
-        if (hl) return entry_link(c, copy, f, e, hl);
-    }
+    if (note_object(c, mi)) return WALK_NOMEM;
+    if (first_of_many && link_add(c, at, e->ino, 0U)) return WALK_NOMEM;
+    c->res->inodes++;
     if (e->type == UFSD_IFLNK) {
-        if (migs_link(c->src, mi, target, sizeof target, &tlen) != MIGS_OK) {
-            if (!copy) {
-                msg(c, "UFSMIG113W %s: THE SYMBOLIC LINK HAS NO USABLE TARGET AND IS NOT CONVERTED",
-                    e->path);
-                c->res->skipped++;
-            }
-            return WALK_SKIP;
-        }
-    }
-
-    if (!copy) {
-        if (note_object(c, mi)) return WALK_NOMEM;
-        if (e->type == UFSD_IFREG && mi->nlink > 1U && link_add(c, at, e->ino, 0U))
-            return WALK_NOMEM;
-        c->res->inodes++;
-        if (e->type == UFSD_IFLNK) {
-            c->res->symlinks++;
-        } else {
-            c->res->files++;
-            c->res->kbytes += mi->size / 1024U + (mi->size % 1024U != 0U);
-            add_frags(c, frags_of(c, mi->size));
-        }
+        c->res->symlinks++;
         return WALK_SKIP;
     }
+    c->res->files++;
+    c->res->kbytes += mi->size / 1024U + (mi->size % 1024U != 0U);
+    add_frags(c, frags_of(c, mi->size));
+    return WALK_SKIP;
+}
+
+/* ... and in the copy. */
+static int
+leaf_copy(MIG_CTX *c, const MIG_FRAME *f, const MIG_ENT *e, unsigned at,
+          const char *target, unsigned tlen)
+{
+    const MIG_INODE *mi = &e->mi;
+    unsigned tino = 0U;
+    int      srcrc = MIGS_OK;
+    int      rc;
 
     if (e->type == UFSD_IFLNK) {
         rc = make_symlink(c, f->tino, e->name, mi, target, tlen);
@@ -747,19 +748,40 @@ entry_leaf(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e)
     }
     rc = make_file(c, f->tino, e->name, mi, &tino, &srcrc);
     if (rc != UFSD_RC_OK) {
-        if (srcrc != MIGS_OK) {
-            msg(c, "UFSMIG111E %s: %s", e->path, src_text(srcrc));
-            return MIG_RC_FAILED;
-        }
-        return fail_tgt(c, e, rc);
+        if (srcrc == MIGS_OK) return fail_tgt(c, e, rc);
+        msg(c, "UFSMIG111E %s: %s", e->path, src_text(srcrc));
+        return MIG_RC_FAILED;
     }
     c->res->files++;
     c->res->kbytes += mi->size / 1024U + (mi->size % 1024U != 0U);
-    if (mi->nlink > 1U) {
-        (void)link_find(c, e->ino, &at);
-        if (link_add(c, at, e->ino, tino)) return WALK_NOMEM;
-    }
+    if (mi->nlink > 1U && link_add(c, at, e->ino, tino)) return WALK_NOMEM;
     return WALK_SKIP;
+}
+
+/* A regular file or a symbolic link, in the plan or in the copy. */
+static int
+entry_leaf(MIG_CTX *c, int copy, const MIG_FRAME *f, const MIG_ENT *e)
+{
+    const MIG_LINK *hl = NULL;
+    unsigned at = 0U;
+    char     target[256];
+    unsigned tlen = 0U;
+    int      many = e->type == UFSD_IFREG && e->mi.nlink > 1U;
+
+    if (many) {
+        hl = link_find(c, e->ino, &at);
+        if (hl) return entry_link(c, copy, f, e, hl);
+    }
+    if (e->type == UFSD_IFLNK
+        && migs_link(c->src, &e->mi, target, sizeof target, &tlen) != MIGS_OK) {
+        if (!copy) {
+            msg(c, "UFSMIG113W %s: THE SYMBOLIC LINK HAS NO USABLE TARGET AND IS NOT CONVERTED",
+                e->path);
+            c->res->skipped++;
+        }
+        return WALK_SKIP;
+    }
+    return copy ? leaf_copy(c, f, e, at, target, tlen) : leaf_plan(c, e, at, many);
 }
 
 /* The next entry of the directory in hand: 0 for an entry, NEXT_END, NEXT_DOT,
@@ -818,58 +840,74 @@ walk_start(MIG_CTX *c, int copy)
     return MIG_RC_OK;
 }
 
+/* The directory at the top of the stack is done: in the copy its own mode,
+** owner and times now go onto it; then the walk is one directory up. */
+static int
+dir_done(MIG_CTX *c, int copy, unsigned *depth, MIG_ENT *e)
+{
+    int rc = copy ? finish_dir(c, &c->stack[*depth - 1U]) : UFSD_RC_OK;
+
+    if (rc != UFSD_RC_OK) {
+        path_of(c, *depth, NULL, e->path, sizeof e->path);
+        return fail_tgt(c, e, rc);
+    }
+    (*depth)--;
+    return MIG_RC_OK;
+}
+
+/* What the entry is decides what is done with it. */
+static int
+dispatch_entry(MIG_CTX *c, int copy, unsigned depth, const MIG_FRAME *f,
+               const MIG_ENT *e, MIG_FRAME *n)
+{
+    if (e->type == UFSD_IFDIR) return entry_dir(c, copy, depth, f, e, n);
+    if (e->type == UFSD_IFREG || e->type == UFSD_IFLNK)
+        return entry_leaf(c, copy, f, e);
+    if (!copy) {                        /* a device, a pipe, a socket */
+        msg(c, "UFSMIG113W %s (TYPE %04X) IS NOT A DIRECTORY, A FILE OR A SYMBOLIC LINK AND IS NOT CONVERTED",
+            e->path, e->type);
+        c->res->skipped++;
+    }
+    return WALK_SKIP;
+}
+
+/* One step of the walk: the next entry of the directory at the top of the
+** stack.  MIG_RC_OK to go on (depth says where the walk is), else the end. */
+static int
+walk_step(MIG_CTX *c, int copy, unsigned *depth, MIG_ENT *e)
+{
+    MIG_FRAME *f = &c->stack[*depth - 1U];
+    int        rc = next_entry(c, *depth, f, e);
+
+    if (rc == NEXT_END) return dir_done(c, copy, depth, e);
+    if (rc == NEXT_DOT) return MIG_RC_OK;
+    if (rc != 0) return rc;
+    if (!copy && etc_collides(c, *depth, f, e)) {
+        c->conflicts++;
+        return MIG_RC_OK;
+    }
+    rc = dispatch_entry(c, copy, *depth, f, e, &c->stack[*depth]);
+    if (rc == WALK_PUSH) {
+        (*depth)++;
+        return MIG_RC_OK;
+    }
+    return rc == WALK_SKIP ? MIG_RC_OK : rc;
+}
+
 /* One pass over the source tree.  copy 0: look, count, collect the names.
 ** copy 1: make everything in the target.  Returns MIG_RC_OK, MIG_RC_REFUSED
 ** (nothing could be written, the report says why) or MIG_RC_FAILED. */
 static int
 walk(MIG_CTX *c, int copy)
 {
-    MIG_FRAME *st = c->stack;
-    MIG_ENT   *e;
-    unsigned   depth = 1U;
-    int        rc;
+    MIG_ENT *e = (MIG_ENT *)malloc(sizeof *e);
+    unsigned depth = 1U;
+    int      rc;
 
-    e = (MIG_ENT *)malloc(sizeof *e);
     if (!e) return nomem(c);
     rc = walk_start(c, copy);
-    while (rc == MIG_RC_OK && depth > 0U) {
-        MIG_FRAME *f = &st[depth - 1U];
-
-        rc = next_entry(c, depth, f, e);
-        if (rc == NEXT_END) {                   /* the end of this directory */
-            rc = copy ? finish_dir(c, f) : UFSD_RC_OK;
-            if (rc != UFSD_RC_OK) {
-                path_of(c, depth, NULL, e->path, sizeof e->path);
-                msg(c, "UFSMIG150E %s: %s", e->path, tgt_text(rc));
-                rc = MIG_RC_FAILED;
-                break;
-            }
-            depth--;
-            continue;
-        }
-        if (rc == NEXT_DOT) { rc = MIG_RC_OK; continue; }
-        if (rc != 0) break;
-
-        if (!copy && etc_collides(c, depth, f, e)) {
-            c->conflicts++;
-            rc = MIG_RC_OK;
-            continue;
-        }
-        if (e->type == UFSD_IFDIR)
-            rc = entry_dir(c, copy, depth, f, e, &st[depth]);
-        else if (e->type == UFSD_IFREG || e->type == UFSD_IFLNK)
-            rc = entry_leaf(c, copy, f, e);
-        else {                                  /* a device, a pipe, a socket */
-            if (!copy) {
-                msg(c, "UFSMIG113W %s (TYPE %04X) IS NOT A DIRECTORY, A FILE OR A SYMBOLIC LINK AND IS NOT CONVERTED",
-                    e->path, e->type);
-                c->res->skipped++;
-            }
-            rc = WALK_SKIP;
-        }
-        if (rc == WALK_PUSH) { depth++; rc = MIG_RC_OK; }
-        else if (rc == WALK_SKIP) rc = MIG_RC_OK;
-    }
+    while (rc == MIG_RC_OK && depth > 0U)
+        rc = walk_step(c, copy, &depth, e);
     free(e);
     return rc == WALK_NOMEM ? nomem(c) : rc;
 }
@@ -887,53 +925,58 @@ name_cmp(const void *a, const void *b)
     return strcmp(x->name, y->name);
 }
 
+/* The id of one name: from the files, else 65534 with NOBODY, else the name
+** is missing and said so.  *toobig counts the ids UFSD_DINODE cannot carry. */
+static void
+resolve_one(MIG_CTX *c, MIG_NAME *n, unsigned *toobig)
+{
+    const char *what = n->kind == 'O' ? "OWNER" : "GROUP";
+    unsigned    id = 0U;
+    int         ok = n->kind == 'O' ? mig_ids_uid(c->ids, n->name, &id)
+                                    : mig_ids_gid(c->ids, n->name, &id);
+
+    n->found = (unsigned char)ok;
+    if (ok) {
+        n->id = id;
+        if (id > MIG_ID_MAX) {
+            msg(c, "UFSMIG124E %s %s HAS THE ID %u, THE LARGEST UFSMIGR CAN CARRY IS %u",
+                what, n->name, id, MIG_ID_MAX);
+            (*toobig)++;
+        }
+        return;
+    }
+    if (c->opt & MIG_NOBODY) {
+        n->id = MIG_NOBODY_ID;
+        c->res->mapped++;
+        return;
+    }
+    c->res->missing++;
+    if (n->kind == 'O') msg(c, "UFSMIG120E NO UID FOR OWNER %s", n->name);
+    else                msg(c, "UFSMIG121E NO GID FOR GROUP %s", n->name);
+}
+
 /* Every name an id, or the list of those that have none. */
 static int
 resolve_names(MIG_CTX *c)
 {
     unsigned i;
-    unsigned id;
     unsigned toobig = 0U;
 
     qsort(c->names, c->nnames, sizeof *c->names, name_cmp);
     c->res->names = c->nnames;
-    for (i = 0U; i < c->nnames; i++) {
-        MIG_NAME *n = &c->names[i];
-        int       ok = n->kind == 'O' ? mig_ids_uid(c->ids, n->name, &id)
-                                      : mig_ids_gid(c->ids, n->name, &id);
-
-        n->found = (unsigned char)ok;
-        if (ok) {
-            n->id = id;
-            if (id > MIG_ID_MAX) {
-                msg(c, "UFSMIG124E %s %s HAS THE ID %u, THE LARGEST UFSMIGR CAN CARRY IS %u",
-                    n->kind == 'O' ? "OWNER" : "GROUP", n->name, id, MIG_ID_MAX);
-                toobig++;
-            }
-        } else if (c->opt & MIG_NOBODY) {
-            n->id = MIG_NOBODY_ID;
-            c->res->mapped++;
-        } else {
-            c->res->missing++;
-            if (n->kind == 'O')
-                msg(c, "UFSMIG120E NO UID FOR OWNER %s", n->name);
-            else
-                msg(c, "UFSMIG121E NO GID FOR GROUP %s", n->name);
-        }
-    }
+    for (i = 0U; i < c->nnames; i++)
+        resolve_one(c, &c->names[i], &toobig);
     if (c->res->missing != 0U) {
         msg(c, "UFSMIG122E %u NAMES HAVE NO ENTRY IN PASSWD OR GROUP, NOTHING WAS WRITTEN; ADD THEM, OR GIVE NOBODY",
             c->res->missing);
         return MIG_RC_REFUSED;
     }
     if (toobig != 0U) return MIG_RC_REFUSED;
-    if (c->res->mapped != 0U) {
-        for (i = 0U; i < c->nnames; i++)
-            if (!c->names[i].found)
-                msg(c, "UFSMIG123I %s %s HAS NO ENTRY AND BECOMES %u",
-                    c->names[i].kind == 'O' ? "OWNER" : "GROUP",
-                    c->names[i].name, MIG_NOBODY_ID);
-    }
+    for (i = 0U; i < c->nnames; i++)
+        if (!c->names[i].found)
+            msg(c, "UFSMIG123I %s %s HAS NO ENTRY AND BECOMES %u",
+                c->names[i].kind == 'O' ? "OWNER" : "GROUP",
+                c->names[i].name, MIG_NOBODY_ID);
     return MIG_RC_OK;
 }
 
@@ -1048,16 +1091,25 @@ mig_plan(MIG_CTX *c, UFSD_DISK *t)
 int
 mig_copy(MIG_CTX *c, UFSD_DISK *t)
 {
-    unsigned dirs, files, symlinks, hardlinks, kbytes;
+    unsigned dirs;
+    unsigned files;
+    unsigned symlinks;
+    unsigned hardlinks;
+    unsigned kbytes;
     int      rc;
 
     if (!c->planned) return MIG_RC_REFUSED;
     c->t = t;
-    dirs = c->res->dirs;       files = c->res->files;
-    symlinks = c->res->symlinks; hardlinks = c->res->hardlinks;
-    kbytes = c->res->kbytes;
-    c->res->dirs = c->res->files = c->res->symlinks = c->res->hardlinks = 0U;
-    c->res->kbytes = 0U;
+    dirs      = c->res->dirs;
+    files     = c->res->files;
+    symlinks  = c->res->symlinks;
+    hardlinks = c->res->hardlinks;
+    kbytes    = c->res->kbytes;
+    c->res->dirs      = 0U;
+    c->res->files     = 0U;
+    c->res->symlinks  = 0U;
+    c->res->hardlinks = 0U;
+    c->res->kbytes    = 0U;
     c->ndirs = 0U;
     c->nlinks = 0U;
 

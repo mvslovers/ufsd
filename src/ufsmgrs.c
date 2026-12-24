@@ -85,7 +85,10 @@ migs_open(MIG_SRC **out, MIG_READFN rd, void *arg, unsigned blksize)
     s->dbuf    = rec + 2U * (size_t)blksize;
     s->l1buf   = rec + 3U * (size_t)blksize;
     s->l2buf   = rec + 4U * (size_t)blksize;
-    s->isec = s->dsec = s->l1sec = s->l2sec = F1_NOREC;
+    s->isec  = F1_NOREC;
+    s->dsec  = F1_NOREC;
+    s->l1sec = F1_NOREC;
+    s->l2sec = F1_NOREC;
 
     if (rd(arg, 0U, rec) != 0) { rc = MIGS_IO; goto fail; }
     type  = be16(rec);

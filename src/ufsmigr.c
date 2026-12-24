@@ -207,52 +207,72 @@ kw_lookup(const char *tok)
     return KW_NONE;
 }
 
+/* One keyword of SYSIN, upper-cased, from *at; the next one starts behind it.
+** NULL at the end of the line. */
+static const char *
+sysin_token(const char **at, char *up, unsigned size)
+{
+    const char *p = *at;
+    unsigned    n = 0U;
+
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '\0') return NULL;
+    while (*p != '\0' && *p != ' ' && *p != '\t') {
+        if (n + 1U < size) up[n++] = (char)toupper((unsigned char)*p);
+        p++;
+    }
+    up[n] = '\0';
+    *at = p;
+    return up;
+}
+
+/* One keyword: set what it means.  0, or 8 for one that is not known or comes
+** twice. */
+static int
+apply_keyword(MIGR_PARMS *p, unsigned *seen, const char *tok)
+{
+    unsigned kw = kw_lookup(tok);
+
+    if (kw == KW_NONE) {
+        err("UFSMIG011E UNKNOWN KEYWORD \"%s\"\n", tok);
+        return 8;
+    }
+    if (*seen & kw) {
+        err("UFSMIG012E KEYWORD \"%s\" SPECIFIED MORE THAN ONCE\n", tok);
+        return 8;
+    }
+    *seen |= kw;
+    switch (kw) {
+    case KW_CHECK:   p->check   = 1; break;
+    case KW_NOBODY:  p->nobody  = 1; break;
+    case KW_QUIET:   p->quiet   = 1; break;
+    case KW_VERBOSE: p->verbose = 1; break;
+    default:         p->help    = 1; break;
+    }
+    return 0;
+}
+
 static int
 parse_sysin(MIGR_PARMS *p)
 {
     char     line[256];
-    char    *tok;
-    unsigned seen = 0U, kw;
-    int      in_comment = 0, rc = 0;
+    unsigned seen = 0U;
+    int      in_comment = 0;
+    int      rc = 0;
 
     /* No SYSIN DD: libc370 gives stdin a NULLFILE, so the loop below reads
     ** end of file and the defaults apply. */
     if (!stdin) return 0;
     while (fgets(line, (int)sizeof(line), stdin)) {
-        char *nl = strchr(line, '\n');
+        const char *at = line;
+        char        up[32];
+        char       *nl = strchr(line, '\n');
 
         if (nl) *nl = '\0';
         if (strlen(line) > MIGR_CARD_COLS) line[MIGR_CARD_COLS] = '\0';
         strip_comments(line, &in_comment);
-
-        for (tok = strtok(line, " \t"); tok; tok = strtok(NULL, " \t")) {
-            char     up[32];
-            unsigned i, len = (unsigned)strlen(tok);
-
-            if (len >= sizeof(up)) len = sizeof(up) - 1U;
-            for (i = 0; i < len; i++)
-                up[i] = (char)toupper((unsigned char)tok[i]);
-            up[len] = '\0';
-            kw = kw_lookup(up);
-            if (kw == KW_NONE) {
-                err("UFSMIG011E UNKNOWN KEYWORD \"%s\"\n", tok);
-                rc = 8;
-                continue;
-            }
-            if (seen & kw) {
-                err("UFSMIG012E KEYWORD \"%s\" SPECIFIED MORE THAN ONCE\n", tok);
-                rc = 8;
-                continue;
-            }
-            seen |= kw;
-            switch (kw) {
-            case KW_CHECK:   p->check   = 1; break;
-            case KW_NOBODY:  p->nobody  = 1; break;
-            case KW_QUIET:   p->quiet   = 1; break;
-            case KW_VERBOSE: p->verbose = 1; break;
-            default:         p->help    = 1; break;
-            }
-        }
+        while (sysin_token(&at, up, sizeof up))
+            if (apply_keyword(p, &seen, up)) rc = 8;
     }
     if (ferror(stdin)) {
         err("UFSMIG017E SYSIN READ ERROR -- CONTROL STATEMENTS ARE INCOMPLETE\n");
@@ -320,49 +340,54 @@ bad_line(void *arg, unsigned lineno)
     err("UFSMIG027E LINE %u OF DD %s IS NOT AN ENTRY\n", lineno, (const char *)arg);
 }
 
+/* The whole of a data set of text, in storage; NULL for no storage. */
+static char *
+read_text(FILE *fp, unsigned *len)
+{
+    char     line[512];
+    unsigned cap = 4096U;
+    char    *text = (char *)malloc(cap);
+
+    *len = 0U;
+    while (text && fgets(line, (int)sizeof line, fp)) {
+        unsigned n = (unsigned)strlen(line);
+
+        if (*len + n > cap) {
+            char *q;
+
+            while (cap < *len + n) cap *= 2U;
+            q = (char *)realloc(text, cap);
+            if (!q) { free(text); return NULL; }
+            text = q;
+        }
+        memcpy(text + *len, line, n);
+        *len += n;
+    }
+    return text;
+}
+
 /* 0 when read (or not there), else the return code of the step. */
 static int
 names_dd(MIG_IDS *ids, const char *dd, int kind)
 {
     char     path[16];
-    char     line[512];
-    char    *text = NULL;
-    unsigned len = 0U;
-    unsigned cap = 0U;
+    char    *text;
+    unsigned len;
     FILE    *fp;
     int      nbad;
 
     snprintf(path, sizeof path, "DD:%s", dd);
     fp = fopen(path, "r");
     if (!fp) return 0;
-    while (fgets(line, (int)sizeof line, fp)) {
-        unsigned n = (unsigned)strlen(line);
-
-        if (len + n + 1U > cap) {
-            char *q;
-
-            cap = cap ? cap * 2U : 4096U;
-            while (cap < len + n + 1U) cap *= 2U;
-            q = (char *)realloc(text, cap);
-            if (!q) {
-                err("UFSMIG028E NO STORAGE FOR DD %s\n", dd);
-                free(text);
-                fclose(fp);
-                return 12;
-            }
-            text = q;
-        }
-        memcpy(text + len, line, n);
-        len += n;
-    }
-    if (ferror(fp)) {
-        err("UFSMIG028E DD %s CANNOT BE READ\n", dd);
+    text = read_text(fp, &len);
+    if (!text || ferror(fp)) {
+        err("UFSMIG028E DD %s CANNOT BE READ, OR NO STORAGE FOR IT\n", dd);
         free(text);
         fclose(fp);
         return 12;
     }
     fclose(fp);
-    nbad = mig_ids_text(ids, kind, text ? text : "", len, bad_line, (void *)dd);
+    nbad = mig_ids_text(ids, kind, text, len, bad_line, path + 3);   /* the DD name */
     free(text);
     if (nbad < 0) {
         err("UFSMIG028E NO STORAGE FOR DD %s\n", dd);
@@ -434,37 +459,184 @@ target_unmount(UFSD_DISK *d, UFSD_STC *stc, int rw, int ok)
 
 /* ============================================================
 ** main
+**
+** Everything the step holds is in one MIGR_RUN, so that each stage is a
+** function of its own and the cleanup is one.
 ** ============================================================ */
+typedef struct migr_run MIGR_RUN;
+struct migr_run {
+    MIGR_PARMS p;
+    MIG_RES    res;
+    MIG_IDS   *ids;
+    MIG_SRC   *src;
+    MIG_CTX   *ctx;
+    BDAM       sd;
+    DCB       *sdcb;
+    DCB       *tdcb;
+    UFSD_DISK *td;
+    UFSD_STC  *stc;
+};
+
+/* SOURCE: for input, with a block size UFSD 1.x could have formatted. */
+static int
+run_source(MIGR_RUN *r)
+{
+    int rc;
+
+    r->sdcb = disk_open("SOURCE", 0);
+    if (!r->sdcb) return 8;
+    r->sd.dcb     = r->sdcb;
+    r->sd.blksize = (unsigned)r->sdcb->dcbblksi;
+    rc = migs_open(&r->src, rec_read, &r->sd, r->sd.blksize);
+    switch (rc) {
+    case MIGS_OK:
+        return 0;
+    case MIGS_NOTF1:
+        err("UFSMIG022E SOURCE IS NOT A DISK OF FORMAT 1 (A FORMAT 2 DISK NEEDS NO CONVERSION)\n");
+        return 8;
+    case MIGS_BADSB:
+        err("UFSMIG023E THE SUPERBLOCK OF SOURCE FAILS THE CHECKS OF A MOUNT, OR THE BLOCK SIZE %u IS NOT THE ONE IT WAS FORMATTED WITH\n",
+            r->sd.blksize);
+        return 8;
+    case MIGS_NOMEM:
+        err("UFSMIG023E NO STORAGE FOR THE READER OF SOURCE\n");
+        return 12;
+    default:
+        err("UFSMIG023E A RECORD OF SOURCE CANNOT BE READ\n");
+        return 12;
+    }
+}
+
+/* TARGET, the names of PASSWD and GROUP, the context. */
+static int
+run_prepare(MIGR_RUN *r)
+{
+    unsigned opt;
+    int      rc;
+
+    r->tdcb = disk_open("TARGET", 0);
+    if (!r->tdcb) return 8;
+    if ((unsigned)r->tdcb->dcbblksi != 4096U) {
+        err("UFSMIG024E BLOCK SIZE OF DD TARGET IS %u, NOT 4096\n",
+            (unsigned)r->tdcb->dcbblksi);
+        return 8;
+    }
+    r->ids = mig_ids_new();
+    r->stc = (UFSD_STC *)calloc(1U, sizeof *r->stc);
+    r->td  = target_disk(r->tdcb, 0);
+    if (!r->ids || !r->stc || !r->td) {
+        err("UFSMIG028E NO STORAGE\n");
+        return 12;
+    }
+    r->stc->bc_max = 8U;                /* the server's defaults: 32 KB each */
+    r->stc->cg_max = 8U;
+
+    rc = names_dd(r->ids, "PASSWD", MIG_PASSWD);
+    if (rc == 0) rc = names_dd(r->ids, "GROUP", MIG_GROUP);
+    if (rc) return rc;
+
+    opt = (r->p.check ? MIG_CHECK : 0U) | (r->p.nobody ? MIG_NOBODY : 0U)
+        | (r->p.verbose ? MIG_VERBOSE : 0U);
+    r->ctx = mig_new(r->src, r->ids, opt, say, NULL, &r->res);
+    if (!r->ctx) {
+        err("UFSMIG028E NO STORAGE\n");
+        return 12;
+    }
+    return 0;
+}
+
+/* The look: the target is mounted for reading only, nothing is written. */
+static int
+run_plan(MIGR_RUN *r)
+{
+    int rc = target_mount(r->td, r->stc, 0);
+
+    if (rc) return rc;
+    rc = mig_plan(r->ctx, r->td);
+    target_unmount(r->td, r->stc, 0, 1);
+    return rc;
+}
+
+/* The copy: the same data set, now for update. */
+static int
+run_copy(MIGR_RUN *r, int plan_rc)
+{
+    int rc;
+
+    osdclose(r->tdcb, 1);
+    free(r->td);
+    r->td   = NULL;
+    r->tdcb = disk_open("TARGET", 1);
+    if (!r->tdcb) return 12;
+    r->td = target_disk(r->tdcb, 1);
+    if (!r->td) return 12;
+    if (target_mount(r->td, r->stc, 1)) return 12;
+    rc = mig_copy(r->ctx, r->td);
+    target_unmount(r->td, r->stc, 1, rc == MIG_RC_OK || rc == MIG_RC_WARN);
+    if (rc == MIG_RC_OK && plan_rc == MIG_RC_WARN) rc = MIG_RC_WARN;
+    return rc;
+}
+
+static void
+run_release(MIGR_RUN *r)
+{
+    free(r->td);
+    mig_free(r->ctx);
+    mig_ids_free(r->ids);
+    free(r->stc);
+    if (r->src) migs_close(r->src);
+    if (r->tdcb) osdclose(r->tdcb, 1);
+    if (r->sdcb) osdclose(r->sdcb, 1);
+}
+
+static void
+run_report(const MIGR_RUN *r)
+{
+    printf("UFSMIG160I CONVERTED %u DIRECTORIES, %u FILES (%u KB), %u SYMBOLIC LINKS, "
+           "%u FURTHER NAMES OF FILES\n", r->res.dirs, r->res.files, r->res.kbytes,
+           r->res.symlinks, r->res.hardlinks);
+    printf("UFSMIG161I %u OWNER AND GROUP NAMES, %u OF THEM MAPPED TO %u\n",
+           r->res.names, r->res.mapped, MIG_NOBODY_ID);
+    printf("UFSMIG162I SOURCE WAS NOT CHANGED; RUN UFSFSCK ON TARGET\n");
+}
+
+/* The stages, up to the return code of the step. */
+static int
+run_all(MIGR_RUN *r)
+{
+    int rc = run_source(r);
+
+    if (rc == 0) rc = run_prepare(r);
+    if (rc == 0) rc = run_plan(r);
+    if (rc != MIG_RC_OK && rc != MIG_RC_WARN) return rc;
+    if (r->p.check) {
+        say(NULL, "UFSMIG140I CHECK ENDED, NOTHING WAS WRITTEN: THE CONVERSION WOULD GO THROUGH");
+        return rc;
+    }
+    rc = run_copy(r, rc);
+    if (rc == MIG_RC_OK || rc == MIG_RC_WARN) run_report(r);
+    return rc;
+}
+
 int
 main(int argc, char **argv)
 {
-    MIGR_PARMS  p;
-    MIG_RES     res;
-    MIG_IDS    *ids = NULL;
-    MIG_SRC    *src = NULL;
-    MIG_CTX    *ctx = NULL;
-    BDAM        sd;
-    DCB        *sdcb = NULL;
-    DCB        *tdcb = NULL;
-    UFSD_DISK  *td = NULL;
-    UFSD_STC   *stc = NULL;
-    unsigned    opt;
-    int         rc;
-    int         i;
+    MIGR_RUN run;
+    int      rc;
+    int      i;
 
     (void)argv;
-    memset(&p, 0, sizeof(p));
-    memset(&res, 0, sizeof(res));
+    memset(&run, 0, sizeof(run));
 
     if (argc > 1)
         err("UFSMIG009W PARM= IS NOT SUPPORTED -- "
             "CONTROL STATEMENTS ARE READ FROM SYSIN\n");
 
-    rc = parse_sysin(&p);
-    s_quiet = p.quiet;
-    if (!p.quiet)
+    rc = parse_sysin(&run.p);
+    s_quiet = run.p.quiet;
+    if (!run.p.quiet)
         printf("UFSMIG010I UFSMIGR %s -- UFSD format 1 to format 2\n", MBT_VERSION);
-    if (p.help) {
+    if (run.p.help) {
         for (i = 0; help_text[i]; i++)
             printf("%s\n", help_text[i]);
         return 4;
@@ -474,115 +646,11 @@ main(int argc, char **argv)
         return 8;
     }
 
-    /* The source: for input, a block size UFSD 1.x could have formatted. */
-    sdcb = disk_open("SOURCE", 0);
-    if (!sdcb) return 8;
-    sd.dcb     = sdcb;
-    sd.blksize = (unsigned)sdcb->dcbblksi;
-    sd.reads   = 0U;
-    rc = migs_open(&src, rec_read, &sd, sd.blksize);
-    if (rc != MIGS_OK) {
-        switch (rc) {
-        case MIGS_NOTF1:
-            err("UFSMIG022E SOURCE IS NOT A DISK OF FORMAT 1 (A FORMAT 2 DISK NEEDS NO CONVERSION)\n");
-            break;
-        case MIGS_BADSB:
-            err("UFSMIG023E THE SUPERBLOCK OF SOURCE FAILS THE CHECKS OF A MOUNT, OR THE BLOCK SIZE %u IS NOT THE ONE IT WAS FORMATTED WITH\n",
-                sd.blksize);
-            break;
-        case MIGS_NOMEM:
-            err("UFSMIG023E NO STORAGE FOR THE READER OF SOURCE\n");
-            break;
-        default:
-            err("UFSMIG023E A RECORD OF SOURCE CANNOT BE READ\n");
-            break;
-        }
-        osdclose(sdcb, 1);
-        return rc == MIGS_NOMEM || rc == MIGS_IO ? 12 : 8;
-    }
-
-    tdcb = disk_open("TARGET", 0);
-    if (!tdcb) { rc = 8; goto done; }
-    if ((unsigned)tdcb->dcbblksi != 4096U) {
-        err("UFSMIG024E BLOCK SIZE OF DD TARGET IS %u, NOT 4096\n",
-            (unsigned)tdcb->dcbblksi);
-        rc = 8;
-        goto done;
-    }
-
-    ids = mig_ids_new();
-    stc = (UFSD_STC *)calloc(1U, sizeof *stc);
-    td  = target_disk(tdcb, 0);
-    if (!ids || !stc || !td) {
-        err("UFSMIG028E NO STORAGE\n");
-        rc = 12;
-        goto done;
-    }
-    stc->bc_max = 8U;                   /* the server's defaults: 32 KB each  */
-    stc->cg_max = 8U;
-
-    rc = names_dd(ids, "PASSWD", MIG_PASSWD);
-    if (rc == 0) rc = names_dd(ids, "GROUP", MIG_GROUP);
-    if (rc) goto done;
-
-    opt = (p.check ? MIG_CHECK : 0U) | (p.nobody ? MIG_NOBODY : 0U)
-        | (p.verbose ? MIG_VERBOSE : 0U);
-    ctx = mig_new(src, ids, opt, say, NULL, &res);
-    if (!ctx) {
-        err("UFSMIG028E NO STORAGE\n");
-        rc = 12;
-        goto done;
-    }
-
-    /* The look: the target is mounted for reading only, nothing is written. */
-    rc = target_mount(td, stc, 0);
-    if (rc) goto done;
-    rc = mig_plan(ctx, td);
-    target_unmount(td, stc, 0, 1);
-
-    if (rc != MIG_RC_OK && rc != MIG_RC_WARN) goto done;
-    if (p.check) {
-        say(NULL, "UFSMIG140I CHECK ENDED, NOTHING WAS WRITTEN: THE CONVERSION WOULD GO THROUGH");
-        goto done;
-    }
-
-    /* The copy: the same data set, now for update. */
-    osdclose(tdcb, 1);
-    free(td);
-    td = NULL;
-    tdcb = disk_open("TARGET", 1);
-    if (!tdcb) { rc = 12; goto done; }
-    td = target_disk(tdcb, 1);
-    if (!td) { rc = 12; goto done; }
-    {
-        int plan_rc = rc;
-
-        rc = target_mount(td, stc, 1);
-        if (rc) { rc = 12; goto done; }
-        rc = mig_copy(ctx, td);
-        target_unmount(td, stc, 1, rc == MIG_RC_OK || rc == MIG_RC_WARN);
-        if (rc == MIG_RC_OK && plan_rc == MIG_RC_WARN) rc = MIG_RC_WARN;
-    }
-    if (rc == MIG_RC_OK || rc == MIG_RC_WARN) {
-        printf("UFSMIG160I CONVERTED %u DIRECTORIES, %u FILES (%u KB), %u SYMBOLIC LINKS, "
-               "%u FURTHER NAMES OF FILES\n", res.dirs, res.files, res.kbytes,
-               res.symlinks, res.hardlinks);
-        printf("UFSMIG161I %u OWNER AND GROUP NAMES, %u OF THEM MAPPED TO %u\n",
-               res.names, res.mapped, MIG_NOBODY_ID);
-        printf("UFSMIG162I SOURCE WAS NOT CHANGED; RUN UFSFSCK ON TARGET\n");
-    }
-
-done:
-    if (td) { free(td); }
-    if (ctx) mig_free(ctx);
-    mig_ids_free(ids);
-    free(stc);
-    if (src) migs_close(src);
-    if (tdcb) osdclose(tdcb, 1);
-    if (sdcb) osdclose(sdcb, 1);
-    if (!p.quiet)
-        printf("UFSMIG090I %u RECORDS OF SOURCE READ\n", sd.reads);
-    if (p.verbose)
+    rc = run_all(&run);
+    run_release(&run);
+    if (!run.p.quiet)
+        printf("UFSMIG090I %u RECORDS OF SOURCE READ\n", run.sd.reads);
+    if (run.p.verbose)
         printf("UFSMIG099I UFSMIGR ENDING WITH RC=%d\n", rc);
     return rc;
 }
