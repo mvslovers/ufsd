@@ -16,15 +16,16 @@ that is linked with the client library #cmd("libufs") can do the same
 
 #idx("file system")
 #idx("mount")
-Each file system is one BDAM data set that holds a formatted image: a boot
-block, a superblock, a list of inodes and the data blocks. The data set is
+Each file system is one BDAM data set that holds a formatted image: a superblock,
+the tables of inodes and the data blocks. The data set is
 created and formatted by you before UFSD starts (@ug-disks). UFSD never
 allocates or formats a disk by itself.
 
-Release 2.0.0 and later: a file system has one of two formats. Format 1 is the
-V7 layout of the earlier releases. Format 2 is the file system UFS of 4.4BSD.
-#cmd("UFSFMT") writes either one, and format 2 unless it is told otherwise. UFSD
-reads and writes both (@ug-disks-f2).
+Release 2.0.0 and later: a file system is of format 2, the file system UFS of
+4.4BSD (@ug-disks-f2). The earlier releases used the V7 layout, which is format
+1. UFSD 2.0.0 does not mount a disk of format 1: it refuses it and never writes
+it (@ug-config-f1). #cmd("UFSFMT") writes format 2 unless it is told
+#cmd("FORMAT 1").
 
 All file systems form one tree. The first one is the _root_ and is mounted on
 #cmd("/"). Every other one is mounted on a directory of a file system that is
@@ -97,16 +98,14 @@ FTP server with a few users. It does not suit a heavy parallel load.
   user of the system, while they are in flight and in the buffers after.
 - *Two writers of one file are not serialised.* The programs that use the
   same file must agree among themselves who writes when.
-- *A file has at most 4 GB − 1 bytes.* A file holds 16 direct blocks, one
-  single indirect block and one double indirect block. At the block size 4096
-  the three kinds hold 16, 1024 and 1048576 blocks of 4096 bytes. The size of
-  a file is a 32-bit number, which ends a file at 4 294 967 295 bytes, and a
-  disk of 4096-byte blocks is smaller than that. At the block size 512 the
-  largest file is 8.07 MB (the chapter "Limits and Disk Format" of the _UFSD
-  Reference_ has the table). UFSD releases before 2.0.0 did not follow the double
-  indirect block, so a file ended at 4.06 MB at the block size 4096.
-  A file system of format 2 has the same limit: UFSD cannot read a file of
-  4 GB or more (@ug-disks-f2-ds).
+- *A file has at most 4 GB − 1 bytes.* A file holds 12 direct blocks and
+  the blocks that a single, a double and a triple indirect block lead to (the
+  chapter "Limits and Disk Format" of the _UFSD Reference_ has the table). The
+  size of a file is a 32-bit number, which ends a file at 4 294 967 295 bytes,
+  and a disk of 4096-byte blocks is smaller than that. UFSD releases before
+  2.0.0 did not follow the double indirect block, so a file ended at 4.06 MB at
+  the block size 4096. UFSD cannot read a file of 4 GB or more
+  (@ug-disks-f2-ds).
 - *A file system has a fixed number of inodes.* It is set when the disk is
   formatted (@ug-disks-space). A directory takes an inode, too.
 - *The sizes of the tables are fixed* when UFSD is built:
@@ -122,8 +121,8 @@ FTP server with a few users. It does not suit a heavy parallel load.
     [Request blocks in the common storage], [32],
     [Data buffers of 4096 bytes in the common storage], [16],
     [Entries in the trace table], [256],
-    [Longest name in a directory], [59 characters, 255 on a file system of
-      format 2 (release 2.0.0 and later)],
+    [Longest name in a directory], [255 characters (release 2.0.0 and later\;
+      59 before)],
   )
 ]
 
@@ -181,7 +180,9 @@ the installation, the formatting and the removal come from UFSD 1.5.2; the other
 libufs says which versions it used. The screens of the start, the stop, the
 recovery after a cancel, the cleanup program and the SVC (@ug-config-svc) come
 from a build of the source tree that became release 2.0.0 (its banner reads
-2.0.0-DEV). Where a screen comes from a build of the
+2.0.0-DEV). So do the screens of the mounts, of #cmd("MOUNT LIST"), #cmd("STATS")
+and #cmd("REBUILD"), and of the refusal of a disk of format 1 (@ug-config-f1),
+which ran on MVS/CE. Where a screen comes from a build of the
 source tree that became release 2.0.0 (its banner reads 1.6.0-DEV, its FMID
 #cmd("TUFS160")), the text says so. The examples use
 the user ID HERC01 and the data sets of that test system. Replace them with your

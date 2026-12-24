@@ -25,10 +25,14 @@ release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
 two were checked against the source and not run. The
 output shown is what the programs printed. Nothing else was tried: where the
-text says that something was not run, it was not run. The section on symbolic
-links (@ug-libufs-symlink) is the exception to the version above: its program
-was built and run with the library and the server of the source tree that was
-1.7.0-dev then (release 2.0.0 takes it over). The section on disks of format 2
+text says that something was not run, it was not run. The programs of the
+first program (@ug-libufs-first), of the section on symbolic links
+(@ug-libufs-symlink) and of the section on names, times and totals
+(@ug-libufs-names), and the program of the limits (@ug-libufs-limits), are the
+exception to the version above: they were built and run again with the library
+and the server of the source tree of release 2.0.0, as batch jobs on MVS/CE in a
+test system whose #cmd("/tmp") is a file system of format 2, and the output shown
+is that of this run. The section on disks of format 2
 (@ug-libufs-f2) is another, and so is the section on writing them
 (@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
@@ -37,7 +41,9 @@ The sections on the authority (@ug-libufs-auth), on the causes of a NULL from
 are the last exception: their programs were built and run with the library and
 the server of the source tree of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
-1.7.0-dev then and was not run in a program of this chapter.
+1.7.0-dev then and was not run in a program of this chapter. The programs #cmd("UFSPIT")
+(@ug-libufs-errors) and #cmd("UFSPERM") (@ug-libufs-auth) were run again on
+release 2.0.0 in the same test system, and the output is the one shown.
 
 == What You Need <ug-libufs-need>
 
@@ -109,7 +115,9 @@ program linked with the library of an earlier release does not find a UFSD of
 UFSD. The request
 format between #cmd("libufs") and UFSD is not a documented interface. The
 programs of this chapter ran with the library of the release 1.5.0 against a
-server of the release 1.4.0; no other combination was tried.
+server of the release 1.4.0, except those that the introduction of the chapter
+names, which ran with the library and the server of release 2.0.0; no other
+combination was tried.
 
 == A First Program <ug-libufs-first>
 
@@ -157,9 +165,11 @@ the #cmd("SYSPRINT") data set of the job, is:
 #screen(raw(read("../ex/ug-libufs/run.txt")))
 
 The two lines of the directory with the names #cmd(".") and #cmd("..") are
-part of every listing. The size of 128 bytes of a directory is the size of its
-two entries. The owner of #cmd("hello.txt") is empty because a file in
-#cmd("/tmp") is created without one (@ug-libufs-auth).
+part of every listing. The size of 512 bytes of a directory is one chunk of
+entries on a disk of format 2 (the chapter "Limits and Disk Format" of the
+_UFSD Reference_). The owner is 0 for all three entries. A new session has no
+user ID (@ug-libufs-auth), so a file in #cmd("/tmp") is created without an owner
+name, and a name that is not a number is stored as 0 (@ug-disks-f2-see).
 
 === What the Program Does <ug-libufs-steps>
 
@@ -224,10 +234,11 @@ release 2.0.0 or later and a server of release 2.0.0 or later.
 The program below makes four links in a directory, lists the directory, reads
 a target, follows the links, and removes them again. It is built and deployed
 as the first program was (@ug-libufs-build). The library and the server were
-built from the source tree that was 1.7.0-dev then and that release 2.0.0 takes over, with CC/370 (cc370) 1.6.3
-and LIBC/370 (libc370) 2.29.2. The banner of that server still read
-#cmd("UFSD001I UFSD 1.6.0-DEV READY"). The program ran as a batch job in a
-test system, with the same JCL as the first program.
+built from the source tree of release 2.0.0, with CC/370 (cc370) 1.6.3
+and LIBC/370 (libc370) 2.29.2. The banner of that server reads
+#cmd("UFSD 2.0.0-DEV"). The program ran as a batch job in a test system whose
+#cmd("/tmp") is a file system of format 2, with the same JCL as the first
+program.
 
 #code(read("../ex/ug-libufs/ufssym.c"), numbers: true)
 
@@ -252,9 +263,8 @@ The output of the program, in the #cmd("SYSPRINT") data set of the job, is:
     [The five #cmd("entry") lines after #cmd(".") and #cmd("..")], [A link has the
       type character #cmd("l") in #cmd("attr[0]") and the mode
       #cmd("rwxrwxrwx"). Its size is the length of its target in characters:
-      #cmd("short") has 8, the length of #cmd("data.txt"). The owner is empty,
-      as in the first program, because #cmd("/tmp") does not name one
-      (@ug-libufs-auth).],
+      #cmd("short") has 8, the length of #cmd("data.txt"). The owner is 0,
+      as in the first program (@ug-libufs-auth).],
     [#cmd("readlink short"), rc=0], [#cmd("ufs_readlink") copies the target into
       your buffer with its terminating null character. It returns 0, or a
       return code.],
@@ -281,7 +291,7 @@ The output of the program, in the #cmd("SYSPRINT") data set of the job, is:
       (LOOP).],
     [#cmd("remove short"), rc=0], [#cmd("ufs_remove") removes the link and not
       what it leads to: #cmd("data.txt") is still there. The link gives its
-      inode and its block back.],
+      inode back, and its block if the target did not fit into the inode.],
   )
 ]
 
@@ -323,9 +333,10 @@ reading, a link that leads nowhere gives 28.
 
 A path is read one name at a time, and a link in it is replaced by its target
 and the rest of the path. The eight links are counted over the whole path: a
-link to a link counts twice. The ninth link gives 76 (LOOP). A name of 60
-characters or more in a path on a file system of format 1 gives 64
-(NAMETOOLONG), and a name in the
+link to a link counts twice. The ninth link gives 76 (LOOP). A name of more
+than 255 characters in a path gives 64 (NAMETOOLONG). A path of 256 characters
+or more never reaches UFSD: the library refuses it with 20 (INVALID), so such a
+name comes into a path only through the target of a link. A name in the
 directory part of a path that is a file and not a directory gives 36
 (NOTDIR). A path that is longer than 511 characters after its links have been
 replaced gives 64, too. The _UFSD Reference_ has the rules in full (the chapter
@@ -381,9 +392,11 @@ with the name of the new module:
 
 #screen(raw(read("../ex/ug-libufs/names-job.txt")))
 
-The library and the server were built from the same source, the tree that was
-1.7.0-dev then and that release 2.0.0 takes over, and the banner of that server still read
-#cmd("UFSD 1.6.0-DEV"). The output of the step, in #cmd("SYSPRINT"), is:
+The library and the server were built from the same source, the tree of
+release 2.0.0, and the banner of that server reads #cmd("UFSD 2.0.0-DEV"). The
+file system on #cmd("/tmp") is a disk of format 2 of 1280 blocks, and the file
+that the program makes has four blocks of 4096 bytes, so that the free blocks
+change when it is freed. The output of the step, in #cmd("SYSPRINT"), is:
 
 #screen(raw(read("../ex/ug-libufs/names.txt")))
 
@@ -396,8 +409,9 @@ The lines in order:
       numbers are those of the file system that holds the path, here the one
       mounted on #cmd("/tmp"): a block of 4096 bytes, the number of data blocks
       and of free data blocks, the inodes it can hold and the free ones, and the
-      longest name, 59 (255 on a file system of format 2, @ug-libufs-f2). The two flags are 0: the file system is read/write and
-      has no owner.],
+      longest name, 255 (@ug-libufs-f2). The free blocks are 1204 and not
+      1208 because the program has made its file of four blocks already. The two
+      flags are 0: the file system is read/write and has no owner.],
     [#cmd("link"), #cmd("stat")], [#cmd("ufs_link") gives #cmd("a.txt") a second
       name, #cmd("b.txt"). There is still one file, now with 2 links: the
       call of #cmd("ufs_stat") shows #cmd("nlink=2").],
@@ -422,9 +436,9 @@ The lines in order:
     [#cmd("remove"), #cmd("blocks")], [The program opens #cmd("a.txt") and
       removes both names. #cmd("ufs_stat") of the name gives 28, but the file is
       not gone: the free blocks of the file system are the same as before the
-      removal (1275), and the program reads both lines through its open handle.
-      After #cmd("ufs_fclose") the free blocks are one more (1276): the block of
-      the file.],
+      removal (1204), and the program reads both lines through its open handle.
+      After #cmd("ufs_fclose") the free blocks are 1208, four more: the blocks
+      of the file.],
   )
 ]
 
@@ -438,13 +452,15 @@ replaces the file with another. The name is free at once, but UFSD keeps the
 inode, with no link, and its blocks for as long as any session has a file open
 on it. The blocks are freed
 
-- at the last #cmd("ufs_fclose") of the file,
+- at the last #cmd("ufs_fclose") of the file, and
 - when the session ends, with #cmd("ufsfree"), or when UFSD releases the
   session of a client that is gone: the operator enters #cmd("SESSIONS PRUNE")
   for a session whose address space is gone or whose job or step has ended (see
-  the note below), and
-- if UFSD stops while the file is open, at the next mount of the file system
-  (@ug-ops-mount).
+  the note below).
+
+If UFSD stops while the file is open, the inode and its blocks stay in use
+until #cmd("UFSFSCK") frees them (@ug-recover-f2-unlinked). The next mount does
+not free them.
 
 A handle that is open on the file goes on reading it, and a handle that is open
 for writing goes on writing to it. No name leads to the file any more, and the
@@ -480,24 +496,17 @@ subdirectories, as on Unix: the entry in its parent and its own #cmd(".") make
 #cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory to another parent keep
 the count of the parents.
 
-A directory that an earlier release made, or that held subdirectories under an
-earlier release, does not count them: the count stays what it was, and a removal
-of a subdirectory never lowers it below 2. A program that needs the
-number of subdirectories of a directory counts the entries of #cmd("ufs_dirread")
-whose #cmd("attr") begins with #cmd("d"), and does not take it from
-#cmd("nlink").
-
 == Reading a Disk of Format 2 <ug-libufs-f2>
 
 #idx("libufs", "format 2")
 #idx("format 2", "reading")
 #idx("UFS_FNAME_MAX")
 #idx("DIRNAME")
-This section is for release 2.0.0 and later. A disk of format 2 (@ug-disks-f2)
-is read with the calls that you already know: #cmd("ufs_diropen"),
-#cmd("ufs_dirread"), #cmd("ufs_stat"), #cmd("ufs_fopen") and
-#cmd("ufs_fread"), #cmd("ufs_readlink") and #cmd("ufs_statfs"). Four things are
-new for the program:
+This section is for release 2.0.0 and later. Every file system of UFSD is of
+format 2 (@ug-disks-f2). It is read with the calls that you already know:
+#cmd("ufs_diropen"), #cmd("ufs_dirread"), #cmd("ufs_stat"), #cmd("ufs_fopen")
+and #cmd("ufs_fread"), #cmd("ufs_readlink") and #cmd("ufs_statfs"). Four things
+are new for a program that was written for a release before 2.0.0:
 
 - *A name has up to 255 characters.* The field #cmd("name") of #cmd("UFSDLIST")
   has 256 bytes, #cmd("UFS_FNAME_MAX") + 1 with #cmd("UFS_FNAME_MAX") of 255, where
@@ -510,8 +519,8 @@ new for the program:
   in one buffer, so a directory costs less memory than before (the entry
   #cmd("ufs_diropen") of the _UFSD Reference_ has the numbers).
 - *A disk that is mounted read only is not written.* Every call that writes gets
-  68 (ROFS). A disk of format 2 that is mounted read/write is written with the
-  same calls as one of format 1 (@ug-libufs-f2-write).
+  68 (ROFS). A disk that is mounted read/write is written with the calls of
+  @ug-libufs-f2-write.
 - *The owner and the group are numbers* in decimal, as text (@ug-disks-f2-see).
 - *A path has at most 255 characters,* as before. A file with a name of 255
   characters cannot be reached by an absolute path then. The program goes to the
@@ -593,8 +602,7 @@ read/write (@ug-disks-f2-mount) is written with the calls of the other sections:
 #cmd("ufs_mkdir"), #cmd("ufs_fopen") with the mode #cmd("w"), #cmd("ufs_fwrite")
 and #cmd("ufs_fputs"), #cmd("ufs_ftruncate"), #cmd("ufs_rename"),
 #cmd("ufs_symlink"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_remove") and
-#cmd("ufs_rmdir"). Nothing in the program tells the two formats apart, except
-three things:
+#cmd("ufs_rmdir"). Three things differ from the releases before 2.0.0:
 
 - A name can have up to 255 characters, and a file or a directory can be made
   with one.
@@ -663,7 +671,7 @@ The lines in order:
   )
 ]
 
-The calls that return a code give 0, as on a disk of format 1. A call that the
+The calls that return a code give 0 when they succeed. A call that the
 disk refuses gives the codes of the section "Return Codes of the Requests" of the
 _UFSD Reference_, 32 (EXIST) for
 #cmd("ufs_mkdir") of a directory that is there, for instance. The program
@@ -871,7 +879,8 @@ checks do not make up for it (@ug-intro-limits).
 #cmd("ufs_setuser") also decides who owns what the session creates later: the
 user ID and the group that it names become the owner and the group of new files
 and directories. A session that never called it creates them with an empty
-owner, as the first program does in #cmd("/tmp").
+owner name, which the disk stores as 0 (@ug-disks-f2-see), as the first
+program does in #cmd("/tmp").
 Created objects get fixed permission bits (#cmd("rw-r--r--") for a file,
 #cmd("rwxr-xr-x") for a directory). #cmd("ufs_set_create_perm") changes a value
 in the handle that is never sent to UFSD.
@@ -984,12 +993,13 @@ ones a program meets, with what was measured on the test system:
 #tab(caption: [The limits a program meets])[
   #table(columns: (1.8in, 1fr),
     [Limit], [What happens],
-    [Length of a name: 59, on format 2 255], [On a file system of format 1, a name
-      of 59 characters works. One of 60 is not found, and #cmd("ufs_fopen") returns NULL with the code 28 (NOFILE), also
-      when it should create the file. From release 2.0.0 the code is 64
-      (NAMETOOLONG), for a name anywhere in a path and for every call that
-      takes a path. A file system of format 2 (release 2.0.0 and later) holds names
-      of 255 characters (@ug-libufs-f2).],
+    [Length of a name: 255], [Every file system holds names of 255 characters
+      (@ug-libufs-f2). A name of more than 255 characters in a path gives 64
+      (NAMETOOLONG) for every call that takes a path, and a path of 256
+      characters or more is refused by the library with 20 (INVALID). UFSD
+      releases before 2.0.0 held names of 59 characters. For a name of 60 their
+      #cmd("ufs_fopen") returned NULL with the code 28 (NOFILE), also when it
+      should create the file.],
     [Sessions: 64], [The 65th #cmd("ufsnew") returns NULL.],
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
@@ -1002,8 +1012,8 @@ ones a program meets, with what was measured on the test system:
       have 235 characters, that of #cmd("ufs_statfs") 255.],
     [Links of a file: 65535], [#cmd("ufs_link") of a file that has 65535 names
       gets 88 (MLINK).],
-    [Entries in a directory: no fixed number], [A directory grows by one
-      block when no entry is free, as a file does, and the entries
+    [Entries in a directory: no fixed number], [A directory grows when no
+      entry is free, as a file does, and the entries
       #cmd(".") and #cmd("..") are included. #cmd("ufs_fopen") that creates a
       file and #cmd("ufs_mkdir") get 44 (NOSPACE) when the disk has no free block
       for the directory (the chapter "Limits and Disk Format" of the _UFSD
@@ -1012,36 +1022,28 @@ ones a program meets, with what was measured on the test system:
       was empty.],
     [Memory of the program], [A handle of an open file takes about 8 KB of the
       heap of the program: the buffers for reading and for writing. In a batch
-      step with the default region of the test system only 37 files could be
-      opened at the same time, and #cmd("ufs_fopen") returned NULL with the
-      code 52 (IO). With #cmd("REGION=8M") the limit was the 64 files of the
-      session. Close files you no longer use, and give the step a region for
+      step with the default region of the MVS/CE test system only 15 files could
+      be opened at the same time (37 on the TK5 system of the first measurements),
+      and #cmd("ufs_fopen") returned NULL with the code 52 (IO). With
+      #cmd("REGION=8M") the limit was the 64 files of the session. Close files you no longer use, and give the step a region for
       the number of files that it holds.],
     [Size of a file: 4 GB − 1 bytes], [A disk with 4096-byte blocks is smaller
-      than that\; with 512-byte blocks the limit is 8 462 336 bytes.
-      #cmd("ufs_fwrite") stops at the limit, and #cmd("ufs_ferror") gives 44
+      than that. #cmd("ufs_fwrite") stops at the limit, and #cmd("ufs_ferror") gives 44
       (NOSPACE), also when the disk is not full. UFSD releases before 2.0.0 stopped at
       4 259 840 bytes on a disk with 4096-byte blocks.],
     [Inodes], [A file system holds the number of files and directories that it was
       formatted for. The next #cmd("ufs_fopen") or #cmd("ufs_mkdir") gets 48
-      (NOINODES). On the file system of the test system, 125 files were
-      created in an empty directory, and the 126th failed with 48.],
+      (NOINODES). The file system of the test system had 2045 free inodes. The
+      program #cmd("UFSLIM") made a directory, which
+      takes one, and then 2044 files in it, and the next one failed with 48.],
   )
 ]
 
-#note[*Removed inodes* (ufsd\#130): UFSD 1.5.1 clears the inode of a removed
-file or directory on the disk, so the cache refill and #cmd("F UFSD,REBUILD")
-find it again, and a program can create and remove objects in one file system
-without using it up. UFSD 1.5.0 and earlier did not clear the inode. The
-superblock caches 64 free inodes, and every removed inode beyond the 64 was
-lost for good. On the test system, which ran UFSD 1.4.0, after a program had
-created 125 files in an empty directory and removed all of them, #cmd("STATS")
-showed 64 of 126 inodes free, and the next run of the program created only 63
-files. After #cmd("F UFSD,REBUILD") the count was 0 of 126, and every later
-create failed with 48. UFSD 1.5.1 and 1.5.2 do not repair a disk that has lost inodes
-under an earlier release: such an inode still has its mode on the disk and has
-no directory entry, so #cmd("F UFSD,REBUILD") does not find it. Only a new
-format with #cmd("FORCE") gives these inodes back.]
+The program #cmd("UFSLIM") that measured the last two rows creates files in a
+directory of #cmd("/tmp") until a call fails, opens as many of them as it can,
+and removes them. Its output, from a job with #cmd("REGION=8M"), is:
+
+#screen(raw(read("../ex/ug-libufs/lim.txt")))
 
 == Using libufs from Assembler <ug-libufs-asm>
 
@@ -1227,8 +1229,7 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
     [The same gives 72], [The mount has an owner, and the session has not been
       set to it (@ug-libufs-auth).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
-      path does not exist, or the name is longer than 59 characters on a file system
-      of format 1.],
+      path does not exist.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of
       the program is exhausted (@ug-libufs-limits).],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],

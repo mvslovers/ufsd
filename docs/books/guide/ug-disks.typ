@@ -12,70 +12,38 @@ to be uploaded, and writes an empty file system with a root directory.
 
 The sample library has a complete job, #cmd("UFSD.SAMPLIB(UFSFMT)"). It
 allocates the data set and formats it in two steps. This chapter explains
-that job. The statements and messages of #cmd("UFSFMT") are in the
+the two steps. The statements and messages of #cmd("UFSFMT") are in the
 _UFSD Reference_.
 
 #cmd("UFSFMT") writes one of two formats. *Format 2* is the file system UFS of
 4.4BSD (UFS1). From release 2.0.0 it is what #cmd("UFSFMT") writes unless the
-control statements say #cmd("FORMAT 1"). *Format 1* is the V7 layout of the
-earlier releases. UFSD reads and writes both. The root of the server is of
-format 1: a disk of format 2 as the root was not tried (@ug-disks-f2-see). The
-sample job formats format 1.
+control statements say #cmd("FORMAT 1"), and it is the only format that
+UFSD 2.0.0 mounts. *Format 1* is the V7 layout of the earlier releases.
+#cmd("UFSFMT") still writes it when it is told #cmd("FORMAT 1"), but UFSD
+refuses to mount a disk of format 1, as the root of the server and as a mount
+(@ug-disks-format1, @ug-config-f1). The root of the server is a disk of format 2
+like every other.
 
 #note[*Upgrading.* A job for an earlier release that has no #cmd("FORMAT")
 statement now formats format 2. If it has #cmd("OWNER") or #cmd("GROUP"), it
 ends with the return code 8 and #cmd("UFSFMT104E"), and nothing is written
 (@ug-disks-format-f2). Put #cmd("FORMAT 1") in front of the statements to
-get the old result.]
+get the old result, a disk that UFSD 2.0.0 does not mount.]
 
-The planning of space, the job and the control statements are described first
-for format 1, the format of the sample job. @ug-disks-format-f2 is about
-formatting format 2, and @ug-disks-f2 about what UFSD does with it.
+The chapter plans the space and formats a disk of format 2 first
+(@ug-disks-space to @ug-disks-format-f2). @ug-disks-format1 is about the disk of
+format 1 that #cmd("UFSFMT") writes on request, @ug-disks-f2 about what UFSD
+does with a disk, and @ug-disks-convert about a disk of format 1 that you
+already have.
 
 == Planning the Space <ug-disks-space>
 
 #idx("space planning")
 #idx("inode")
-A file system is a number of blocks. The block size is 4096 bytes unless you
-choose another one. This section is about format 1. A disk of format 2 is
-planned at the end of the section. The blocks of format 1 are used like this:
-
-- block 0 is the boot block, which makes the data set a file system;
-- block 1 is the superblock;
-- the next blocks are the inode list: one inode of 128 bytes for every file
-  and every directory;
-- all the rest are data blocks, and one of them holds the root directory.
-
-The number of inodes is fixed when the disk is formatted. It cannot grow
-afterwards. It follows from the statement #cmd("INODES"), which is not a
-percentage of the disk: it is a percentage of the blocks that would be
-needed to index everything. At the block size 4096 the default of 10.0
-gives about one inode for every 10 blocks, so one file for every 40 KB. The inode list is never shorter than two blocks.
-Therefore at the defaults a disk of up to 799 blocks (3.1 MB at the block
-size 4096) holds at most 62 files, however much space is free. A directory takes an
-inode, too.
-
-This is the planning table from the job, for the block size 4096 and
-#cmd("INODES 10.0"):
-
-#tab(caption: [Space planning at block size 4096 and INODES 10.0])[
-  #table(columns: (auto, auto, auto, auto, auto, 1fr),
-    [Blocks], [Raw size], [Inode blocks], [Files], [Usable], [Use],
-    [64], [0.25 MB], [2], [62], [0.23 MB], [],
-    [128], [0.50 MB], [2], [62], [0.48 MB], [],
-    [256], [1.00 MB], [2], [62], [0.98 MB], [Root disk],
-    [512], [2.00 MB], [2], [62], [1.98 MB], [],
-    [1280], [5.00 MB], [4], [126], [4.97 MB], [User home],
-    [2560], [10.00 MB], [8], [254], [9.96 MB], [Web content],
-    [5120], [20.00 MB], [16], [510], [19.93 MB], [],
-    [12800], [50.00 MB], [40], [1278], [49.83 MB], [],
-  )
-]
-
-A root disk holds only the directories that serve as mount points, so 256
-blocks are enough. The size of a file is limited by the block size and by the disk
-(@ug-intro-limits). UFSFMT
-refuses an extent of 1048576 blocks or more (4 GB at the block size 4096).
+A file system is a number of blocks. UFSD mounts a disk of format 2, so the
+plan of a disk of format 2 comes first. The plan of a disk of format 1, which
+#cmd("UFSFMT") writes on request and UFSD does not mount, is at the end of the
+section.
 
 === Planning a Disk of Format 2 <ug-disks-space-f2>
 
@@ -109,6 +77,54 @@ the root directory. The rules behind the figures, and what #cmd("INODES"),
 #cmd("FRAGSIZE") and #cmd("GROUPSIZE") change, are in the _UFSD Reference_
 (chapter "The UFSFMT Utility", section "Geometry").
 
+A root disk holds only the directories that serve as mount points, so one
+cylinder of 256 blocks is enough. The size of a file is limited by the block
+size and by the disk (@ug-intro-limits).
+
+=== Planning a Disk of Format 1 <ug-disks-space-f1>
+
+#idx("space planning", "format 1")
+#idx("inode")
+UFSD does not mount a disk of format 1 (@ug-disks-format1). This section is for
+the disk that #cmd("UFSFMT") writes when it is told #cmd("FORMAT 1"). A file
+system is a number of blocks. The block size is 4096 bytes unless you choose
+another one. The blocks of format 1 are used like this:
+
+- block 0 is the boot block, which makes the data set a file system;
+- block 1 is the superblock;
+- the next blocks are the inode list: one inode of 128 bytes for every file
+  and every directory;
+- all the rest are data blocks, and one of them holds the root directory.
+
+The number of inodes is fixed when the disk is formatted. It cannot grow
+afterwards. It follows from the statement #cmd("INODES"), which is not a
+percentage of the disk: it is a percentage of the blocks that would be
+needed to index everything. At the block size 4096 the default of 10.0
+gives about one inode for every 10 blocks, so one file for every 40 KB. The inode list is never shorter than two blocks.
+Therefore at the defaults a disk of up to 799 blocks (3.1 MB at the block
+size 4096) holds at most 62 files, however much space is free. A directory takes an
+inode, too.
+
+This is the planning table from the job, for the block size 4096 and
+#cmd("INODES 10.0"):
+
+#tab(caption: [Space planning at block size 4096 and INODES 10.0])[
+  #table(columns: (auto, auto, auto, auto, auto, 1fr),
+    [Blocks], [Raw size], [Inode blocks], [Files], [Usable], [Use],
+    [64], [0.25 MB], [2], [62], [0.23 MB], [],
+    [128], [0.50 MB], [2], [62], [0.48 MB], [],
+    [256], [1.00 MB], [2], [62], [0.98 MB], [Root disk],
+    [512], [2.00 MB], [2], [62], [1.98 MB], [],
+    [1280], [5.00 MB], [4], [126], [4.97 MB], [User home],
+    [2560], [10.00 MB], [8], [254], [9.96 MB], [Web content],
+    [5120], [20.00 MB], [16], [510], [19.93 MB], [],
+    [12800], [50.00 MB], [40], [1278], [49.83 MB], [],
+  )
+]
+
+#cmd("UFSFMT") refuses an extent of 1048576 blocks or more (4 GB at the block
+size 4096).
+
 == Allocating the Data Set <ug-disks-alloc>
 
 #idx("allocation")
@@ -130,7 +146,7 @@ The first step of the job allocates the data set:
     [#cmd("BLKSIZE")], [#cmd("4096")], [Must be the same as the #cmd("BLKSIZE")
       statement of the format step. UFSD takes the block size of the data set from
       the data set label when it mounts the disk, not from the disk itself. If
-      the two differ, the mount fails with #cmd("UFSD062E") and #cmd("UFSD124E").],
+      the two differ, the mount fails with #cmd("UFSD124E").],
     [Space], [blocks], [The primary quantity only.],
   )
 ]
@@ -148,8 +164,10 @@ size 4096 a track holds 4 blocks on a 3350, 10 on a 3380 and 12 on a 3390.
 == Formatting <ug-disks-format>
 
 #idx("format")
-The second step runs the utility. The job is that of the sample library. It
-asks for format 1, the format that is also right for a root disk:
+The second step runs the utility. The step below is that of the sample library
+with the numbers of the owner and the group of the root directory changed: it
+names no #cmd("FORMAT"), so the format is 2, and the sample gives #cmd("UID 0")
+and #cmd("GID 0"):
 
 #screen(```
 //FORMAT   EXEC PGM=UFSFMT
@@ -160,11 +178,9 @@ asks for format 1, the format that is also right for a root disk:
 //SYSUDUMP DD  SYSOUT=*
 //SYSIN    DD  *
    /* UFS370 filesystem for IBMUSER, mounted at /u/ibmuser */
-   FORMAT   1
    BLKSIZE  4096
-   INODES   10.0
-   OWNER    IBMUSER
-   GROUP    USER
+   UID      1001
+   GID      100
 /*
 ```)
 
@@ -203,30 +219,29 @@ applies, and the report shows what they were. Comments are written between
 The return code is 0 when the data set was formatted, 4 when #cmd("HELP") was
 asked for (nothing was written), and 8 when the format did not complete.
 
-#cmd("UFSFMT") does not write the end mark of the list of free blocks of a disk
-of format 1. The first read/write mount of a new disk of format 1 therefore scans
-it once and says #cmd("UFSD158I") (@ug-ops-mount). On a new disk that takes
-little time. A disk of format 2 keeps its free space in a map for each cylinder
-group and not in a list, and the message does not apply to it.
+A disk of format 2 keeps its free space in a map for each cylinder group. The
+disk is ready to be mounted when the job ends. #cmd("UFSFMT") writes the
+superblock with the mark *clean* (@ug-disks-f2-clean).
 
 === Owner and Group <ug-disks-owner>
 
 #idx("owner")
-Without #cmd("OWNER") and #cmd("GROUP") the root directory of a disk of format 1
-has no owner. The
-owner and the group are information stored with the directory. They do not
-decide who may write to the file system. That is decided by the
-#cmd("OWNER()") of the #cmd("MOUNT") statement alone (@ug-config-access).
-Give the #cmd("OWNER") when the disk should carry the name of the user ID it
-is handed to. By convention it is the same one that the #cmd("MOUNT")
-statement names.
+The root directory of a disk of format 2 has an owner and a group, and both are
+numbers. #cmd("UID") and #cmd("GID") give them, and both are 0 when not given.
+They are information stored with the directory. They do not decide who may
+write to the file system. That is decided by the #cmd("OWNER()") of the
+#cmd("MOUNT") statement alone (@ug-config-access).
 
-A disk of format 2 has numbers where format 1 has names. #cmd("UID") and
-#cmd("GID") give the numbers of the owner and the group of the root directory,
-and both are 0 when not given. They are information in the same way. #cmd("OWNER")
-and #cmd("GROUP") are statements of format 1, and #cmd("UID"),
-#cmd("GID"), #cmd("FRAGSIZE") and #cmd("GROUPSIZE") are statements of format 2.
-A statement of the other format is refused (@ug-disks-format-f2).
+#cmd("OWNER") and #cmd("GROUP") give names, which is what a disk of format 1
+stores. They are statements of format 1, and #cmd("UID"), #cmd("GID"),
+#cmd("FRAGSIZE") and #cmd("GROUPSIZE") are statements of format 2. A statement
+of the other format is refused (@ug-disks-format-f2).
+
+UFSD compares the owner stored in the root directory with the #cmd("OWNER()")
+of the mount. A number is not a user ID, so a mount with #cmd("OWNER(IBMUSER)")
+of a disk that was formatted with the default #cmd("UID 0") gets
+#cmd("UFSD125W") at every mount. The mount goes on, and #cmd("OWNER()") of the
+statement is what counts (@ug-config-access).
 
 == Reformat Protection <ug-disks-protect>
 
@@ -269,19 +284,34 @@ set with a block size of 4096 or more.
 #idx("report")
 The report goes to #cmd("SYSPRINT"). It says which format was written, and it
 ends with the #cmd("MOUNT") statement for the configuration. The example is the
-report of a data set that was allocated with 256 blocks of 4096 bytes and
-formatted as format 1 for the owner HERC01 and the group ADMIN. The examples of
-this chapter were recorded with a build of the source tree that became release
-2.0.0, and the banner of that build reads 1.6.0-dev. The release prints its own
-version in the first line.
+report of a data set that was allocated with 1024 blocks of 4096 bytes (4 MB)
+and formatted by a step with no statement at all (#cmd("SYSIN DD DUMMY"), so
+every default applies):
 
-#screen(raw(read("../ex/ug-disks/format-report.txt")))
+#screen(```
+//FORMAT   EXEC PGM=UFSFMT
+//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//DISKFILE DD  DISP=OLD,DSN=IBMUSER.DOC.HOME
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+```)
 
-The suggested #cmd("MOUNT") line carries the owner the disk was formatted
-for. Without #cmd("OWNER") the line has no #cmd("OWNER()") keyword. An empty
-#cmd("OWNER()") would be a syntax error to the parser, and a mount without
-#cmd("OWNER") means that any user can write to it. The report of a disk of
-format 2 is shown in @ug-disks-format-f2.
+The example was recorded with a build of the source tree that became release
+2.0.0, and the banner of that build reads 1.6.0-dev. The release prints its
+own version in the first line. The block size is 4096, the fragment size 1024,
+and a cylinder group is 16 MB. The root directory belongs to the numbers 0
+and 0:
+
+#screen(raw(read("../ex/ug-disks/format2-report.txt")))
+
+The line #cmd("UFSFMT91I") asks for #cmd("MODE(RO)"), whatever the disk is for.
+UFSD mounts a disk read/write when the statement says #cmd("MODE(RW)")
+(@ug-disks-f2-mount), so change the line to #cmd("MODE(RW)") for a disk that
+clients write to. The line has no #cmd("OWNER()"). A mount without
+#cmd("OWNER()") means that any user can write to the disk, and an empty
+#cmd("OWNER()") would be a syntax error to the parser. Add #cmd("OWNER()") to
+the line when only one user is to write (@ug-config-access).
 
 The job log of the format step contains the system message
 #cmd("IEC031I D37-04") with the name of the data set, although the step ends
@@ -297,34 +327,13 @@ file system (#cmd("UFSFMT06I") and #cmd("UFSFMT07I")), and the messages of
 #cmd("SYSPRINT") are in mixed case. The whole list is in the appendix of the
 _UFSD Reference_.
 
-== Formatting Format 2 <ug-disks-format-f2>
+== Control Statements and Refusals <ug-disks-format-f2>
 
 #idx("format 2", "formatting")
 #idx("FORMAT", "UFSFMT")
 This section applies to release 2.0.0 and later. #cmd("UFSFMT") formats a disk of
 format 2 when the control statements do not say #cmd("FORMAT 1"). The data set is
-allocated as in @ug-disks-alloc, and the first example allocates 1024 blocks of
-4096 bytes (4 MB). The job needs no statement at all:
-
-#screen(```
-//FORMAT   EXEC PGM=UFSFMT
-//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
-//DISKFILE DD  DISP=OLD,DSN=IBMUSER.DOC.HOME
-//SYSPRINT DD  SYSOUT=*
-//SYSTERM  DD  SYSOUT=*
-//SYSIN    DD  DUMMY
-```)
-
-The block size is 4096, the fragment size 1024, and a cylinder group is 16 MB.
-The root directory belongs to the numbers 0 and 0. The report says what was
-written:
-
-#screen(raw(read("../ex/ug-disks/format2-report.txt")))
-
-The line #cmd("UFSFMT91I") asks for #cmd("MODE(RO)"), whatever the disk is for.
-UFSD mounts a disk of format 2 read/write when the statement says
-#cmd("MODE(RW)") (@ug-disks-f2-mount), so change the line to
-#cmd("MODE(RW)") for a disk that clients write to.
+allocated as in @ug-disks-alloc.
 
 The statements #cmd("UID") and #cmd("GID") set the numbers of the owner and
 the group of the root directory. #cmd("FRAGSIZE") and #cmd("GROUPSIZE") change
@@ -360,8 +369,10 @@ become format 2, and format 2 has no names:
 
 #screen(raw(read("../ex/ug-disks/format-wrongfmt.txt")))
 
-Either give #cmd("FORMAT 1") and keep the statements, or take #cmd("OWNER") and
-#cmd("GROUP") away and give #cmd("UID") and #cmd("GID"). The same message is
+Take #cmd("OWNER") and #cmd("GROUP") away and give #cmd("UID") and #cmd("GID")
+for a disk that UFSD 2.0.0 mounts. (With #cmd("FORMAT 1") the statements are
+accepted, and the disk is one that UFSD 2.0.0 refuses, @ug-disks-format1.) The
+same message is
 issued the other way round for #cmd("UID"), #cmd("GID"), #cmd("FRAGSIZE") or
 #cmd("GROUPSIZE") together with #cmd("FORMAT 1").
 
@@ -381,49 +392,91 @@ the fill, and the extent has been zeroed by then:
 
 #screen(raw(read("../ex/ug-disks/format-toosmall.txt")))
 
+== Formatting a Disk of Format 1 <ug-disks-format1>
+
+#idx("format 1")
+#idx("format 1", "formatting")
+#idx("UFSD041E")
+#cmd("UFSFMT") writes a disk of format 1 when the control statements say
+#cmd("FORMAT 1"). UFSD 2.0.0 does not mount such a disk. It answers
+#cmd("UFSD041E") and does not write to it (@ug-config-f1), at the start as the
+root or as a mount of the member, and at the console command #cmd("MOUNT")
+(@ug-ops-f1). The space of such a disk is planned as in
+@ug-disks-space-f1. The step below formats a data set of 256 blocks as format 1,
+for the owner HERC01 and the group ADMIN:
+
+#screen(```
+//FORMAT   EXEC PGM=UFSFMT
+//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//DISKFILE DD  DISP=OLD,DSN=IBMUSER.DOC.F1
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSIN    DD  *
+   FORMAT   1
+   OWNER    HERC01
+   GROUP    ADMIN
+/*
+```)
+
+The report says what the second line says: the format was asked for, and UFSD
+2.0.0 does not mount it. The banner of the build that wrote this report reads
+2.0.0-dev.
+
+#screen(raw(read("../ex/ug-disks/format-report.txt")))
+
+#cmd("OWNER") and #cmd("GROUP") are statements of format 1 (@ug-disks-owner).
+Without them the root directory of the disk has no owner, and the report shows
+#cmd("(none)"). The #cmd("MOUNT") line of the report carries #cmd("OWNER()")
+when the disk was formatted with an #cmd("OWNER"). UFSD refuses a mount of the
+disk all the same. #cmd("INODES") of format 1 is a percentage of the blocks that
+would be needed to index everything (@ug-disks-space-f1), and #cmd("BLKSIZE") may
+be any power of two from 512 to 8192.
+
+The second line names UFSMIGR, the program that converts a disk of format 1 to
+format 2. This edition does not describe it. @ug-disks-convert describes the host
+tool #cmd("ufsd-utils"), which does the same from a copy of the data set.
+
+A disk of format 1 that is formatted again with #cmd("FORCE") and no #cmd("FORMAT")
+statement becomes a disk of format 2 (@ug-disks-protect).
+
 == Disks Made on a Host <ug-disks-host>
 
 If a disk should arrive with files on it, the tool #cmd("ufsd-utils") (a separate project,
 mvslovers/ufsd-utils) builds an image on a host, fills it with files and
 uploads it as a data set. From its release 2.0.0 it writes format 2 unless it is
 told #cmd("--format 1"), and it converts a disk of format 1 into format 2
-(@ug-disks-convert). The workflow is described in the User's Guide of
-#cmd("ufsd-utils") and not in this book. A disk of format 2, which a host tool
-writes in the form of 4.4BSD, is the subject of the next section.
+(@ug-disks-convert). UFSD 2.0.0 mounts a disk of format 2 only, so use the
+default. The workflow is described in the User's Guide of #cmd("ufsd-utils")
+and not in this book. A disk of format 2, which a host tool writes in the form
+of 4.4BSD, is the subject of the next section.
 
 #idx("ufsd-utils")
-#idx("double indirect block")
-Up to its release 1.0.2, #cmd("ufsd-utils") wrote and read a file only through
-the single indirect block and a directory only through its 16 direct blocks, and
-it refused more (#cmd("file too large"), #cmd("directory full")). From release
-2.0.0, on a disk of format 1 it uses the double indirect block, which UFSD
-follows too (@ug-install-large), reads and makes symbolic links
-(#cmd("ufsd-utils ln -s")) and renames (#cmd("ufsd-utils mv")). An image that
-holds such a file or directory must not be mounted by a UFSD release that
-does not follow the double indirect block.
 
 == Disks of Format 2 <ug-disks-f2>
 
 #idx("format 2")
 #idx("UFS1")
 #idx("disk", "format 2")
-This section applies to release 2.0.0 and later. UFSD knows two formats of file
-system. *Format 1* is the format of the earlier releases, which #cmd("UFSFMT")
-writes with #cmd("FORMAT 1"). *Format 2* is the file system UFS of 4.4BSD (also
-called UFS1), with the numbers in big-endian order, blocks of
-4096 bytes cut into fragments, and names of up to 255 characters. #cmd("UFSFMT")
-writes it (@ug-disks-format-f2), and a host tool can write an image of it. UFSD
-mounts a disk of format 2 and *reads and writes* it: it looks names up, lists
-directories, reads files and symbolic links, reports the totals, and, when the
-mount is read/write, creates, writes, shortens and removes files and
-directories, renames them, makes links and symbolic links, and sets times. The
-same calls give the same results on both formats. A disk can be written only if
-it fits what UFSD keeps in storage for it (@ug-disks-f2-mount); UFSD mounts a
-disk that does not fit read only. A disk of format 1 is converted to format 2 on
-a host (@ug-disks-convert).
+This section applies to release 2.0.0 and later. UFSD mounts one format of file
+system. *Format 2* is the file system UFS of 4.4BSD (also called UFS1), with the
+numbers in big-endian order, blocks of 4096 bytes cut into fragments, and names
+of up to 255 characters. #cmd("UFSFMT") writes it (@ug-disks-report), and a
+host tool can write an image of it. UFSD mounts a disk of format 2 and *reads
+and writes* it: it looks names up, lists directories, reads files and symbolic
+links, reports the totals, and, when the mount is read/write, creates, writes,
+shortens and removes files and directories, renames them, makes links and
+symbolic links, and sets times. A disk can be written only if it fits what UFSD
+keeps in storage for it (@ug-disks-f2-mount); UFSD mounts a disk that does not
+fit read only.
 
-UFSD finds the format by itself when it mounts the data set. Format 1 is
-looked for first. A data set that is neither is refused with
+*Format 1* is the format of the earlier releases, which #cmd("UFSFMT") writes
+only with #cmd("FORMAT 1") (@ug-disks-format1). UFSD refuses it with
+#cmd("UFSD041E") and never writes to it (@ug-config-f1). A disk of format 1 is
+converted to format 2 on a host (@ug-disks-convert).
+
+UFSD finds the format by itself when it mounts the data set. The boot block of
+format 1 is looked for first, so that a disk of format 1 can be named, and then
+the magic number of UFS1. A data set that is neither is refused with
 #cmd("UFSD044E"), and the message shows what UFSD found there
 (@ug-install-trouble).
 
@@ -435,9 +488,9 @@ issues #cmd("UFSD061E") and ends with return code 8.]
 === What the Data Set Must Be <ug-disks-f2-ds>
 
 #idx("format 2", "data set")
-The data set is allocated like that of format 1 (@ug-disks-alloc): physical
-sequential, record format U, and a block size that is the block size of the file
-system, written byte for byte. UFSD takes the block size of the data set from its
+The data set is allocated as in @ug-disks-alloc: physical sequential, record
+format U, and a block size that is the block size of the file system, written
+byte for byte. UFSD takes the block size of the data set from its
 label. It accepts the disk only if the superblock agrees with it. UFSD refuses
 the disk (#cmd("UFSD124E")) if one of these holds:
 
@@ -483,7 +536,7 @@ more than 512. Replace the user, the password and the address with your own.
 
 The first call allocated the data set and the second wrote the image into it.
 The status 201 and 204 are those of mvsMF. Give a primary quantity and no
-secondary one, as for a disk of format 1 (@ug-disks-alloc).
+secondary one, as in @ug-disks-alloc.
 
 === Mounting It <ug-disks-f2-mount>
 
@@ -498,8 +551,8 @@ MOUNT    DSN(IBMUSER.UFS1.IMAGE)  PATH(/f2)  MODE(RW)
 ```)
 
 A disk of format 2 that #cmd("UFSFMT") formatted is mounted read/write, and
-UFSD says nothing more than for a disk of format 1. The example is the disk of
-4 MB of @ug-disks-format-f2, named in the member by
+UFSD says nothing more than the #cmd("UFSD060I") of the mount. The example is
+the disk of 4 MB of @ug-disks-report, named in the member by
 
 #screen(```
 MOUNT    DSN(IBMUSER.DOC.HOME)    PATH(/F2W)  MODE(RW)
@@ -509,8 +562,10 @@ The messages of the start are:
 
 #screen(raw(read("../ex/ug-disks/f2-rw-mount.txt")))
 
-#cmd("MOUNT LIST") marks the disk with #cmd("FORMAT=2") and shows the mode
-#cmd("RW"):
+The three #cmd("UFSD125W") lines belong to the home disks, which were formatted
+with the default #cmd("UID 0") and are mounted with an #cmd("OWNER()")
+(@ug-disks-owner). #cmd("MOUNT LIST") marks every disk with #cmd("FORMAT=2") and
+shows the mode of the disk, here #cmd("RW") for #cmd("/F2W"):
 
 #screen(raw(read("../ex/ug-disks/f2-rw-mount-list.txt")))
 
@@ -553,8 +608,7 @@ it. A mount of mode read only holds it with #cmd("DISP=SHR")
 (@ug-config-open).
 
 #idx("UFSD124E")
-When the disk is refused, UFSD gives only #cmd("UFSD124E"), without
-#cmd("UFSD062E") before it. The example is an image of 4096-byte blocks that was
+When the disk is refused, UFSD gives #cmd("UFSD124E"). The example is an image of 4096-byte blocks that was
 written into a data set with blocks of 8192 bytes:
 
 #screen(raw(read("../ex/ug-disks/f2-refused.txt")))
@@ -593,21 +647,21 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
 
 #idx("format 2", "names")
 #idx("format 2", "owner and group")
-The files of a disk of format 2 are read and written with the same calls as those
-of format 1 (@ug-libufs-f2 and @ug-libufs-f2-write have programs). These things
-differ:
+A program reads and writes the files of a disk with the calls of
+@ug-libufs (@ug-libufs-f2 and @ug-libufs-f2-write have programs). These things
+are particular to the disk:
 
 - *A disk that is mounted read only is not written.* Every call that would write
   answers 68 (ROFS): creating, removing and renaming a name, making a link or a
   symbolic link, and setting a time. A file opened for writing is refused with
   the same code (@ug-libufs-errors). This holds for a disk of mode #cmd("RO") and
   for a disk that got #cmd("UFSD164I"). #cmd("F UFSD,REBUILD") skips such a
-  disk (#cmd("UFSD072I ... (READ-ONLY)")). A disk of format 2 that is mounted
-  read/write has no free list to rebuild: #cmd("REBUILD") skips it as well, with
-  #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"), and changes nothing.
-  #cmd("UFSFSCK") checks the disk (@ug-recover-f2).
-- *A name has up to 255 characters,* not 59, and a file or a directory with such
-  a name can be made. A path still has at most 255 characters, so a file with a
+  disk (#cmd("UFSD072I ... (READ-ONLY)")). A disk that is mounted read/write has
+  no free list to rebuild: #cmd("REBUILD") skips it as well, with
+  #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"), and changes nothing
+  (@ug-ops-rebuild). #cmd("UFSFSCK") checks the disk (@ug-recover-f2).
+- *A name has up to 255 characters,* and a file or a directory with such a name
+  can be made. Releases before 2.0.0 stopped at 59. A path still has at most 255 characters, so a file with a
   long name is reached through the directory it is in (@ug-libufs-f2).
 - *The owner and the group are numbers.* The directory entry gives the owner and
   the group of the inode as a decimal number (#cmd("1000") and #cmd("100")). A
@@ -644,11 +698,10 @@ differ:
 - *The contents are what the disk holds.* UFSD does not convert the bytes of a
   file either, so a text file from a host is ASCII on MVS.
 - *The times* of a file are those of its inode, with their fractions. UFSD gives
-  them to a client in milliseconds, as for a file of format 1.
+  them to a client in milliseconds.
 
-#note[A disk of format 2 as the *root* of the server (the #cmd("ROOT")
-statement) was not tried. Use a disk of format 1 for the root, and mount a disk
-of format 2 on it.]
+The root of the server (the #cmd("ROOT") statement) is a disk of format 2 like
+the others. A disk of format 1 as the root ends the start (@ug-config-f1).
 
 == Converting a Disk of Format 1 <ug-disks-convert>
 
@@ -656,20 +709,21 @@ of format 2 on it.]
 #idx("format 2", "converting a disk of format 1")
 #idx("ufsd-utils", "convert")
 This section applies to release 2.0.0 and later. An upgrade does not change a
-disk: a disk of format 1 stays format 1, and UFSD reads and writes it as before.
-UFSD has no command that changes the format of a disk. The tool #cmd("ufsd-utils")
+disk: a disk of format 1 stays format 1, and UFSD 2.0.0 refuses to mount it
+(@ug-config-f1). The refusal names UFSMIGR, the program that converts a disk of
+format 1 to format 2. This edition does not describe it. UFSD itself has no
+command that changes the format of a disk. The tool #cmd("ufsd-utils")
 (@ug-disks-host) does, from its release 2.0.0: #cmd("ufsd-utils convert") reads a
-disk of format 1, as a file on a host, and writes a new file of format 2. Convert
-a disk when its files should have what format 2 gives (@ug-disks-f2), for example
-names of more than 59 characters. No step below changes the data set of the old
-disk, so you can go back to it.
+disk of format 1, as a file on a host, and writes a new file of format 2. No step
+below changes the data set of the old disk, so you can go back to it.
 
 The session shows a disk of 10 MB with a few files. Its owner is #cmd("IBMUSER"), its
 group #cmd("STAFF").
 
-+ *Free the data set.* UFSD holds a data set that is mounted read/write with
-  #cmd("DISP=OLD"), and a download of it fails (@ug-recover-f2). Unmount the disk
-  (@ug-ops-mount) or stop UFSD (@ug-ops-stop).
++ *Free the data set.* A server holds a data set that it has mounted read/write
+  with #cmd("DISP=OLD"), and a download of it fails (@ug-recover-f2). UFSD 2.0.0
+  does not mount a disk of format 1, so it holds none. A server of an earlier
+  release may still hold it: unmount the disk or stop that server first.
 + *Download the data set* without any conversion of its bytes, as in
   @ug-disks-f2-load. The tool shows the format of the file it finds:
 
@@ -714,12 +768,14 @@ group #cmd("STAFF").
   #screen(raw(read("../ex/ug-disks/conv-upload.txt")))
 + *Mount the new data set.* Change the #cmd("DSN") of the #cmd("MOUNT") statement
   in the member (@ug-config-member), or mount it with the console command
-  (@ug-ops-mount). The example mounts the new disk read/write beside the old one,
-  which is mounted read only:
+  (@ug-ops-mount). The example mounts the new disk read/write with the console
+  command. The root of the new disk holds the number 1001 that #cmd("convert")
+  took from the file #cmd("passwd"), and the mount names #cmd("IBMUSER"), so
+  #cmd("UFSD125W") says so (@ug-disks-owner):
 
   #screen(raw(read("../ex/ug-disks/conv-mount.txt")))
 
-  #cmd("MOUNT LIST") marks the new disk with #cmd("FORMAT=2"):
+  #cmd("MOUNT LIST") shows the new disk with #cmd("FORMAT=2"), like every disk:
 
   #screen(raw(read("../ex/ug-disks/conv-mount-list.txt")))
 
@@ -743,8 +799,8 @@ from the disk of format 1 or with #cmd("create") and a copy of the files.]
 #cmd("UFSD044E") (@ug-disks-f2). There is no tool that converts a disk of format 2
 into format 1: #cmd("convert") reads format 1 only. Keep the data set of the old disk until you are
 sure that you stay on release 2.0.0 or later. To go back after you have written files to
-the new disk, format a new data set with #cmd("FORMAT 1") (@ug-disks-format) and copy
-the files into it.
+the new disk, format a new data set with #cmd("FORMAT 1") (@ug-disks-format1) and copy
+the files into it. Only a release before 2.0.0 mounts that data set.
 
 == Next Step <ug-disks-next>
 

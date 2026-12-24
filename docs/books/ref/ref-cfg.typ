@@ -107,6 +107,10 @@ first and then keeps it read only: files and directories cannot be created
 on the root. Its only job is to hold the directories on which the other
 file systems are mounted.
 
+The data set of the root is a disk of format 2, like every disk that UFSD 2.0.0
+mounts. A disk of format 1 as the root is refused with #cmd("UFSD041E") and
+#cmd("UFSD061E"), and UFSD ends with return code 8.
+
 A member must have a #cmd("ROOT") statement with a #cmd("DSN"). If a second #cmd("ROOT")
 statement follows, it replaces the first (the parameters it gives replace the
 ones before; a parameter that it does not give keeps the earlier value). Without
@@ -122,9 +126,9 @@ UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN
 === The Block Buffer <ref-cfg-blkbuf>
 
 The parameter #cmd("BLKBUF") of release 2.0.0 and later sets how many block
-buffers UFSD keeps for the file systems of format 2. A file system of format 1
-and a file system of format 2 that is mounted read only do not use them. As long
-as no file system of format 2 is mounted read/write, the parameter has no effect
+buffers UFSD keeps for the file systems that are mounted read/write. A file
+system that is mounted read only does not use them. As long
+as no file system is mounted read/write, the parameter has no effect
 and UFSD takes no storage for the buffers.
 
 There is one set of buffers for all mounted file systems, and it is one
@@ -157,9 +161,9 @@ Check the file system before you use it again.
 === The Group Cache <ref-cfg-cgbuf>
 
 The parameter #cmd("CGBUF") of release 2.0.0 and later sets how many group
-buffers UFSD keeps for the file systems of format 2. A file system of format 1
-and a file system of format 2 that is mounted read only do not use them. As long
-as no file system of format 2 is mounted read/write, the parameter has no effect
+buffers UFSD keeps for the file systems that are mounted read/write. A file
+system that is mounted read only does not use them. As long
+as no file system is mounted read/write, the parameter has no effect
 and UFSD takes no storage for the group cache.
 
 A file system of format 2 has cylinder groups. The block of a group holds the
@@ -223,7 +227,7 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set of the file system. Without it: #cmd("UFSD102W"), and the statement is skipped.],
     [#cmd("PATH")], [127 characters], [Required. The mount point. It must begin with a slash. Without it: #cmd("UFSD103W"), and the statement is skipped.],
-    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system of format 2 is mounted read/write with #cmd("RW") if UFSD can write it (release 2.0.0 and later). If it cannot, UFSD mounts it read only and says #cmd("UFSD164I") (@ref-cfg-mount-start).],
+    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system is mounted read/write with #cmd("RW") if UFSD can write it (release 2.0.0 and later). If it cannot, UFSD mounts it read only and says #cmd("UFSD164I") (@ref-cfg-mount-start).],
     [#cmd("OWNER")], [8 characters], [The user ID that may write to the file system. Without it, any user may write to a read/write mount.],
   )
 ]
@@ -252,10 +256,11 @@ on a file system that was mounted before it. For each one UFSD:
   #cmd("UFD00001"), #cmd("UFD00002") and so on;
 + opens the data set and finds its format (release 2.0.0 and later): the boot
   block of format 1 is looked for first, then the magic number of a UFS1
-  superblock of format 2. It checks the superblock of that format. A data set
-  that is neither gets #cmd("UFSD044E"), and one whose superblock is refused
-  gets #cmd("UFSD124E");
-+ for a file system of format 2 that was asked for with #cmd("MODE(RW)"), takes
+  superblock of format 2. A disk of format 1 is refused with #cmd("UFSD041E")
+  and never written. A data set that is neither gets #cmd("UFSD044E"). UFSD
+  checks the superblock of a disk of format 2, and one whose superblock is
+  refused gets #cmd("UFSD124E");
++ for a file system that was asked for with #cmd("MODE(RW)"), takes
   the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
   writes the superblock with the mark "not clean" (the mark of the disk, see
   the chapter "Limits and Disk Format"). If the disk cannot be written (a block
@@ -292,7 +297,9 @@ information; UFSD does not look at them to decide on an access. The
 
 If #cmd("OWNER()") names another user than the owner stored in the root
 directory of the data set, UFSD warns with #cmd("UFSD125W") and uses the
-owner of the statement.
+owner of the statement. The owner stored on a disk of format 2 is a number (0
+unless #cmd("UID") was given to UFSFMT), so a #cmd("MOUNT") with a user ID in
+#cmd("OWNER()") gets the warning at every mount. It is no sign of a fault.
 
 == SVC <ref-cfg-svc>
 
@@ -366,8 +373,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [No storage for the #cmd("MOUNT") statements], [#cmd("UFSD107E"), then #cmd("UFSD061E"), return code 8.],
     [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [#cmd("CGBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
-    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
-    [Another file system cannot be mounted], [The message of the cause, then #cmd("UFSD123W"). The start goes on.],
+    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD041E"), #cmd("UFSD044E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
+    [Another file system cannot be mounted, for example a disk of format 1 (#cmd("UFSD041E"))], [The message of the cause, then #cmd("UFSD123W"). The start goes on without it.],
   )
 ]
 

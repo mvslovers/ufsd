@@ -30,6 +30,14 @@ release 2.0.0:
 The messages come in the order of the table. The ones in the table that do
 not appear above appear only in some cases.
 
+The three lines #cmd("UFSD125W") are no fault. UFSD compares the owner that
+the disk holds for its root directory with the #cmd("OWNER()") of the
+#cmd("MOUNT") statement. On a disk of format 2 the owner of the root directory
+is a number, which #cmd("UFSFMT") sets to 0 when the job gives no #cmd("UID"). A
+user ID such as #cmd("IBMUSER") is not a number, so every mount with such an
+#cmd("OWNER()") gets the warning. The mount goes on, and #cmd("OWNER()")
+decides who may write (@ug-config-access).
+
 #tab(caption: [The messages of a start, in order])[
   #table(columns: (1.4in, 1fr),
     [Message], [What it tells],
@@ -48,6 +56,8 @@ not appear above appear only in some cases.
     [#cmd("UFSD045I"), #cmd("UFSD047I")], [The session table and the table of
       open files.],
     [#cmd("UFSD060I")], [One line for each file system mounted.],
+    [#cmd("UFSD125W")], [Only for a mount with #cmd("OWNER()"): the owner of the
+      root directory of the disk is not the one that the statement names.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
     [#cmd("UFSD167I")], [UFSD has taken the SVC (@ug-config-svc). The message
       says which number, what the slot held and where the routine is.],
@@ -88,9 +98,9 @@ still inside its SVC routine, and gives the SVC back, which it says with
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
 The line #cmd("UFSD131I") appears once for each file system that is written back.
-For a file system of format 2 the stop also writes what the buffers hold, and the
-superblock says that the disk is clean (@ug-disks-f2-clean). A stop is therefore
-a proper end for a disk of format 2, with or without an unmount before it. If a
+The stop also writes what the buffers hold, and the superblock says that the
+disk is clean (@ug-disks-f2-clean). A stop is therefore a proper end for a disk,
+with or without an unmount before it. If a
 superblock cannot be written, there is #cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in its place. Treat that as a damaged file system and
 check it before the next start. From release 2.0.0, a failure to write what the
 block buffers still hold gives #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")
@@ -123,8 +133,8 @@ ignores trailing blanks. The answers are console messages.
     [#cmd("UNMOUNT PATH=/path")], [Unmounts the file system at that path.],
     [#cmd("TRACE ON"), #cmd("TRACE OFF"), #cmd("TRACE DUMP")], [Switches
       the request trace and prints the trace table.],
-    [#cmd("REBUILD")], [Rebuilds the free-block and free-inode caches of the
-      read/write file systems.],
+    [#cmd("REBUILD")], [Skips every file system and says so. It changes nothing
+      (@ug-ops-rebuild).],
     [#cmd("HELP")], [Lists the commands.],
     [#cmd("SHUTDOWN")], [Stops UFSD, like #cmd("P UFSD").],
   )
@@ -145,19 +155,14 @@ Note that #cmd("UFSD017I") comes before #cmd("UFSD016I"). The line
 #cmd("UFSD018I") appears once for each file system. After #cmd("RW") comes the
 owner of the mount, if there is one, in parentheses.
 
-Each of #cmd("FREEBLK") and #cmd("FREEINODE") has two numbers. The first is the
-number of entries in the cache that UFSD keeps in the superblock (at most 51
-for blocks and 64 for inodes), and the second is the total number of free blocks or
-inodes of the file system. Read the free space from the second number. In the
-example the file system on #cmd("/tmp") has 1275 free blocks, of which 51 are in
-the cache. The first number goes up and down as UFSD uses and refills the
-cache, and it is no reason for concern.
-
-For a file system of format 2 (@ug-disks-f2) the first number is always 0:
-UFSD keeps no cache for it. The second numbers are the free blocks and the free
-inodes that the superblock of the disk counts. Free fragments, the parts of a
-block, are not counted. They do not change while the disk is mounted read only.
-The disk of @ug-disks-f2-mount, which is mounted read only, shows this:
+Each of #cmd("FREEBLK") and #cmd("FREEINODE") has two numbers. The first is
+always 0: UFSD keeps no cache of free blocks or free inodes. The second is the
+number of free blocks, or of free inodes, that the superblock of the file
+system counts (@ug-disks-f2). Read the free space from the second number. In
+the example the file system on #cmd("/tmp") has 1208 free blocks and 2045 free
+inodes. Free fragments, the parts of a block, are not counted. The numbers do
+not change while the disk is mounted read only. The disk of
+@ug-disks-f2-mount, which is mounted read only, shows this:
 
 #screen(raw(read("../ex/ug-ops/stats-f2.txt")))
 
@@ -226,9 +231,8 @@ and the owner. Use it to check what UFSD understood of the configuration:
 
 #screen(raw(read("../ex/ug-ops/mount-list.txt")))
 
-Release 2.0.0 and later: a file system of format 2 has #cmd("FORMAT=2") at the
-end of its line (@ug-disks-f2-mount has a list). A line of format 1 is as it
-was.
+Every line ends with #cmd("FORMAT=2"): UFSD mounts file systems of format 2
+only (@ug-disks-f2-mount has a list).
 
 To mount a file system while UFSD runs, give the data set and the path:
 
@@ -241,10 +245,9 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). The console folds the
 commands to upper case before UFSD reads them, so the answers name the paths
 as #cmd("/PROJ") and #cmd("/U/HERC01"), not as typed. Neither directory is on
 the root disk of the system of the example, so each mount gives the warning
-#cmd("UFSD126W") first (the fourth rule below). Both disks were formatted by
-#cmd("UFSFMT") just before, so the scan of the free list that
-#cmd("UFSD158I") reports (see below) came first, too. Its lines are left out of
-the example:
+#cmd("UFSD126W") first (the fourth rule below). The disk of the second mount
+has a root directory that belongs to the number 0, and the mount names
+#cmd("HERC01"), so it also gets #cmd("UFSD125W") (@ug-ops-start):
 
 #screen(raw(read("../ex/ug-ops/mount-case.txt")))
 
@@ -263,99 +266,29 @@ Four rules apply:
   paths with lower case letters. An #cmd("UNMOUNT") folds its path in the
   same way (see the end of this section).
 - The mode is read/write only if the value begins with #cmd("RW"). Anything
-  else is read only. A file system of format 2 is mounted read/write when it
-  can be written, and read only, with #cmd("UFSD164I"), when it cannot
-  (release 2.0.0 and later, see below).
+  else is read only. A file system is mounted read/write when it can be
+  written, and read only, with #cmd("UFSD164I"), when it cannot (see below).
 - The console command does not create the directory of the mount point. If
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
   the member creates the directory (@ug-config-points).
 
-A file system of format 2 (@ug-disks-f2) that is asked for read/write is
-mounted read/write and answered like any other, with the mode #cmd("RW") in
-#cmd("UFSD060I") (@ug-disks-f2-mount has the example). If the disk cannot be
-written, for instance because its groups have cluster maps, UFSD mounts it read
+A file system that is asked for read/write is mounted read/write and
+answered with the mode #cmd("RW") in #cmd("UFSD060I") (@ug-disks-f2-mount has
+the example). If the disk cannot be written, for instance because its groups have cluster maps, UFSD mounts it read
 only and says so first with #cmd("UFSD164I"). The example is the command
 #cmd("F UFSD,MOUNT DSN=IBMUSER.UFS1.IMAGE,PATH=/F2A,MODE=RW") on a disk of
 format 2 that #cmd("makefs") wrote:
 
 #screen(raw(read("../ex/ug-ops/mount-f2.txt")))
 
-The directory #cmd("/F2A") was there, so there is no #cmd("UFSD126W").
+The directory #cmd("/F2A") was not on the root disk, so #cmd("UFSD126W")
+comes after #cmd("UFSD164I").
 
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.
 
-#idx("end mark")
-#idx("UFSD158I")
-*The mount checks the free list.* When UFSD mounts a file system read/write, it looks at the list
-of free blocks in the superblock. A list that has entries and does not end with the end
-mark (@ug-ops-rebuild) is rebuilt once, by the same scan as #cmd("REBUILD"), and the list
-is written back with the mark. This is the case for a file system on which an
-earlier release scanned for free blocks, and for a disk of format 1 that #cmd("UFSFMT") has formatted,
-because the utility does not write the mark on format 1. The mount says so with the messages of the scan
-and then #cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)"),
-before #cmd("UFSD060I"). The next mount finds the mark and says nothing. A file system of
-format 2 has no free list, so the mount does not look at one. A read-only mount never
-scans and never writes, so a file system that you mount with #cmd("MODE=RO") keeps its
-list until it is mounted read/write. The root is mounted read/write at the start, so it is
-checked like the others. An empty list is left alone: the first write that needs a block
-scans anyway.
-
-The example is the first start with the scan (release 1.5.3 and later) on three file systems whose lists an
-earlier release had built. The server was a build of the source tree that was 1.6.0-dev then. The root is scanned, too, although #cmd("MOUNT LIST") shows
-it as #cmd("RO") afterwards:
-
-#screen(raw(read("../ex/ug-ops/mount-scan.txt")))
-
-The next start shows only the #cmd("UFSD060I") and #cmd("UFSD040I") lines. A
-#cmd("MOUNT") from the console does the same for the data set it mounts. This is a new
-disk of format 1 from #cmd("UFSFMT"), which had been mounted read only before without a scan:
-
-#screen(raw(read("../ex/ug-ops/mount-scan-rw.txt")))
-
-While the scan runs, UFSD handles no other request, so the first read/write mount of a file system
-takes as long as a #cmd("REBUILD") of it (@ug-ops-rebuild) and is the longer the larger the file system is.
-If the scan fails, the message is #cmd("UFSD159W") and the file system is mounted all the
-same. If the scan itself fails, the list stays empty and nothing is written. If only the
-write of the superblock fails, the list in memory is complete, but the disk may not carry the
-mark. In both cases the next mount scans again. Remove the cause and enter
-#cmd("F UFSD,REBUILD"). The Reference lists both messages.
-
-#idx("UFSD160I")
-#idx("UFSD161W")
-#idx("reclaim", "unlinked inodes")
-*The mount frees files that lost their name.* From release 2.0.0, a client can
-remove the last name of a file that it has open, and the file stays until the
-last close (@ug-libufs-open). If UFSD stops in the meantime, the inode stays on
-the disk with no name and no link, and nobody has it open at the next start. The
-mount of a read/write file system looks for such inodes in one pass over its
-inode list, and frees each one with its blocks. It says so with
-#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)"),
-before #cmd("UFSD060I"). When there is nothing to free, the mount says nothing.
-The check runs at every read/write mount: the root, the mounts of the member and
-#cmd("MOUNT") from the console. A read-only mount never scans and never writes.
-A file system of format 2 is not scanned: an inode of it that lost its last name
-while a client had the file open, when the server stopped before the close,
-stays in use until the disk is repaired with #cmd("UFSFSCK")
-(@ug-recover-f2-unlinked).
-It cannot take a file that has a name: UFSD, UFSFMT and ufsd-utils all write a
-link count of 1 or more for every file and directory they make.
-
-The example is a client that opened a file of 8 blocks in #cmd("/tmp"), removed
-its name, and went on holding the file while UFSD was stopped with #cmd("P UFSD")
-and started again. #cmd("STATS") showed 1269 free blocks of #cmd("UFSD.SCRATCH")
-while the client held the file, and 1277 after the start:
-
-#screen(raw(read("../ex/ug-ops/reclaim.txt")))
-
-If the pass cannot finish, the message is
-#cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n"). The file
-system is mounted all the same, the inodes that were not freed stay as they were,
-and the next mount tries again. The Reference lists both messages. A release
-before 2.0.0 does not look for these inodes: it counts such an inode as in use
-in its scans of free blocks and leaves it alone, so a disk that UFSD 2.0.0 has
-written mounts there without harm.
+A data set that holds a file system of format 1 is refused (@ug-ops-f1).
 
 #note[UFSD does not check whether the data set is mounted already. It compares
 only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
@@ -363,9 +296,11 @@ mounts a data set a second time on the upper case form of its path:]
 
 #screen(raw(read("../ex/ug-ops/mount-dup.txt")))
 
-The data set is now open twice for writing, with two copies of its superblock
-in storage, and each copy is written back. Run #cmd("MOUNT LIST") before you
-mount, and never mount a read/write data set twice.
+The data set is now open twice for writing. Each mount reads the superblock of
+the disk into storage of its own and keeps its own copy of the groups that it
+uses, and each writes its copy back. The two mounts do not know of each other.
+Run #cmd("MOUNT LIST") before you mount, and never mount a read/write data set
+twice.
 
 #cmd("UNMOUNT PATH=/path") (or just #cmd("UNMOUNT /path")) writes the
 superblock back, closes the data set and frees it. The answer is
@@ -374,9 +309,9 @@ superblock back, closes the data set and frees it. The answer is
 
 #screen(raw(read("../ex/ug-ops/unmount.txt")))
 
-For a file system of format 2 the same two messages come. Before the
-#cmd("UFSD131I") UFSD has written what the buffers hold, and the superblock
-that it writes says that the disk is clean (@ug-disks-f2-clean):
+Before the #cmd("UFSD131I") UFSD has written what the buffers hold, and the
+superblock that it writes says that the disk is clean (@ug-disks-f2-clean).
+The example is the disk of @ug-disks-report:
 
 #screen(raw(read("../ex/ug-ops/unmount-f2.txt")))
 
@@ -402,6 +337,33 @@ The root
 cannot be unmounted (#cmd("UFSD132E")), and a path with nothing mounted on it
 gets #cmd("UFSD133E"). Unmount a file system only when no client has a file
 open on it.
+
+=== A Disk of Format 1 Is Refused <ug-ops-f1>
+
+#idx("format 1", "refused")
+#idx("UFSD041E")
+UFSD 2.0.0 mounts file systems of format 2 only. A data set that holds a file
+system of format 1 is refused, whatever mode the command asks for. The example
+gives the console commands for such a data set, once read only and once
+read/write:
+
+#screen(```
+F UFSD,MOUNT DSN=IBMUSER.DOC.F1,PATH=/F1,MODE=RO
+F UFSD,MOUNT DSN=IBMUSER.DOC.F1,PATH=/F1,MODE=RW
+```)
+
+The answer to each is #cmd("UFSD041E"). It names the DD name that UFSD gave
+the data set, not the data set:
+
+#screen(raw(read("../ex/ug-ops/mount-f1.txt")))
+
+Nothing is mounted, and #cmd("MOUNT LIST") is as it was. UFSD looked at the boot
+block and at one word of the data set to find out what it is, and wrote
+nothing to it. The message names UFSMIGR, the program that converts a disk of
+format 1 to format 2. This edition does not describe it. A #cmd("MOUNT")
+statement of the member that names such a data set gets the same message and
+then #cmd("UFSD123W"), and the start goes on without it. A #cmd("ROOT") that
+is of format 1 ends the start (@ug-config-f1).
 
 === The Trace <ug-ops-trace>
 
@@ -429,60 +391,32 @@ refused.
 The table is for the
 support of the product. When you report a problem, say that you have it.
 
-=== Rebuilding the Free Lists <ug-ops-rebuild>
+=== The REBUILD Command <ug-ops-rebuild>
 
 #idx("REBUILD")
-UFSD keeps a cache of free blocks and free inodes for each file system and
-refills it by a scan when it runs empty (#cmd("UFSD070I") and #cmd("UFSD076I")
-during a write). #cmd("REBUILD") scans every read/write file system of format 1
-at once and fills the caches. It skips the file systems that are mounted with
-#cmd("MODE(RO)") and, in release 2.0.0 and later, those of format 2
-(#cmd("UFSD072I")). The root is scanned although
-#cmd("MOUNT LIST") shows it as #cmd("RO"). Each
-file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
-#cmd("UFSD074I REBUILD: ... DONE, FREEBLK=n FREEINODE=n") or
-#cmd("UFSD075E ... FAILED"). Because UFSD does one thing at a time, clients wait
-until the scan is over. On a large disk that can take some time, so choose a
-quiet moment.
+#cmd("F UFSD,REBUILD") scans nothing and changes nothing on a disk. UFSD keeps
+no list of free blocks and no cache of free blocks or inodes for a file system
+of format 2, so there is nothing to rebuild. The command stays for the operator
+who knows it. For each file system it answers #cmd("UFSD072I") and goes on with
+the next one:
 
-A file system of format 2 has no cache of free blocks and no free list, and
-#cmd("REBUILD") does not scan it. If it is mounted read/write, #cmd("REBUILD")
-says #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)") and goes on with the
-next file system (release 2.0.0 and later). Nothing on the disk is changed. It
-is no fault. A disk of format 2 is checked with #cmd("UFSFSCK")
-(@ug-recover-f2). In the example the first disk is a disk of format 2 that is
-mounted read/write, and the second one a disk of format 2 that is mounted read
-only:
+- #cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)") for a file system
+  that is mounted read only, and
+- #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)") for the others.
 
-#screen(raw(read("../ex/ug-ops/rebuild-f2.txt")))
-
-#cmd("REBUILD") does not repair files that were stored wrongly before: files
-that already share a block (releases before 1.5.2 could cause that) stay
-damaged. What it does guarantee, since release
-1.5.3, is the free list. After a scan the list of free blocks of a file system
-names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
-reads a 0 as "no chain block follows", never reads the block before it as a chain
-block, and scans the inodes again when the list is used up down to the mark.
-The list therefore keeps naming only free blocks while it is used up. A list
-that a scan of an earlier release built has no end mark. UFSD rebuilds it at
-the next read/write mount (@ug-ops-mount), so you do not need to run
-#cmd("REBUILD") for that.
-
-In the example, a further file system was mounted with #cmd("MODE=RO"). The
-names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets
-when it allocated them. The number counts up with each mount, also after an
-unmount, so it does not tell the place of the file system in the table.
+With no file system mounted the answer is
+#cmd("UFSD071W REBUILD: NO DISKS MOUNTED"). The names #cmd("UFD00001") and so on
+are the DD names that UFSD gave the data sets when it allocated them. The
+number counts up with each mount, also after an unmount, so it does not tell the
+place of the file system in the table. In the example the first disk is the
+root, the second one is #cmd("/www") that is mounted with #cmd("MODE(RO)"), and
+the others are mounted read/write. #cmd("MOUNT LIST") shows the root as #cmd("RO"),
+but UFSD does not count it as read only, so the root gets
+#cmd("(FORMAT 2)"):
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A line such as #cmd("FOUND 126 INODES (CACHE REFILLED TO 64)") shows the total
-number found and the size of the cache after the refill. The cache holds at
-most 51 entries for blocks and 64 for inodes. After a scan of the blocks, the
-first entry is the end mark, so the cache holds at most 50 blocks:
-#cmd("FOUND 50 BLOCKS (CACHE REFILLED TO 51)"). The mark counts as an entry,
-so #cmd("FREEBLK=51") in #cmd("UFSD074I") stands for 50 blocks and the mark. On a file system with fewer free
-blocks the scan finds that number, and the cache holds one more entry than
-blocks.
+A disk is checked, and repaired, with #cmd("UFSFSCK") (@ug-recover-f2).
 
 == Things to Know <ug-ops-know>
 

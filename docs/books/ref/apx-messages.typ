@@ -6,9 +6,7 @@
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP, the
 format utility UFSFMT and the consistency check UFSFSCK can issue, in the order of
 the numbers. Each text is
-the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
-#cmd("UFSD159W") are new in release 1.5.3, and #cmd("UFSD160I"),
-#cmd("UFSD161W"), #cmd("UFSD162W"),
+the one in the code of release 2.0.0. The messages #cmd("UFSD162W"),
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
 #cmd("UFSD166E"), #cmd("UFSD107E") and #cmd("UFSD167I") to #cmd("UFSD175W")
 (the SVC) are new in release 2.0.0. In the same release the texts of
@@ -16,6 +14,11 @@ the one in the code of release 2.0.0. The messages #cmd("UFSD158I") and
 #cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
 changed, and #cmd("UFSD093E") is gone, because the SSI router
 #cmd("UFSDSSIR") of the earlier releases was replaced by the SVC routine.
+The message #cmd("UFSD041E") is new in release 2.0.0, which mounts no disk of
+format 1. The messages of the free lists and of the scans of earlier
+releases (#cmd("UFSD062E"), #cmd("UFSD070I"), #cmd("UFSD073I"),
+#cmd("UFSD074I"), #cmd("UFSD075E"), #cmd("UFSD076I"), #cmd("UFSD158I"),
+#cmd("UFSD159W"), #cmd("UFSD160I") and #cmd("UFSD161W")) are gone with them.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"), a message of the consistency check
@@ -86,7 +89,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD020I   UNMOUNT PATH=/path")], [HELP: the syntax of UNMOUNT.],
     [#cmd("UFSD020I   TRACE ON|OFF|DUMP")], [HELP: the syntax of TRACE.],
     [#cmd("UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)")], [HELP: the syntax of SESSIONS PRUNE.],
-    [#cmd("UFSD020I   REBUILD  -- SCAN INODES, REBUILD FREE BLOCK/INODE CACHE")], [HELP: the syntax of REBUILD.],
+    [#cmd("UFSD020I   REBUILD  -- NO FREE LIST TO REBUILD, EACH DISK IS REPORTED AS SKIPPED")], [HELP: the syntax of REBUILD. REBUILD scans nothing in release 2.0.0 (#cmd("UFSD072I")).],
     [#cmd("UFSD021E UNKNOWN COMMAND: text")], [UFSD does not know the command. The text is the command as UFSD read it: folded to upper case, cut at 63 characters, without trailing blanks. A MOUNT, UNMOUNT or TRACE without an operand ends here, too. The command list UFSD020I follows.],
     [#cmd("UFSD021E SESSIONS: SYNTAX: SESSIONS  OR  SESSIONS PRUNE")], [SESSIONS was given an operand other than PRUNE.],
     [#cmd("UFSD021E MOUNT: SYNTAX: MOUNT DSN=dsn,PATH=/path  OR  MOUNT LIST")], [MOUNT without an operand. A bare MOUNT from the console ends in UFSD021E UNKNOWN COMMAND instead, so this message is not seen in practice.],
@@ -117,10 +120,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD038E CANNOT ENTER SUPERVISOR STATE FOR CSA INIT")], [UFSD could not enter supervisor state to allocate the common storage. Return code 8.],
     [#cmd("UFSD039E CANNOT ALLOCATE CSA POOLS")], [The request pool, the buffer pool or the trace table could not be allocated in the common storage. Return code 8. Look at the free common storage of the system.],
     [#cmd("UFSD040I n FILESYSTEM(S) MOUNTED")], [All mount statements were tried. The count includes the root. The last message before UFSD001I.],
+    [#cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR")], [Release 2.0.0 and later. Block 0 of the data set is the boot block of format 1 (the halfwords 0002 and FFFD), so the data set is a disk of format 1, which UFSD 2.0.0 does not mount. The data set is read to find this out and is never written. The message comes in three places. For the root, #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") follows, UFSD ends by itself (#cmd("UFSD099I"), no #cmd("UFSD001I")) with return code 8, and the data set is released. For a #cmd("MOUNT") statement of the member, #cmd("UFSD123W") follows and the start goes on with the next statement. For the console command #cmd("MOUNT"), nothing follows: the disk is not mounted, #cmd("MOUNT LIST") does not show it, and the server goes on. The DD name is the one that UFSD allocated for the data set. The message names UFSMIGR, the program that converts a disk of format 1 to format 2. This edition does not describe it. Action: do not name the data set in the configuration until it is a disk of format 2.],
     [#cmd("UFSD042E CANNOT ALLOCATE DISK HANDLE FOR ddname")], [There is no storage for the control block of the file system. The mount fails.],
     [#cmd("UFSD042E CANNOT ALLOCATE DCB FOR ddname")], [There is no storage for the data control block. The mount fails.],
     [#cmd("UFSD043E CANNOT OPEN ddname")], [The data set could not be opened with BDAM. The mount fails. The DD name is the one that UFSD allocated for the data set.],
-    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)")], [Release 2.0.0 and later. Block 0 of the data set is not the boot block of a UFS file system, and the data set has no superblock of format 2 either (the magic number of UFS1, hex 00011954, at byte 9564). The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. TYPE and CHECK are the first two halfwords of block 0 (the boot block of format 1 has 0002 and FFFD). The last value is the word of the data set at bytes 9564 to 9567, where a superblock of format 2 has its magic number. All values are in hex.],
+    [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)")], [Release 2.0.0 and later. Block 0 of the data set is not the boot block of format 1, and the data set has no superblock of format 2 either (the magic number of UFS1, hex 00011954, at byte 9564). The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. TYPE and CHECK are the first two halfwords of block 0 (a boot block of format 1, 0002 and FFFD, is not this message but #cmd("UFSD041E")). The last value is the word of the data set at bytes 9564 to 9567, where a superblock of format 2 has its magic number. All values are in hex.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)")], [Release 2.0.0 and later. As above, but the data set is too short for the word at byte 9564. The mount fails.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (BOOT BLOCK UNREADABLE)")], [Release 2.0.0 and later. Block 0 of the data set could not be read. The mount fails.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)")], [Releases before 2.0.0. Block 0 of the data set is not the boot block of a UFS file system. The mount fails. The value is the type found in block 0. These releases know only format 1, so they refuse a data set of format 2 with this message (or with #cmd("UFSD062E") and #cmd("UFSD124E"), if its first word happens to be 0002 FFFD). Nothing is written to the data set. A mount that fails gives #cmd("UFSD123W") and UFSD goes on with its other disks. A root that fails gives #cmd("UFSD061E"), and UFSD ends with return code 8.],
@@ -151,37 +155,27 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
 ]
 
 
-=== Mounts, Free Lists and Rebuild (060 to 079, 158 to 161) <apx-messages-mount>
+=== Mounts and Rebuild (060 to 079) <apx-messages-mount>
 
-#tab(caption: [Messages 060 to 079, 158 to 161])[
+#tab(caption: [Messages 060 to 079])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
-    [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one. A file system of format 2 is always RO (release 2.0.0 and later).],
+    [#cmd("UFSD060I MOUNTED dsn ON path (mode, OWNER=owner)")], [A file system is mounted. The mode is ROOT for the root, otherwise RW or RO. The owner is shown if the mount has one. A disk that UFSD mounts read only although the mount asked for read/write is RO, and #cmd("UFSD164I") comes before this message.],
     [#cmd("UFSD060I MOUNTED dsn ON path (mode)")], [The same, for a mount without an owner.],
     [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 64 slots, the root included (16 in releases before 2.0.0). The mount fails, and a UFSD123W follows when the statement was in the configuration.],
     [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W, UFSD106E, UFSD107E, UFSD172E or UFSD174E. UFSD ends with return code 8.],
-    [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD043E, UFSD044E, UFSD120E, UFSD124E). UFSD ends with return code 8.],
-    [#cmd("UFSD062E SUPERBLOCK VALIDATION FAILED FOR dsn")], [The superblock of the data set was read but a field in it is wrong. The data set is damaged or is not a file system of this version. UFSD124E follows.],
+    [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD041E, UFSD043E, UFSD044E, UFSD049E, UFSD120E, UFSD124E). UFSD ends with return code 8.],
     [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)")], [A block could not be read. UFSD gives this message once for each mounted file system, however many errors follow. The block number is the sector.],
     [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (WRITE)")], [A block could not be written. Once for each mounted file system, as the read form.],
     [#cmd("UFSD064I UNMOUNTING dsn FROM path")], [The answer to UNMOUNT, before the superblock is written back. Only UNMOUNT issues it. A stop writes the file systems back with UFSD130W or UFSD131I.],
     [#cmd("UFSD065E MOUNT: PATH MUST BE ABSOLUTE")], [The path of a mount does not begin with a slash. The mount fails.],
     [#cmd("UFSD067E MOUNT: path ALREADY MOUNTED")], [Another file system is mounted at this path. The mount fails.],
     [#cmd("UFSD068I n FILESYSTEM(S) MOUNTED:")], [The first line of the answer to MOUNT LIST.],
-    [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one. Release 2.0.0 and later: a file system of format 2 has FORMAT=2 at the end of the line.],
+    [#cmd("UFSD069I   path  DSN=dsn  mode OWNER=owner")], [MOUNT LIST: one line for each file system. The path is padded to 12 characters (it reads (none) when empty), the data set name to 44. The mode is RW or RO. OWNER= appears only if the mount has one. Release 2.0.0 and later: the line ends with FORMAT=2, because every file system that UFSD mounts is of format 2.],
     [#cmd("UFSD070E CANNOT ALLOCATE UFS HANDLE")], [There was no storage for the control block of a new session. The session is not opened and the client gets an error.],
-    [#cmd("UFSD070I FREE BLOCK SCAN: FOUND n BLOCKS (CACHE REFILLED TO n)")], [The cache of free blocks ran dry, and UFSD scanned the inodes to refill it. It appears during a write by a client, during REBUILD, and at the mount of a read/write file system whose list has no end mark (UFSD158I). It is not an error. The first number is the blocks found, at most 50. The second is the size of the cache after the refill, and it counts the end mark, so it is one more than the first (@ref-lim-free).],
-    [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system.],
-    [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD does not scan a read only file system.],
-    [#cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)")], [Release 2.0.0 and later. REBUILD does not scan a file system of format 2 that is mounted read/write. It has no free list and no cache of free blocks to rebuild, and nothing on the disk is changed. The message is no sign of a fault. A file system of format 2 that is mounted read only gets the line with READ-ONLY. Check a disk of format 2 with UFSFSCK (@ref-fsck).],
-    [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
-    [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
-    [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed. The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. REBUILD goes on with the next file system.],
-    [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error.],
-    [#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)")], [Release 1.5.3 and later. At the mount of a read/write file system, UFSD found a list of free blocks that does not end with the end mark. It scanned the file system, as REBUILD does, and wrote the list with the mark. The number is the entries in the cache of free blocks after the scan, and it counts the mark (@ref-lim-free): 51 for 50 blocks and the mark. UFSD070I and UFSD076I of the scan come before it, and UFSD060I of the mount after it. The message appears once for a file system, because the next mount finds the mark. A new disk from UFSFMT, which does not write the mark, gets it at its first read/write mount. No action.],
-    [#cmd("UFSD159W FREE BLOCK LIST OF DSN=dsn HAS NO END MARK, REBUILD FAILED RC=n")], [Release 1.5.3 and later. The scan at the mount, described under UFSD158I, failed. The code is the one of UFSD075E: 44 (no free block found), 52 (input/output error) or the code of the superblock write. If the scan itself fails, the list of free blocks stays empty and nothing is written\; the next write that needs a block scans again. If only the write of the superblock fails, the scan was good: the list in memory is complete, but the disk may not carry the end mark. In both cases the file system is mounted all the same and the next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported, and enter #cmd("F UFSD,REBUILD").],
-    [#cmd("UFSD160I n UNLINKED INODE(S) OF DSN=dsn RECLAIMED (b BLOCKS FREED)")], [Release 2.0.0 and later. At the mount of a read/write file system of format 1, UFSD found n inodes that are in use and have no link, and freed them with their blocks. A client had a file open when its last name was removed, and UFSD stopped before the last close. The number b is the increase of the free blocks of the file system. The message comes before UFSD060I of the mount and appears only when something was freed. A read-only mount does not scan, and a file system of format 2 is not scanned. No action.],
-    [#cmd("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=dsn STOPPED RC=n")], [Release 2.0.0 and later. The scan for inodes that are in use and have no link, described under UFSD160I, could not finish. The code is 52 (input/output error), 8 (the inode list has more than 64 inodes in a block) or the code of a failed write of an inode or of the superblock. If inodes were freed before the failure, UFSD160I comes before this message. The other inodes stay as they were, and the file system is mounted all the same. The next mount scans again. Remove the cause, for instance the input/output error that UFSD063E reported.],
+    [#cmd("UFSD071W REBUILD: NO DISKS MOUNTED")], [REBUILD found no mounted file system. Nothing else follows.],
+    [#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)")], [REBUILD skips a file system that is mounted read only (#cmd("MODE(RO)"), or #cmd("UFSD164I")). The root is not one of them: #cmd("MOUNT LIST") shows it as RO, but it gets the FORMAT 2 line below.],
+    [#cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)")], [Release 2.0.0 and later. REBUILD scans nothing: a file system of format 2 has no free list and no cache of free blocks or inodes to rebuild, and nothing on the disk is changed. Every file system that is not mounted read only gets this line, the root included. The message is no sign of a fault. A file system that is mounted read only gets the line with READ-ONLY. Check a disk with UFSFSCK (@ref-fsck).],
   )
 ]
 
@@ -247,8 +241,8 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (TEXT UNIT BUILD ERROR)")], [The request for the allocation could not be built, for example because the data set name is empty. The mount fails.],
     [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above, for example because it has no free inode. The mount is tried all the same.],
     [#cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path")], [A mount statement of the member failed. The message before it says why. The start goes on without it.],
-    [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD062E or UFSD063E before it). The data set is released and the mount fails. For a file system of format 2 (release 2.0.0 and later) the message comes alone, when the superblock is not one that UFSD accepts (the checks are in the chapter "Limits and Disk Format").],
-    [#cmd("UFSD125W dsn ROOT OWNER=owner, MOUNTED OWNER=owner")], [The disk was formatted for one user ID and mounted with OWNER() naming another. The mount goes on, and OWNER() of the mount decides who may write.],
+    [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD063E may come before it). The data set is released and the mount fails. The message comes when the superblock is not one that UFSD accepts (the checks are in the chapter "Limits and Disk Format").],
+    [#cmd("UFSD125W dsn ROOT OWNER=owner, MOUNTED OWNER=owner")], [The owner stored in the root directory of the disk is not the one that OWNER() of the mount names. The mount goes on, and OWNER() of the mount decides who may write. On a disk of format 2 the stored owner is a number (0 unless #cmd("UID") was given to UFSFMT), so a mount with a name in OWNER() gets this message at every mount.],
     [#cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK")], [UFSD did not find the mount point on the file system above. The file system is mounted all the same; what is lost is the link in listings of the parent directory.],
     [#cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=dsn")], [The superblock of a read/write file system could not be written at a stop or an unmount. Treat the file system as damaged and check it before you use it again.],
     [#cmd("UFSD131I SUPERBLOCK WRITTEN FOR DSN=dsn")], [The superblock was written back, at a stop, at an unmount or on the abend path. Release 2.0.0 and later: on the abend path the message does not say that a file system of format 2 is clean. The disk keeps the mark not clean, and when a request was in progress at the abend, what it had only in the caches is not written.],
@@ -354,7 +348,7 @@ These messages report on the statements in SYSIN. The errors go to SYSTERM. Afte
     [#cmd("UFSFMT16I FORMAT=2 DDNAME=name BLKSIZE=n FRAGSIZE=n GROUPSIZE=n INODES=n.nnnn UID=n GID=n[ FORCE]")], [#cmd("SYSPRINT")], [With VERBOSE, format 2: the parameters in effect. INODES is the percentage of the space for inodes, 1.5625 when not given.],
     [#cmd("UFSFMT17E SYSIN READ ERROR -- CONTROL STATEMENTS ARE INCOMPLETE")], [#cmd("SYSTERM")], [An input/output error while reading SYSIN. Return code 8.],
     [#cmd("UFSFMT18I Format 2 (4.4BSD UFS1): block size n, fragment size n, group size n MB")], [#cmd("SYSPRINT")], [Release 2.0.0 and later. Issued after the statements were accepted: format 2 will be written, with these values. QUIET suppresses it.],
-    [#cmd("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is format 2")], [#cmd("SYSPRINT")], [Release 2.0.0 and later. Format 1 will be written because #cmd("FORMAT 1") was given.],
+    [#cmd("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; UFSD 2.0.0 does not mount it, UFSMIGR converts it to format 2")], [#cmd("SYSPRINT")], [Release 2.0.0 and later. Format 1 will be written because #cmd("FORMAT 1") was given. UFSD 2.0.0 refuses a disk of format 1 (#cmd("UFSD041E")). QUIET suppresses the message.],
     [#cmd("UFSFMT19I PARAMETERS ACCEPTED")], [#cmd("SYSPRINT")], [With VERBOSE: the statements were accepted.],
   )
 ]

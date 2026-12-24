@@ -21,7 +21,7 @@ int main(int argc, char **argv)
     ufs_mkdir(ufs, D);
 
     /* create files one by one, closing each at once */
-    for (n = 0; n < 150; n++) {
+    for (n = 0; n < 2100; n++) {
         sprintf(name, D "/f%03d", n);
         fp = ufs_fopen(ufs, name, "w");
         if (!fp) break;

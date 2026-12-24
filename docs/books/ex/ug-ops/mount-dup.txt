@@ -1,7 +1,12 @@
 UFSD126W MOUNT POINT /TMP NOT FOUND ON PARENT DISK
 UFSD060I MOUNTED UFSD.SCRATCH ON /TMP (RW)
-UFSD068I 4 FILESYSTEM(S) MOUNTED:
-UFSD069I   /             DSN=UFSD.ROOT                                     RO
-UFSD069I   /tmp          DSN=UFSD.SCRATCH                                  RW
-UFSD069I   /u/herc01     DSN=HERC01.UFSHOME                                RW OWNER=HERC01
-UFSD069I   /TMP          DSN=UFSD.SCRATCH                                  RW
+UFSD068I 9 FILESYSTEM(S) MOUNTED:
+UFSD069I   /             DSN=UFSD.ROOT                                     RO FORMAT=2
+UFSD069I   /www          DSN=HTTPD.WEBROOT                                 RO FORMAT=2
+UFSD069I   /tmp          DSN=UFSD.SCRATCH                                  RW FORMAT=2
+UFSD069I   /u/ibmuser    DSN=IBMUSER.UFSHOME                               RW OWNER=IBMUSER FORMAT=2
+UFSD069I   /u/mvsce01    DSN=MVSCE01.UFSHOME                               RW OWNER=MVSCE01 FORMAT=2
+UFSD069I   /u/mvsce02    DSN=MVSCE02.UFSHOME                               RW OWNER=MVSCE02 FORMAT=2
+UFSD069I   /PROJ         DSN=PROJECT.DATA                                  RW FORMAT=2
+UFSD069I   /U/HERC01     DSN=HERC01.UFSHOME                                RW OWNER=HERC01 FORMAT=2
+UFSD069I   /TMP          DSN=UFSD.SCRATCH                                  RW FORMAT=2
