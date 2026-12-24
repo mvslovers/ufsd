@@ -69,7 +69,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   root or by `MOUNT`, with `UFSD045E ddname: FORMAT 1 DISK, CONVERT IT WITH
   UFSCONV`. It is only read to tell what it is, never written. A refused root
   ends the server (`UFSD061E`); a refused `MOUNT` leaves the server as it was.
-  The code for format 1 is no longer in the load module, 25,160 bytes less
+  The code for format 1 is no longer in the load module, 26,032 bytes less
   (`tools/mem-budget.py`), and a mount takes 512 bytes less address space.
   With it go the free list scan (`UFSD070I`, `UFSD076I`), the rebuild at mount
   (`UFSD158I`, `UFSD159W`), `F UFSD,REBUILD` for a format 1 disk (`UFSD073I`,

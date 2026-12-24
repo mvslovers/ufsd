@@ -509,6 +509,22 @@ at `b6cce58`, moved only by what `FTRUNCATE` added (measured the same way at
 way and replace the Ist column, the SHA here and the three base lines in the
 script together; the limits change only with a decision recorded here.
 
+**Format 1 leaves the server (#322, board 2026-12-24).** The base above is
+what the plan's tables were measured against and stays so; what the load module
+measures now is a different matter. On `main` at `17f61d8` it was 242,224 bytes,
+352 under the limit, and 248,744 with the identity work of step C (#288), 6,168
+over. With format 1 out of the server it is 216,192 on `main`'s successor and
+222,560 with #288 on top: 26,032 bytes less (the V7 storage layer and its users
+25,160, as measured on a throwaway build, and the rebuild and the reclaim at
+mount, which only format 1 had), and 20,016 bytes of room under the limit for the
+permission checks of step C. The limit itself is not raised. One mount takes 400
+bytes of the server's storage (the handle 256, its DCB 128, 16 in the table), 592
+with the geometry of the format 2 superblock, and 512 bytes less address space
+than before (`UFSD_DISK` lost the superblock copy); 64 mounts take 328,704 bytes
+of address space, 32,768 less. The peaks per request (`--peaks`) are measured on
+a format 2 disk only, over the sources of `TSTUFSW2`: format 1 and its free
+list scan are gone from the script, and `request.peak.max` with them.
+
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
 ```
@@ -524,7 +540,7 @@ cc370 (not the host compiler); every stack frame (`PDPPRLG ... FRAME=n`) and
 every data area (`DS XLn`) from the assembler text; every `malloc`, `calloc`,
 `realloc` and `getmain` in `src/` and `client/`; and, with `--peaks`, the heap
 peak of each request in a host build of the real file layer over a RAM volume
-(the sources of `TSTUFSBA`), counting every allocation as libc370 would hand it
+(the sources of `TSTUFSW2`), counting every allocation as libc370 would hand it
 out. A new buffer therefore shows up in a diff of the script's output. Each
 table below says in its heading how its Ist figures came about: **S** sizeof by
 cc370, **M** load map, **H** host probe, **V** measured on MVS in a throwaway
