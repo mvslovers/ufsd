@@ -449,7 +449,7 @@ would be needed to index everything (@ug-disks-space-f1), and #cmd("BLKSIZE") ma
 be any power of two from 512 to 8192.
 
 The second line names UFSMIGR, the program that converts a disk of format 1 to
-format 2. This edition does not describe it. @ug-disks-convert describes the host
+format 2 on MVS (@ug-disks-migr). @ug-disks-convert-host describes the host
 tool #cmd("ufsd-utils"), which does the same from a copy of the data set.
 
 A disk of format 1 that is formatted again with #cmd("FORCE") and no #cmd("FORMAT")
@@ -488,7 +488,7 @@ fit read only.
 *Format 1* is the format of the earlier releases, which #cmd("UFSFMT") writes
 only with #cmd("FORMAT 1") (@ug-disks-format1). UFSD refuses it with
 #cmd("UFSD041E") and never writes to it (@ug-config-f1). A disk of format 1 is
-converted to format 2 on a host (@ug-disks-convert).
+converted to format 2, on MVS with UFSMIGR or on a host (@ug-disks-convert).
 
 UFSD finds the format by itself when it mounts the data set. The boot block of
 format 1 is looked for first, so that a disk of format 1 can be named, and then
@@ -726,17 +726,228 @@ the others. A disk of format 1 as the root ends the start (@ug-config-f1).
 #idx("convert")
 #idx("format 2", "converting a disk of format 1")
 #idx("ufsd-utils", "convert")
+#idx("UFSMIGR")
 This section applies to release 2.0.0 and later. An upgrade does not change a
 disk: a disk of format 1 stays format 1, and UFSD 2.0.0 refuses to mount it
-(@ug-config-f1). The refusal names UFSMIGR, the program that converts a disk of
-format 1 to format 2. This edition does not describe it. UFSD itself has no
-command that changes the format of a disk. The tool #cmd("ufsd-utils")
-(@ug-disks-host) does, from its release 2.0.0: #cmd("ufsd-utils convert") reads a
-disk of format 1, as a file on a host, and writes a new file of format 2. No step
-below changes the data set of the old disk, so you can go back to it.
+(@ug-config-f1). The refusal names UFSMIGR. UFSD itself has no command that
+changes the format of a disk, but two programs convert one into a new disk of
+format 2:
 
-The session shows a disk of 10 MB with a few files. Its owner is #cmd("IBMUSER"), its
-group #cmd("STAFF").
+- *UFSMIGR* runs on MVS, as a job step, from the load library of the release
+  (@ug-disks-migr). It needs neither UFSD nor a host.
+- *#cmd("ufsd-utils convert")* runs on a host, on a copy of the data set
+  (@ug-disks-convert-host).
+
+Both read the old disk and never write it, so you can go back to it
+(@ug-disks-convert-back). Both keep the tree of directories, files, symbolic
+links and hard links, every name and every byte of a file, the permission bits and
+the times. What changes is what format 2 does differently. A disk of format 1 names
+the owner and the group of a file, and a disk of format 2 numbers them
+(@ug-disks-migr-names). Format 2 keeps a time as a number of seconds that ends on
+19 January 2038, 03:14:07 UTC: a later time is set to that second.
+
+=== Converting with UFSMIGR <ug-disks-migr>
+
+#idx("UFSMIGR", "job")
+#idx("UFSMIGR", "CHECK")
+UFSMIGR is the load module #cmd("UFSMIGR") of #cmd("UFSD.LINKLIB"), and
+#cmd("UFSD.SAMPLIB(UFSMIGR)") is a job for it. It copies the old disk into a new
+data set that #cmd("UFSFMT") formatted as format 2, and it looks at everything
+before it writes anything. It is not authorised, so the library need not be in the
+APF list, and the job needs no more than a user who may read the old data set and
+write the new one. The statements, the stages and the messages are described in the
+_UFSD Reference_ (chapter 8, "The UFSMIGR Utility").
+
+The session converts a disk of 5 MB that holds a small web site. Its owner is
+#cmd("IBMUSER"), its group #cmd("STAFF"), and the directory #cmd("css") belongs
+to another user, #cmd("ALICE"), of the group #cmd("DEV"). The old data set is
+#cmd("IBMUSER.WEB.DISK"), the new one is #cmd("IBMUSER.WEB.DISK2").
+
++ *Free the data sets.* A job that asks for a data set that a server has mounted
+  waits for it (#cmd("IEF099I")). UFSD 2.0.0 does not mount a disk of format 1, so it
+  holds the old one only if it is mounted by a server of an earlier release:
+  unmount it, or stop that server. The new data set is nobody's yet.
++ *Allocate and format the new disk.* The first two steps of the sample job do
+  that. The data set must not exist, its record format is #cmd("U") and its block
+  size 4096. #cmd("UID") and #cmd("GID") are numbers, and #cmd("OWNER") and
+  #cmd("GROUP") are names, of the user of the disk. The size is yours: the new disk
+  needs the inodes and the room for everything on the old one, and UFSMIGR says when
+  it has not (@ug-disks-migr-trouble, @ug-disks-space-f2). The sample asks for 1280
+  blocks, 5 MB.
+
+  #screen(raw(read("../ex/ug-disks/migr-format-job.txt")))
+
+  The report is that of @ug-disks-report. #cmd("UFSFMT72I") says what is on the
+  new disk already: #cmd("/etc/passwd") and #cmd("/etc/group"), with root, nobody and
+  the user #cmd("IBMUSER"), who has the numbers #cmd("UID") and #cmd("GID") of the
+  job. UFSMIGR uses these two files (@ug-disks-migr-names).
+
+  #screen(raw(read("../ex/ug-disks/migr-format.txt")))
+
+  The banner of the build that wrote this report, and the banners of the
+  reports below, read 2.0.0-dev.
++ *Run CHECK.* The step that converts is the next one. Run it with the statement
+  #cmd("CHECK") first. #cmd("CHECK") does everything but the copy, changes nothing,
+  and ends with return code 0 or 4 when the conversion would go through. Here the
+  job has no names yet, only those that #cmd("UFSFMT") wrote:
+
+  #screen(raw(read("../ex/ug-disks/migr-check-job.txt")))
+
+  The old disk has files of #cmd("ALICE") and of the group #cmd("DEV"), and
+  the new disk does not know them. UFSMIGR lists every such name, once, and ends
+  with return code 8. Nothing was written, so the data set of the new disk is
+  byte for byte as it was. The same lines are on #cmd("SYSTERM"), so that they are
+  in the listing of the job.
+
+  #screen(raw(read("../ex/ug-disks/migr-check-refused.txt")))
++ *Give the names.* A name of the old disk is looked up in the data sets
+  #cmd("PASSWD") and #cmd("GROUP") of the job (@ug-disks-migr-names). The job gets
+  two DD statements, with the lines of #cmd("ALICE") and of the groups. They go
+  in front of #cmd("SYSPRINT"):
+
+  #screen(raw(read("../ex/ug-disks/migr-names-job.txt")))
+
+  Run it again. #cmd("CHECK") says that the conversion would go through. The line
+  #cmd("UFSMIG115I") counts what the old disk holds: the directories (the root is
+  not one), the files and their size, the symbolic links, and the further names that
+  hard-linked files have.
+
+  #screen(raw(read("../ex/ug-disks/migr-check-ok.txt")))
++ *Convert.* Take #cmd("CHECK") out of #cmd("SYSIN"), and submit the job again. With
+  no statement in #cmd("SYSIN") the program converts. A run that writes needs
+  #cmd("DISP=OLD") on #cmd("TARGET"), as in the job below: the program cannot tell a
+  shared data set that a running server has mounted, and #cmd("DISP=OLD") keeps the
+  server away from it. Only a run of #cmd("CHECK") may use #cmd("DISP=SHR"). The copy
+  ends with the three lines #cmd("UFSMIG160I") to #cmd("UFSMIG162I") and return code 0:
+
+  #screen(raw(read("../ex/ug-disks/migr-convert-job.txt")))
+
+  #screen(raw(read("../ex/ug-disks/migr-run.txt")))
+
+  The old disk is as it was: its data set was opened for input only. The program
+  compared what it made with what it had counted, and the counts are those of
+  #cmd("UFSMIG115I"). Return code 4 would say that objects were left out, or that
+  times were cut. Return code 8 or 12 is in @ug-disks-migr-trouble. Run the job once.
+  A second run finds files on the new disk, and refuses it (@ug-disks-migr-trouble).
++ *Check the new disk.* The report of UFSMIGR ends with the advice to run
+  #cmd("UFSFSCK") on the new disk. The sample library has a job for it
+  (@ug-recover-f2-check). It finds nothing to say about a disk that UFSMIGR wrote,
+  and it changes nothing:
+
+  #screen(raw(read("../ex/ug-disks/migr-fsck-job.txt")))
+
+  #screen(raw(read("../ex/ug-disks/migr-fsck.txt")))
++ *Mount the new disk.* Name the new data set in the member of UFSD
+  (@ug-config-member), or mount it with the console command (@ug-ops-mount). The
+  example mounts it read/write on #cmd("/WEB2"):
+
+  #screen(```
+F UFSD,MOUNT DSN=IBMUSER.WEB.DISK2,PATH=/WEB2,MODE=RW,OWNER=IBMUSER
+```)
+
+  #screen(raw(read("../ex/ug-disks/migr-mount.txt")))
+
+  The disk mounts without #cmd("UFSD164I"), as every disk that #cmd("UFSFMT")
+  wrote. A program with the loop of @ug-libufs-f2-write (the program of
+  @ug-recover-f2-lf, with the paths #cmd("/WEB2") and #cmd("/WEB2/css")) lists what
+  the conversion made. The owners are numbers. #cmd("ALICE") and #cmd("DEV") have the
+  numbers that the data sets of the job gave them, and the second name of
+  #cmd("index.html") is the file #cmd("home-copy.html"). #cmd("etc") is the
+  directory that #cmd("UFSFMT") made:
+
+  #screen(raw(read("../ex/ug-disks/migr-ls.txt")))
+
+The old data set is still there, unchanged. Keep it until you are sure that you
+stay on release 2.0.0 or later (@ug-disks-convert-back).
+
+==== What UFSMIGR Does With Names, Times and Other Objects <ug-disks-migr-names>
+
+#idx("UFSMIGR", "owner and group")
+#idx("passwd")
+#idx("group")
+A disk of format 1 stores the owner and the group of a file as names of up to 8
+characters. A disk of format 2 stores numbers, and UFSD does not map a name to a
+number. UFSMIGR does it by the rules of #cmd("ufsd-utils convert"):
+
+- An *owner* is looked up in the user lines, and a *group* in the group lines. A
+  group name that is not there is looked up as the name of a user, and takes that
+  user's group number.
+- *No name* is root, with the number 0.
+- The case does not matter, and when a name stands in two lines, the first line
+  counts. The lines of the data sets of the job come first, then those of the
+  files #cmd("/etc/passwd") and #cmd("/etc/group") of the new disk, which
+  #cmd("UFSFMT") wrote.
+- The data sets are Unix text, one line a record: #cmd("name:x:uid:gid:comment:home:shell")
+  for #cmd("PASSWD") and #cmd("name:x:gid:member,member") for #cmd("GROUP"). Lines
+  that are blank or start with a hash sign are ignored. A line that is no entry stops
+  the run, after all lines were read, with return code 8.
+- A name that is in none of them stops the run, with the list that the session showed.
+  The statement #cmd("NOBODY") makes the run go on: each such name becomes 65534, and
+  the report says which.
+
+The root directory of the old disk, and its directory #cmd("/etc") if it has one, give
+their owner, group, permission bits and times to the root directory and to the
+directory #cmd("/etc") of the new disk. So the owner of the root of the new disk is
+the owner of the root of the old one, whatever #cmd("UID") and #cmd("GID") the job
+that formatted it gave. A directory #cmd("/etc") of the old disk joins the one of
+the new disk. A file #cmd("/etc/passwd") or #cmd("/etc/group") of the old disk would
+replace the files that #cmd("UFSFMT") wrote, so UFSMIGR does not take it
+(@ug-disks-migr-trouble).
+
+A time after 19 January 2038 becomes that day, 03:14:07 UTC, and the report counts
+such objects (#cmd("UFSMIG116W")); the return code is 4. An object that is no
+directory, no file and no symbolic link, a device or a pipe, is not converted, and
+#cmd("UFSMIG113W") names it; the return code is 4 as well. The link counts are not
+taken over from the old disk. A directory has 2 plus the number of its directories,
+and a file has as many as it has names on the new disk.
+
+==== When UFSMIGR Stops <ug-disks-migr-trouble>
+
+#idx("UFSMIGR", "refusal")
+UFSMIGR writes nothing until it has looked at everything. A refusal, return code 8,
+leaves the data set of the new disk as it was, and #cmd("CHECK") finds every one of
+them without writing:
+
+#tab(caption: [What to do when UFSMIGR refuses])[
+  #table(columns: (1.9in, 1fr),
+    [The report says], [What to do],
+    [#cmd("UFSMIG120E") and #cmd("UFSMIG121E"), then #cmd("UFSMIG122E")],
+    [The old disk has owners or groups that the new disk does not know. Add them to
+      #cmd("PASSWD") and #cmd("GROUP"), or give #cmd("NOBODY").],
+    [#cmd("UFSMIG101E") and #cmd("UFSMIG102E")],
+    [The new disk holds more than the #cmd("/etc") of #cmd("UFSFMT"): a conversion
+      was run into it, or something else was. Format it again, with #cmd("FORCE"), and run
+      the job once more.],
+    [#cmd("UFSMIG130E") or #cmd("UFSMIG131E")],
+    [The new disk has too few inodes, or too little room. Format a larger data set, or
+      one with more inodes (the statement #cmd("INODES"), @ug-disks-space-f2).],
+    [#cmd("UFSMIG112E") and #cmd("UFSMIG114E")],
+    [The old disk has a file #cmd("/etc/passwd") or #cmd("/etc/group"), and
+      #cmd("UFSFMT") wrote these two files on the new disk. UFSMIGR does not change
+      the old disk. Take the file off it with a client of the release that mounts it
+      (copy it elsewhere first if you need it), and run UFSMIGR again.],
+    [#cmd("UFSMIG022E")], [The #cmd("SOURCE") is not a disk of format 1. A disk of format 2
+      needs no conversion.],
+    [#cmd("UFSMIG024E") or #cmd("UFSMIG025E")], [The #cmd("TARGET") must be a data set with the block
+      size 4096 that #cmd("UFSFMT") formatted as format 2, and not a disk of format 1.],
+  )
+]
+
+*Return code 12* says that a read or a write failed, or that there was no storage.
+The old disk is never touched. If the report has #cmd("UFSMIG152E THE TARGET IS
+INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN") or #cmd("UFSMIG153E"), the copy had
+begun, and the new disk is not one to use: format it again with #cmd("FORCE"), and
+run the job again. Without these, the program only read the new disk, and it
+needs no new #cmd("UFSFMT"). Ask for a larger region if the report says
+#cmd("NO STORAGE"): the sample job asks for 2 MB.
+
+=== Converting on a Host with ufsd-utils <ug-disks-convert-host>
+
+#idx("ufsd-utils", "convert")
+The tool #cmd("ufsd-utils") (@ug-disks-host) does the same from a copy of the data
+set, from its release 2.0.0: #cmd("ufsd-utils convert") reads a disk of format 1,
+as a file on a host, and writes a new file of format 2. The session shows a disk
+of 10 MB with a few files. Its owner is #cmd("IBMUSER"), its group #cmd("STAFF").
 
 + *Free the data set.* A server holds a data set that it has mounted read/write
   with #cmd("DISP=OLD"), and a download of it fails (@ug-recover-f2). UFSD 2.0.0
@@ -784,13 +995,11 @@ group #cmd("STAFF").
   environment of the tool. The data set of the old disk is not touched:
 
   #screen(raw(read("../ex/ug-disks/conv-upload.txt")))
-+ *Mount the new data set.* Change the #cmd("DSN") of the #cmd("MOUNT") statement
-  in the member (@ug-config-member), or mount it with the console command
-  (@ug-ops-mount). The example mounts the new disk read/write with the console
-  command. The root of the new disk holds the number 1001 that #cmd("convert")
-  took from the file #cmd("passwd"), and the mount names #cmd("IBMUSER"). A
-  number is not compared with a name, so there is no #cmd("UFSD125W")
-  (@ug-disks-owner):
++ *Mount the new data set,* as the last step of @ug-disks-migr says. The example
+  mounts the new disk read/write with the console command (@ug-ops-mount). The root
+  of the new disk holds the number 1001 that #cmd("convert") took from the file
+  #cmd("passwd"), and the mount names #cmd("IBMUSER"). A number is not compared with a
+  name, so there is no #cmd("UFSD125W") (@ug-disks-owner):
 
   #screen(raw(read("../ex/ug-disks/conv-mount.txt")))
 
@@ -814,9 +1023,11 @@ reads both forms, but it has no command that repairs the dots, and a write to
 such an image does not change them. Make the image again, with #cmd("convert")
 from the disk of format 1 or with #cmd("create") and a copy of the files.]
 
-*Going back.* A release before 2.0.0 refuses the new data set with
+=== Going Back <ug-disks-convert-back>
+
+A release before 2.0.0 refuses the new data set with
 #cmd("UFSD044E") (@ug-disks-f2). There is no tool that converts a disk of format 2
-into format 1: #cmd("convert") reads format 1 only. Keep the data set of the old disk until you are
+into format 1: neither UFSMIGR nor #cmd("convert") reads format 2. Keep the data set of the old disk until you are
 sure that you stay on release 2.0.0 or later. To go back after you have written files to
 the new disk, format a new data set with #cmd("FORMAT 1") (@ug-disks-format1) and copy
 the files into it. Only a release before 2.0.0 mounts that data set.

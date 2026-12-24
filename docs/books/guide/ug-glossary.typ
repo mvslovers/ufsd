@@ -90,6 +90,8 @@ its own.
     (@ug-disks-format).],
   [UFSFSCK], [The utility that checks a _file system_ of _format 2_ and
     repairs what the inodes decide (@ug-recover-f2).],
+  [UFSMIGR], [The utility that converts a _file system_ of _format 1_ into
+    one of _format 2_ (@ug-disks-migr).],
   [XMIT], [The format of a data set that was unloaded with TRANSMIT. The
     load modules and the sample library of the release are XMIT files
     (@ug-install-upload).],

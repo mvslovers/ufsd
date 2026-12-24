@@ -25,7 +25,7 @@ first.]
     [Item], [Name],
     [FMID], [#cmd("TUFS200")],
     [Load modules], [#cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
-      #cmd("UFSFSCK")],
+      #cmd("UFSFSCK"), #cmd("UFSMIGR")],
     [Target library], [#cmd("UFSD.LINKLIB")],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],
     [Sample library], [#cmd("UFSD.SAMPLIB")],
@@ -152,13 +152,13 @@ Read the three SMP steps one by one. The receive ends with return code 04:
 
 #screen(raw(read("../ex/ug-remove/dummy-recv.txt")))
 
-The apply deletes the five load modules from the target library. After the
+The apply deletes the six load modules from the target library. After the
 accept job it also ends with return code 04, because SMP does not find
 #cmd("TUFS200") in the restore data set (#cmd("HMA2461")):
 
 #screen(raw(read("../ex/ug-remove/dummy-apply.txt")))
 
-The accept deletes the five copies from the distribution library and ends
+The accept deletes the six copies from the distribution library and ends
 with return code 00:
 
 #screen(raw(read("../ex/ug-remove/dummy-accept.txt")))
@@ -362,17 +362,20 @@ library:
   DEL SYSMOD(TUFS200) MOD(UFSDCLNP) .
   DEL SYSMOD(TUFS200) MOD(UFSFMT) .
   DEL SYSMOD(TUFS200) MOD(UFSFSCK) .
+  DEL SYSMOD(TUFS200) MOD(UFSMIGR) .
   DEL MOD(UFSD) .
   DEL MOD(UFSDSVC) .
   DEL MOD(UFSDCLNP) .
   DEL MOD(UFSFMT) .
   DEL MOD(UFSFSCK) .
+  DEL MOD(UFSMIGR) .
   DEL MOD(UFSDSSIR) .
   DEL LMOD(UFSD) .
   DEL LMOD(UFSDSVC) .
   DEL LMOD(UFSDCLNP) .
   DEL LMOD(UFSFMT) .
   DEL LMOD(UFSFSCK) .
+  DEL LMOD(UFSMIGR) .
   DEL LMOD(UFSDSSIR) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS153) .
@@ -393,11 +396,13 @@ library:
   DEL SYSMOD(TUFS200) MOD(UFSDCLNP) .
   DEL SYSMOD(TUFS200) MOD(UFSFMT) .
   DEL SYSMOD(TUFS200) MOD(UFSFSCK) .
+  DEL SYSMOD(TUFS200) MOD(UFSMIGR) .
   DEL MOD(UFSD) .
   DEL MOD(UFSDSVC) .
   DEL MOD(UFSDCLNP) .
   DEL MOD(UFSFMT) .
   DEL MOD(UFSFSCK) .
+  DEL MOD(UFSMIGR) .
   DEL MOD(UFSDSSIR) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS153) .
@@ -453,9 +458,9 @@ so that #cmd("TUFS120") and #cmd("TUFS110") were never in its zone, and
 
 The step #cmd("UCLACDS") gives the same, without the #cmd("LMOD") statements. In
 it, the statements that name #cmd("TUFS200"), #cmd("UFSDSVC"),
-#cmd("UFSFSCK") and the ids that the system never had end with #cmd("HMA2532")
-and #cmd("HMA2560"), because nothing of 2.0.0 had been accepted there. Any other
-message is not expected.
+#cmd("UFSFSCK"), #cmd("UFSMIGR") and the ids that the system never had end with
+#cmd("HMA2532") and #cmd("HMA2560"), because nothing of 2.0.0 had been accepted
+there. Any other message is not expected.
 
 The two zones have a step each for a reason. After a step has ended with
 return code 08, SMP does not execute the next #cmd("UCLIN") of the same
@@ -587,14 +592,15 @@ The receive ends with return code 04 and echoes the card:
 
 #screen(raw(read("../ex/ug-remove/dev-recv.txt")))
 
-The apply deletes the five load modules and ends with return code 04. The
+The apply deletes the five load modules of the development build and ends with return code 04. The
 #cmd("HMA2461") line names #cmd("TUFS160"), the id that the system had applied,
 and not #cmd("TUFS200") as in step 2:
 
 #screen(raw(read("../ex/ug-remove/dev-apply.txt")))
 
-The accept prints the five #cmd("HMA2240") lines for #cmd("AUFSDLOD") as in
-step 2 and ends with return code 00. Both member lists must be empty, as in
+The accept prints the five #cmd("HMA2240") lines for #cmd("AUFSDLOD") of the
+development build, as step 2 does for the modules of the release, and ends with
+return code 00. Both member lists must be empty, as in
 step 2. If the receive ended with 08, the job removed nothing: do not run
 step 3 then, because UCLIN changes only the inventory and leaves the load
 modules where they are.
@@ -628,16 +634,17 @@ the release package. *Do not run the allocation job.* It allocates both
 libraries #cmd("NEW"), and they exist. That the job fails on them has not been
 measured: the test runs skipped it. The receive, the apply
 check, the apply and the accept end with return code 00. The apply copies each
-of the five modules into #cmd("UFSD.LINKLIB"), and the accept into
+of the modules of the release into #cmd("UFSD.LINKLIB"), and the accept into
 #cmd("UFSD.AUFSDLOD"). There is no #cmd("HMA2461") line. These are the lines of
-the apply:
+the apply, from the package that the run used, which had five load modules (a
+package with #cmd("UFSMIGR") has a sixth line):
 
 #screen(raw(read("../ex/ug-remove/dev-install-apply.txt")))
 
-The accept prints the same five lines with #cmd("LIBRARY=AUFSDLOD").
+The accept prints the same lines with #cmd("LIBRARY=AUFSDLOD").
 
 *Step 6.* List the members of both libraries: #cmd("UFSD"), #cmd("UFSDCLNP"),
-#cmd("UFSDSVC"), #cmd("UFSFMT") and #cmd("UFSFSCK") must be in both. The two
+#cmd("UFSDSVC"), #cmd("UFSFMT"), #cmd("UFSFSCK") and #cmd("UFSMIGR") must be in both. The two
 #cmd("LIST") statements must show the release, in both zones, as the owner of
 the module, and not #cmd("TUFS160"):
 
@@ -666,10 +673,13 @@ another product built the same way.
 
 *What happens without this section.* The 2.0.0 install job ends with return code
 00 in all its steps, and prints no warning. In the apply check, the apply and
-the accept, each of the five modules is #cmd("NOT SEL"): #cmd("TUFS160") still
-owns it, and #cmd("TUFS200") is installed but owns nothing. Both libraries are
-unchanged, the #cmd("LIST") statements still show #cmd("TUFS160") as
-#cmd("FMID") and #cmd("RMID"), and the server starts as the development build:
+the accept, each of the five modules of the development build is #cmd("NOT SEL"):
+#cmd("TUFS160") still owns it, and #cmd("TUFS200") is installed but owns none of them.
+Their copies in both libraries are the old ones, the #cmd("LIST") statements still
+show #cmd("TUFS160") as #cmd("FMID") and #cmd("RMID"), and the server starts as the
+development build. A module that the development build did not have, as
+#cmd("UFSMIGR") was not in the one of this run, has no owner and is copied
+(@ug-install-from14):
 
 #screen(raw(read("../ex/ug-remove/dev-banner-control.txt")))
 
@@ -741,7 +751,7 @@ with #cmd("LIST PTS ."):
 and not accepted. What #cmd("RESTORE") does then depends on what the function
 replaced:
 
-- *First install.* #cmd("RESTORE") works. It deletes the five load modules from
+- *First install.* #cmd("RESTORE") works. It deletes the six load modules from
   #cmd("UFSD.LINKLIB") (with the #cmd("HMASMP.LINKLIB") statement of step 2 in
   the job) and takes the function out of the target zone, and ends with RC 0:
 

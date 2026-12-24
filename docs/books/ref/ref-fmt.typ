@@ -166,8 +166,9 @@ given.
 #cmd("FORMAT 1"), and says so in #cmd("UFSFMT18I"): "UFSD 2.0.0 does not mount
 it, UFSMIGR converts it to format 2". A disk of format 1 as the #cmd("ROOT") or in a
 #cmd("MOUNT") statement is refused with #cmd("UFSD041E"), and UFSD does not
-write it (@apx-messages-init). The program UFSMIGR is not described in this
-edition.
+write it (@apx-messages-init). The program UFSMIGR converts such a disk
+(@ref-migr). The data set that it writes is one that UFSFMT formatted as format 2
+with the block size 4096.
 
 #tab(caption: [The statements of each format])[
   #table(columns: (1.4in, 1fr),
