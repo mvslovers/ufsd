@@ -11,7 +11,7 @@
 **
 ** One allocation (UFSD_STC.cgcache), taken when the first format 2 filesystem
 ** is mounted (ufsd_cg_attach) and given back when the last one is unmounted;
-** with format 1 only, nothing is allocated and UFSD_DISK.cg stays NULL.  No
+** with read-only mounts only, nothing is allocated and UFSD_DISK.cg stays NULL.  No
 ** group is reserved for a mount: the storage does not grow with the number of
 ** mounts, sessions or open files.
 **

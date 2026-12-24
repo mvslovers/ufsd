@@ -2,9 +2,9 @@
 **
 ** Host-only.  src/ufsd#cmd.c is included whole, so that the real command
 ** parser and the real cmd_rebuild() run; the rest of what it calls is a
-** stand-in here.  wtof() keeps the messages.  Three mounts: a format 2 disk
-** read/write (what REBUILD used to report a failure for), a format 2 disk
-** read-only, and a format 1 disk read/write (the scan that is still done).
+** stand-in here.  wtof() keeps the messages.  Two mounts: a format 2 disk
+** read/write (what REBUILD used to report a failure for) and a format 2 disk
+** read-only.  A format 2 disk has no free list, so REBUILD scans nothing.
 **
 ** The counters are file statics: this is a test, not an AC(1) module.
 */
@@ -28,7 +28,6 @@ struct cib {
 #define NMSG 16
 static char     g_msg[NMSG][96];
 static unsigned g_nmsg;
-static unsigned g_scans;                /* calls of the format 1 rebuild */
 
 void
 wtof(const char *fmt, ...)
@@ -40,15 +39,7 @@ wtof(const char *fmt, ...)
     va_end(ap);
 }
 
-int
-ufsd_sb_rebuild_free(UFSD_DISK *d)
-{
-    (void)d;
-    g_scans++;
-    return UFSD_RC_OK;
-}
-
-void ufsd_fs_stat(const UFSD_DISK *d, UFSD_FSSTAT *st) { (void)d; memset(st, 0, sizeof *st); }
+void ufsd_f2_stat(const UFSD_DISK *d, UFSD_FSSTAT *st) { (void)d; memset(st, 0, sizeof *st); }
 int  ufsd_disk_mount_dyn(UFSD_STC *s, const char *a, const char *b, unsigned c, const char *o)
 { (void)s; (void)a; (void)b; (void)c; (void)o; return 0; }
 int  ufsd_disk_umount(UFSD_STC *s, const char *p) { (void)s; (void)p; return 0; }
@@ -72,7 +63,6 @@ rebuild(UFSD_STC *stc)
     c.cibdatln  = (int)strlen(cmd);
     c.cibdata   = cmd;
     g_nmsg  = 0;
-    g_scans = 0;
     (void)ufsd_process_cib(stc, &c);
 }
 
@@ -100,20 +90,17 @@ int
 main(void)
 {
     static UFSD_STC  stc;
-    static UFSD_DISK f2rw, f2ro, f1rw;
+    static UFSD_DISK f2rw, f2ro;
 
     strcpy(f2rw.ddname, "UFD00001");
     f2rw.format = (unsigned char)UFSD_FMT_2;
     strcpy(f2ro.ddname, "UFD00002");
     f2ro.format = (unsigned char)UFSD_FMT_2;
     f2ro.flags  = UFSD_DISK_RDONLY;
-    strcpy(f1rw.ddname, "UFD00003");
-    f1rw.format = (unsigned char)UFSD_FMT_1;
 
     stc.disks[0] = &f2rw;
     stc.disks[1] = &f2ro;
-    stc.disks[2] = &f1rw;
-    stc.ndisks   = 3;
+    stc.ndisks   = 2;
     rebuild(&stc);
     CHECK(said("UFSD072I REBUILD: SKIPPING UFD00001 (FORMAT 2)"),
           "a format 2 disk mounted read/write is skipped, with the reason");
@@ -122,10 +109,9 @@ main(void)
     CHECK(!said_prefix("UFSD075E"), "no disk is reported as failed");
     CHECK(said("UFSD072I REBUILD: SKIPPING UFD00002 (READ-ONLY)"),
           "a read-only disk is skipped as before");
-    CHECK(said("UFSD073I REBUILD: SCANNING UFD00003 ..."),
-          "a format 1 disk is scanned as before");
-    CHECK(said_prefix("UFSD074I REBUILD: UFD00003 DONE"), "and says it is done");
-    CHECK(g_scans == 1U, "the free list rebuild ran once: for the format 1 disk only");
+    CHECK(!said_prefix("UFSD073I") && !said_prefix("UFSD074I"),
+          "no disk is scanned, and none is reported as rebuilt");
+    CHECK(g_nmsg == 2U, "each of the two disks gets one message");
 
     stc.ndisks = 1;
     rebuild(&stc);

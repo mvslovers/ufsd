@@ -197,7 +197,8 @@ static const char *help_text[] = {
 " ",
 "Formats a BDAM dataset as a UFS370 filesystem with an empty root",
 "directory, ready to be mounted by the UFSD started task.  Format 2",
-"(4.4BSD UFS1) is written unless FORMAT 1 is given.",
+"(4.4BSD UFS1) is written unless FORMAT 1 is given; UFSD 2.0.0 mounts",
+"format 2 only, and UFSMIGR converts a format 1 disk.",
 " ",
 "Control statements are read from SYSIN.  PARM= is not supported.",
 "Each keyword may appear at most once; a repeated keyword is an",
@@ -408,8 +409,8 @@ main(int argc, char **argv)
             "size %u, group size %u MB\n",
             p.blksize, p.fragsize, p.groupsize);
     else
-        msg("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; the default is "
-            "format 2\n");
+        msg("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; UFSD 2.0.0 does not "
+            "mount it, UFSMIGR converts it to format 2\n");
 
     if (p.verbose) {
         if (p.format == 2U)
@@ -1445,8 +1446,8 @@ static int
 format_disk(DCB *dcb, const UFSFMT_GEOM *g, char *buf)
 {
     /* One V7 free list chain block: a count followed by block
-    ** numbers, which is how ufsd_sb_alloc_block() reads it back
-    ** (chain[0] = count, chain[1..] = blocks, src/ufsd#sbl.c). */
+    ** numbers, which is the layout of a format 1 free list chain
+    ** (chain[0] = count, chain[1..] = blocks). */
     struct chain {
         unsigned nfreeblock;
         unsigned freeblock[UFSFMT_MAX_FREEBLOCK];

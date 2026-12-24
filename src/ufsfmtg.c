@@ -133,7 +133,7 @@ ufsfmt_geometry(UFSFMT_GEOM *g, unsigned total_blocks,
     ** cache is simply 3, 4, 5, ... -- which is what ufsd-utils'
     ** seedFreeInodeCache arrives at by scanning the ilist for mode==0.
     **
-    ** Seeding is not required for correctness: ufsd_sb_alloc_inode()
+    ** Seeding is not required for correctness: a format 1 server
     ** refills from an ilist scan when the cache is empty.  It is done
     ** because the reference image does it, and it saves the first
     ** FOPEN on a fresh disk one full scan. */

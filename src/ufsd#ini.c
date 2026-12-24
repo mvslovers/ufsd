@@ -210,7 +210,15 @@ open_disk(const char *ddname)
         close_disk(disk);
         return NULL;
     }
-    if (fmt != (int)UFSD_FMT_1 && fmt != (int)UFSD_FMT_2) {
+    if (fmt == (int)UFSD_FMT_1) {
+        /* The V7 layout of UFSD 1.x: read by the conversion program, never
+        ** mounted, never written. */
+        wtof("UFSD041E %s: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR",
+             disk->ddname);
+        close_disk(disk);
+        return NULL;
+    }
+    if (fmt != (int)UFSD_FMT_2) {
         /* Name what was there: neither the boot block of format 1 nor the
         ** magic of a UFS1 superblock. */
         if (!found.boot_read)
@@ -466,18 +474,6 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
 
     if (mode == UFSD_MOUNT_RO)
         disk->flags |= UFSD_DISK_RDONLY;
-
-    /* A free list without the end mark (built by 1.5.2 or earlier) is
-    ** rebuilt once, here, on a read/write mount (#201).  A failed scan has
-    ** said so on the console (UFSD159W) and left the volume as it was; the
-    ** disk mounts either way and its next allocation scans again, so the
-    ** code is not needed here. */
-    (void)ufsd_fs_mount_check(disk);
-
-    /* Inodes that lost their last name while a file was open on them, and
-    ** the server stopped before the last close, are freed now (#213).  Says
-    ** so on the console (UFSD160I, UFSD161W); the disk mounts either way. */
-    (void)ufsd_nam_reclaim(disk);
 
     /* Record where this filesystem hangs in the tree (issue #52).
     ** Resolved once, here, while the parent is still the longest

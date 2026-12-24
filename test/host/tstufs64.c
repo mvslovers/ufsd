@@ -1,25 +1,23 @@
-/* TSTUFS64.C - 64 mounted filesystems, format 1 and 2 mixed (#291)
+/* TSTUFS64.C - 64 mounted filesystems (#291)
 **
 ** Host-only.  A client works through libufs; the request goes to the real
-** file layer, the directory layer, the mount table and, for a format 2
-** disk, the real allocator over the one group cache of all mounts.  Only
-** iefssreq() and the block device are stand-ins: every volume is a RAM
-** image, formatted the way UFSFMT does it (ufsfmt_geometry() for format 1,
-** ufsfmt_f2_geometry() and ufsfmt_f2_write() for format 2).
+** file layer, the directory layer, the mount table and the real allocator
+** over the one group cache of all mounts.  Only iefssreq() and the block
+** device are stand-ins: every volume is a RAM image of format 2, formatted
+** the way UFSFMT does it (ufsfmt_f2_geometry() and ufsfmt_f2_write()).
 **
-** Volume 0 is the root (format 1).  Volumes 1 to 63 are mounted on /m01 to
-** /m63, the odd ones format 2, the even ones format 1: 32 format 2 disks
-** share a group cache of CGBUF(4) buffers, so a group is evicted for another
-** mount's group all the time.
+** Volume 0 is the root.  Volumes 1 to 63 are mounted on /m01 to /m63.  The 64
+** disks share a group cache of CGBUF(4) buffers, so a group is evicted for
+** another mount's group all the time.
 **
 ** What is checked:
 **
 **   the table holds 64 mounts, the root included, and the configuration
 **   accepts one MOUNT statement less (the root is the 64th)
 **   every mount takes a file of 5,000 bytes (more than one block, so a
-**   format 2 disk allocates in its group) and a directory; every file reads
+**   disk allocates in its group) and a directory; every file reads
 **   back as its own pattern, so no request went to another mount's disk
-**   a group cache of 4 buffers serves 32 format 2 mounts (it evicts, and
+**   a group cache of 4 buffers serves 64 mounts (it evicts, and
 **   nothing written is lost); the table of the cache has an entry for each
 **   the mounts are closed (the cache is flushed disk by disk), mounted again
 **   from the same images, and every file is still there
@@ -43,10 +41,8 @@
 
 #define TOKEN     1U
 #define NVOL      UFSD_MAX_DISKS
-#define F1_BSZ    1024U
-#define F1_NBLK   600U
 #define F2_BLK    4096U
-#define F2_NREC   1024U             /* 4 MB: four groups of 1 MB            */
+#define F2_NREC   512U              /* 2 MB: two groups of 1 MB             */
 #define CGBUFS    4U
 #define BLKBUFS   4U
 #define FSIZE     5000U
@@ -98,61 +94,16 @@ void wtof(const char *text, ...) { (void)text; }
 /* ============================================================
 ** The volumes
 ** ============================================================ */
-static void
-format1(VOL *v)
-{
-    v->bsz  = F1_BSZ;
-    v->nrec = F1_NBLK;
-    v->img  = (unsigned char *)calloc(v->nrec, v->bsz);
-
-    CHECK_EQ(rig_format1(v->img, F1_NBLK, F1_BSZ), UFSFMT_GEOM_OK,
-             "a format 1 volume is formatted");
-}
-
-static int
-f2_read(void *arg, unsigned rec, void *buf)
-{
-    const VOL *v = (const VOL *)arg;
-
-    if (rec >= v->nrec) return 1;
-    memcpy(buf, v->img + (size_t)rec * v->bsz, v->bsz);
-    return 0;
-}
-
-static int
-f2_write(void *arg, unsigned rec, void *buf)
-{
-    VOL *v = (VOL *)arg;
-
-    if (rec >= v->nrec) return 1;
-    memcpy(v->img + (size_t)rec * v->bsz, buf, v->bsz);
-    return 0;
-}
-
-/* Format 2, as UFSFMT does it: 4 MB, 1 MB groups. */
+/* Format 2, as UFSFMT does it: 2 MB, 1 MB groups. */
 static void
 format2(VOL *v)
 {
-    UFSFMT_F2    g;
-    UFSFMT_F2_IO io;
-
     v->bsz  = F2_BLK;
     v->nrec = F2_NREC;
     v->img  = (unsigned char *)calloc(v->nrec, v->bsz);
-    io.read = f2_read;
-    io.write = f2_write;
-    io.arg   = v;
 
-    CHECK_EQ(ufsfmt_f2_geometry(&g, F2_NREC, F2_BLK, 1024U, 1U, 8192U), UFSFMT_F2_OK,
-             "geometry of a format 2 volume");
-    CHECK_EQ(ufsfmt_f2_write(&g, &io, 1U, 0, 0), 0, "UFSFMT writes a format 2 volume");
-}
-
-/* Odd volumes are format 2. */
-static int
-is_f2(unsigned i)
-{
-    return (i & 1U) != 0U;
+    CHECK_EQ(rig_format2(v->img, F2_NREC, F2_BLK, 8192U), 0,
+             "a format 2 volume is formatted");
 }
 
 static void
@@ -170,7 +121,7 @@ base_path(unsigned i, char *out)
 }
 
 /* Mounts volume i the way ufsd_disk_mount_dyn does: the superblock, then the
-** allocator storage of a format 2 disk. */
+** allocator storage. */
 static int
 mount_vol(unsigned i)
 {
@@ -181,7 +132,7 @@ mount_vol(unsigned i)
     v->disk.blksize    = (unsigned short)v->bsz;
     v->disk.flags      = UFSD_DISK_OPEN;
     v->disk.mount_mode = UFSD_MOUNT_RW;
-    v->disk.format     = (unsigned char)(is_f2(i) ? UFSD_FMT_2 : UFSD_FMT_1);
+    v->disk.format     = (unsigned char)UFSD_FMT_2;
     mount_path(i, v->disk.mountpath);
     if (i == 0U) v->disk.flags |= UFSD_DISK_ROOT;
 
@@ -189,7 +140,6 @@ mount_vol(unsigned i)
     if (rc != UFSD_RC_OK) return rc;
     rc = ufsd_fs_attach(&g_stc, &v->disk);
     if (rc != UFSD_RC_OK) return rc;
-    (void)ufsd_fs_mount_check(&v->disk);
     return UFSD_RC_OK;
 }
 
@@ -217,7 +167,7 @@ unmount_all(void)
         CHECK(ufsd_fs_close(d) == UFSD_RC_OK, "a mount is written at close");
         CHECK(ufsd_bc_detach(&g_stc, d) == UFSD_RC_OK, "its block buffer is written");
         CHECK(ufsd_cg_detach(&g_stc, d) == UFSD_RC_OK, "its groups are written");
-        if (UFSD_IS_F2(d)) ufsd_f2_umount(d);
+        ufsd_f2_umount(d);
         g_stc.disks[i] = NULL;
     }
     g_stc.ndisks = 0;
@@ -310,8 +260,6 @@ test_mounts(void)
     UFS         *ufs;
     UFSD_CGSTAT  cs;
     unsigned     i;
-    unsigned     n1 = 0;
-    unsigned     n2 = 0;
     unsigned     attached = 0;
     char         base[8];
     char         path[16];
@@ -319,9 +267,7 @@ test_mounts(void)
     printf("=== 64 mounts\n");
     if (UFSD_MAX_DISKS < NVOL) return;          /* the case above said so */
 
-    for (i = 0; i < NVOL; i++) {
-        if (is_f2(i)) format2(&g_vol[i]); else format1(&g_vol[i]);
-    }
+    for (i = 0; i < NVOL; i++) format2(&g_vol[i]);
     g_vols = NVOL;
 
     ufs = start_server();
@@ -329,19 +275,12 @@ test_mounts(void)
     mount_rest(ufs, 1);
     CHECK_EQ(g_stc.ndisks, NVOL, "64 filesystems are mounted");
 
-    for (i = 0; i < g_stc.ndisks; i++) {
-        if (is_f2(i)) {
-            n2++;
-            if (g_stc.disks[i]->cg != NULL) attached++;
-        } else {
-            n1++;
-        }
-    }
-    CHECK(n1 == 32U && n2 == 32U, "32 of format 1 and 32 of format 2");
-    CHECK_EQ(attached, n2, "every format 2 disk uses the group cache");
+    for (i = 0; i < g_stc.ndisks; i++)
+        if (g_stc.disks[i]->cg != NULL) attached++;
+    CHECK_EQ(attached, NVOL, "every disk uses the group cache");
     ufsd_cg_stat(&g_stc, &cs);
-    CHECK(g_stc.cgcache != NULL && cs.nbuf == CGBUFS && cs.nbuf < n2,
-          "the cache has fewer group buffers than there are format 2 mounts");
+    CHECK(g_stc.cgcache != NULL && cs.nbuf == CGBUFS && cs.nbuf < NVOL,
+          "the cache has fewer group buffers than there are mounts");
 
     /* a file and a directory on every mount, through the mount table */
     for (i = 0; i < NVOL; i++) {
@@ -362,7 +301,7 @@ test_mounts(void)
 
     ufsfree(&ufs);
     unmount_all();
-    CHECK(g_stc.cgcache == NULL, "the cache is given back with the last format 2 mount");
+    CHECK(g_stc.cgcache == NULL, "the cache is given back with the last mount");
 
     /* the same images, mounted again: nothing written was lost */
     ufs = start_server();

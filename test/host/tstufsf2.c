@@ -425,8 +425,7 @@ test_readonly(void)
 {
     UFSD_DISK  *d = &g_disk;
     UFSD_DINODE dino;
-    unsigned    ino = 0, blk = 0, cursor = 0, n = 0, cand[4];
-    int         sync = 0;
+    unsigned    ino = 0;
 
     printf("--- layer: no write on a read-only mount\n");
     CHECK(load_gz("ufs1-test.img.gz", &g_img, &g_nrec) && mount_image() == UFSD_RC_OK,
@@ -436,8 +435,6 @@ test_readonly(void)
     dino.mode = 0100644U;
     CHECK(ufsd_fs_ino_write(d, UFSD_ROOT_INO, &dino) != UFSD_RC_OK, "ino_write");
     CHECK(ufsd_fs_ino_alloc(d, UFSD_ROOT_INO, 0, &ino) != UFSD_RC_OK, "ino_alloc");
-    CHECK(ufsd_fs_blk_alloc(d, &blk) != UFSD_RC_OK, "blk_alloc");
-    CHECK(ufsd_fs_data_write(d, 0, g_img) != UFSD_RC_OK, "data_write");
     CHECK(ufsd_fs_dir_add(d, UFSD_ROOT_INO, "n", 3) != UFSD_RC_OK, "dir_add");
     CHECK(ufsd_fs_dir_remove(d, UFSD_ROOT_INO, "hello.txt") != UFSD_RC_OK, "dir_remove");
     CHECK(ufsd_fs_dir_make(d, 3, 2, &dino) != UFSD_RC_OK, "dir_make");
@@ -449,12 +446,7 @@ test_readonly(void)
         CHECK(ufsd_fs_link_make(d, target, sizeof target, &dino) != UFSD_RC_OK,
               "link_make, a target of 80 bytes (one of 59 or less is in the inode)");
     }
-    CHECK(ufsd_fs_bmap_alloc_at(d, &dino, 0, &blk, &sync) != UFSD_RC_OK, "bmap_alloc_at");
-    CHECK(ufsd_fs_rebuild(d) == UFSD_RC_ROFS, "rebuild");
-    CHECK(ufsd_fs_sync(d) == UFSD_RC_OK && ufsd_fs_mount_check(d) == UFSD_RC_OK,
-          "sync and mount check have nothing to do");
-    CHECK(ufsd_fs_orphans(d, &cursor, cand, 4, &n) == UFSD_RC_OK
-          && n == 0 && cursor == UFSD_FS_SCAN_END, "no orphans");
+    CHECK(ufsd_fs_sync(d) == UFSD_RC_OK, "sync has nothing to do");
     CHECK(g_writes == 0, "and nothing reached the block device");
     unmount_image();
     free(g_img);
@@ -755,23 +747,6 @@ test_bmap(void)
           && phys == 0U, "triple, a hole in the triple block");
     ufsd_fs_bmap_end(&w);
 
-    /* One lookup without a walk (FTRUNCATE reads the end block with it): the
-    ** same answers through the format 2 walk. */
-    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 11, &phys) == UFSD_RC_OK && phys == 4444U,
-          "resolve: direct 11");
-    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N - 1, &phys) == UFSD_RC_OK
-          && phys == 6000U, "resolve: single, last");
-    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N + 7, &phys) == UFSD_RC_OK
-          && phys == 7000U, "resolve: double");
-    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino,
-                               12U + N + (unsigned)N * N + 1U * N * N + 3U * N + 9U,
-                               &phys) == UFSD_RC_OK && phys == 9000U,
-          "resolve: triple");
-    CHECK(ufsd_fs_bmap_resolve(&g_disk, &dino, 12 + N + 1, &phys) == UFSD_RC_OK
-          && phys == 0U, "resolve: a hole");
-    CHECK(ufsd_fs_bmap_max_blocks(&g_disk) == 12U + N + (unsigned)N * N + (unsigned)N * N * N,
-          "max_blocks: direct, single, double and triple");
-
     /* An unreadable indirect block is an error, not a hole. */
     dino.addr[12] = (g_nrec + 100U) * 4U;
     ufsd_fs_bmap_init(&w, &g_disk, &dino);
@@ -1015,7 +990,6 @@ test_libufs(const char *what, const char *gz)
 int
 main(void)
 {
-    (void)rig_superblock;           /* the rig formats format 1 volumes; not used here */
     printf("TSTUFSF2: format 2 (UFS1), read-only\n");
     CHECK(load_manifest(), "the manifest loads");
     test_tree("one cylinder group", "ufs1-test.img.gz");

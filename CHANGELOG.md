@@ -64,6 +64,19 @@ lists carry the mark and `UFSD158I` does not appear again.
   set of up to 983,295 blocks still gives 240 groups, because a last group that
   is too small is dropped, and 983,296 blocks are refused. With `GROUPSIZE 1` the
   limit is about 240 MB. The limit of UFSD is unchanged.
+- **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
+  layout of every release before 2.0.0, is refused when it is mounted, as the
+  root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH
+  UFSMIGR`. It is only read to tell what it is, never written. A refused root
+  ends the server (`UFSD061E`); a refused `MOUNT` leaves the server as it was.
+  The code for format 1 is no longer in the load module, 26,032 bytes less
+  (`tools/mem-budget.py`), and a mount takes 512 bytes less address space.
+  With it go the free list scan (`UFSD070I`, `UFSD076I`), the rebuild at mount
+  (`UFSD158I`, `UFSD159W`), `F UFSD,REBUILD` for a format 1 disk (`UFSD073I`,
+  `UFSD074I`, `UFSD075E`: the command now only skips every disk with
+  `UFSD072I`) and the reclaim of unlinked inodes at mount (`UFSD160I`,
+  `UFSD161W`): a format 2 disk is checked with `UFSFSCK`. `UFSFMT` still writes
+  format 1 when `FORMAT 1` is given, and says so in `UFSFMT18I`.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
@@ -76,10 +89,9 @@ lists carry the mark and `UFSD158I` does not appear again.
   16, and the 16th `MOUNT` statement of the member already failed with
   `UFSD061E MOUNT: DISK TABLE FULL (16 SLOTS)`. The member may now hold 63 `MOUNT`
   statements; the 64th and later ones get `UFSD101W PARMLIB: TOO MANY MOUNT STATEMENTS
-  (MAX 63)`. File systems of format 1 and 2 can be mixed; those of format 2 share the
-  one group cache of `CGBUF(n)`, which can be smaller than the number of mounts. Each
-  mount costs 912 bytes of the server's storage, 1,104 for a format 2 file system, and
-  16 of them are the entry in the table of mounts. UFSD reads `UFSDPRM` into a heap table
+  (MAX 63)`. The file systems share the one group cache of `CGBUF(n)`, which can be
+  smaller than the number of mounts. Each mount costs 592 bytes of the server's storage,
+  and 16 of them are the entry in the table of mounts. UFSD reads `UFSDPRM` into a heap table
   that grows with the statements and is freed before the first request; it used to read
   it into a stack local of 3,072 bytes, which would have been 12,088 at 64. A system with
   too little storage for that table stops at start with the new message `UFSD107E`.

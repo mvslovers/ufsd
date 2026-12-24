@@ -3,7 +3,7 @@
 //*
 //* UFSFMT - Allocate and format a UFS370 filesystem on MVS
 //*
-//* Change IBMUSER.UFSHOME, the SPACE quantity, OWNER and GROUP to
+//* Change IBMUSER.UFSHOME, the SPACE quantity and the UID and GID to
 //* suit, then submit.
 //*
 //* There is no NOTIFY= on the job card: TSO SUBMIT expands &SYSUID,
@@ -24,36 +24,38 @@
 //* 3390.  UFSFMT formats whatever the primary extent actually
 //* provides and reports the real count as UFSFMT26I.
 //*
-//* BLKSIZE must be a power of two from 512 to 8192 (512, 1024, 2048,
-//* 4096 or 8192).  UFSFMT refuses any other value with UFSFMT01E,
-//* because UFSD cannot mount a disk formatted with one.
+//* BLKSIZE of a format 2 disk is 4096 or 8192; the table below is for
+//* 4096, which UFSD mounts read/write.  UFSFMT refuses any other value
+//* with UFSFMT01E, and nothing is written.
 //*
 //* ------------------------------------------------------------------
-//* SPACE planning, format 1 (BLKSIZE=4096, INODES=10.0)
+//* SPACE planning, format 2 (BLKSIZE=4096, FRAGSIZE=1024, GROUPSIZE=16)
 //*
-//*    SPACE     Raw   Inode    Max    Usable
-//*   blocks    size  blocks  files      size
-//*   ------  ------  ------  -----  --------
-//*       64   0.25M       2     62     0.23M
-//*      128   0.50M       2     62     0.48M
-//*      256   1.00M       2     62     0.98M  <- root disk
-//*      512   2.00M       2     62     1.98M
-//*     1280   5.00M       4    126     4.97M  <- user home
-//*     2560  10.00M       8    254     9.96M  <- web content
-//*     5120  20.00M      16    510    19.93M
-//*    12800  50.00M      40   1278    49.83M
+//*    SPACE     Raw  Groups  Inodes   Data    Usable
+//*   blocks    size                  blocks     size
+//*   ------  ------  ------  ------  ------  -------
+//*      256   1.00M       1    2048     184    0.72M  <- smallest disk
+//*      512   2.00M       1    2048     440    1.72M
+//*     1280   5.00M       1    2048    1208    4.72M  <- user home
+//*     2560  10.00M       1    2048    2488    9.72M  <- web content
+//*     5120  20.00M       2    4096    4981   19.46M
+//*    12800  50.00M       4    8192   12527   48.93M
 //*
-//* Up to 512 blocks the 2-block minimum for the inode list applies,
-//* so any disk of 2 MB or less holds at most 62 files no matter how
-//* much space is free.  Subdirectories consume an inode too.
+//* The disk is divided into groups of GROUPSIZE megabytes (16 by
+//* default), and each group carries its own inode table.  The first
+//* group is complete even when the disk is smaller than a group, so
+//* every disk of up to 16 MB holds 2048 inodes, 3 of them taken by
+//* the root directory and the system, and a larger disk holds 2048
+//* more for each 16 MB.  Without INODES that is one inode for each
+//* 8192 bytes of a group; the statement INODES changes the share of
+//* the space that goes to inodes.  A disk of less than 256 blocks at
+//* BLKSIZE=4096 (1 MB) is refused with UFSFMT27E.
 //*
-//* INODES is not a percentage of the volume: it is a percentage of
-//* the blocks that would be needed to index everything.  At
-//* BLKSIZE=4096 the default 10.0 works out to roughly one inode per
-//* 10 blocks, i.e. one file per 40 KB.
+//* "Data blocks" are what a file can use, in blocks of 4096 bytes:
+//* the inode tables, the summary of each group and the root directory
+//* come out of the raw size.  Subdirectories consume an inode too.
 //*
-//* Maximum file size is 4 GB - 1 (single and double indirect blocks, from
-//* UFSD 2.0.0; 4.06 MB before, at BLKSIZE=4096).
+//* Maximum file size is 4 GB - 1.
 //* ------------------------------------------------------------------
 //*
 //ALLOC    EXEC PGM=IEFBR14
@@ -69,20 +71,21 @@
 //* reading.  An existing UFS370 filesystem is not overwritten
 //* unless FORCE is given.
 //*
-//* UFSFMT writes disk format 2 (4.4BSD UFS1) unless SYSIN says
-//* FORMAT 1, and the report says which one it wrote.  The disk below
-//* is the disk of a home directory, and it asks for format 1; OWNER
-//* and GROUP are statements of format 1.  Format 2 takes UID and GID
-//* (numbers, 0 when omitted) and FRAGSIZE and GROUPSIZE instead; SYSIN
-//* with none of them, or DUMMY, writes format 2 with 4096-byte blocks,
-//* 1024-byte fragments and 16 MB groups.  A statement of the other
-//* format is refused with a message, and nothing is written.  The
-//* report always shows the values actually used.
+//* UFSFMT writes disk format 2 (4.4BSD UFS1), the only format UFSD
+//* 2.0.0 mounts; the report says which one it wrote.  A disk of format
+//* 1, which an earlier release wrote, is refused at mount with
+//* UFSD041E and is converted by UFSMIGR.  UID and GID are the numbers of
+//* the owner and the group of the root directory (0 when omitted).
+//* FRAGSIZE (512 to 4096, default 1024) and GROUPSIZE (1 to 64
+//* megabytes, default 16) are the other statements of format 2; SYSIN
+//* with none of them, or DUMMY, writes 4096-byte blocks, 1024-byte
+//* fragments and 16 MB groups.  OWNER and GROUP are statements of
+//* format 1 and are refused with a message, and nothing is written.
+//* The report always shows the values actually used.
 //*
-//* Without OWNER and GROUP the root directory is left unowned.  Those
-//* fields are metadata: who may write to the filesystem is decided by
-//* OWNER() on the UFSD parmlib MOUNT statement.  Give OWNER here when
-//* the disk should carry the name of the userid it is handed to.
+//* UID and GID are numbers and metadata: who may write to the filesystem
+//* is decided by OWNER() on the UFSD parmlib MOUNT statement, not by
+//* them.
 //*
 //* Comments use slash-star and star-slash, and must not start in
 //* column 1 of an instream SYSIN -- that would end the input.
@@ -97,10 +100,8 @@
 //SYSUDUMP DD  SYSOUT=*
 //SYSIN    DD  *
    /* UFS370 filesystem for IBMUSER, mounted at /u/ibmuser */
-   FORMAT   1
    BLKSIZE  4096
-   INODES   10.0
-   OWNER    IBMUSER
-   GROUP    USER
+   UID      0
+   GID      0
 /*
 //

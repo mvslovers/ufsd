@@ -172,8 +172,7 @@ sources = ["test/host/tstlibuf.c", "client/libufs.c"]
 [test.TSTUFSFR]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsfr.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+sources = ["test/host/tstufsfr.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#bmp.c", "src/ufsd#fs.c"]
 
 # TSTUFSFW — request lengths are checked against what the request carries (#150):
 # the FWRITE count against the bytes the request carries, and the path of every
@@ -183,60 +182,59 @@ sources = ["test/host/tstufsfr.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
 [test.TSTUFSFW]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsfw.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+sources = ["test/host/tstufsfw.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#bmp.c", "src/ufsd#fs.c"]
 
-# TSTUFSIN — a removed or rolled-back inode is cleared on disk and found again
-# by the cache refill and MODIFY REBUILD (#130). Includes src/ufsd#fil.c whole
+# TSTUFSIN — a removed or rolled-back inode is zero on the disk, free in its
+# group and found again by the next create (#130). Includes src/ufsd#fil.c whole
 # to reach the static do_remove/do_rmdir/do_mkdir/do_fopen and links the real
-# src/ufsd#sbl.c and src/ufsd#ino.c over a RAM block device. Host-only
+# format 2 modules over a RAM volume. Host-only
 # (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSIN]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#nam.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSBA — no block is handed out twice (#169). libufs writes files through
-# the real file, directory, inode and allocator layers (src/ufsd#fil.c, #dir.c,
-# #sbl.c, #ino.c) over a RAM volume formatted from ufsfmt_geometry(); only
+# the real file, directory and format 2 allocator layers (src/ufsd#fil.c, #dir.c,
+# #u1*.c) over a RAM volume formatted by ufsfmt_f2_write(); only
 # libufs_transport() and the block device are stand-ins. Host-only (mvs = false): needs
 # the stand-in headers and its own stubs.
 [test.TSTUFSBA]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsba.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
-           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSSL -- symbolic links (#212): SYMLINK, READLINK, LSTAT and the way every
 # path request follows a link, with the error cases (ENOENT, EEXIST, ENOTDIR,
 # EISDIR, EINVAL, ELOOP, a dangling link, a link across a mount). libufs talks to
-# the real file, link, directory, inode, superblock and mount table layers over
-# two RAM volumes formatted from ufsfmt_geometry(); only libufs_transport() and the block
-# device are stand-ins. Host-only (mvs = false): needs the stand-in headers and
+# the real file, link, directory, format 2 and mount table layers over two RAM
+# volumes of format 2 written by ufsfmt_f2_write(); only libufs_transport() and
+# the block device are stand-ins. Host-only (mvs = false): needs the stand-in headers and
 # its own stubs.
 [test.TSTUFSSL]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufssl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c",
-           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
-           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
-# TSTUFS64 -- 64 mounted filesystems, format 1 and 2 mixed (#291). libufs writes and
-# reads a file and a directory on each of 64 RAM volumes (the odd ones format 2, all of
-# them sharing a group cache of 4 buffers), closes the mounts, mounts the same images
+# TSTUFS64 -- 64 mounted filesystems (#291). libufs writes and reads a file and a
+# directory on each of 64 RAM volumes of format 2 (all of them sharing a group
+# cache of 4 buffers), closes the mounts, mounts the same images
 # again and reads everything back. Only iefssreq() and the block device are stand-ins.
 # Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFS64]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufs64.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
-           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsfmtf.c", "src/ufsd#fs.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c",
            "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
@@ -259,7 +257,7 @@ sources = ["test/host/tstufscf.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsf2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c",
-           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
@@ -274,7 +272,7 @@ sources = ["test/host/tstufsf2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsw2.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c",
-           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
@@ -300,22 +298,22 @@ sources = ["test/host/tstufsck.c", "src/ufsfsckf.c", "src/ufsfmtf.c"]
 [test.TSTUFSFM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#sbl.c", "src/ufsd#ino.c", "src/ufsd#bmp.c",
+sources = ["test/host/tstufsfm.c", "src/ufsfmtf.c", "src/ufsd#bmp.c",
            "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSNM -- names and links (#213): RENAME, LINK, UTIME and STATFS with their error
-# codes, and an open file that outlives its last name. The fixture of TSTUFSBA with
-# two volumes (a second filesystem mounted at /m): libufs writes through the real
-# file, naming, directory, inode and allocator layers over RAM volumes, and an audit
-# (a small fsck) checks every volume, also frozen at each block write of a request.
-# Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# codes, and an open file that outlives its last name, on format 2 disks. libufs
+# writes through the real file, naming, directory and format 2 layers over two RAM
+# volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
+# checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
+# request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c",
-           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
-           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSNV -- the same requests against a running server (#213): RENAME, LINK, UTIME and
@@ -326,15 +324,6 @@ sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsnv.c", "client/libufs.c"]
-
-# TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
-# real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
-# only the block device and wtof() are stand-ins. Host-only (mvs = false): needs
-# the stand-in headers and its own stubs.
-[test.TSTUFSMK]
-rent = false          # mbtcheck.h keeps file-static counters
-mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsmk.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 
 # TSTUFSFD -- which format a data set holds (plan-2.0 B.3, #232): the boot block of
 # format 1 first, then the UFS1 magic at byte 9564 at every block size, and not the
@@ -386,9 +375,9 @@ host = false          # MVS-only: drives the server through the SVC
 parm = { batch = "run", tso = "skip" }   # it writes the disks once: the TSO step does nothing
 sources = ["test/mvs/tstufswr.c", "client/libufs.c"]
 
-# TSTUFSMX -- 64 mounts, format 1 and 2 mixed, against a running UFSD (#291): the MVS
+# TSTUFSMX -- 64 mounts of format 2, against a running UFSD (#291): the MVS
 # counterpart of TSTUFS64. test/stc/mount64.sh formats 63 data sets, starts UFSD with a
-# parmlib that mounts them (a group cache smaller than the format 2 mounts) and runs
+# parmlib that mounts them (a group cache smaller than the number of mounts) and runs
 # this: a file and a directory on every mount, read back as the mount's own.
 [test.TSTUFSMX]
 rent = false          # mbtcheck.h keeps file-static counters
@@ -405,7 +394,7 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: BDAM, DYNALLOC
 parm = { batch = "run", tso = "skip" }   # the data sets are allocated DISP=OLD, once
 sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
-           "src/ufsd#sbl.c", "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsd#dir.c",
+           "src/ufsd#bmp.c", "src/ufsd#dir.c",
            "src/ufsd#nam.c", "src/ufsd#sym.c", "src/ufsd#mnt.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
@@ -413,30 +402,30 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
            "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c"]
 
-# TSTUFSDI — double indirect blocks, the block-range truncation helper and
+# TSTUFSDI — single and double indirect blocks, the block-range truncation and
 # directories on the single indirect block (#211). The fixture of TSTUFSBA:
-# libufs writes through the real file, directory, block map, inode and allocator
-# layers over a RAM volume. Host-only (mvs = false): needs the stand-in headers
-# and its own stubs.
+# libufs writes through the real file, directory, block map and format 2
+# allocator layers over a RAM volume, checked against the inodes after each
+# step. Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSDI]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsdi.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
-           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSFT — FTRUNCATE and ufs_ftruncate (#214). The fixture of TSTUFSDI: libufs
-# writes through the real file, directory, block map, inode and allocator layers
-# over a RAM volume. Cuts at every boundary of the block map, holes, refusals, a
-# 100 MB file, and a scan afterwards. Host-only (mvs = false): needs the
-# stand-in headers and its own stubs.
+# writes through the real file, directory, block map and format 2 allocator
+# layers over a RAM volume. Cuts at every boundary of the block map, holes,
+# refusals, a 100 MB file, and the space all back afterwards. Host-only
+# (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSFT]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsft.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
-           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSDB — double indirect blocks and directories past 16 blocks against a
@@ -582,8 +571,8 @@ sources = ["test/host/tstufspl.c", "src/ufsd#pol.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsfk.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
-           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#sbl.c",
-           "src/ufsd#ino.c", "src/ufsd#bmp.c", "src/ufsfmtg.c", "src/ufsd#fs.c",
+           "src/ufsd#sym.c", "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c",
            "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c"]
 

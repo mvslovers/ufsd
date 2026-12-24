@@ -3,248 +3,131 @@
 ** Host-only.  do_remove, do_rmdir, do_mkdir and do_fopen are static in
 ** src/ufsd#fil.c, so this test includes the file whole and drives them
 ** through ufsd_fil_dispatch().  Below the file layer it keeps the real
-** src/ufsd#sbl.c and src/ufsd#ino.c, so the free inode cache, the cache
-** refill scan and the MODIFY REBUILD scan are the production code.  Only
-** the block device (a RAM image), the directory layer and the GFT are
-** stand-ins.
+** format 2 modules (src/ufsd#u1*.c, the block buffer and the group cache)
+** over a RAM volume that ufsfmt_f2_write() formatted, so the inode bitmap, the
+** counters of the groups and the inode table are the production code.  Only
+** the block device is a stand-in.
 **
-** The property under test: an inode is free when its on-disk mode is 0.
-** The superblock keeps only 64 free inode numbers; every number beyond that
-** is dropped on purpose, and the scans bring it back -- but only if the
-** inode on disk was cleared.
+** The property under test: an inode is free when its bit in the group is
+** clear, and then its inode on the disk is zero (mode 0).  Format 1 kept a
+** cache of free inode numbers that a removed inode had to be cleared before
+** entering, and a scan that refilled it; format 2 has neither: the inode is
+** zeroed and its bit cleared in one step (ufsd_f2_ino_release), and the
+** checker of ufsf2chk.h reads the image back for both.  What is left to show:
+**
+**   - 100 files, or 100 directories, are made and removed: the free inode
+**     count is back at its starting value, every freed inode is zero on the
+**     disk, the groups agree with the bitmaps, and the whole pool can be
+**     allocated again, one more being refused;
+**   - the inode of a removed file or directory is all zero on the disk but for
+**     its generation number, which is one higher;
+**   - the write of the cleared inode fails: the request says so, the inode on
+**     the disk is as it was, and once the device is well the next sync writes
+**     it, nothing is lost;
+**   - a create (file or directory) that fails for want of space after its inode
+**     was taken, on a volume that has no block left, gives the inode back.
 **
 ** The image and the scripts are file statics: this is a test, not an AC(1)
 ** module.
 */
 
 #include <mbtcheck.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../../src/ufsd#fil.c"
 
-/* ============================================================
-** RAM disk: 512-byte blocks, 32 ilist blocks (128 inodes: inode 1 is
-** reserved and inode 2 is the root, leaving 126), data blocks from 34.
-** ============================================================ */
+#define TOKEN 1U
+#include "ufsdf2.h"
+#include "ufsrig.h"
 
-#define BLKSIZE     512U
-#define NBLOCKS     300U
-#define ILIST_BLKS  32U
-#define DATA_START  (UFSD_ILIST_SECTOR + ILIST_BLKS)
-#define NINODES     (ILIST_BLKS * (BLKSIZE / UFSD_INODE_SIZE))
-#define FREE_INODES (NINODES - 2U)
-#define ROOT_BLK    DATA_START
+#define BSZ   4096U
+#define NREC  512U              /* 2 MB: two groups of 1 MB */
 
-static unsigned char g_img[NBLOCKS][BLKSIZE];
-
-static unsigned g_fail_wsector;         /* ufsd_blk_write fails here (0 = never) */
-static unsigned g_dir_add_rc;           /* ufsd_dir_add answers this             */
-static unsigned g_watch_ino;            /* inode watched by the sector-1 hook    */
-static unsigned g_sb_before_zero;       /* sb written while watched inode nonzero */
-static unsigned g_cache_has_ino_at_zero;/* ino was in the cache when zeroed      */
+static unsigned char *g_img;
+static unsigned       g_fail_wrec;      /* ufsd_blk_write fails here (0 = never) */
 
 static UFSD_DISK g_disk;
+
+#include "ufsf2chk.h"
 
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
-    if (sector >= NBLOCKS) return UFSD_RC_IO;
-    memcpy(buf, g_img[sector], BLKSIZE);
+    if (sector >= NREC) return UFSD_RC_IO;
+    memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
-}
-
-/* Compares the raw bytes on the image: UFSD_DINODE has padding, so two
-** structs cannot be compared with memcmp. */
-static int
-image_inode_is_zero(unsigned ino)
-{
-    unsigned ipb = BLKSIZE / UFSD_INODE_SIZE;
-    unsigned blk = UFSD_ILIST_SECTOR + (ino - 1U) / ipb;
-    unsigned off = ((ino - 1U) % ipb) * UFSD_INODE_SIZE;
-    unsigned i;
-
-    for (i = 0; i < UFSD_INODE_SIZE; i++)
-        if (g_img[blk][off + i] != 0U) return 0;
-    return 1;
-}
-
-static unsigned
-cache_holds(const UFSD_DISK *disk, unsigned ino)
-{
-    unsigned i;
-    unsigned n = 0;
-
-    for (i = 0; i < disk->sb.nfreeinode; i++)
-        if (disk->sb.freeinode[i] == ino) n++;
-    return n;
-}
-
-/* The two properties the write order must keep, observed at each write. */
-static void
-watch_write(const UFSD_DISK *disk, unsigned sector)
-{
-    unsigned ipb = BLKSIZE / UFSD_INODE_SIZE;
-
-    if (sector == 1U && !image_inode_is_zero(g_watch_ino))
-        g_sb_before_zero++;
-    if (sector == UFSD_ILIST_SECTOR + (g_watch_ino - 1U) / ipb)
-        g_cache_has_ino_at_zero += cache_holds(disk, g_watch_ino);
 }
 
 int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    if (sector == g_fail_wsector) return UFSD_RC_IO;
-    if (sector >= NBLOCKS) return UFSD_RC_IO;
-
-    if (g_watch_ino != 0U) watch_write(disk, sector);
-    memcpy(g_img[sector], buf, BLKSIZE);
+    (void)disk;
+    if (sector >= NREC || sector == g_fail_wrec) return UFSD_RC_IO;
+    memcpy(g_img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
 }
 
-/* ============================================================
-** Directory layer: one flat directory, a name table
-** ============================================================ */
-
-#define MAXNAMES 160
-
-static struct { char name[UFSD_NAME_MAX + 1]; unsigned ino; } g_names[MAXNAMES];
-
-static int
-name_find(const char *name)
-{
-    for (int i = 0; i < MAXNAMES; i++)
-        if (g_names[i].ino != 0U && strcmp(g_names[i].name, name) == 0)
-            return i;
-    return -1;
-}
-
-unsigned
-ufsd_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
-{
-    int i = name_find(name);
-
-    (void)d; (void)dir;
-    return i < 0 ? 0U : g_names[i].ino;
-}
-
-int
-ufsd_dir_add(UFSD_DISK *d, unsigned parent, const char *name, unsigned ino)
-{
-    (void)d; (void)parent;
-    if (g_dir_add_rc != UFSD_RC_OK) return (int)g_dir_add_rc;
-    for (int i = 0; i < MAXNAMES; i++) {
-        if (g_names[i].ino == 0U) {
-            strcpy(g_names[i].name, name);
-            g_names[i].ino = ino;
-            return UFSD_RC_OK;
-        }
-    }
-    return UFSD_RC_NOSPACE;
-}
-
-int
-ufsd_dir_remove(UFSD_DISK *d, unsigned parent, const char *name)
-{
-    int i = name_find(name);
-
-    (void)d; (void)parent;
-    if (i < 0) return UFSD_RC_NOFILE;
-    g_names[i].ino = 0U;
-    return UFSD_RC_OK;
-}
-
-int
-ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)
-{
-    (void)a;
-    *i = 0U;
-    return UFSD_RC_OK;
-}
-
-void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i) { (void)a; (void)i; }
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
-void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
-void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
-void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
-void __64_add_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 void wtof(const char *text, ...) { (void)text; }
 
 /* ============================================================
 ** Fixture
 ** ============================================================ */
 
-static UFSD_STC     g_stc;
-static UFSD_ANCHOR  g_anchor;
-static UFSD_SESSION g_sess;
-static UFSD_UFS     g_ufs;
-static UFSD_GFILE   g_gfile;
-
-static void
-put_inode(unsigned ino, const UFSD_DINODE *d)
-{
-    unsigned ipb = BLKSIZE / UFSD_INODE_SIZE;
-
-    memcpy(g_img[UFSD_ILIST_SECTOR + (ino - 1U) / ipb]
-           + ((ino - 1U) % ipb) * UFSD_INODE_SIZE, d, UFSD_INODE_SIZE);
-}
-
-/* A freshly formatted volume: the root directory in inode 2, every other
-** inode free, and an empty free inode cache so the first allocation runs the
-** refill scan, as it does after a mount. */
+/* A freshly formatted volume, mounted read/write, a session at its root. */
 static void
 setup(void)
 {
-    UFSD_DINODE root;
-    unsigned    i;
+    int rc;
 
-    memset(g_img, 0, sizeof g_img);
-    memset(g_names, 0, sizeof g_names);
+    free(g_img);
+    g_img = (unsigned char *)calloc(NREC, BSZ);
+    g_fail_wrec = 0;
+    rc = rig_format2(g_img, NREC, BSZ, 8192U);
+    CHECK_EQ(rc, 0, "the volume is formatted");
+
     memset(&g_disk, 0, sizeof g_disk);
+    g_disk.blksize    = BSZ;
+    g_disk.flags      = UFSD_DISK_OPEN | UFSD_DISK_ROOT;
+    g_disk.format     = (unsigned char)UFSD_FMT_2;
+    g_disk.mount_mode = UFSD_MOUNT_RW;
+    strcpy(g_disk.mountpath, "/");
+    CHECK_EQ(ufsd_fs_mount(&g_disk), UFSD_RC_OK, "the volume is mounted");
+
     memset(&g_stc, 0, sizeof g_stc);
-    memset(&g_anchor, 0, sizeof g_anchor);
-    memset(&g_sess, 0, sizeof g_sess);
-    memset(&g_ufs, 0, sizeof g_ufs);
-    memset(&g_gfile, 0, sizeof g_gfile);
-
-    g_fail_wsector          = 0;
-    g_dir_add_rc            = UFSD_RC_OK;
-    g_watch_ino             = 0;
-    g_sb_before_zero        = 0;
-    g_cache_has_ino_at_zero = 0;
-
-    g_disk.blksize     = BLKSIZE;
-    g_disk.mount_mode  = UFSD_MOUNT_RW;
-    g_disk.sb.datablock_start   = DATA_START;
-    g_disk.sb.volume_size       = NBLOCKS;
-    g_disk.sb.inodes_per_block  = BLKSIZE / UFSD_INODE_SIZE;
-    g_disk.sb.blksize_shift     = 9U;
-    g_disk.sb.ilist_sector      = UFSD_ILIST_SECTOR;
-
-    memset(&root, 0, sizeof root);
-    root.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    root.nlink    = 2;
-    root.filesize = 2U * UFSD_DIRENT_SIZE;
-    root.addr[0]  = ROOT_BLK;
-    put_inode(UFSD_ROOT_INO, &root);
-
-    /* Free block cache: the data blocks after the root's. */
-    for (i = 0; i < UFSD_SB_MAX_FREEBLOCK; i++)
-        g_disk.sb.freeblock[g_disk.sb.nfreeblock++] = ROOT_BLK + 1U + i;
-    g_disk.sb.total_freeblock = NBLOCKS - DATA_START - 1U;
-
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk;
-    g_anchor.gfiles     = &g_gfile;
-    g_anchor.server_stc = &g_stc;
-    g_ufs.disk_idx = 0;
-    g_ufs.cwd_ino  = UFSD_ROOT_INO;
-    g_sess.ufs     = &g_ufs;
-    for (i = 0; i < UFSD_MAX_FD; i++)
-        g_sess.fd_table[i].gfile_idx = UFSD_FD_UNUSED;
+    g_stc.bc_max   = 8U;
+    g_stc.cg_max   = 4U;
+    g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
+    CHECK_EQ(ufsd_fs_attach(&g_stc, &g_disk), UFSD_RC_OK, "allocator storage");
+
+    rig_session();
+    strcpy(g_sess.owner, "1000");
+    strcpy(g_sess.group, "100");
+}
+
+/* The mount is written and checked, then given back. */
+static void
+teardown(const char *label)
+{
+    CHECK(ufsd_fs_close(&g_disk) == UFSD_RC_OK, "the mount is written at close");
+    CHECK_EQ(check_image(label), 0U,
+             "the groups, summaries and totals agree with the bitmaps and the inodes");
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
+/* What is in memory goes to the image. */
+static void
+settle(void)
+{
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync");
 }
 
 static int
@@ -257,6 +140,7 @@ request(int func, const char *path, unsigned mode, int with_mode)
 
     memset(&req, 0, sizeof req);
     req.func = (unsigned short)func;
+    req.session_token = TOKEN;
     if (with_mode) {
         memcpy(req.data, &mode, 4);
         strcpy(req.data + 4, path);
@@ -269,7 +153,9 @@ request(int func, const char *path, unsigned mode, int with_mode)
 
     if (func == UFSREQ_FOPEN && rc == UFSD_RC_OK) {
         int fd = *(int *)resp;
-        g_sess.fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
+
+        /* close it again, as the client does */
+        (void)request(UFSREQ_FCLOSE, "", (unsigned)fd, 1);
     }
     return rc;
 }
@@ -286,18 +172,52 @@ make_dir(const char *name)
     return request(UFSREQ_MKDIR, name, 0, 0);
 }
 
-/* Inodes on the image that are free in the sense both scans use. */
+static unsigned
+free_inodes(void)
+{
+    UFSD_FSSTAT st;
+
+    ufsd_fs_stat(&g_disk, &st);
+    return st.ifree;
+}
+
+/* The inodes (not 0, 1 and the root) that are free on the disk: mode 0. */
 static unsigned
 count_free_on_disk(void)
 {
     UFSD_DINODE d;
     unsigned    n = 0;
+    unsigned    ino;
 
-    for (unsigned ino = 2U; ino <= NINODES; ino++) {
-        if (ufsd_ino_read(&g_disk, ino, &d) == UFSD_RC_OK && d.mode == 0)
+    for (ino = 3U; ino < g_disk.f2->ncg * g_disk.f2->ipg; ino++)
+        if (ufsd_fs_ino_read(&g_disk, ino, &d) == UFSD_RC_OK && d.mode == 0)
             n++;
-    }
     return n;
+}
+
+/* The 128 bytes of an inode as the image holds them: all zero but the
+** generation number, which a cleared inode keeps and raises by one (as in
+** BSD, ufsd_f2_ino_write)? */
+static int
+image_inode_is_zero(unsigned ino)
+{
+    unsigned rec, off, i;
+
+    f2_ino_at(g_disk.f2, BSZ, ino, &rec, &off);
+    for (i = 0; i < DI_INODE_SIZE; i++) {
+        if (i >= DI_GEN && i < DI_GEN + 4U) continue;
+        if (g_img[(size_t)rec * BSZ + off + i] != 0U) return 0;
+    }
+    return 1;
+}
+
+static unsigned
+image_inode_gen(unsigned ino)
+{
+    unsigned rec, off;
+
+    f2_ino_at(g_disk.f2, BSZ, ino, &rec, &off);
+    return f2_get32(g_img + (size_t)rec * BSZ + off + DI_GEN);
 }
 
 static void
@@ -310,26 +230,41 @@ fill_name(char *out, size_t size, unsigned i)
 ** Cases
 ** ============================================================ */
 
-#define BATCH 100U      /* more than the 64 numbers the cache holds */
+#define BATCH 100U
+
+static void
+cycle(int dirs)
+{
+    char     path[16];
+    unsigned i;
+
+    for (i = 0; i < BATCH; i++) {
+        fill_name(path, sizeof path, i);
+        (void)(dirs ? make_dir(path) : make_file(path));
+    }
+    for (i = 0; i < BATCH; i++) {
+        fill_name(path, sizeof path, i);
+        (void)request(dirs ? UFSREQ_RMDIR : UFSREQ_REMOVE, path, 0, 0);
+    }
+}
 
 static void
 churn(int dirs)
 {
-    char     path[16];
-    unsigned i;
-    unsigned made;
-    unsigned gone;
-    unsigned again;
-    unsigned total;
-    int      rc;
+    char         path[16];
+    unsigned     i, made, gone, again, total;
+    UFSD_FSSTAT  st0, st1;
+    int          rc;
 
     setup();
-    rc = make_file("/probe");               /* first allocation: runs the scan */
-    CHECK_EQ(rc, UFSD_RC_OK, "first create succeeds");
-    rc = request(UFSREQ_REMOVE, "/probe", 0, 0);
-    CHECK_EQ(rc, UFSD_RC_OK, "first remove succeeds");
-    total = g_disk.sb.total_freeinode;
-    CHECK_EQ(total, FREE_INODES, "every inode but 1 and the root is free");
+    /* The root directory grows with the names; one round makes it as large as
+    ** the next ones need, so what is compared afterwards is the inodes and the
+    ** blocks of the objects themselves. */
+    cycle(dirs);
+    settle();
+    total = free_inodes();
+    ufsd_fs_stat(&g_disk, &st0);
+    CHECK(total > BATCH, "the pool holds more inodes than a batch");
 
     made = 0;
     for (i = 0; i < BATCH; i++) {
@@ -337,6 +272,7 @@ churn(int dirs)
         if ((dirs ? make_dir(path) : make_file(path)) == UFSD_RC_OK) made++;
     }
     CHECK_EQ(made, BATCH, "all creates succeed");
+    CHECK_EQ(free_inodes(), total - BATCH, "each create took one inode");
 
     gone = 0;
     for (i = 0; i < BATCH; i++) {
@@ -345,110 +281,192 @@ churn(int dirs)
             == UFSD_RC_OK) gone++;
     }
     CHECK_EQ(gone, BATCH, "all removes succeed");
-    CHECK_EQ(g_disk.sb.total_freeinode, total,
-             "FREEINODE total is back at the starting value");
-    CHECK_EQ(count_free_on_disk(), FREE_INODES,
-             "every freed inode is free on the disk, not only in the cache");
+    settle();
+    ufsd_fs_stat(&g_disk, &st1);
+    CHECK_EQ(st1.ifree, total, "the free inode count is back at the starting value");
+    CHECK_EQ(st1.bfree, st0.bfree, "so is the free block count");
+    CHECK_EQ(count_free_on_disk(), total,
+             "every freed inode is free on the disk, mode 0, not only in the counter");
 
-    /* What the operator does: MODIFY REBUILD, then use the whole pool.  Files,
-    ** not directories: a directory also takes a block, and the V7 chain
-    ** refill reads a stale directory block of this little-endian host as a
-    ** chain; that has nothing to do with inodes. */
-    rc = ufsd_sb_rebuild_free(&g_disk);
-    CHECK_EQ(rc, UFSD_RC_OK, "REBUILD succeeds");
-    CHECK_EQ(g_disk.sb.total_freeinode, FREE_INODES,
-             "REBUILD finds every freed inode again");
-
+    /* The whole pool can be used again: files, so that it is inodes and not
+    ** blocks that run out. */
     again = 0;
-    for (i = 0; i < FREE_INODES; i++) {
+    for (i = 0; i < total; i++) {
         fill_name(path, sizeof path, i);
         if (make_file(path) == UFSD_RC_OK) again++;
     }
-    CHECK_EQ(again, FREE_INODES, "the whole pool can be allocated again");
+    CHECK_EQ(again, total, "the whole pool can be allocated again");
+    CHECK_EQ(free_inodes(), 0U, "and nothing is left");
+    rc = make_file("/one-more");
+    CHECK(rc != UFSD_RC_OK, "one more is refused");
+    CHECK_EQ(count_free_on_disk(), 0U, "no inode is free on the disk either");
+    settle();
+    teardown(dirs ? "mkdir churn" : "file churn");
 }
 
 static void
 check_files_churn(void)
 {
-    printf("-- create 100 files, remove them, REBUILD, reuse the pool\n");
+    printf("-- create 100 files, remove them, use the whole pool\n");
     churn(0);
 }
 
 static void
 check_dirs_churn(void)
 {
-    printf("-- mkdir 100 directories, rmdir them, REBUILD, reuse the pool\n");
+    printf("-- mkdir 100 directories, rmdir them, use the whole pool\n");
     churn(1);
 }
 
-static void
-check_inode_cleared_and_ordered(int dirs)
+static unsigned
+inode_number(const char *name)
 {
-    int rc;
-    int i;
-
-    printf("-- %s: inode is cleared on disk before its number is cached\n",
-           dirs ? "rmdir" : "remove");
-    setup();
-    rc = dirs ? make_dir("/x") : make_file("/x");
-    CHECK_EQ(rc, UFSD_RC_OK, "create succeeds");
-    i = name_find("x");
-    g_watch_ino = g_names[i].ino;
-    CHECK(!image_inode_is_zero(g_watch_ino), "the live inode is not zero");
-
-    rc = request(dirs ? UFSREQ_RMDIR : UFSREQ_REMOVE, "/x", 0, 0);
-    CHECK_EQ(rc, UFSD_RC_OK, "remove succeeds");
-    CHECK(image_inode_is_zero(g_watch_ino), "the inode is all zero on the disk");
-    CHECK_EQ(g_cache_has_ino_at_zero, 0U,
-             "the number was not in the cache while the inode was written");
-    CHECK_EQ(g_sb_before_zero, 0U,
-             "no superblock went to disk before the inode was cleared");
+    return ufsd_f2_dir_lookup(&g_disk, UFSD_ROOT_INO, name);
 }
 
 static void
-check_clear_write_fails(int dirs)
+check_inode_cleared(int dirs)
 {
-    unsigned ino;
-    unsigned sector;
-    unsigned nfree;
-    unsigned total;
+    unsigned ino, before, gen;
     int      rc;
 
-    printf("-- %s: the clearing write fails\n", dirs ? "rmdir" : "remove");
+    printf("-- %s: the inode is zero on the disk\n", dirs ? "rmdir" : "remove");
     setup();
     rc = dirs ? make_dir("/x") : make_file("/x");
     CHECK_EQ(rc, UFSD_RC_OK, "create succeeds");
-    ino    = g_names[name_find("x")].ino;
-    sector = UFSD_ILIST_SECTOR + (ino - 1U) / (BLKSIZE / UFSD_INODE_SIZE);
-    nfree  = g_disk.sb.nfreeinode;
-    total  = g_disk.sb.total_freeinode;
+    ino = inode_number("x");
+    CHECK(ino > UFSD_ROOT_INO, "it has an inode");
+    settle();
+    CHECK(!image_inode_is_zero(ino), "the live inode is not zero");
+    before = free_inodes();
+    gen    = image_inode_gen(ino);
 
-    g_fail_wsector = sector;
     rc = request(dirs ? UFSREQ_RMDIR : UFSREQ_REMOVE, "/x", 0, 0);
-    CHECK_EQ(rc, UFSD_RC_IO, "the write error is the answer");
-    CHECK_EQ(g_disk.sb.nfreeinode, nfree,
-             "the number is not handed to the cache");
-    CHECK_EQ(g_disk.sb.total_freeinode, total, "the free count is unchanged");
+    CHECK_EQ(rc, UFSD_RC_OK, "remove succeeds");
+    settle();
+    CHECK(image_inode_is_zero(ino), "the inode is all zero on the disk, its generation aside");
+    CHECK_EQ(image_inode_gen(ino), gen + 1U, "its generation number is one higher");
+    CHECK_EQ(free_inodes(), before + 1U, "and it is counted free");
+    CHECK_EQ(inode_number("x"), 0U, "the name is gone");
+    teardown(dirs ? "rmdir" : "remove");
+}
+
+/* One FWRITE of count bytes (at most 4096) to the open file fd, from the pool
+** buffer.  Returns the rc; *written is what the server answers. */
+static int
+write_block(int fd, unsigned count, unsigned *written)
+{
+    UFSREQ  *req = (UFSREQ *)calloc(1, sizeof *req);
+    UFSBUF  *buf = (UFSBUF *)calloc(1, sizeof *buf);
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned len = 0;
+    int      rc;
+
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = UFSREQ_FWRITE;
+    req->session_token = TOKEN;
+    req->data_len      = 8U;
+    *(unsigned *)req->data       = (unsigned)fd;
+    *(unsigned *)(req->data + 4) = count;
+    memset(buf->data, 'F', count);
+    req->buf = buf;
+    memset(resp, 0, sizeof resp);
+    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &len);
+    *written = *(unsigned *)resp;
+    free(buf);
+    free(req);
+    return rc;
+}
+
+/* Writes a file until the volume has no block left for it. */
+static unsigned
+fill_volume(void)
+{
+    unsigned mode = UFSD_OPEN_WRITE;
+    char     req[16];
+    char     resp[UFSREQ_MAX_INLINE + 16];
+    UFSREQ   r;
+    unsigned len, written, blocks = 0;
+    int      fd;
+
+    memset(&r, 0, sizeof r);
+    r.func = UFSREQ_FOPEN;
+    r.session_token = TOKEN;
+    memcpy(r.data, &mode, 4);
+    strcpy(req, "/fill");
+    strcpy(r.data + 4, req);
+    r.data_len = 4U + (unsigned)strlen(req) + 1U;
+    if (ufsd_fil_dispatch(&g_anchor, &g_sess, &r, resp, &len) != UFSD_RC_OK)
+        return 0;
+    fd = *(int *)resp;
+    while (write_block(fd, 4096U, &written) == UFSD_RC_OK && written == 4096U)
+        blocks++;
+    return blocks;
 }
 
 static void
 check_create_rolled_back(int dirs)
 {
-    int rc;
+    char     name[220];
+    unsigned i, before, blocks, made = 0;
+    int      rc = UFSD_RC_OK;
 
-    printf("-- %s: directory entry cannot be added\n",
+    printf("-- %s: no space left, the new inode is given back\n",
            dirs ? "mkdir" : "create");
     setup();
-    rc = make_file("/probe");               /* populate the cache */
-    CHECK_EQ(rc, UFSD_RC_OK, "probe create succeeds");
-    rc = request(UFSREQ_REMOVE, "/probe", 0, 0);
-    CHECK_EQ(rc, UFSD_RC_OK, "probe remove succeeds");
+    blocks = fill_volume();
+    CHECK(blocks > 100U, "the volume is filled with a file");
 
-    g_dir_add_rc = UFSD_RC_IO;
-    rc = dirs ? make_dir("/y") : make_file("/y");
-    CHECK_EQ(rc, UFSD_RC_IO, "the directory error is the answer");
-    CHECK_EQ(count_free_on_disk(), FREE_INODES,
-             "the inode written for it is free on the disk again");
+    /* Names of 200 characters fill the root directory's last fragments; the
+    ** create that no longer fits fails in the directory (a mkdir fails
+    ** earlier, when its first block is wanted), after its inode was taken. */
+    memset(name, 'a', sizeof name);
+    name[0] = '/';
+    for (i = 0; i < 40U && rc == UFSD_RC_OK; i++) {
+        name[1] = (char)('a' + (i % 26U));
+        name[2] = (char)('a' + (i / 26U));
+        name[201] = '\0';
+        before = free_inodes();
+        rc = dirs ? make_dir(name) : make_file(name);
+        if (rc == UFSD_RC_OK) made++;
+    }
+    CHECK_EQ(rc, UFSD_RC_NOSPACE, "the create is refused for want of space");
+    CHECK(dirs ? made == 0U : made > 0U,
+          "a file is refused in the directory, a directory already for its own block");
+    CHECK_EQ(free_inodes(), before, "the inode taken for it is free again");
+    settle();
+    CHECK_EQ(count_free_on_disk(), before, "and free on the disk");
+    teardown("rollback");
+}
+
+static void
+check_clear_write_fails(int dirs)
+{
+    unsigned ino, rec, off, before;
+    int      rc;
+
+    printf("-- %s: the write of the cleared inode fails\n", dirs ? "rmdir" : "remove");
+    setup();
+    rc = dirs ? make_dir("/x") : make_file("/x");
+    CHECK_EQ(rc, UFSD_RC_OK, "create succeeds");
+    ino = inode_number("x");
+    settle();
+    f2_ino_at(g_disk.f2, BSZ, ino, &rec, &off);
+    before = free_inodes();
+
+    g_fail_wrec = rec;
+    rc = request(dirs ? UFSREQ_RMDIR : UFSREQ_REMOVE, "/x", 0, 0);
+    CHECK_EQ(rc, UFSD_RC_IO, "the write error is the answer");
+    CHECK_EQ(ufsd_fs_sync(&g_disk), UFSD_RC_IO, "and a sync meets it again");
+    CHECK(!image_inode_is_zero(ino), "the inode on the disk is untouched by the failed write");
+
+    /* The device is well again: nothing was lost on the way, the next sync
+    ** writes the cleared inode and its bit. */
+    g_fail_wrec = 0;
+    settle();
+    CHECK(image_inode_is_zero(ino), "the next sync clears the inode on the disk");
+    CHECK_EQ(free_inodes(), before + 1U, "and the inode is free");
+    teardown(dirs ? "rmdir, write failed" : "remove, write failed");
 }
 
 int
@@ -458,8 +476,8 @@ main(void)
 
     check_files_churn();
     check_dirs_churn();
-    check_inode_cleared_and_ordered(0);
-    check_inode_cleared_and_ordered(1);
+    check_inode_cleared(0);
+    check_inode_cleared(1);
     check_clear_write_fails(0);
     check_clear_write_fails(1);
     check_create_rolled_back(0);

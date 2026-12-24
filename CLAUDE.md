@@ -120,20 +120,18 @@ in `test/host/include/`.
 | UFSD#BLK | `src/ufsd#blk.c` | BDAM block I/O |
 | UFSD#BBF | `src/ufsd#bbf.c` | Block buffer for partial-block updates (format 2; portable, host-tested, TSTUFSBC); `include/ufsdbc.h` |
 | UFSD#CGC | `src/ufsd#cgc.c` | Cylinder group cache of all format 2 mounts and the one indirect block buffer (portable, host-tested, TSTUFSCG); `include/ufsdcg.h`, start parameter `CGBUF(n)` |
-| UFSD#SBL | `src/ufsd#sbl.c` | Superblock + alloc |
-| UFSD#INO | `src/ufsd#ino.c` | Inode I/O |
-| UFSD#BMP | `src/ufsd#bmp.c` | Block map of an inode: direct, single and double indirect blocks; allocation, block-range truncation (host-tested) |
-| UFSD#DIR | `src/ufsd#dir.c` | Directory ops |
+| UFSD#BMP | `src/ufsd#bmp.c` | The walk state of a block map (init, reset, end); the map itself is format 2's (`ufsd#u1w.c`) |
+| UFSD#DIR | `src/ufsd#dir.c` | Path lookup over `ufsd_fs_dir_lookup` |
 | UFSD#FIL | `src/ufsd#fil.c` | File dispatch |
 | UFSD#GFT | `src/ufsd#gft.c` | Global file table |
-| UFSD#NAM | `src/ufsd#nam.c` | RENAME, LINK, UTIME, STATFS; the open count that keeps an unlinked file until its last close; orphan reclaim at mount (host-tested, TSTUFSNM) |
+| UFSD#NAM | `src/ufsd#nam.c` | RENAME, LINK, UTIME, STATFS; the open count that keeps an unlinked file until its last close (host-tested, TSTUFSNM) |
 | UFSD#TRC | `src/ufsd#trc.c` | Trace ring buffer |
 | UFSD#RCL | `src/ufsd#rcl.c` | Orphan reclaim + liveness guard (startup + UFSDCLNP) |
 | UFSD#ASV | `src/ufsd#asv.c` | ASVT membership scan (portable, host-tested) |
 | UFSD#MNT | `src/ufsd#mnt.c` | Mount point table (portable, host-tested) |
-| UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection, and the format 1 side of what is not a plain forward: new directory, directory walk, link target, STATFS counts, orphan scan |
+| UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection (a format 1 disk is told apart only to be refused, `UFSD041E`), the empty-directory test and the file write; everything else in `ufsdfs.h` is a forward to format 2 |
 | UFSDCLNP | `src/ufsdclnp.c` | Emergency cleanup utility (batch, AC(1)) |
-| UFSFMT | `src/ufsfmt.c`, `src/ufsfmtg.c` | Disk format utility (batch); `ufsfmtg.c` is the portable geometry half |
+| UFSFMT | `src/ufsfmt.c`, `src/ufsfmtg.c`, `src/ufsfmtf.c` | Disk format utility (batch); `ufsfmtg.c` is the portable geometry of format 1, `ufsfmtf.c` writes format 2. Still writes format 1 on `FORMAT 1`, as the input of the conversion; the server does not mount it |
 
 Client: `client/libufs.c` (stub library — includes ufs_stat), `client/libufstst.c` (integration test)
 

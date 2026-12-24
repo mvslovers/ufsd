@@ -1,11 +1,13 @@
-/* UFSVOL.H - a formatted RAM volume under the real file layer (host tests)
+/* UFSVOL.H - a formatted format 2 RAM volume under the real file layer (host tests)
 **
-** Shared by TSTUFSBA, TSTUFSDI and TSTUFSFT.  libufs writes through the real file,
-** directory, inode and allocator layers (src/ufsd#fil.c, #dir.c, #bmp.c,
-** #sbl.c, #ino.c); only the two ends are stand-ins: libufs_transport() plays the SSI
-** router and ufsd_dispatch's response copying, and ufsd_blk_read/write keep
-** the volume in a RAM image.  The volume is formatted the way UFSFMT does it,
-** from ufsfmt_geometry().
+** Shared by the tests that drive libufs through the real file, directory,
+** inode and allocator layers (src/ufsd#fil.c, #dir.c, #u1*.c, ...).  Only the
+** two ends are stand-ins: libufs_transport() plays the SSI router and
+** ufsd_dispatch's response copying, and ufsd_blk_read/write keep the volume in
+** a RAM image of 4096-byte records.  The volume is formatted the way UFSFMT
+** formats a format 2 disk (ufsfmt_f2_write()), mounted read/write over the
+** real block buffer and group cache, and checked against what fsck_ffs would
+** check (ufsf2chk.h).
 **
 ** Included once per test program: the image and the counters are file
 ** statics (this is a test, not an AC(1) module), and the functions are
@@ -17,16 +19,18 @@
 
 #include <mbtcheck.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "libufs.h"
 #include "ufsd.h"
+#include "ufsdf2.h"
 #include "ufsfmt.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
-#define MAXBLK    8192U
+#define BSZ       4096U
 #ifndef TOKEN
 #define TOKEN     1U
 #endif
@@ -34,9 +38,13 @@
 #include "ufsrig.h"
 
 static unsigned char *g_img;
-static unsigned       g_nblk;
-static unsigned       g_blk;            /* block size of the volume         */
-static unsigned       g_scans;          /* UFSD070I: free block scans run   */
+static unsigned       g_nrec;           /* records (blocks) of the volume    */
+static unsigned       g_reads;          /* ufsd_blk_read calls               */
+static unsigned       g_writes;         /* ufsd_blk_write calls              */
+static unsigned       g_fail_rrec;      /* ufsd_blk_read fails here, 0 never */
+static unsigned       g_fail_wrec;      /* ufsd_blk_write fails here, 0 never */
+
+#include "ufsf2chk.h"
 
 /* ============================================================
 ** Stand-ins below the file layer
@@ -46,8 +54,10 @@ int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
-    if (sector >= g_nblk) return UFSD_RC_IO;
-    memcpy(buf, g_img + (size_t)sector * g_blk, g_blk);
+    g_reads++;
+    if (sector >= g_nrec || (g_fail_rrec != 0U && sector == g_fail_rrec))
+        return UFSD_RC_IO;
+    memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
 }
 
@@ -55,15 +65,17 @@ int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
-    if (sector >= g_nblk) return UFSD_RC_IO;
-    memcpy(g_img + (size_t)sector * g_blk, buf, g_blk);
+    g_writes++;
+    if (sector >= g_nrec || (g_fail_wrec != 0U && sector == g_fail_wrec))
+        return UFSD_RC_IO;
+    memcpy(g_img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
 }
 
 void
 wtof(const char *text, ...)
 {
-    if (strncmp(text, "UFSD070I", 8) == 0) g_scans++;
+    (void)text;
 }
 
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
@@ -75,83 +87,155 @@ int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 
 static UFSD_DISK    g_disk;
 
-static unsigned char *
-sector(unsigned s)
+/* Mounts the image that is in storage as the writable root, over a block
+** buffer of 8 records and a group cache of 4 groups, and starts the session. */
+static inline int
+mount_vol(void)
 {
-    return g_img + (size_t)s * g_blk;
-}
-
-/* chain != 0: the V7 free chain UFSFMT writes.  chain == 0: no chain blocks,
-** which is what a volume looks like once an old UFSD ran on it; every cache
-** refill is then a scan. */
-static void
-format(unsigned blksize, unsigned nblk, int chain, double inode_pct)
-{
-    UFSFMT_GEOM  g;
-    UFSD_DINODE *root;
-    UFSD_DIRENT *de;
-    UFSD_SB     *sb;
-    struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
-    unsigned     b, cs;
-    int          rc;
-
-    free(g_img);
-    g_blk  = blksize;
-    g_img  = (unsigned char *)calloc(nblk, g_blk);
-    g_nblk = nblk;
-
-    rc = ufsfmt_geometry(&g, nblk, g_blk, inode_pct);
-    CHECK_EQ(rc, UFSFMT_GEOM_OK, "geometry of the test volume");
-
-    memset(sector(UFSFMT_ILIST_SECTOR), 0xFF, 2U * UFSFMT_INODE_SIZE);
-
-    /* Free block chain: as format_disk() in src/ufsfmt.c. */
-    cs = g.datablock_start;
-    memset(&ch, 0, sizeof ch);
-    for (b = g.chain_start; b < g.total_blocks; b++) {
-        ch.blk[ch.n++] = b;
-        if (ch.n == UFSFMT_MAX_FREEBLOCK || b + 1U == g.total_blocks) {
-            if (chain) memcpy(sector(cs), &ch, sizeof ch);
-            cs = ch.blk[0];
-            memset(&ch, 0, sizeof ch);
-        }
-    }
-
-    /* Root inode (slot 1 of the first inode block) and its directory. */
-    root = (UFSD_DINODE *)(sector(UFSFMT_ILIST_SECTOR) + UFSFMT_INODE_SIZE);
-    memset(root, 0, sizeof *root);
-    root->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    root->nlink    = 2;
-    root->filesize = 2U * UFSFMT_DIRENT_SIZE;
-    root->addr[0]  = g.root_block;
-    de = (UFSD_DIRENT *)sector(g.root_block);
-    de[0].ino = UFSFMT_ROOT_INO;  strcpy(de[0].name, ".");
-    de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
-
-    sb = (UFSD_SB *)sector(1U);
-    rig_superblock(sb, &g);
-
     memset(&g_disk, 0, sizeof g_disk);
-    g_disk.blksize    = g_blk;
+    g_disk.blksize    = BSZ;
     g_disk.flags      = UFSD_DISK_OPEN | UFSD_DISK_ROOT;
+    g_disk.format     = (unsigned char)UFSD_FMT_2;
     g_disk.mount_mode = UFSD_MOUNT_RW;
     strcpy(g_disk.mountpath, "/");
-    memcpy(&g_disk.sb, sb, sizeof *sb);
+    if (ufsd_fs_mount(&g_disk) != UFSD_RC_OK) return 0;
 
     memset(&g_stc, 0, sizeof g_stc);
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk;
+    g_stc.bc_max   = 8U;
+    g_stc.cg_max   = 4U;
+    g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
+    if (ufsd_fs_attach(&g_stc, &g_disk) != UFSD_RC_OK) return 0;
 
     rig_session();
+    return 1;
+}
 
-    g_scans = 0;
+/* Everything the mount holds goes to the image, the mount is given back. */
+static inline void
+unmount_vol(void)
+{
+    CHECK(ufsd_fs_close(&g_disk) == UFSD_RC_OK, "the mount is written at close");
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
+/* A new volume of nrec records, mounted. */
+static inline void
+format(unsigned nrec)
+{
+    int rc;
+
+    free(g_img);
+    g_img  = (unsigned char *)calloc(nrec, BSZ);
+    g_nrec = nrec;
+    g_fail_rrec = g_fail_wrec = 0U;
+
+    rc = rig_format2(g_img, nrec, BSZ, 8192U);
+    CHECK_EQ(rc, 0, "the test volume is formatted");
+    CHECK(mount_vol(), "the test volume is mounted");
+}
+
+/* What is in memory goes to the image, and the image is checked: every inode
+** and the blocks it claims, the bitmaps, the counters of the groups, the
+** summaries and the totals.  Returns the number of inconsistencies; the mount
+** stays. */
+static inline unsigned
+audit_errors(const char *label)
+{
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync");
+    return check_image(label);
+}
+
+/* The same, as one assertion. */
+static inline unsigned
+audit_image(const char *label)
+{
+    char     msg[160];
+    unsigned errs = audit_errors(label);
+
+    snprintf(msg, sizeof msg, "%s: the groups, summaries and totals agree "
+             "with the bitmaps and the inodes", label);
+    CHECK_EQ(errs, 0U, msg);
+    return errs;
+}
+
+/* The free space as STATFS reports it, in whole blocks. */
+static inline unsigned
+free_blocks(void)
+{
+    UFSD_FSSTAT st;
+
+    ufsd_fs_stat(&g_disk, &st);
+    return st.bfree;
+}
+
+/* The free space in fragments (1,024 bytes): whole blocks and the loose
+** fragments of partly used ones.  What a file holds comes out of it and goes
+** back into it, to the fragment. */
+static inline unsigned
+free_frags(void)
+{
+    return (g_disk.f2->nbfree << g_disk.f2->fragshift) + g_disk.f2->nffree;
+}
+
+/* The free space the allocator will still give out: what is free above the
+** reserve (minfree).  An allocation is refused when this is 0 or less; the
+** one that gets it below the reserve is the last. */
+static inline int
+usable_frags(void)
+{
+    const UFSD_F2 *f = g_disk.f2;
+
+    return (int)free_frags() - (int)((f->dsize / 100U) * f->minfree
+                                     + ((f->dsize % 100U) * f->minfree) / 100U);
+}
+
+/* The space an inode holds, in the 512-byte units of di_blocks: its data and
+** its indirect blocks. */
+static inline unsigned
+inode_units(const UFSD_DINODE *d)
+{
+    return d->addr[F2_ADDR_BLOCKS];
+}
+
+/* What a file of `size` bytes without holes holds, in 512-byte units: the
+** blocks of its data (the last one of the 12 direct blocks may be a run of
+** fragments), and the single, double and triple indirect blocks that lead to
+** them. */
+static inline unsigned
+units_for(unsigned long long size)
+{
+    unsigned long long n    = BSZ / 4U;
+    unsigned long long data = (size + BSZ - 1U) / BSZ;
+    unsigned long long u    = 0;
+    unsigned long long rest;
+
+    if (data == 0) return 0;
+    if (data <= UFSD_F2_NDADDR)
+        u = (data - 1U) * (BSZ / 512U)
+            + ((size - (data - 1U) * BSZ) + 1023U) / 1024U * 2U;
+    else
+        u = data * (BSZ / 512U);
+    if (data > UFSD_F2_NDADDR) {
+        u += BSZ / 512U;                                  /* single indirect */
+        if (data > UFSD_F2_NDADDR + n) {
+            rest = data - UFSD_F2_NDADDR - n;
+            u += BSZ / 512U;                              /* double indirect */
+            u += (BSZ / 512U) * ((rest + n - 1U) / n);    /* singles below it */
+            if (data > UFSD_F2_NDADDR + n + n * n) return 0xFFFFFFFFU;
+        }
+    }
+    return (unsigned)u;
 }
 
 /* ============================================================
-** Content and audit
+** Content
 ** ============================================================ */
 
-static void
+static inline void
 fill(unsigned char *p, unsigned len, int file, int salt)
 {
     unsigned x = (unsigned)(file * 7919 + salt * 104729 + 1);
@@ -161,96 +245,6 @@ fill(unsigned char *p, unsigned len, int file, int salt)
         x = x * 1103515245U + 12345U;
         p[k] = (unsigned char)(x >> 16);
     }
-}
-
-
-/* Counts, in refs[], every block the inode points to: direct, the indirect
-** blocks, and the entries of those, down to the data blocks. */
-static void
-count_refs(unsigned char *refs, const UFSD_DINODE *d)
-{
-    unsigned ind[MAXBLK / 4U];
-    unsigned sind[MAXBLK / 4U];
-    unsigned n = g_blk / 4U;
-    unsigned i, j;
-
-    for (i = 0; i < 16U; i++)
-        if (d->addr[i] != 0 && d->addr[i] < g_nblk) refs[d->addr[i]]++;
-    if (d->addr[16] != 0 && d->addr[16] < g_nblk) {
-        refs[d->addr[16]]++;
-        memcpy(ind, sector(d->addr[16]), g_blk);
-        for (i = 0; i < n; i++)
-            if (ind[i] != 0 && ind[i] < g_nblk) refs[ind[i]]++;
-    }
-    if (d->addr[17] != 0 && d->addr[17] < g_nblk) {
-        refs[d->addr[17]]++;
-        memcpy(ind, sector(d->addr[17]), g_blk);
-        for (i = 0; i < n; i++) {
-            if (ind[i] == 0 || ind[i] >= g_nblk) continue;
-            refs[ind[i]]++;
-            memcpy(sind, sector(ind[i]), g_blk);
-            for (j = 0; j < n; j++)
-                if (sind[j] != 0 && sind[j] < g_nblk) refs[sind[j]]++;
-        }
-    }
-}
-
-typedef struct audit {
-    unsigned shared;        /* blocks referenced by more than one inode slot */
-    unsigned cache_used;    /* cache entries an inode references            */
-    unsigned cache_twice;   /* cache entries that are in the cache twice    */
-} AUDIT;
-
-static void
-audit(AUDIT *a)
-{
-    unsigned char *refs  = (unsigned char *)calloc(g_nblk, 1);
-    unsigned char *seen  = (unsigned char *)calloc(g_nblk, 1);
-    unsigned       ipb   = g_disk.sb.inodes_per_block;
-    unsigned       nino  = (g_disk.sb.datablock_start
-                            - g_disk.sb.ilist_sector) * ipb;
-    unsigned       ino, i, b;
-    UFSD_DINODE    d;
-
-    memset(a, 0, sizeof *a);
-    for (ino = 2; ino <= nino; ino++) {
-        if (ufsd_ino_read(&g_disk, ino, &d) != UFSD_RC_OK) continue;
-        if (d.mode != 0) count_refs(refs, &d);
-    }
-    for (b = 0; b < g_nblk; b++)
-        if (refs[b] > 1) a->shared++;
-    for (i = 0; i < g_disk.sb.nfreeblock; i++) {
-        b = g_disk.sb.freeblock[i];
-        if (b >= g_nblk) continue;
-        if (refs[b]) a->cache_used++;
-        if (seen[b]++) a->cache_twice++;
-    }
-    free(refs);
-    free(seen);
-}
-
-/* Blocks no inode references, not counting the boot, super and inode list
-** blocks: the blocks a scan can hand out. */
-static inline unsigned
-unreferenced_blocks(void)
-{
-    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
-    unsigned       ipb  = g_disk.sb.inodes_per_block;
-    unsigned       nino = (g_disk.sb.datablock_start
-                           - g_disk.sb.ilist_sector) * ipb;
-    unsigned       ino, b, n = 0;
-    UFSD_DINODE    d;
-
-    for (b = 0; b < g_disk.sb.datablock_start; b++) refs[b] = 1;
-    for (ino = 2; ino <= nino; ino++) {
-        if (ufsd_ino_read(&g_disk, ino, &d) != UFSD_RC_OK || d.mode == 0)
-            continue;
-        count_refs(refs, &d);
-    }
-    for (b = 0; b < g_nblk; b++)
-        if (!refs[b]) n++;
-    free(refs);
-    return n;
 }
 
 /* ============================================================
@@ -322,18 +316,12 @@ srv_write(int fd, const unsigned char *data, unsigned count,
 
 #define CHUNK 4096U
 
-/* Blocks the inode holds: data and indirect. */
-static inline unsigned
-held_blocks(const UFSD_DINODE *d)
+/* The records of the image: the data of the fragment address `frag`, a block
+** that starts a record (every indirect block does). */
+static inline unsigned char *
+rec_at(unsigned frag)
 {
-    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
-    unsigned       b, n = 0;
-
-    count_refs(refs, d);
-    for (b = 0; b < g_nblk; b++)
-        if (refs[b]) n++;
-    free(refs);
-    return n;
+    return g_img + (size_t)(frag / (BSZ / 1024U)) * BSZ;
 }
 
 /* The inode behind a path. */
@@ -344,31 +332,16 @@ inode_of(UFS *ufs, const char *path, UFSD_DINODE *d)
 
     memset(d, 0, sizeof *d);
     if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return -1;
-    return ufsd_ino_read(&g_disk, st.inode_number, d) == UFSD_RC_OK ? 0 : -1;
-}
-
-static inline void
-audit_clean(const char *label)
-{
-    char  msg[160];
-    AUDIT a;
-
-    audit(&a);
-    snprintf(msg, sizeof msg, "%s: no block referenced twice", label);
-    CHECK_EQ(a.shared, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no free-cache block is in use", label);
-    CHECK_EQ(a.cache_used, 0, msg);
-    snprintf(msg, sizeof msg, "%s: no block in the free cache twice", label);
-    CHECK_EQ(a.cache_twice, 0, msg);
+    return ufsd_fs_ino_read(&g_disk, st.inode_number, d) == UFSD_RC_OK ? 0 : -1;
 }
 
 /* A formatted volume, a session on it, and the directory /w. */
 static inline UFS *
-start_work(unsigned blksize, unsigned nblk, int chain, double inode_pct)
+start_work(unsigned nrec)
 {
     UFS *ufs;
 
-    format(blksize, nblk, chain, inode_pct);
+    format(nrec);
     ufs = ufsnew();
     if (ufs == NULL) return NULL;
     if (ufs_mkdir(ufs, "/w") != UFSD_RC_OK) {
