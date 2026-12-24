@@ -1,0 +1,8 @@
+open     getuser rc=0 uid=65534 gid=65534 source=0 owner=- groups=-
+mkdir /u/ibmuser/ufswho    rc=72
+mkdir /u/mvsce01/ufswho    rc=72
+setuser IBMUSER rc=0
+setuser  getuser rc=0 uid=1000 gid=100 source=2 owner=IBMUSER groups=-
+mkdir /u/ibmuser/ufswho2   rc=0
+setids IBMUSER rc=0
+setids   getuser rc=0 uid=2000 gid=200 source=2 owner=IBMUSER groups=50,60

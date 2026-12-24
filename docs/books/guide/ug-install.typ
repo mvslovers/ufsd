@@ -547,7 +547,7 @@ from UFSD, so a client needs no change when the number does.
 
 *The router is gone.* The load module #cmd("UFSDSSIR") is not in release 2.0.0.
 The module #cmd("UFSDSVC") takes its place, and UFSD loads it into the common
-storage in the same way. It is 1,568 bytes (message #cmd("UFSD035I")).
+storage in the same way. It is 1,776 bytes (message #cmd("UFSD035I")).
 Install #cmd("UFSD"),
 #cmd("UFSDSVC") and #cmd("UFSDCLNP") together, from the same release. The
 install job of the release does that. The subsystem name is now #cmd("UFS2").
@@ -606,10 +606,12 @@ Two things are new for #cmd("UFSFMT"):
 
 - *#cmd("UFSFMT") writes format 2 unless it is told #cmd("FORMAT 1").* A job
   that formats a new disk and has no #cmd("FORMAT") statement makes a disk of format 2.
-  A job of an earlier release that has #cmd("OWNER") or #cmd("GROUP") is refused at
-  its first run, with #cmd("UFSFMT104E") and the return code 8, and nothing is written
-  (@ug-disks-format-f2-refused). Take #cmd("OWNER") and #cmd("GROUP") out and give
-  #cmd("UID") and #cmd("GID") to make a disk of format 2. #cmd("FORMAT 1") still makes
+  #cmd("OWNER") and #cmd("GROUP") of a job of an earlier release no longer name the
+  owner of the root directory: the root directory of a disk of format 2 belongs to
+  the numbers #cmd("UID") and #cmd("GID"), which are 0 and 0 when not given, and the
+  two names go into the files #cmd("/etc/passwd") and #cmd("/etc/group") that
+  #cmd("UFSFMT") writes on the disk (@ug-disks-owner). Add #cmd("UID") and #cmd("GID")
+  to give the user the numbers that you want. #cmd("FORMAT 1") still makes
   a disk of format 1, which UFSD 2.0.0 does not mount.
 - *The job of the sample library formats format 2.* #cmd("UFSD.SAMPLIB(UFSFMT)")
   of release 2.0.0 has #cmd("BLKSIZE"), #cmd("UID") and #cmd("GID") in its
@@ -626,6 +628,27 @@ release again, take every disk of format 2 out of the member, or the server
 that is started does not mount it. Only the releases before 2.0.0 mount a disk of
 format 1. There is no tool that converts a disk of format 2 into format 1
 (@ug-disks-convert).
+
+=== The Identity of a Session After the Upgrade <ug-install-identity>
+
+#idx("upgrade", "identity")
+Release 2.0.0 gives every session an identity (@ug-config-identity). For the
+clients of an earlier release, which are authorized programs, nothing changes
+that they can see: a session is #cmd("nobody") with no user ID until the program
+calls #cmd("ufs_setuser"), as it always did, and the call returns 0 as before. FTPD and
+mvsMF call it for the user they serve. What is new:
+
+- *A program that is not authorized can use UFSD,* and it is the user of its
+  ACEE. A mount with #cmd("OWNER()") lets it write when its user ID is the owner.
+  #cmd("ufs_setuser") from such a program is refused with 84.
+- *UFSD reads #cmd("/etc/passwd") and #cmd("/etc/group")* when it starts. A root
+  that #cmd("UFSFMT") of release 2.0.0 formatted has them. A root that an earlier
+  release formatted, and that was converted to format 2, has them only if somebody put
+  them there. Without them every start says #cmd("UFSD177W /ETC/PASSWD NOT FOUND")
+  and #cmd("UFSD177W /ETC/GROUP NOT FOUND"). The server starts, and every
+  program that is not authorized is #cmd("nobody"), with its user ID as the name of the
+  session. To give the users numbers, make the files (@ug-config-idsetup).
+- *The files need a place that clients cannot write* (@ug-config-idtrust).
 
 === From 1.5.3 <ug-install-from153>
 

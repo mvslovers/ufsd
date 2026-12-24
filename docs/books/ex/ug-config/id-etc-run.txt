@@ -1,0 +1,2 @@
+/etc/passwd: 128 bytes
+/etc/group: 77 bytes

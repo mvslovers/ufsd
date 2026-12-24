@@ -5,7 +5,9 @@
 #idx("UFSFMT")
 #idx("format")
 UFSFMT is the batch program that formats a BDAM data set as a UFSD file system
-with an empty root directory. It is the load module #cmd("UFSFMT") of
+with a root directory. A disk of format 2 gets the directory #cmd("/etc") with the
+files #cmd("passwd") and #cmd("group") in it (@ref-fmt-etc), and a disk of
+format 1 gets nothing else. It is the load module #cmd("UFSFMT") of
 #cmd("UFSD.LINKLIB"). It is not authorised and runs as a normal job step. How
 to plan and allocate a disk is the subject of the _UFSD User's Guide_. This
 chapter describes the program itself.
@@ -50,8 +52,8 @@ and is never written (@ref-fmt-formats).
 ```)
 
 The example formats a disk of format 1, which UFSD 2.0.0 does not mount. A job that omits
-#cmd("FORMAT") formats format 2, and with #cmd("OWNER") or #cmd("GROUP")
-in it, it ends with #cmd("UFSFMT104E") (@ref-fmt-formats).
+#cmd("FORMAT") formats format 2, and #cmd("OWNER") and #cmd("GROUP") then name the user and the group
+of the files #cmd("/etc/passwd") and #cmd("/etc/group") that it writes (@ref-fmt-etc).
 
 #cmd("PARM=") is not supported. A parameter on the #cmd("EXEC") statement gets
 #cmd("UFSFMT09W") on #cmd("SYSTERM") and is otherwise ignored. The control
@@ -107,9 +109,11 @@ keywords may share a line. Four rules govern the text:
       take (@ref-fmt-geometry). The same number gives a very different disk on
       the two formats.],
     [#cmd("OWNER")], [The same rule as DDNAME], [none],
-      [Format 1 only. The owner stored in the root directory.],
+      [Format 1: the owner stored in the root directory. Format 2: the name of
+      #cmd("UID") in #cmd("/etc/passwd") (@ref-fmt-etc).],
     [#cmd("GROUP")], [The same rule as DDNAME], [none],
-      [Format 1 only. The group stored in the root directory.],
+      [Format 1: the group stored in the root directory. Format 2: the name of
+      #cmd("GID") in #cmd("/etc/group") (@ref-fmt-etc).],
     [#cmd("UID")], [Digits only. 0 to 4294967294], [0],
       [Format 2 only. The number of the owner of the root directory.],
     [#cmd("GID")], [Digits only. 0 to 4294967294], [0],
@@ -129,13 +133,15 @@ keywords may share a line. Four rules govern the text:
 ]
 
 The statements #cmd("OWNER") and #cmd("GROUP") of format 1 and #cmd("UID") and
-#cmd("GID") of format 2 are metadata of the root directory. They do not decide
-who may write to the file system. That is decided by the #cmd("OWNER()")
+#cmd("GID") of format 2 are metadata of the root directory, and on format 2
+#cmd("OWNER") and #cmd("GROUP") also name the lines of #cmd("/etc/passwd") and
+#cmd("/etc/group"). They do not decide who may write to the file system. That is decided by the #cmd("OWNER()")
 parameter of the #cmd("MOUNT") statement of the configuration
 (@ref-cfg-access). Without #cmd("OWNER") and #cmd("GROUP") the root directory
 of a disk of format 1 is unowned, and the report shows #cmd("(none)"). A disk
 of format 2 has numbers and no names: without #cmd("UID") and #cmd("GID") its
-root directory belongs to 0 and 0.
+root directory belongs to 0 and 0, and a user named by #cmd("OWNER") is the user 0
+of #cmd("/etc/passwd").
 
 A value that is not valid gets the error that belongs to its keyword
 (#cmd("UFSFMT01E") to #cmd("UFSFMT04E") and #cmd("UFSFMT100E") to
@@ -167,13 +173,15 @@ edition.
   #table(columns: (1.4in, 1fr),
     [Format], [Statements that apply],
     [1], [#cmd("BLKSIZE"), #cmd("INODES"), #cmd("OWNER"), #cmd("GROUP")],
-    [2], [#cmd("BLKSIZE") (4096 or 8192), #cmd("INODES"), #cmd("UID"),
-      #cmd("GID"), #cmd("FRAGSIZE"), #cmd("GROUPSIZE")],
+    [2], [#cmd("BLKSIZE") (4096 or 8192), #cmd("INODES"), #cmd("OWNER"),
+      #cmd("GROUP"), #cmd("UID"), #cmd("GID"), #cmd("FRAGSIZE"),
+      #cmd("GROUPSIZE")],
   )
 ]
 
 #cmd("DDNAME"), #cmd("FORCE"), #cmd("QUIET"), #cmd("VERBOSE") and #cmd("HELP")
-apply to both. A statement of the other format is an error and not something
+apply to both. #cmd("UID"), #cmd("GID"), #cmd("FRAGSIZE") and #cmd("GROUPSIZE") belong
+to format 2 only. With #cmd("FORMAT 1") they are an error and not something
 that is ignored: #cmd("UFSFMT104E") names each such statement, then
 #cmd("UFSFMT15E") ends the scan and the return code is 8. Nothing is written.
 (If a value of #cmd("SYSIN") is already wrong in itself, only that error is
@@ -182,10 +190,11 @@ that was written for format 1 and meets the default says so before it formats
 anything.
 
 #note[*Jobs of earlier releases.* Before release 2.0.0 UFSFMT wrote format 1
-only. A job without #cmd("FORMAT") now formats format 2. A job with
-#cmd("OWNER") or #cmd("GROUP") and without #cmd("FORMAT") ends with return code
-8 and #cmd("UFSFMT104E"), and a job without them formats a disk of format 2. Put
-#cmd("FORMAT 1") in front of the statements to get the old result.]
+only. A job without #cmd("FORMAT") now formats format 2. #cmd("OWNER") and
+#cmd("GROUP") of such a job do not stop it. The root directory of the new disk
+belongs to the numbers 0 and 0, unless the job gives #cmd("UID") and #cmd("GID"),
+and the files #cmd("/etc/passwd") and #cmd("/etc/group") name the user and the group.
+Put #cmd("FORMAT 1") in front of the statements to get the old result.]
 
 A layout that cannot be written is refused in the same place, before the data
 set is touched, with a message that says why and what to change:
@@ -253,8 +262,9 @@ when a phase fails.
     [Super], [Format 1: writes the superblock.],
     [Boot], [Format 1: writes block 0, the boot block, last.],
     [Write], [Format 2: writes the group block and a copy of the superblock of
-      every group, the summary area of the groups, the root directory, and last
-      the superblock at byte 8192.],
+      every group, the summary area of the groups, the root directory and
+      #cmd("/etc") with its two files (@ref-fmt-etc), and last the superblock at
+      byte 8192.],
     [Report], [Prints the summary and the #cmd("MOUNT") statement.],
   )
 ]
@@ -264,7 +274,41 @@ on format 1 the boot block (block 0), on format 2 the superblock at byte 8192.
 That is on purpose. A run that is interrupted before it leaves a data set that
 UFSD refuses to mount (#cmd("UFSD044E")) and that UFSFMT treats as unformatted.
 The boot area of a disk of format 2 (bytes 0 to 8191) and the inode table,
-apart from the root inode, stay zero.
+apart from the inodes of the root and of #cmd("/etc") with its files, stay zero.
+
+=== The Directory /etc <ref-fmt-etc>
+
+#idx("/etc/passwd")
+#idx("/etc/group")
+Release 2.0.0 and later, format 2. In the write phase UFSFMT makes, besides the root
+directory, the directory #cmd("/etc") with two files, on every disk it formats
+(inodes 3, 4 and 5; the root has the link count 3). #cmd("/etc") has the mode 0755 and
+#cmd("passwd") and #cmd("group") 0644, and all three belong to #cmd("UID") and #cmd("GID"), like the root. Each file is
+one fragment, and the text is written as the compiler of the program has it (EBCDIC). The
+files are what UFSD reads when this disk is the root, or is mounted at #cmd("/etc")
+(@ref-cfg-identity). The files hold:
+
+#screen(```
+root:x:0:0:root:/:
+nobody:x:65534:65534:nobody:/:
+OWNER:x:uid:gid:OWNER:/:
+```)
+
+#screen(```
+root:x:0:root
+nobody:x:65534:
+GROUP:x:gid:OWNER
+```)
+
+The first of these is #cmd("passwd"), the second #cmd("group"). The line of #cmd("OWNER") is there when #cmd("OWNER") was
+given and is not #cmd("root") or #cmd("nobody") in any case, and it carries the numbers of
+#cmd("UID") and #cmd("GID"), which are 0 and 0 when not given. The line of #cmd("GROUP") is there
+under the same rule, with #cmd("GID") and #cmd("OWNER") as its member (no member when there is
+no #cmd("OWNER")). A name is written in upper case, as #cmd("UFSFMT") stores it.
+The message #cmd("UFSFMT72I") names #cmd("root"), #cmd("nobody") and the #cmd("OWNER"). The directory
+and the files take three inodes and some fragments: the report of a new disk of 4 MB
+(1024 blocks) says 2042 free inodes and 951 free blocks with 3 free fragments, where a disk without
+them would have 2045 free inodes (@ref-fmt-report).
 
 === The Fill Phase <ref-fmt-fill>
 
@@ -398,7 +442,9 @@ inodes, its own table of free fragments and a copy of the superblock.
       a block). Every group, the last one too, has this number. At most
       32767.],
     [Inodes], [The groups times the inodes in a group. Three of them are not
-      free: inodes 0 and 1, which are reserved, and inode 2, the root.],
+      free: inodes 0 and 1, which are reserved, and inode 2, the root. A disk of
+      format 2 that UFSFMT writes has three more used: #cmd("/etc") and its two
+      files (@ref-fmt-etc).],
     [Group block], [168 bytes, plus 6 bytes for each cylinder of the group,
       plus 1 bit for each inode and 1 bit for each fragment of the group,
       rounded up to a whole fragment. It must fit in one block of
@@ -469,7 +515,7 @@ which:
     [File], [Case], [Messages],
     [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I"); #cmd("UFSFMT18I"),
       #cmd("UFSFMT26I"), #cmd("UFSFMT51I"), #cmd("UFSFMT52I"),
-      #cmd("UFSFMT71I"); the report #cmd("UFSFMT80I") to #cmd("UFSFMT89I") and
+      #cmd("UFSFMT71I"), #cmd("UFSFMT72I"); the report #cmd("UFSFMT80I") to #cmd("UFSFMT89I") and
       #cmd("UFSFMT92I"); #cmd("UFSFMT90I") and #cmd("UFSFMT91I"). #cmd("QUIET")
       suppresses all of them. The messages
       of #cmd("VERBOSE") (#cmd("UFSFMT16I"), #cmd("UFSFMT19I"),
@@ -494,14 +540,15 @@ At the end of a successful run the program prints the report and, last, the
 statement that mounts the new disk. The first run below formatted a data set of
 16 MB (4096 blocks) as format 2, with #cmd("UID 1000"), #cmd("GID 100"),
 #cmd("FRAGSIZE 2048") and #cmd("GROUPSIZE 8"). It was recorded with a build of
-the source tree that became release 2.0.0 and whose banner still reads
-1.6.0-dev. The release prints its own version in the first line.
+the source tree that became release 2.0.0, whose banner reads 2.0.0-dev. The
+release prints its own version in the first line.
 
 #screen(```
-UFSFMT10I UFSFMT 1.6.0-dev -- UFS370 disk format utility
+UFSFMT10I UFSFMT 2.0.0-dev -- UFS370 disk format utility
 UFSFMT18I Format 2 (4.4BSD UFS1): block size 4096, fragment size 2048, group size 8 MB
 UFSFMT26I Initialized 4096 blocks (16.00 MB)
 UFSFMT71I Root directory created, uid=1000, gid=100, mode=0755
+UFSFMT72I /etc/passwd and /etc/group written: root and nobody
  
 UFSFMT80I Format summary
 UFSFMT81I   Dataset . . . . . IBMUSER.DOC.OPT
@@ -510,8 +557,8 @@ UFSFMT82I   Block size  . . . 4096
 UFSFMT88I   Fragment size . . 2048
 UFSFMT83I   Total blocks  . . 4096          (16.00 MB)
 UFSFMT89I   Groups  . . . . . 2             (8 MB each, 1024 inodes each)
-UFSFMT84I   Inodes  . . . . . 2048          (2045 free)
-UFSFMT85I   Data blocks . . . 4021          (4021 free blocks and 0 free fragments)
+UFSFMT84I   Inodes  . . . . . 2048          (2042 free)
+UFSFMT85I   Data blocks . . . 4021          (4019 free blocks and 1 free fragments)
 UFSFMT86I   Root owner  . . . uid 1000, gid 100
  
 UFSFMT90I Add to your UFSD parmlib member:
@@ -570,7 +617,7 @@ data set name is not known, the line shows #cmd("your.dataset.name").
       #cmd("QUIET") was given.],
     [4], [#cmd("HELP") was given. Nothing was written.],
     [8], [The run failed: a parameter error (#cmd("UFSFMT15E")), among them a
-      statement of the other format (#cmd("UFSFMT104E")) and a layout that
+      statement of format 2 with #cmd("FORMAT 1") (#cmd("UFSFMT104E")) and a layout that
       cannot be written (#cmd("UFSFMT105E")), an existing
       file system without #cmd("FORCE") (#cmd("UFSFMT05E")), a DD that cannot be
       allocated or opened, a data set that is too small, or a failed write.

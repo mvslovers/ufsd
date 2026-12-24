@@ -285,7 +285,7 @@ removes, renames, truncates, or writes data) to a file system gets:
   #table(columns: (2.2in, 1fr),
     [Situation], [Result],
     [The mount is #cmd("RO")], [The request fails with #cmd("UFSD_RC_ROFS") (68).],
-    [The mount has an #cmd("OWNER") and the user ID of the session is not the same (the comparison is exact, including case)], [The request fails with #cmd("UFSD_RC_EACCES") (72).],
+    [The mount has an #cmd("OWNER") and the user ID of the session is not the same (the comparison is exact, including case). The user ID of a session is described in @ref-cfg-identity.], [The request fails with #cmd("UFSD_RC_EACCES") (72).],
     [The mount is #cmd("RW") and has no #cmd("OWNER")], [Any user may write.],
   )
 ]
@@ -301,6 +301,94 @@ are both names or both numbers, and they differ, UFSD warns with
 with a name. The owner stored on a disk of format 2 is a number (0 unless
 #cmd("UID") was given to UFSFMT), so a #cmd("MOUNT") with a user ID in
 #cmd("OWNER()") gets no warning.
+
+== The Identity of a Session <ref-cfg-identity>
+
+#idx("identity")
+#idx("/etc/passwd")
+#idx("/etc/group")
+#idx("nobody")
+Release 2.0.0 and later. Every session has an identity: #cmd("uid"), #cmd("gid"), up to 16
+further group numbers (#cmd("UFS_MAXGROUPS")), and the user ID of the session, a name of up to 8
+characters and the one the #cmd("OWNER") of a mount is compared with. UFSD fixes it when it opens
+the session, and a later #cmd("REFRESH") does not change it. A number of the identity is read by no
+check of 2.0.0: the one decision that UFSD makes from the identity is the write check of
+@ref-cfg-access.
+
+#tab(caption: [How the identity of a session is found])[
+  #table(columns: (2.2in, 1fr),
+    [The caller], [The identity],
+    [Not authorized, with an ACEE, and a line for its user ID in #cmd("/etc/passwd")], [The #cmd("uid") and the #cmd("gid") of the line, the further groups from #cmd("/etc/group"). User ID of the session: the one of the ACEE. #cmd("source") is 1.],
+    [Not authorized, with an ACEE and no line for it], [#cmd("nobody"): #cmd("uid") and #cmd("gid") 65534, no further group. User ID: the one of the ACEE. #cmd("source") is 0.],
+    [Not authorized, without an ACEE], [#cmd("nobody"), and no user ID. #cmd("source") is 0.],
+    [Authorized, before #cmd("SETUSER")], [#cmd("nobody"), and no user ID. UFSD does not read the ACEE of such a caller. #cmd("source") is 0.],
+    [Authorized, after #cmd("ufs_setuser")], [The line of the user ID given, as above, or #cmd("nobody") when it has none. User ID and group name: as given. #cmd("source") is 2.],
+    [Authorized, after #cmd("ufs_setids")], [The numbers given. User ID and group name: as given. #cmd("source") is 2.],
+  )
+]
+
+*Who is authorized.* The SVC routine decides on each call, from the control blocks of the caller.
+A caller is authorized when the SVC was issued in supervisor state or with a PSW key of 0 to
+7, or when the job step is APF authorized. If none of the three holds, the routine reads the
+user ID of the ACEE of the address space of the caller: it follows the chain from the address space
+control block to the ACEE, checks the eye catcher #cmd("ACEE") and a length of the user ID of 1 to 8
+characters, and uses nothing if any link is not what it should be. The caller supplies neither the
+flag nor the user ID. A session belongs to the address space that opened it, so another address
+space cannot use its token to take over the identity.
+
+*The files.* UFSD reads #cmd("/etc/passwd") and #cmd("/etc/group") when it starts, after the
+mounts, and on #cmd("F UFSD,REFRESH") (@ref-cmd-refresh). It looks for them the way a client looks
+for a path: in the root, or in the file system mounted at #cmd("/etc") (then the files are
+#cmd("passwd") and #cmd("group") at its top). Something that is not a regular file is
+no file. The root cannot be written by a client, and a file system at #cmd("/etc") with
+#cmd("MODE(RW)") can. UFSD reads the files from beginning to end, twice: the first pass counts
+what is there, the second keeps it, so the table takes what the files hold.
+
+#tab(caption: [The lines of the files])[
+  #table(columns: (1.4in, 1fr),
+    [File], [Line],
+    [#cmd("/etc/passwd")], [#cmd("name:x:uid:gid:comment:home:shell"). At least four fields
+      are needed. UFSD keeps the name, the uid and the gid. A line has at most 8 fields
+      for UFSD, and what stands past them stays in the last one.],
+    [#cmd("/etc/group")], [#cmd("name:x:gid:member,member"). At least three fields are needed, and
+      the list of members is the fourth. UFSD keeps the gid and who is a member. It does not keep
+      the name, so a group is its gid. A member is a user name. One that has no line in
+      #cmd("/etc/passwd") above is left out without a message. A name over 8 characters is left out the same way.],
+  )
+]
+
+#tab(caption: [Rules and limits of the files])[
+  #table(columns: (1.6in, 1fr),
+    [Rule], [What it is],
+    [A user name], [1 to 8 characters and no blank. UFSD turns it to upper case, and matches without regard to
+      case. If a name has two lines, the first counts.],
+    [A number], [Decimal digits only, at most 4,294,967,294.],
+    [A line], [At most 255 characters. A line of more is skipped (#cmd("LINE TOO LONG")). A blank line and a line
+      whose first character other than a blank or a tab is #cmd("#") are skipped without a message.
+      A line ends at X'15', X'25' or X'0A', and blanks and X'0D' before the end are removed. The characters are
+      the ones that the compiler of the writing program uses, EBCDIC.],
+    [Users], [At most 1,024. The next line is skipped (#cmd("TABLE FULL")).],
+    [Groups], [At most 256 (#cmd("TABLE FULL")).],
+    [Memberships], [At most 4,094. The rest of the line is skipped (#cmd("TOO MANY MEMBERSHIPS")).],
+    [Further groups of a user], [At most 16, in the order of the file. The group of the gid of the user, and a gid
+      that stands twice, are not counted.],
+    [Storage], [24 bytes, 16 for each user, 4 for each group and 4 for each membership: 33,808 bytes at the
+      limits. Two files that hold no entry give no table, and every caller that is not authorized is #cmd("nobody").],
+  )
+]
+
+*Messages.* The start and #cmd("REFRESH") say what they found with #cmd("UFSD176I"). A
+file that is missing is #cmd("UFSD177W"), and a line that UFSD skips is #cmd("UFSD178W"), each with the
+file and the number of the line (all in the appendix "Messages"). Not enough storage for the table is
+#cmd("UFSD179E"): the start ends with the return code 8, and at #cmd("REFRESH") the table in use stays.
+
+*What the files are worth.* The identity is as trustworthy as the ACEE of the program and the
+files. UFSD relies on SVC 244 being secured by RAKF, so that no program can authorize itself
+(the FACILITY profile #cmd("SVC244"), the default of MVS/CE). A user with READ access to the
+profile can authorize a program and name any user, uid 0 included. Where SVC 244 is
+not secured, any program can. A line #cmd("root") with the uid 0 gives that uid to a user
+#cmd("ROOT") of MVS, if there is one. UFSD checks no mode bits yet, so the files belong on the
+root or on a file system with an #cmd("OWNER()").
 
 == SVC <ref-cfg-svc>
 

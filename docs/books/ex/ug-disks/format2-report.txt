@@ -1,7 +1,8 @@
-UFSFMT10I UFSFMT 1.6.0-dev -- UFS370 disk format utility
+UFSFMT10I UFSFMT 2.0.0-dev -- UFS370 disk format utility
 UFSFMT18I Format 2 (4.4BSD UFS1): block size 4096, fragment size 1024, group size 16 MB
 UFSFMT26I Initialized 1024 blocks (4.00 MB)
 UFSFMT71I Root directory created, uid=0, gid=0, mode=0755
+UFSFMT72I /etc/passwd and /etc/group written: root and nobody
  
 UFSFMT80I Format summary
 UFSFMT81I   Dataset . . . . . IBMUSER.DOC.HOME
@@ -10,8 +11,8 @@ UFSFMT82I   Block size  . . . 4096
 UFSFMT88I   Fragment size . . 1024
 UFSFMT83I   Total blocks  . . 1024          (4.00 MB)
 UFSFMT89I   Groups  . . . . . 1             (16 MB each, 2048 inodes each)
-UFSFMT84I   Inodes  . . . . . 2048          (2045 free)
-UFSFMT85I   Data blocks . . . 952           (952 free blocks and 2 free fragments)
+UFSFMT84I   Inodes  . . . . . 2048          (2042 free)
+UFSFMT85I   Data blocks . . . 952           (951 free blocks and 3 free fragments)
 UFSFMT86I   Root owner  . . . uid 0, gid 0
  
 UFSFMT90I Add to your UFSD parmlib member:

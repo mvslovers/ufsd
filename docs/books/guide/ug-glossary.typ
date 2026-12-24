@@ -10,6 +10,9 @@ its own.
   ((i, x)) => if calc.even(i) { par(justify: false, strong(x)) } else { x }))
 
 #g(
+  [ACEE], [The accessor environment element that RAKF builds for a user. UFSD
+    reads the user ID in it for a program that is not _authorized_
+    (@ug-config-identity).],
   [ACDS], [The SMP data base of the _accepted_ SYSMODs. Its counterpart for
     the applied ones is the _CDS_ (@ug-remove-uclin).],
   [anchor], [The control block in the common storage from which UFSD reaches
@@ -17,6 +20,9 @@ its own.
   [APF], [Authorized program facility. A program that runs with authority
     must be loaded from an APF-authorised library, or UFSD gets its authority
     from the SVC of RAKF (@ug-install-auth).],
+  [authorized], [Said of a program whose job step is APF authorized, or that
+    issues the SVC in supervisor state or with a PSW key of 0 to 7. Only an
+    authorized program says whom its session is for (@ug-config-identity).],
   [ASCB], [The address space control block. UFSD stores the one of the server
     in the _anchor_, to tell a live server from an orphan (@ug-recover-guard).],
   [BDAM], [The basic direct access method. UFSD reads and writes the
@@ -39,6 +45,8 @@ its own.
   [FMID], [The function modification identifier. The identifier of the
     release in the SMP inventory, #cmd("TUFS200") for UFSD 2.0.0
     (@ug-remove).],
+  [identity], [The uid, the gid, the further groups and the user ID of a
+    session (@ug-config-identity).],
   [inode], [The record of a file or directory in a _file system_. The number
     is fixed when the disk is formatted (@ug-disks-space).],
   [MODIFY], [The console command #cmd("F") that sends a command to a running
@@ -47,6 +55,9 @@ its own.
     and the state afterwards (@ug-config).],
   [mount point], [The directory on which a _file system_ is _mounted_
     (@ug-config-points).],
+  [nobody], [The user number 65534 and the group number 65534: the identity
+    of a session whose program has no _ACEE_ or no line in #cmd("/etc/passwd"),
+    and of an _authorized_ program until it names a user (@ug-config-identity).],
   [orphan], [The common storage of a server that has ended without freeing it
     (@ug-recover).],
   [reclaim], [The freeing of an _orphan_. The start of UFSD does it, and so

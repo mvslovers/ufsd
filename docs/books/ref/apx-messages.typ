@@ -9,7 +9,8 @@ the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD162W"),
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
 #cmd("UFSD166E"), #cmd("UFSD107E"), #cmd("UFSD167I") to #cmd("UFSD175W")
-(the SVC) and #cmd("UFSD180E") (the lock table) are new in release 2.0.0.
+(the SVC), #cmd("UFSD176I") to #cmd("UFSD179E") (the identity of a session) and
+#cmd("UFSD180E") (the lock table) are new in release 2.0.0.
 In the same release the texts of
 #cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD035I"),
 #cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
@@ -84,13 +85,14 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD016I IN FLIGHT:       n")], [STATS: the requests in the SVC routine at this moment (in the router in releases before 2.0.0).],
     [#cmd("UFSD018I MOUNT path DSN=dsn RW(owner) FREEBLK=free/total FREEINODE=free/total")], [STATS: the line of a read/write file system that has an owner.],
     [#cmd("UFSD018I MOUNT path DSN=dsn mode FREEBLK=free/total FREEINODE=free/total")], [STATS: the line of any other file system. The mode is RO or RW. The path is padded to 12 characters, the data set name to 20.],
-    [#cmd("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, HELP, SHUTDOWN")], [The list of commands. It follows UFSD021E UNKNOWN COMMAND, and it is the first line of the answer to HELP.],
+    [#cmd("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, REFRESH, HELP, SHUTDOWN")], [The list of commands (REFRESH from release 2.0.0). It follows UFSD021E UNKNOWN COMMAND, and it is the first line of the answer to HELP.],
     [#cmd("UFSD020I   MOUNT DSN=dsn,PATH=/path[,MODE=RW][,OWNER=user]")], [HELP: the syntax of MOUNT.],
     [#cmd("UFSD020I   MOUNT LIST")], [HELP: the syntax of MOUNT LIST.],
     [#cmd("UFSD020I   UNMOUNT PATH=/path")], [HELP: the syntax of UNMOUNT.],
     [#cmd("UFSD020I   TRACE ON|OFF|DUMP")], [HELP: the syntax of TRACE.],
     [#cmd("UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)")], [HELP: the syntax of SESSIONS PRUNE.],
     [#cmd("UFSD020I   REBUILD  -- NO FREE LIST TO REBUILD, EACH DISK IS REPORTED AS SKIPPED")], [HELP: the syntax of REBUILD. REBUILD scans nothing in release 2.0.0 (#cmd("UFSD072I")).],
+    [#cmd("UFSD020I   REFRESH  -- READ /ETC/PASSWD, /ETC/GROUP")], [Release 2.0.0 and later. HELP: the syntax of REFRESH.],
     [#cmd("UFSD021E UNKNOWN COMMAND: text")], [UFSD does not know the command. The text is the command as UFSD read it: folded to upper case, cut at 63 characters, without trailing blanks. A MOUNT, UNMOUNT or TRACE without an operand ends here, too. The command list UFSD020I follows.],
     [#cmd("UFSD021E SESSIONS: SYNTAX: SESSIONS  OR  SESSIONS PRUNE")], [SESSIONS was given an operand other than PRUNE.],
     [#cmd("UFSD021E MOUNT: SYNTAX: MOUNT DSN=dsn,PATH=/path  OR  MOUNT LIST")], [MOUNT without an operand. A bare MOUNT from the console ends in UFSD021E UNKNOWN COMMAND instead, so this message is not seen in practice.],
@@ -120,7 +122,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD036I SVC ROUTINE UNLOADED")], [Release 2.0.0 and later. A stop freed the SVC routine. Releases before 2.0.0: "SSI ROUTER UNLOADED".],
     [#cmd("UFSD038E CANNOT ENTER SUPERVISOR STATE FOR CSA INIT")], [UFSD could not enter supervisor state to allocate the common storage. Return code 8.],
     [#cmd("UFSD039E CANNOT ALLOCATE CSA POOLS")], [The request pool, the buffer pool or the trace table could not be allocated in the common storage. Return code 8. Look at the free common storage of the system.],
-    [#cmd("UFSD040I n FILESYSTEM(S) MOUNTED")], [All mount statements were tried. The count includes the root. The last message before UFSD001I.],
+    [#cmd("UFSD040I n FILESYSTEM(S) MOUNTED")], [All mount statements were tried. The count includes the root. At the start, the messages of the identity files (UFSD177W, UFSD178W, UFSD176I) and UFSD167I follow it, and then UFSD001I.],
     [#cmd("UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR")], [Release 2.0.0 and later. Block 0 of the data set is the boot block of format 1 (the halfwords 0002 and FFFD), so the data set is a disk of format 1, which UFSD 2.0.0 does not mount. The data set is read to find this out and is never written. The message comes in three places. For the root, #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") follows, UFSD ends by itself (#cmd("UFSD099I"), no #cmd("UFSD001I")) with return code 8, and the data set is released. For a #cmd("MOUNT") statement of the member, #cmd("UFSD123W") follows and the start goes on with the next statement. For the console command #cmd("MOUNT"), nothing follows: the disk is not mounted, #cmd("MOUNT LIST") does not show it, and the server goes on. The DD name is the one that UFSD allocated for the data set. The message names UFSMIGR, the program that converts a disk of format 1 to format 2. This edition does not describe it. Action: do not name the data set in the configuration until it is a disk of format 2.],
     [#cmd("UFSD042E CANNOT ALLOCATE DISK HANDLE FOR ddname")], [There is no storage for the control block of the file system. The mount fails.],
     [#cmd("UFSD042E CANNOT ALLOCATE DCB FOR ddname")], [There is no storage for the data control block. The mount fails.],
@@ -256,11 +258,11 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Cleanup, Reclaim and Requests (140 to 157, 166 to 175 and 180) <apx-messages-clnp>
+=== Cleanup, Reclaim, Requests and Identity (140 to 157 and 166 to 180) <apx-messages-clnp>
 
 The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appear at a start that finds the storage of an earlier run, and in UFSDCLNP. The messages 150 and 151 belong to the request handling.
 
-#tab(caption: [Messages 140 to 157, 166 to 175 and 180])[
+#tab(caption: [Messages 140 to 157 and 166 to 180])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD140I UFSDCLNP STARTING")], [UFSDCLNP begins.],
@@ -292,6 +294,12 @@ The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appea
     [#cmd("UFSD173E CANNOT ENTER SUPERVISOR STATE FOR THE SVC TABLE")], [Release 2.0.0 and later. UFSD could not enter key 0 to look at or take the SVC slot. The start ends with return code 8.],
     [#cmd("UFSD174E PARMLIB: SVC MISSING NUMBER()")], [Release 2.0.0 and later. An SVC statement has no NUMBER(). The member is read to the end, then UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD175W RECLAIM: SVC n NOT GIVEN BACK (THE ENTRY IS NOT THE ROUTINE OF THIS ANCHOR)")], [Release 2.0.0 and later. The server that is reclaimed held an SVC slot, but the entry no longer names its routine. The reclaim leaves the entry alone.],
+    [#cmd("UFSD176I IDENTITY: n USERS n GROUPS n MEMBERS n BYTES")], [Release 2.0.0 and later. UFSD read #cmd("/etc/passwd") and #cmd("/etc/group") (at the start, after #cmd("UFSD040I"), and on #cmd("REFRESH")) and kept this many users, groups and memberships. The last number is the storage of the table, 0 when there is none (@ref-cfg-identity).],
+    [#cmd("UFSD176I IDENTITY REFRESHED")], [Release 2.0.0 and later. The answer to #cmd("F UFSD,REFRESH"), after the line above: the new table is in use. It is not given when #cmd("UFSD179E") says that there was no storage.],
+    [#cmd("UFSD177W /ETC/PASSWD NOT FOUND")], [Release 2.0.0 and later. There is no file #cmd("/etc/passwd") (in the root, or in the file system at #cmd("/etc")), or it is not a regular file. Every program that is not authorized is #cmd("nobody"). The same for #cmd("/ETC/GROUP"): nobody has a further group.],
+    [#cmd("UFSD177W /ETC/PASSWD CANNOT BE READ")], [Release 2.0.0 and later. The file is there, and UFSD could not read it: the inode or a block could not be read, or the block size of the file system is above 8192. The file counts as empty. The same for #cmd("/ETC/GROUP").],
+    [#cmd("UFSD178W /ETC/PASSWD LINE n: reason")], [Release 2.0.0 and later. UFSD skipped line n (counted from 1, every line counted) of the file, which names the file as #cmd("/ETC/PASSWD") or #cmd("/ETC/GROUP"). The reason is one of #cmd("LINE TOO LONG") (over 255 characters), #cmd("TOO FEW FIELDS") (under four in #cmd("passwd"), under three in #cmd("group")), #cmd("BAD NAME") (a user name that is empty, longer than 8 characters or has a blank, and for #cmd("group") a name that is empty), #cmd("BAD NUMBER") (the uid, the gid, or the gid of a group is not digits only, or is above 4294967294), #cmd("TABLE FULL") (the 1,025th user or the 257th group) and #cmd("TOO MANY MEMBERSHIPS") (the 4,095th; the rest of the line is skipped). Every other line is kept.],
+    [#cmd("UFSD179E IDENTITY: NO STORAGE FOR n BYTES")], [Release 2.0.0 and later. UFSD could not get the storage of n bytes for the table of the files. At the start UFSD ends with return code 8. At #cmd("REFRESH") the table that was in use stays, and #cmd("IDENTITY REFRESHED") is not given.],
     [#cmd("UFSD180E CANNOT ALLOCATE LOCK TABLE")], [Release 2.0.0 and later. There is no storage for the table of the file locks (the #cmd("FLOCK") request), a table of about 216 bytes that UFSD takes from the region of the step. The start ends with return code 8. UFSD frees what it had taken so far (the session table, the file table, the SVC routine, the subsystem entry and the common storage). The SVC is not taken yet at this point, so no slot is held, and no #cmd("UFSD001I") and no #cmd("UFSD099I") follow. Action: give the step a larger #cmd("REGION") (see "The Procedure" in the _UFSD User's Guide_) and start again.],
   )
 ]
@@ -332,8 +340,8 @@ These messages report on the statements in SYSIN. The errors go to SYSTERM. Afte
     [#cmd("UFSFMT02E INODES VALUE \"text\" IS NOT NUMERIC")], [#cmd("SYSTERM")], [The value of INODES is not a number (digits with at most one decimal point).],
     [#cmd("UFSFMT02E INODES n.n MUST BE 1.0 TO 50.0")], [#cmd("SYSTERM")], [The percentage is out of range.],
     [#cmd("UFSFMT03E DDNAME \"text\" IS NOT A VALID DD NAME")], [#cmd("SYSTERM")], [The value of DDNAME is not a DD name.],
-    [#cmd("UFSFMT04E OWNER \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of OWNER is not a valid name of 1 to 8 characters.],
-    [#cmd("UFSFMT04E GROUP \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of GROUP is not a valid name of 1 to 8 characters.],
+    [#cmd("UFSFMT04E OWNER \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of OWNER is not a valid name: 1 to 8 characters, letters, digits, #cmd("@"), #cmd("#") and #cmd("$"), the first not a digit. UFSFMT writes it in upper case.],
+    [#cmd("UFSFMT04E GROUP \"text\" IS NOT A VALID NAME")], [#cmd("SYSTERM")], [The value of GROUP is not a valid name, by the rule of OWNER.],
     [#cmd("UFSFMT05E DATASET ALREADY CONTAINS A UFS370 FILESYSTEM OF FORMAT n")], [#cmd("SYSTERM")], [The data set holds a file system of format 1 (the boot block in block 0) or of format 2 (the magic number of UFS1 at byte 9564), and FORCE was not given. UFSFMT06I, UFSFMT07I and UFSFMT08I follow. Return code 8, nothing was written. Releases before 2.0.0 end the text after FILESYSTEM and know format 1 only.],
     [#cmd("UFSFMT05W OVERWRITING AN EXISTING UFS370 FILESYSTEM OF FORMAT n (FORCE SPECIFIED)")], [#cmd("SYSTERM")], [The same situation with FORCE. UFSFMT goes on and overwrites the file system with the format that was asked for. UFSFMT06I and UFSFMT07I follow. Releases before 2.0.0 have no OF FORMAT n.],
     [#cmd("UFSFMT06I   Volume size . . . n blocks (n.nn MB), block size n")], [#cmd("SYSTERM")], [The size of the file system that was found, in blocks of the data set. Issued with UFSFMT05E or UFSFMT05W, in mixed case, and on SYSTERM although it is an information.],
@@ -408,6 +416,7 @@ UFSFMT first writes zero blocks into the primary extent until the extent is full
     [#cmd("UFSFMT65I ROOT INODE n, DATA FRAGMENT n")], [#cmd("SYSPRINT")], [With VERBOSE, format 2: where the root directory is. The number is the fragment, counted from the start of the file system.],
     [#cmd("UFSFMT71I Root directory created, owner=name, group=name, mode=0755")], [#cmd("SYSPRINT")], [Format 1: the root directory exists. The owner and the group read (none) when not given.],
     [#cmd("UFSFMT71I Root directory created, uid=n, gid=n, mode=0755")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the root directory exists, with the numbers of UID and GID.],
+    [#cmd("UFSFMT72I /etc/passwd and /etc/group written: root and nobody")], [#cmd("SYSPRINT")], [Release 2.0.0 and later, format 2: the directory #cmd("/etc") and its two files are written (@ref-fmt-etc). With an OWNER, the message goes on with a comma and the name of the owner: #cmd("root and nobody, IBMUSER").],
     [#cmd("UFSFMT79I ROOT DIRECTORY ENDED WITH RC=n")], [#cmd("SYSPRINT")], [With VERBOSE: the return code of this phase.],
   )
 ]
@@ -428,7 +437,6 @@ on its layout. They go to SYSTERM, and each ends the scan with UFSFMT15E and ret
     [#cmd("UFSFMT102E FRAGSIZE n MUST BE A POWER OF TWO FROM 512, NOT LARGER THAN BLKSIZE n AND AT MOST 8 FRAGMENTS TO A BLOCK")], [#cmd("SYSTERM")], [The fragment size does not fit the block size. At the block size 4096 it is 512, 1024, 2048 or 4096.],
     [#cmd("UFSFMT103E GROUPSIZE VALUE \"text\" IS NOT A NUMBER OF MEGABYTES")], [#cmd("SYSTERM")], [The value of GROUPSIZE is not digits only, or is 0.],
     [#cmd("UFSFMT103E GROUPSIZE n MUST BE FROM 1 TO 64")], [#cmd("SYSTERM")], [The group size is out of range.],
-    [#cmd("UFSFMT104E statement IS A STATEMENT OF FORMAT 1; FORMAT 2 IS WRITTEN (THE DEFAULT) AND TAKES UID AND GID -- GIVE FORMAT 1 TO WRITE THE OLD FORMAT")], [#cmd("SYSTERM")], [OWNER or GROUP (the name stands for statement) was given and format 2 is to be written. Give FORMAT 1, or UID and GID in their place. One message for each such statement.],
     [#cmd("UFSFMT104E statement IS A STATEMENT OF FORMAT 2; FORMAT 1 WAS ASKED FOR")], [#cmd("SYSTERM")], [UID, GID, FRAGSIZE or GROUPSIZE was given with FORMAT 1. Take it away, or give FORMAT 2. One message for each such statement.],
     [#cmd("UFSFMT105E GROUPSIZE n WITH FRAGSIZE n AND ONE INODE FOR EACH n BYTES NEEDS A GROUP BLOCK OF n BYTES, MORE THAN THE BLOCK OF n -- GIVE A SMALLER GROUPSIZE, A LARGER FRAGSIZE OR FEWER INODES")], [#cmd("SYSTERM")], [The group block (its tables grow with the group size, the number of inodes and the number of fragments) would not fit in one block. Change what the message says.],
     [#cmd("UFSFMT105E GROUPSIZE n GIVES n GROUPS ON n BLOCKS OF n BYTES, MORE THAN THE 240 THAT UFSD MOUNTS -- GIVE A GROUPSIZE OF AT LEAST n")], [#cmd("SYSTERM")], [The data set would have more than 240 groups, and UFSD refuses such a disk at the mount (#cmd("UFSD124E")). The numbers are the group size, the groups it gives, the blocks of the data set, the block size and the least group size in MB that gives 240 groups. Give that group size, or a larger one. The message is issued before the fill, after a read of the data set that tells its size: nothing is written, a file system that was on the data set is still there, the run ends with return code 8, and there is no #cmd("UFSFMT15E"). A data set that cannot be read this way (it has no block size, or a read ends in an error other than a block that is not there) is refused after the fill (#cmd("UFSFMT26I")) instead, and is zeroed then. If the block size of the data set is not #cmd("BLKSIZE"), the blocks in the message are an estimate: the data set was measured in its own blocks and converted by size. A group size above 64 is refused by #cmd("UFSFMT103E"), and one that makes the group block too large gets the first text of #cmd("UFSFMT105E"). Then change #cmd("FRAGSIZE") or #cmd("INODES") too, or allocate a smaller data set.],

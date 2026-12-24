@@ -8,7 +8,9 @@ Every file system of UFSD lives in one BDAM data set. UFSD does not
 allocate or format a data set, so each one must exist and be formatted
 before it is named in the configuration. The utility #cmd("UFSFMT") formats
 a data set that already exists. It runs as a batch job on MVS, needs nothing
-to be uploaded, and writes an empty file system with a root directory.
+to be uploaded, and writes a file system with a root directory. On a disk of
+format 2 the root holds the two files that map a user ID to numbers
+(@ug-disks-owner).
 
 The sample library has a complete job, #cmd("UFSD.SAMPLIB(UFSFMT)"). It
 allocates the data set and formats it in two steps. This chapter explains
@@ -25,10 +27,11 @@ refuses to mount a disk of format 1, as the root of the server and as a mount
 like every other.
 
 #note[*Upgrading.* A job for an earlier release that has no #cmd("FORMAT")
-statement now formats format 2. If it has #cmd("OWNER") or #cmd("GROUP"), it
-ends with the return code 8 and #cmd("UFSFMT104E"), and nothing is written
-(@ug-disks-format-f2). Put #cmd("FORMAT 1") in front of the statements to
-get the old result, a disk that UFSD 2.0.0 does not mount.]
+statement now formats format 2. #cmd("OWNER") and #cmd("GROUP") of such a job do
+not stop it: they name the user and the group of the files #cmd("/etc/passwd") and
+#cmd("/etc/group") that the job writes on the disk (@ug-disks-owner). Put
+#cmd("FORMAT 1") in front of the statements to get the old result, a disk that
+UFSD 2.0.0 does not mount.]
 
 The chapter plans the space and formats a disk of format 2 first
 (@ug-disks-space to @ug-disks-format-f2). @ug-disks-format1 is about the disk of
@@ -204,8 +207,8 @@ applies, and the report shows what they were. Comments are written between
     [#cmd("BLKSIZE")], [a power of two, 512 to 8192 (format 2: 4096 or 8192)], [4096], [The block size.],
     [#cmd("DDNAME")], [a DD name], [#cmd("DISKFILE")], [The DD statement of the data set to format.],
     [#cmd("INODES")], [1.0 to 50.0], [format 1: 10.0], [Format 1: percent of the blocks needed to index everything. Format 2: percent of the space for inodes, one inode for each 8192 bytes when not given.],
-    [#cmd("OWNER")], [1 to 8 characters], [none], [Format 1 only. The owner of the root directory.],
-    [#cmd("GROUP")], [1 to 8 characters], [none], [Format 1 only. The group of the root directory.],
+    [#cmd("OWNER")], [1 to 8 characters], [none], [Format 1: the owner of the root directory. Format 2: the name of #cmd("UID") in #cmd("/etc/passwd") (@ug-disks-owner).],
+    [#cmd("GROUP")], [1 to 8 characters], [none], [Format 1: the group of the root directory. Format 2: the name of #cmd("GID") in #cmd("/etc/group").],
     [#cmd("UID"), #cmd("GID")], [0 to 4294967294], [0], [Format 2 only. The numbers of the owner and the group of the root directory.],
     [#cmd("FRAGSIZE")], [a power of two from 512], [1024], [Format 2 only. The size of a fragment.],
     [#cmd("GROUPSIZE")], [1 to 64], [16], [Format 2 only. The size of a cylinder group in MB.],
@@ -233,9 +236,17 @@ write to the file system. That is decided by the #cmd("OWNER()") of the
 #cmd("MOUNT") statement alone (@ug-config-access).
 
 #cmd("OWNER") and #cmd("GROUP") give names, which is what a disk of format 1
-stores. They are statements of format 1, and #cmd("UID"), #cmd("GID"),
-#cmd("FRAGSIZE") and #cmd("GROUPSIZE") are statements of format 2. A statement
-of the other format is refused (@ug-disks-format-f2).
+stores in its root directory. A disk of format 2 stores no names, and
+#cmd("UFSFMT") uses the two names for the files that it writes on every disk of
+format 2: #cmd("/etc/passwd") and #cmd("/etc/group"), the files that map a user ID
+to numbers (@ug-config-identity). They hold #cmd("root") and #cmd("nobody"), and
+the user #cmd("OWNER") with the numbers #cmd("UID") and #cmd("GID"), and the
+group #cmd("GROUP") with the number #cmd("GID") (@ug-config-idsetup has an
+example). A name is 1 to 8 letters, digits, #cmd("@"), #cmd("#") or #cmd("$"), the first not
+a digit, and #cmd("UFSFMT") writes it in upper case. Without #cmd("UID") the owner
+gets the number 0, the number of #cmd("root"). #cmd("UID"), #cmd("GID"),
+#cmd("FRAGSIZE") and #cmd("GROUPSIZE") are statements of format 2 only, and with
+#cmd("FORMAT 1") they are refused (@ug-disks-format-f2).
 
 UFSD compares the owner stored in the root directory with the #cmd("OWNER()")
 of the mount only when both are numbers or both are names. A number is not a
@@ -298,12 +309,16 @@ every default applies):
 ```)
 
 The example was recorded with a build of the source tree that became release
-2.0.0, and the banner of that build reads 1.6.0-dev. The release prints its
+2.0.0, and the banner of that build reads 2.0.0-dev. The release prints its
 own version in the first line. The block size is 4096, the fragment size 1024,
 and a cylinder group is 16 MB. The root directory belongs to the numbers 0
 and 0:
 
 #screen(raw(read("../ex/ug-disks/format2-report.txt")))
+
+#cmd("UFSFMT72I") says that the job wrote #cmd("/etc/passwd") and #cmd("/etc/group")
+(@ug-disks-owner). They take three of the inodes, and the report counts them: 2042 of
+2048 inodes are free, where a disk without the files would have 2045.
 
 The line #cmd("UFSFMT91I") asks for #cmd("MODE(RO)"), whatever the disk is for.
 UFSD mounts a disk read/write when the statement says #cmd("MODE(RW)")
@@ -363,18 +378,16 @@ defaults (groups of 16 MB) that is a data set of more than 3840 MB. Give the
 again. The Reference has the message (the appendix "Messages") and the limits
 (the chapter "The UFSFMT Utility").
 
-A job of an earlier release, which has #cmd("OWNER") or #cmd("GROUP") and no
-#cmd("FORMAT"), meets this at its first run on release 2.0.0. The default has
-become format 2, and format 2 has no names:
+#cmd("UID"), #cmd("GID"), #cmd("FRAGSIZE") and #cmd("GROUPSIZE") are statements of
+format 2. A job that has one of them together with #cmd("FORMAT 1") is refused, one
+message for each statement:
 
 #screen(raw(read("../ex/ug-disks/format-wrongfmt.txt")))
 
-Take #cmd("OWNER") and #cmd("GROUP") away and give #cmd("UID") and #cmd("GID")
-for a disk that UFSD 2.0.0 mounts. (With #cmd("FORMAT 1") the statements are
-accepted, and the disk is one that UFSD 2.0.0 refuses, @ug-disks-format1.) The
-same message is
-issued the other way round for #cmd("UID"), #cmd("GID"), #cmd("FRAGSIZE") or
-#cmd("GROUPSIZE") together with #cmd("FORMAT 1").
+Take the statements away, or give #cmd("FORMAT 2") (it is the default), for a disk
+that UFSD 2.0.0 mounts. (With #cmd("FORMAT 1") the statements #cmd("OWNER") and
+#cmd("GROUP") are accepted, and the disk is one that UFSD 2.0.0 refuses,
+@ug-disks-format1.)
 
 A layout that cannot be written is refused with a message that says why and what
 to change. The example is a group of 32 MB at the defaults. Its group block
@@ -671,13 +684,15 @@ are particular to the disk:
   are names, and the disk stores numbers. A name that consists of digits only,
   at most nine, is stored as that number. Any other name, such as #cmd("IBMUSER"),
   is stored as 0, the owner and the group of the root user. UFSD does not map a
-  name to a number. The programs of @ug-libufs-f2-write ran as #cmd("IBMUSER"),
-  and the objects that they made show 0 and 0.
+  name to a number when it writes an inode: the uid of the identity of the
+  session (@ug-config-identity) is not what it stores. The programs of
+  @ug-libufs-f2-write ran as #cmd("IBMUSER"), and the objects that they made
+  show 0 and 0.
 - *The free space has a reserve.* The superblock holds a percentage of the disk,
   #cmd("minfree"), that a write may not use. A write that would take the free
   space below it fails with 44 (NOSPACE), as on a full disk, though blocks are
   still free. #cmd("UFSFMT") writes 5 per cent. On the disk of 952 data blocks of
-  @ug-libufs-f2-write the write stopped with 46 blocks free. The call
+  @ug-libufs-f2-write the write stopped with 47 blocks free. The call
   #cmd("ufs_statfs") shows the free blocks, with the reserve in them.
 - *The names must be in EBCDIC.* UFSD compares a name with the bytes that a
   client sends, which are EBCDIC. A host tool such as #cmd("makefs") writes names in ASCII, and
