@@ -30,6 +30,10 @@ release 2.0.0:
 The messages come in the order of the table. The ones in the table that do
 not appear above appear only in some cases.
 
+The root of the example was formatted with #cmd("OWNER") and #cmd("GROUP") (@ug-config-idsetup),
+so it holds #cmd("/etc/passwd") and #cmd("/etc/group"), and #cmd("UFSD176I") says what UFSD
+read from them.
+
 The three home disks of the example were formatted without a #cmd("UID"), so
 the owner of their root directory is the number 0, and their mounts name a
 user ID in #cmd("OWNER()"). UFSD does not compare a number with a name, so
@@ -58,6 +62,12 @@ or two numbers that differ (@ug-config-access).
       root directory of the disk and the one that the statement names are both
       numbers or both names, and they differ.],
     [#cmd("UFSD040I")], [How many file systems are mounted.],
+    [#cmd("UFSD177W"), #cmd("UFSD178W")], [Only when something is wrong with
+      #cmd("/etc/passwd") or #cmd("/etc/group"): a file that is not there, a
+      line that UFSD skipped (@ug-config-idfiles).],
+    [#cmd("UFSD176I")], [What UFSD read from the two files.],
+    [#cmd("UFSD179E")], [Only after a failure: no storage for the table of the
+      files. The start ends.],
     [#cmd("UFSD167I")], [UFSD has taken the SVC (@ug-config-svc). The message
       says which number, what the slot held and where the routine is.],
     [#cmd("UFSD001I")], [UFSD is ready for clients.],
@@ -134,6 +144,8 @@ ignores trailing blanks. The answers are console messages.
       the request trace and prints the trace table.],
     [#cmd("REBUILD")], [Skips every file system and says so. It changes nothing
       (@ug-ops-rebuild).],
+    [#cmd("REFRESH")], [Reads #cmd("/etc/passwd") and #cmd("/etc/group") again
+      (@ug-ops-refresh).],
     [#cmd("HELP")], [Lists the commands.],
     [#cmd("SHUTDOWN")], [Stops UFSD, like #cmd("P UFSD").],
   )
@@ -166,7 +178,7 @@ not change while the disk is mounted read only. The disk of
 #screen(raw(read("../ex/ug-ops/stats-f2.txt")))
 
 On a disk that is mounted read/write they follow every write. The disk of
-@ug-libufs-f2-write after the run of its program, with 951 blocks and 2040
+@ug-libufs-f2-write after the run of its program, with 951 blocks and 2037
 inodes free, shows it:
 
 #screen(raw(read("../ex/ug-ops/stats-f2-rw.txt")))
@@ -417,6 +429,27 @@ but UFSD does not count it as read only, so the root gets
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
 A disk is checked, and repaired, with #cmd("UFSFSCK") (@ug-recover-f2).
+
+=== Reading the Identity Files Again <ug-ops-refresh>
+
+#idx("REFRESH")
+UFSD reads #cmd("/etc/passwd") and #cmd("/etc/group") when it starts. After somebody has
+changed them (@ug-config-idedit), tell it with #cmd("F UFSD,REFRESH"):
+
+#screen(raw(read("../ex/ug-config/id-refresh.txt")))
+
+The first line says what UFSD found in the files, the second one that the new table
+is in use. A file that is missing or a line that UFSD skips gets
+#cmd("UFSD177W") and #cmd("UFSD178W") before the first line
+(@ug-config-idfiles). UFSD builds the new table beside the old one and replaces
+the old one when the new one is complete. If it has no storage for it, it says
+#cmd("UFSD179E"), and the old table stays in use, and there is no
+#cmd("IDENTITY REFRESHED").
+
+A session that is open keeps the identity it has. The next session that is
+opened gets the new one, so a program has to end, and start again, to see a
+change of its user. If both files are gone, the table is empty, and every program
+that is not authorized is #cmd("nobody").
 
 == Things to Know <ug-ops-know>
 

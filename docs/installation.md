@@ -540,9 +540,10 @@ and never written; as the root it ends the start (see section 10).
 The job of the sample library has `BLKSIZE`, `UID` and `GID` in its `SYSIN`
 and no `FORMAT`, so it makes a disk of format 2; give other `UID` and `GID`
 if the root directory of the disk is to belong to other numbers than 0 and 0.
-`OWNER` and `GROUP` are statements of format 1; format 2 takes `UID` and `GID`
-instead. A job of an earlier release that has `OWNER` or `GROUP` and no
-`FORMAT` ends with return code 8 and `UFSFMT104E`, and writes nothing.
+On format 2, `OWNER` and `GROUP` no longer name the owner of the root directory
+(`UID` and `GID` give its numbers): they name the user and the group in the files
+`/etc/passwd` and `/etc/group` that `UFSFMT` writes on every disk of format 2, and
+the user gets the numbers `UID` and `GID`, 0 and 0 when not given.
 
 A `MOUNT` with `MODE(RW)` of a disk of format 2 that `UFSFMT` wrote is mounted
 read/write; the `UFSFMT91I` line of the report says `MODE(RO)`, so change it
@@ -731,9 +732,10 @@ names `UFSMIGR`, the program that converts a disk of format 1 to format 2. This
 edition does not describe it. `ufsd-utils` from its release 2.0.0 converts an image of
 format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 3,
 "Converting a Disk of Format 1"). `UFSFMT` writes format 2 unless its `SYSIN` says
-`FORMAT 1`, so a job that has `OWNER` or `GROUP` and no `FORMAT` ends with return
-code 8 and `UFSFMT104E` and writes nothing; take `OWNER` and `GROUP` out and use `UID`
-and `GID`. The job of the sample library already uses `UID` and `GID`.
+`FORMAT 1`, so a job of an earlier release that has no `FORMAT` now makes a disk of
+format 2. Its `OWNER` and `GROUP` go into `/etc/passwd` and `/etc/group` on the disk,
+and `UID` and `GID` give the numbers of the root directory and of that user. The job of
+the sample library already uses `UID` and `GID`.
 
 Going back is another matter: a release before 2.0.0 does not know format 2 and
 refuses such a data set with `UFSD044E`; as a mount, UFSD goes on with its other

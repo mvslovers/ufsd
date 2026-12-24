@@ -36,14 +36,17 @@ is that of this run. The section on disks of format 2
 (@ug-libufs-f2) is another, and so is the section on writing them
 (@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
-The sections on the authority (@ug-libufs-auth), on the causes of a NULL from
+The sections on the authority (@ug-libufs-auth), on the identity (@ug-libufs-who), on the causes of a NULL from
 #cmd("ufsnew") (@ug-libufs-newnull) and on linking again (@ug-libufs-relink)
 are the last exception: their programs were built and run with the library and
 the server of the source tree of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
 1.7.0-dev then and was not run in a program of this chapter. The programs #cmd("UFSPIT")
 (@ug-libufs-errors) and #cmd("UFSPERM") (@ug-libufs-auth) were run again on
-release 2.0.0 in the same test system, and the output is the one shown.
+release 2.0.0 in the same test system, and the output is the one shown. #cmd("UFSPERM")
+was run once more on the build that has the identity of a session (@ug-libufs-who),
+on a test system with the mount #cmd("/u/mvsce01") and #cmd("OWNER(MVSCE01)") in place of
+#cmd("/u/herc01") and #cmd("OWNER(HERC01)"), and gave the same return codes in the same order.
 
 == What You Need <ug-libufs-need>
 
@@ -55,7 +58,9 @@ release 2.0.0 in the same test system, and the output is the one shown.
 - *No authority.* A program needs none to call UFSD of release 2.0.0 and later.
   The programs of this chapter still call #cmd("clib_apf_setup"), which uses the
   SVC 244 of RAKF, because they were written for a UFSD that refused callers
-  that were not authorised (@ug-libufs-auth). They run the same without it.
+  that were not authorised (@ug-libufs-auth). They run the same without it,
+  except that a program without authority is the user of its ACEE, where an
+  authorized one is nobody until it names a user (@ug-libufs-who).
 - *A build host* with CC/370 and LIBC/370, and a way to bring a load module to
   MVS. The examples use MBT, which also fetches the library (@ug-libufs-get).
 
@@ -167,9 +172,11 @@ the #cmd("SYSPRINT") data set of the job, is:
 The two lines of the directory with the names #cmd(".") and #cmd("..") are
 part of every listing. The size of 512 bytes of a directory is one chunk of
 entries on a disk of format 2 (the chapter "Limits and Disk Format" of the
-_UFSD Reference_). The owner is 0 for all three entries. A new session has no
-user ID (@ug-libufs-auth), so a file in #cmd("/tmp") is created without an owner
-name, and a name that is not a number is stored as 0 (@ug-disks-f2-see).
+_UFSD Reference_). The owner is 0 for all three entries. The program is authorized
+(it calls #cmd("clib_apf_setup")), and the session of an authorized program has no
+user ID until the program names one (@ug-libufs-auth). A file in #cmd("/tmp") is
+therefore created without an owner name, and a name that is not a number is stored
+as 0 (@ug-disks-f2-see).
 
 === What the Program Does <ug-libufs-steps>
 
@@ -608,8 +615,8 @@ and #cmd("ufs_fputs"), #cmd("ufs_ftruncate"), #cmd("ufs_rename"),
   with one.
 - The owner and the group of a new object are numbers on the disk. A user ID that
   is not a number is stored as 0 (@ug-disks-f2-see). The program below runs
-  with the user ID #cmd("IBMUSER"), and the entries show #cmd("0") and
-  #cmd("0").
+  under #cmd("IBMUSER"), authorized, and its session has no user ID
+  (@ug-libufs-auth). The entries show #cmd("0") and #cmd("0").
 - A write stops with 44 (NOSPACE) when the free space has reached the reserve
   of the disk, though blocks are free.
 
@@ -644,9 +651,11 @@ The lines in order:
 #tab(caption: [The output of UFSF2W])[
   #table(columns: (1.5in, 1fr),
     [Lines], [What they show],
-    [#cmd("statfs start")], [The disk before the first write: 952 data blocks, all
-      free, and 2046 inodes of which 2045 are free. The inode of the root
-      directory is used. #cmd("rdonly=0"): the disk is mounted read/write.],
+    [#cmd("statfs start")], [The disk before the first write: 952 data blocks, 951
+      of them free, and 2046 inodes of which 2042 are free. The root directory,
+      #cmd("/etc") and its two files (@ug-config-idfiles) use the four inodes and a
+      part of the block that is not free. #cmd("rdonly=0"): the disk is mounted
+      read/write.],
     [#cmd("mkdir"), #cmd("stat")], [The directory #cmd("docs") has the mode
       #cmd("drwxr-xr-x") and 512 bytes, one chunk. The file
       #cmd("hello.txt") has 30 bytes, the two lines that the program wrote. Owner
@@ -658,16 +667,16 @@ The lines in order:
     [#cmd("entry")], [The directory lists the renamed file, the link and the file
       with the long name, of which the program prints the first 20 characters.],
     [#cmd("ftrunc"), #cmd("stat")], [The file of 29 bytes is made 5 bytes long.],
-    [#cmd("fill")], [The program wrote 3 702 784 bytes, which are 904 blocks, and
+    [#cmd("fill")], [The program wrote 3 698 688 bytes, which are 903 blocks, and
       the next write gave 44 (NOSPACE).],
-    [#cmd("statfs full")], [46 blocks of 952 were still free. The reserve of the
+    [#cmd("statfs full")], [47 blocks of 952 were still free. The reserve of the
       disk, #cmd("fs_minfree") of 5 per cent, is 47.6 blocks: UFSD gives out no
       more once the free space has reached it. Five inodes are used by the
       objects that the program made, and the file that it is writing is the
       sixth.],
     [#cmd("remove"), #cmd("statfs removed")], [The file is removed, and its blocks
-      are free again. One block less than at the start is free: the directory and
-      the small files hold fragments of it.],
+      are free again: 951, as at the start. The five inodes of the objects that
+      remain are still used.],
   )
 ]
 
@@ -692,7 +701,7 @@ each in its own way:
       #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_lstat"),
       #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser"), and from
       release 2.0.0 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
-      #cmd("ufs_statfs")],
+      #cmd("ufs_statfs"), #cmd("ufs_setids"), #cmd("ufs_getuser")],
       [A return value other than 0. It is the return code of UFSD (28, 32, 68, \...),
       or -1 if the request did not reach UFSD at all. The calls for symbolic
       links (from release 2.0.0) can give 76 (LOOP) as well.],
@@ -712,8 +721,11 @@ with the names, never with the numbers.
 
 #cmd("ufs_last_rc(ufs)") returns the code of the last call that sets it. The
 calls of the first two rows of the table above set it on success as well as on
-failure, except #cmd("ufs_setuser") when it returns -1 or when #cmd("ufs") or
-#cmd("userid") is NULL (it returns 20 and sends nothing), and #cmd("ufs_stat")
+failure, except #cmd("ufs_setuser") and #cmd("ufs_setids") when they return -1 or
+when #cmd("ufs") or #cmd("userid") is NULL (they return 20 and send nothing, and
+so does #cmd("ufs_setids") for more than 16 groups, or for a count above 0 and a
+NULL list), #cmd("ufs_getuser") when it returns -1 or when #cmd("ufs") or the
+result is NULL (20 again), and #cmd("ufs_stat")
 and #cmd("ufs_lstat") when the library refuses the call before it sends a
 request (a NULL argument, an empty path, a path of 256 characters or more).
 #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
@@ -857,33 +869,98 @@ The root is mounted read only, so creating #cmd("/newdir") fails with 68
 session has no user ID yet, so the same call gets 72 (EACCES). Reading is never
 refused.
 
-*Who UFSD thinks the program is.* A new session has no user ID. Contrary to
-what one might expect, it does not take the user ID of the job. The program
-names one with #cmd("ufs_setuser(ufs, \"HERC01\", NULL)"), and from then on the
-write check compares that name with the #cmd("OWNER") of the mount. The
-comparison is case sensitive: #cmd("\"mike\"") against #cmd("OWNER(MIKE)") gets
-72 (EACCES). UFSD makes the check at every #cmd("ufs_fwrite") and not only when
-the file is opened, so a file that is open for writing fails with 72 after
-#cmd("ufs_setuser") has named another user. The third
-and fourth line of the output above show the effect: after the call the same
-#cmd("ufs_mkdir") returns 0.
+*Who UFSD thinks the program is.* @ug-libufs-who has the details. A program that
+is not authorized is the user whose ACEE its address space has, and it cannot
+say otherwise: #cmd("ufs_setuser") gets 84 (PERM). An authorized program, the one
+that called #cmd("clib_apf_setup") as every program of this chapter does, is nobody and has
+no user ID until it names one with #cmd("ufs_setuser"), and from then on the write
+check compares that name with the #cmd("OWNER") of the mount. That is the case of the
+output above: the session has just been opened and has no user ID, so #cmd("/u/herc01") refuses
+the write with 72 (EACCES), and after #cmd("ufs_setuser") it accepts it. The comparison is case
+sensitive: #cmd("\"mike\"") against #cmd("OWNER(MIKE)") gets 72 (EACCES). UFSD makes the
+check at every #cmd("ufs_fwrite") and not only when the file is opened, so a file that is open
+for writing fails with 72 after #cmd("ufs_setuser") has named another user. The third and fourth line
+of the output above show the effect: after the call the same #cmd("ufs_mkdir") returns 0.
 
-#cmd("ufs_setuser") does not check the name. The fifth line shows it
-accepting #cmd("MALORY"), which is not a user of the system, with the return
-code 0. The sixth shows that the owner check then does its job and refuses the
-write. The consequence: the #cmd("OWNER") of a mount keeps a program that does
-not name that user out, and it does not keep out a program that does. This is
-a protection against mistakes, not against an attacker, and UFSD's other
-checks do not make up for it (@ug-intro-limits).
+An authorized program may name any user, and UFSD does not check the name. The
+fifth line shows it accepting #cmd("MALORY"), which is not a user of the system, with
+the return code 0, and the sixth shows that the owner check then does its job and
+refuses the write. An authorized program is trusted: the check keeps out a program that is not
+authorized and has another user ID, and it does not keep out a program that can
+authorize itself (@ug-config-idtrust).
 
-#cmd("ufs_setuser") also decides who owns what the session creates later: the
-user ID and the group that it names become the owner and the group of new files
-and directories. A session that never called it creates them with an empty
-owner name, which the disk stores as 0 (@ug-disks-f2-see), as the first
-program does in #cmd("/tmp").
-Created objects get fixed permission bits (#cmd("rw-r--r--") for a file,
+The user ID and the group that #cmd("ufs_setuser") names also become the owner and the
+group of new files and directories. A session that has no user ID creates them
+with an empty owner name, which the disk stores as 0 (@ug-disks-f2-see), as the
+first program does in #cmd("/tmp"). Created objects get fixed permission bits (#cmd("rw-r--r--") for a file,
 #cmd("rwxr-xr-x") for a directory). #cmd("ufs_set_create_perm") changes a value
 in the handle that is never sent to UFSD.
+
+== Who the Program Is <ug-libufs-who>
+
+#idx("libufs", "identity")
+#idx("ufs_getuser")
+#idx("ufs_setids")
+This section is for release 2.0.0 and later. UFSD gives each session an identity:
+a uid, a gid, up to 16 further groups, and the user ID of the session. The call
+#cmd("ufs_getuser(ufs, &user)") returns it in a #cmd("UFS_USER"). Where it comes from, and the files that map a user ID to numbers,
+are in @ug-config-identity. The program #cmd("UFSWHO") asks for it, makes a
+directory in the file system of #cmd("IBMUSER") and in the one of #cmd("MVSCE01"),
+names #cmd("IBMUSER") with #cmd("ufs_setuser"), makes another directory, and gives the
+numbers with #cmd("ufs_setids"):
+
+#code(read("../ex/ug-libufs/ufswho.c"), numbers: true)
+
+Add it to the project file like the other programs (@ug-libufs-build). It takes the
+parameter #cmd("AUTH"), and without it the program is not authorized. The first
+run is a program that is not authorized, in a job of #cmd("IBMUSER"). The root of the test
+system has #cmd("IBMUSER") as uid 1000 and gid 100 in its files
+(@ug-config-idsetup):
+
+#screen(raw(read("../ex/ug-libufs/who-plain.txt")))
+
+#tab(caption: [The output of UFSWHO])[
+  #table(columns: (1.5in, 1fr),
+    [Line], [What it shows],
+    [#cmd("open getuser")], [The session is the user of the ACEE: uid 1000, gid 100, the
+      user ID #cmd("IBMUSER"). #cmd("source=1") says that the numbers come from the
+      ACEE and the files. The other values of #cmd("source") are 0, for #cmd("nobody"),
+      and 2, for what an authorized program set. #cmd("groups=-"): no further
+      group.],
+    [#cmd("mkdir")], [The program may make a directory in the file system with
+      #cmd("OWNER(IBMUSER)") and may not make one in the file system with
+      #cmd("OWNER(MVSCE01)"), which gives 72 (EACCES).],
+    [#cmd("setuser"), #cmd("setids")], [Both are refused with 84 (PERM), and the
+      session stays what it was.],
+  )
+]
+
+The same program with #cmd("PARM=AUTH") calls #cmd("clib_apf_setup") first, so it is
+authorized:
+
+#screen(raw(read("../ex/ug-libufs/who-auth.txt")))
+
+An authorized program is #cmd("nobody") when the session is opened, with no user ID
+(#cmd("owner=-"), #cmd("source=0")), and it may make no directory in either file system.
+#cmd("ufs_setuser(ufs, \"IBMUSER\", NULL)") returns 0, and UFSD maps the user ID through the
+files: the identity is the one of the unauthorized program above, with
+#cmd("source=2"). #cmd("ufs_setids") gives numbers, and UFSD takes them as they are: it
+looks at none of the files. The user ID, #cmd("IBMUSER") here, is still the one that the
+owner check compares. The call #cmd("ufs_setids(ufs, userid, group, uid, gid, groups, n)")
+takes 0 to #cmd("UFS_MAXGROUPS") (16) further groups. A #cmd("userid") that has no line in
+#cmd("/etc/passwd") makes #cmd("ufs_setuser") set #cmd("nobody") (uid and gid 65534)
+with the user ID given.
+
+In the #cmd("UFS_USER") that #cmd("ufs_getuser") fills, #cmd("owner") is the user ID of the
+session and #cmd("group") is the group name that #cmd("ufs_setuser") was given: empty
+unless an authorized program gave one, because UFSD maps no gid to a name.
+After the files have changed (@ug-ops-refresh), the output of the program
+shows the new numbers, and a further group:
+
+#screen(raw(read("../ex/ug-libufs/who-edited.txt")))
+
+The first line is a new session. The running session of a long-lived program would not
+change.
 
 == Where libufs Differs from stdio <ug-libufs-stdio>
 
@@ -1226,8 +1303,9 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       (@ug-install-trouble).],
     [#cmd("ufs_mkdir") or #cmd("ufs_fopen") gives 68], [The file system is
       read only. Choose a mount that is read/write (@ug-ops-mount).],
-    [The same gives 72], [The mount has an owner, and the session has not been
-      set to it (@ug-libufs-auth).],
+    [The same gives 72], [The mount has an owner, and the user ID of the session
+      is not it: for a program that is not authorized the user of its ACEE, for
+      an authorized one the name it gave, or none (@ug-libufs-auth).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
       path does not exist.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of

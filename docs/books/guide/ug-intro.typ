@@ -85,8 +85,11 @@ FTP server with a few users. It does not suit a heavy parallel load.
 #idx("access control")
 - *UFSD checks the mount, not the file.* A file system is mounted read only
   or read/write, and a read/write mount can name one user ID that may write
-  to it. The mode bits and the owner that UFSD stores with each file are
-  information only: nothing reads them to allow or refuse an access. Who may
+  to it. The user ID is the one of the program that calls UFSD, which UFSD
+  reads from its ACEE, and an authorized program names its own
+  (@ug-config-identity). The mode bits and the owner that UFSD stores with each file are
+  information only: nothing reads them to allow or refuse an access, and the
+  uid, the gid and the groups of a session are not read by any check either. Who may
   read is not checked at all. A user who can reach UFSD through a client
   program can read every file on every mounted file system. If that is too
   much, do not mount the file system, or put a server in front that asks
@@ -181,7 +184,8 @@ libufs says which versions it used. The screens of the start, the stop, the
 recovery after a cancel, the cleanup program and the SVC (@ug-config-svc) come
 from a build of the source tree that became release 2.0.0 (its banner reads
 2.0.0-DEV). So do the screens of the mounts, of #cmd("MOUNT LIST"), #cmd("STATS")
-and #cmd("REBUILD"), and of the refusal of a disk of format 1 (@ug-config-f1),
+and #cmd("REBUILD"), of the identity of a session (@ug-config-identity and
+@ug-libufs-who), of the reports of #cmd("UFSFMT") with #cmd("UFSFMT72I"), and of the refusal of a disk of format 1 (@ug-config-f1),
 which ran on MVS/CE. Where a screen comes from a build of the
 source tree that became release 2.0.0 (its banner reads 1.6.0-DEV, its FMID
 #cmd("TUFS160")), the text says so. The examples use

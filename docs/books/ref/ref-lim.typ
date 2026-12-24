@@ -497,7 +497,8 @@ in blocks.
 *The user and the group number.* A new object gets the user ID and the group of
 the session, which are names. A name of digits only, at most nine, is stored as
 that number. Any other name stores 0. An inode that is changed keeps its numbers.
-UFSD does not map names to numbers.
+UFSD does not map names to numbers when it writes an inode: the uid and the gid of the
+identity of the session (@ref-cfg-identity) are not what it stores.
 
 *The directory.* Entries are those of 4.4BSD, in chunks of 512 bytes, with names
 of 1 to 255 bytes, in the form that @ref-lim-format2 describes. A name goes
@@ -560,7 +561,9 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [80], [0050], [XDEV], [Release 2.0.0 and later. The two names of a
       #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems.],
     [84], [0054], [PERM], [Release 2.0.0 and later. The operation is not
-      permitted: #cmd("ufs_link") of a directory.],
+      permitted: #cmd("ufs_link") of a directory, and #cmd("ufs_setuser") or
+      #cmd("ufs_setids") from a caller that is not authorized
+      (@ref-cfg-identity).],
     [88], [0058], [MLINK], [Release 2.0.0 and later. The file has 65535 links,
       the most that its link count holds, and #cmd("ufs_link") can add no more.],
     [92], [005C], [BUSY], [Release 2.0.0 and later. A directory with a file

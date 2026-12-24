@@ -102,6 +102,8 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufsnew")], [#cmd("UFSNEW")], [Session],
     [#cmd("ufsfree")], [#cmd("UFSFREE")], [Session],
     [#cmd("ufs_setuser")], [#cmd("UFS#SUSR")], [Session],
+    [#cmd("ufs_setids")], [#cmd("UFS#SIDS")], [Session],
+    [#cmd("ufs_getuser")], [#cmd("UFS#GUSR")], [Session],
     [#cmd("ufs_last_rc")], [#cmd("UFS#GLRC")], [Session],
     [#cmd("ufs_chgdir")], [#cmd("UFS#CD")], [Directories],
     [#cmd("ufs_mkdir")], [#cmd("UFS#MD")], [Directories],
@@ -160,6 +162,10 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
       #cmd("ufs_statfs") (@ref-lib-statfs). Release 2.0.0 and later.],
     [#cmd("UFS_STFS_RDONLY"), #cmd("UFS_STFS_OWNER")], [The bits 0x01 and 0x02 of
       the field #cmd("flags") of #cmd("UFSSTATFS"). Release 2.0.0 and later.],
+    [#cmd("UFS_USER")], [The identity of a session, filled by #cmd("ufs_getuser")
+      (@ref-lib-getuser). Release 2.0.0 and later.],
+    [#cmd("UFS_MAXGROUPS")], [16, the number of further groups that a session
+      holds. Release 2.0.0 and later.],
     [#cmd("UFS_PATH_MAX")], [256, the size of a path buffer, the end mark
       included.],
     [#cmd("UFS_FNAME_MAX")], [255, the longest name of a directory entry, without
@@ -249,13 +255,25 @@ handle that is not one is ignored. A failure of the request is not reported.
 int ufs_setuser(UFS *ufs, const char *userid, const char *group);
 ```)
 
-Gives the session the user ID against which UFSD checks the #cmd("OWNER") of a
-mount (@ref-cfg-access). Only the first 8 characters of each name are used. A
-NULL or empty #cmd("group") keeps the group.
+Names the user of the session: the user ID against which UFSD checks the
+#cmd("OWNER") of a mount (@ref-cfg-access), and the numbers that UFSD finds for it in
+#cmd("/etc/passwd") and #cmd("/etc/group"). Only the first 8 characters of each name are
+used. *Only an authorized caller may call it* (@ref-cfg-identity): from release
+2.0.0, UFSD answers any other caller with #cmd("UFSD_RC_PERM") (84) and changes nothing.
+Before release 2.0.0 every caller could name any user.
+
+UFSD maps the user ID through the files: the session gets the uid, the gid and the
+further groups of the line of #cmd("/etc/passwd") and the lines of #cmd("/etc/group") that name
+it. A user ID that has no line in #cmd("/etc/passwd") gets the uid and the gid 65534 (#cmd("nobody")) and
+no further group. The name stays the user ID in both cases. A NULL or empty
+#cmd("group") leaves the group name of the session empty. UFSD does not
+map a gid to a name, and does not look the group up: the name is only what the
+session carries and what #cmd("ufs_getuser") returns.
 
 The user ID and the group also become the owner and the group of the files and
-directories that the session creates afterwards. Without a call, they have an
-empty owner. The comparison with the #cmd("OWNER") of the mount is *case
+directories that the session creates afterwards. A session of an authorized
+program has no user ID, and an empty owner, until it calls #cmd("ufs_setuser") or
+#cmd("ufs_setids"). The comparison with the #cmd("OWNER") of the mount is *case
 sensitive*: #cmd("ufs_setuser(ufs, \"mike\", NULL)") against
 #cmd("OWNER(MIKE)") gets #cmd("UFSD_RC_EACCES") when the session wants to write. UFSD checks
 the right to write again at every #cmd("ufs_fwrite"), not only when the file is
@@ -265,8 +283,65 @@ opened: a file that is open for writing fails with #cmd("UFSD_RC_EACCES") after
 *Return value:* 0, or a return code. #cmd("UFSD_RC_INVALID") if #cmd("ufs") or
 #cmd("userid") is NULL, and -1 if the request did not reach UFSD; both are
 returned without being stored. Any other result is stored for
-#cmd("ufs_last_rc"). *The name is not checked*: any name is accepted, and a
-program that names the owner of a mount passes the check of the mount.
+#cmd("ufs_last_rc"): #cmd("UFSD_RC_PERM") (84) for a caller that is not authorized,
+#cmd("UFSD_RC_BADSESS") for a session that UFSD does not know. *The name is not
+checked*: an authorized program may name any user, and a program that names the
+owner of a mount passes the check of the mount.
+
+=== ufs_setids <ref-lib-setids>
+
+#idx("ufs_setids")
+#screen(```
+int ufs_setids(UFS *ufs, const char *userid, const char *group,
+               unsigned uid, unsigned gid, const unsigned *groups,
+               unsigned ngroups);
+```)
+
+Release 2.0.0 and later. As #cmd("ufs_setuser"), but UFSD does not look at the files:
+the session gets the #cmd("uid"), the #cmd("gid") and the #cmd("ngroups") further groups
+in #cmd("groups"), as they are given. #cmd("userid") and #cmd("group") are the names of
+the session, as for #cmd("ufs_setuser"). For a caller that is not authorized the
+answer is #cmd("UFSD_RC_PERM") (84), and the session stays what it was.
+
+*Return value:* 0, or a return code. #cmd("UFSD_RC_INVALID") if #cmd("ufs") or #cmd("userid")
+is NULL, if #cmd("ngroups") is more than #cmd("UFS_MAXGROUPS") (16), or if #cmd("ngroups") is above 0 and #cmd("groups") is NULL\;
+the library sends nothing then, and stores nothing for #cmd("ufs_last_rc"). -1 if the
+request did not reach UFSD. Any other result is stored.
+
+=== ufs_getuser <ref-lib-getuser>
+
+#idx("ufs_getuser")
+#screen(```
+int ufs_getuser(UFS *ufs, UFS_USER *out);
+```)
+
+Release 2.0.0 and later. Fills #cmd("out") with the identity of the session:
+
+#tab(caption: [The fields of UFS_USER])[
+  #table(columns: (1.2in, 1.3in, 1fr),
+    [Field], [Type], [Contents],
+    [#cmd("uid")], [unsigned], [The user number.],
+    [#cmd("gid")], [unsigned], [The group number.],
+    [#cmd("ngroups")], [unsigned], [How many of the entries of #cmd("groups") are in use,
+      0 to 16.],
+    [#cmd("source")], [unsigned], [Where the identity comes from: 0 for #cmd("nobody"),
+      because the program has no ACEE or its user ID has no line in
+      #cmd("/etc/passwd"), 1 for the user ID of the ACEE of a program that is not
+      authorized, mapped through the files, 2 for what #cmd("ufs_setuser") or
+      #cmd("ufs_setids") of an authorized program set.],
+    [#cmd("groups")], [unsigned[16]], [The further groups, not the gid.],
+    [#cmd("owner")], [char[9]], [The user ID of the session, which the #cmd("OWNER") of a
+      mount is compared with. Empty for a program without ACEE, and for an authorized
+      program that has not named a user.],
+    [#cmd("group")], [char[9]], [The group name that an authorized program gave
+      #cmd("ufs_setuser") or #cmd("ufs_setids"). Empty otherwise.],
+  )
+]
+
+*Return value:* 0, or a return code. #cmd("UFSD_RC_INVALID") if #cmd("ufs") or #cmd("out") is
+NULL (nothing is sent and nothing stored), #cmd("UFSD_RC_BADSESS") for a session that UFSD does
+not know, and -1 if the request did not reach UFSD. Any other result is stored for
+#cmd("ufs_last_rc"). A reply that is shorter than the structure gives #cmd("UFSD_RC_INVALID").
 
 === ufs_last_rc <ref-lib-lastrc>
 
@@ -281,17 +356,19 @@ Returns the code that a function stored in the session handle last, or -1 if
 #cmd("ufs_fopen"), #cmd("ufs_setuser") and, for one failure,
 #cmd("ufs_diropen"), and from release 2.0.0 #cmd("ufs_lstat"),
 #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_rename"),
-#cmd("ufs_link"), #cmd("ufs_utime") and #cmd("ufs_statfs"). They store 0 on
+#cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"), #cmd("ufs_setids") and
+#cmd("ufs_getuser"). They store 0 on
 success. No other function stores it. #cmd("ufs_rename"), #cmd("ufs_link"),
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case,
 #cmd("UFSD_RC_INVALID") for a refused argument and -1 if the request did not
 reach UFSD, except that a NULL #cmd("ufs") stores nothing. A
 function that fails before it sends the request stores nothing in these cases:
 a NULL #cmd("ufs") (the other arguments, too, for #cmd("ufs_stat"),
-#cmd("ufs_lstat"), #cmd("ufs_fopen") and #cmd("ufs_setuser")), an empty path or
+#cmd("ufs_lstat"), #cmd("ufs_fopen"), #cmd("ufs_setuser"), #cmd("ufs_setids") and
+#cmd("ufs_getuser")), an empty path or
 a path of 256 characters or more for #cmd("ufs_stat") and #cmd("ufs_lstat"), a
-path of 256 characters or more for #cmd("ufs_fopen") (252 or more before release 2.0.0). #cmd("ufs_setuser")
-stores nothing for -1 either. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
+path of 256 characters or more for #cmd("ufs_fopen") (252 or more before release 2.0.0). #cmd("ufs_setuser"),
+#cmd("ufs_setids") and #cmd("ufs_getuser") store nothing for -1 either. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
 #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_symlink") and
 #cmd("ufs_readlink") do store #cmd("UFSD_RC_INVALID") when the library refuses
 an empty path or a path of 256 characters or more (for #cmd("ufs_symlink"), an
@@ -1169,7 +1246,8 @@ table gives the code of each request and the functions that send it.
     [Code], [Request], [Sent by],
     [0010], [SESS_OPEN], [#cmd("ufsnew")],
     [0011], [SESS_CLOSE], [#cmd("ufsfree")],
-    [0012], [SETUSER], [#cmd("ufs_setuser")],
+    [0012], [SETUSER], [#cmd("ufs_setuser"), and #cmd("ufs_setids") (from release 2.0.0)],
+    [0013], [GETUSER], [#cmd("ufs_getuser") (from release 2.0.0)],
     [0020], [FOPEN], [#cmd("ufs_fopen")],
     [0021], [FCLOSE], [#cmd("ufs_fclose")],
     [0022], [FREAD], [#cmd("ufs_fread"), and #cmd("ufs_fgets") and

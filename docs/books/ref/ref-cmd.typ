@@ -15,8 +15,8 @@ subject of the _UFSD User's Guide_.
 UFSD takes the text after the comma of the MODIFY command, cuts it at 63
 characters, folds it to upper case and removes trailing blanks. The command is
 then compared with the list below. The comparison is exact: #cmd("STATS"),
-#cmd("SESSIONS"), #cmd("HELP"), #cmd("SHUTDOWN") and #cmd("REBUILD") must be the
-whole text; #cmd("SESSIONS "), #cmd("MOUNT "), #cmd("UNMOUNT ") and
+#cmd("SESSIONS"), #cmd("HELP"), #cmd("SHUTDOWN"), #cmd("REBUILD") and #cmd("REFRESH") must be
+the whole text; #cmd("SESSIONS "), #cmd("MOUNT "), #cmd("UNMOUNT ") and
 #cmd("TRACE ") must be followed by an operand. Anything else gets
 #cmd("UFSD021E UNKNOWN COMMAND: text") followed by the list of commands
 (#cmd("UFSD020I COMMANDS: ...")). That includes a #cmd("MOUNT"), #cmd("UNMOUNT")
@@ -44,6 +44,7 @@ All answers are console messages of the kind #cmd("UFSDnnnx"), listed in
     [#cmd("UNMOUNT PATH=/path")], [Unmounts a file system (@ref-cmd-umount).],
     [#cmd("TRACE ON"), #cmd("TRACE OFF"), #cmd("TRACE DUMP")], [The request trace (@ref-cmd-trace).],
     [#cmd("REBUILD")], [Skips every file system and says so. It rebuilds nothing (@ref-cmd-rebuild).],
+    [#cmd("REFRESH")], [Reads #cmd("/etc/passwd") and #cmd("/etc/group") again (@ref-cmd-refresh).],
     [#cmd("HELP")], [Lists the commands (@ref-cmd-help).],
     [#cmd("SHUTDOWN")], [Stops UFSD (@ref-cmd-shutdown).],
   )
@@ -348,21 +349,43 @@ name. The lines are no sign of a fault.
 
 REBUILD reads no disk, so it returns at once.
 
+== REFRESH <ref-cmd-refresh>
+
+#idx("REFRESH")
+*Syntax:* #cmd("F UFSD,REFRESH")
+
+Release 2.0.0 and later. REFRESH reads #cmd("/etc/passwd") and #cmd("/etc/group") again, the way the start
+reads them (@ref-cfg-identity), and builds a new table of users, groups and memberships beside the old
+one. When the new table is complete it replaces the old one, so that no request sees half of
+one, and UFSD answers with the same messages as at the start:
+
+#screen(raw(read("../ex/ug-config/id-refresh.txt")))
+
+The first line is #cmd("UFSD176I") with the counts, and #cmd("UFSD177W") and #cmd("UFSD178W") come
+before it for a file that is missing and for each line that UFSD skips. The second line is the answer
+of REFRESH. Two files that are gone leave no table: every caller that is not authorized is
+#cmd("nobody") from then on, and the first line says 0 users.
+
+A session that is open keeps the identity it was given. The next session gets the new one, and so does a
+#cmd("SETUSER") that maps a user ID. If UFSD has not the storage for the new table, it says
+#cmd("UFSD179E"), the old table stays in use, and #cmd("UFSD176I IDENTITY REFRESHED") is not given.
+
 == HELP <ref-cmd-help>
 
 *Syntax:* #cmd("F UFSD,HELP")
 
 HELP answers with the one-line list that every unknown command gets, followed
-by the syntax of six commands, all as #cmd("UFSD020I"):
+by the syntax of seven commands, all as #cmd("UFSD020I"):
 
 #screen(```
-UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, HELP, SHUTDOWN
+UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, REFRESH, HELP, SHUTDOWN
 UFSD020I   MOUNT DSN=dsn,PATH=/path~,MODE=RW~~,OWNER=user~
 UFSD020I   MOUNT LIST
 UFSD020I   UNMOUNT PATH=/path
 UFSD020I   TRACE ON|OFF|DUMP
 UFSD020I   SESSIONS PRUNE  -- RELEASE STALE SESSIONS (ADDRESS SPACE OR JOB ENDED)
 UFSD020I   REBUILD  -- NO FREE LIST TO REBUILD, EACH DISK IS REPORTED AS SKIPPED
+UFSD020I   REFRESH  -- READ /ETC/PASSWD, /ETC/GROUP
 ```)
 
 The text above is what the console of TK5 shows. UFSD sends square brackets

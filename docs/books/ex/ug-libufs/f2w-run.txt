@@ -1,4 +1,4 @@
-statfs  start   rc=0 blocks=952 bfree=952 files=2046 ffree=2045 rdonly=0
+statfs  start   rc=0 blocks=952 bfree=951 files=2046 ffree=2042 rdonly=0
 mkdir   rc=0
 stat    drwxr-xr-x 0   0       512 /F2W/docs
 stat    -rw-r--r-- 0   0        30 /F2W/docs/hello.txt
@@ -10,7 +10,7 @@ entry   lrwxrwxrwx 0   0        12 latest
 entry   -rw-r--r-- 0   0         0 nnnnnnnnnnnnnnnnnnnn...
 ftrunc  rc=0
 stat    -rw-r--r-- 0   0         5 /F2W/docs/notes.txt
-fill    3702784 bytes written, then error 44
-statfs  full    rc=0 blocks=952 bfree=46 files=2046 ffree=2039 rdonly=0
+fill    3698688 bytes written, then error 44
+statfs  full    rc=0 blocks=952 bfree=47 files=2046 ffree=2036 rdonly=0
 remove  rc=0
-statfs  removed rc=0 blocks=952 bfree=951 files=2046 ffree=2040 rdonly=0
+statfs  removed rc=0 blocks=952 bfree=951 files=2046 ffree=2037 rdonly=0

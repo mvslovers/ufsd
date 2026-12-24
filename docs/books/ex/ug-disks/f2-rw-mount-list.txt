@@ -1,8 +1,8 @@
 UFSD068I 7 FILESYSTEM(S) MOUNTED:
 UFSD069I   /             DSN=UFSD.ROOT                                     RO FORMAT=2
 UFSD069I   /www          DSN=HTTPD.WEBROOT                                 RO FORMAT=2
-UFSD069I   /tmp          DSN=UFSD.SCRATCH                                  RW FORMAT=2
 UFSD069I   /F2W          DSN=IBMUSER.DOC.HOME                              RW FORMAT=2
+UFSD069I   /tmp          DSN=UFSD.SCRATCH                                  RW FORMAT=2
 UFSD069I   /u/ibmuser    DSN=IBMUSER.UFSHOME                               RW OWNER=IBMUSER FORMAT=2
 UFSD069I   /u/mvsce01    DSN=MVSCE01.UFSHOME                               RW OWNER=MVSCE01 FORMAT=2
 UFSD069I   /u/mvsce02    DSN=MVSCE02.UFSHOME                               RW OWNER=MVSCE02 FORMAT=2

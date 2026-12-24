@@ -74,7 +74,8 @@ order. The data sets named must exist and be formatted (@ug-disks).
 *ROOT.* There is one #cmd("ROOT") statement, and it is required. It names the
 data set of the root file system, mounted on #cmd("/"). One megabyte is
 enough, because the root holds only the directories where the other file
-systems are mounted. Clients can never write to the root: UFSD makes it
+systems are mounted, and #cmd("/etc") with the two files of the identity
+(@ug-config-idfiles). Clients can never write to the root: UFSD makes it
 writable only while it creates the mount points, and switches it to read
 only before the first client can reach it. A second #cmd("ROOT") statement
 replaces the first. The root must be a disk of format 2. A disk of format 1 is
@@ -220,21 +221,26 @@ UFSD decides on a write in two places, and in this order:
   directory, and removing a file. The client gets the return code
   #cmd("UFSD_RC_ROFS").
 + *The owner of the mount.* If the #cmd("MOUNT") statement has an #cmd("OWNER"),
-  only a session of that user ID may write. The comparison is exact. A
-  session of any other user ID, and a session that has none, gets
-  #cmd("UFSD_RC_EACCES"). A session starts with no user ID, and it does not
-  take the one of the job. The client program names a user ID with
-  #cmd("ufs_setuser"), and UFSD does not check the name (@ug-libufs-auth). A mount without #cmd("OWNER")
-  accepts a write from any session, if it is read/write.
+  only a session of that user ID may write. The comparison is exact, case
+  included. A session of any other user ID, and a session that has none, gets
+  #cmd("UFSD_RC_EACCES"). The user ID of a session is the one of the ACEE of
+  the program, unless the program is authorized and names another
+  (@ug-config-identity). A program that is not authorized therefore writes to
+  a mount with #cmd("OWNER(IBMUSER)") when it runs under #cmd("IBMUSER"), and
+  to no other mount with an owner, and it cannot say that it is somebody else.
+  A mount without #cmd("OWNER") accepts a write from any session, if it is
+  read/write.
 
 That is all. Reading is not checked: every session can read every file of
 every mounted file system. UFSD has no permission check for single files.
 The mode bits, the owner and the group stored with each inode are
 information. They appear in the answer to a #cmd("stat") and in a directory
-listing, and nothing reads them to decide on an access. A new object gets the
-user ID and the group of the session as its owner and group. A disk of
-format 2 stores numbers, so a name that is not a number is stored as 0
-(@ug-disks-f2-see).
+listing, and nothing reads them to decide on an access. The uid, the gid and
+the other groups of a session (@ug-config-identity) are not read by any check
+either: of the identity, the user ID is the only part that UFSD acts on. A new
+object gets the user ID and the group of the session as its owner and group.
+A disk of format 2 stores numbers, so a name that is not a number is stored as
+0 (@ug-disks-f2-see). The uid of the session is not what is stored.
 
 Because of this, the owner stored in the root directory of a disk (the
 #cmd("UID") of #cmd("UFSFMT")) and the #cmd("OWNER()") of the #cmd("MOUNT")
@@ -254,6 +260,232 @@ effect on access.
 
 If a file system holds data that not every client may see, do not mount it
 for a server that serves everybody, or let the server decide who may read.
+
+== Who a Program Is <ug-config-identity>
+
+#idx("identity")
+#idx("ACEE")
+#idx("nobody")
+UFSD gives each session an identity: a user number (the uid), a group number
+(the gid), up to 16 further group numbers, and a name, the user ID of the
+session. The name is what the #cmd("OWNER()") of a mount is compared with
+(@ug-config-access). UFSD fixes the identity when the session is opened, and it
+belongs to the session until the session ends. @ug-libufs-auth shows what a
+program sees of it.
+
+Where the identity comes from depends on whether the program is authorized.
+The SVC routine finds that out on every call from the control blocks of the
+caller. The program supplies neither the answer nor a user ID. A program is
+authorized when its job step is APF authorized, or when it issues the SVC in
+supervisor state or with a PSW key of 0 to 7. A batch program that calls
+#cmd("clib_apf_setup") is authorized after the call.
+
+#tab(caption: [Where the identity of a session comes from])[
+  #table(columns: (1.5in, 1fr),
+    [The program], [The identity of its session],
+    [Not authorized], [The user ID of the ACEE of its address space, mapped
+      through #cmd("/etc/passwd") and #cmd("/etc/group") to a uid, a gid and up
+      to 16 further groups. The session is named for the user ID. A program with
+      no ACEE is #cmd("nobody"), with uid and gid 65534, no further group and no
+      user ID. A program whose user ID has no line in #cmd("/etc/passwd") is
+      #cmd("nobody") as well, but its session keeps the user ID as its name. The
+      program cannot change any of it: #cmd("ufs_setuser") and
+      #cmd("ufs_setids") fail with the return code 84 (#cmd("UFSD_RC_PERM")).],
+    [Authorized], [#cmd("nobody"), and no user ID, until the program calls
+      #cmd("ufs_setuser") or #cmd("ufs_setids"). UFSD does not read the ACEE of
+      such a program: the ACEE is one slot of the address space that every task
+      of a server may swap. #cmd("ufs_setuser") names a user ID, which UFSD maps
+      through the files, and #cmd("ufs_setids") gives the numbers.],
+  )
+]
+
+A server that acts for many users, FTPD for one, calls #cmd("ufs_setuser") for
+each user it serves, and so it has to be authorized. A program that works for the
+user who runs it needs no authority and no call: it is that user. The user ID of the ACEE is in upper
+case, as RAKF builds it, and the comparison with #cmd("OWNER()") is exact. A
+mount with #cmd("OWNER(IBMUSER)") lets a program that is not authorized write
+exactly when it runs under #cmd("IBMUSER").
+
+UFSD reads the files at the start and at #cmd("F UFSD,REFRESH") (@ug-ops-refresh),
+never for a request. A session that is open when the files change keeps the
+identity it was given. The next session gets the new one.
+
+#note[Release 2.0.0 acts on one part of the identity only: the user ID, in the
+check of the owner of a mount (@ug-config-access). The uid, the gid and the
+other groups are kept by the session and #cmd("ufs_getuser") reports them, but no
+check of mode bits reads them.]
+
+=== The Files <ug-config-idfiles>
+
+#idx("/etc/passwd")
+#idx("/etc/group")
+The files have the format of Unix. This is the pair that the program of
+@ug-config-idedit writes, first #cmd("/etc/passwd"):
+
+#screen(```
+root:x:0:0:root:/:
+nobody:x:65534:65534:nobody:/:
+IBMUSER:x:1000:100:IBMUSER:/u/ibmuser:
+MVSCE01:x:1001:100:MVSCE01:/u/mvsce01:
+```)
+
+and then #cmd("/etc/group"):
+
+#screen(```
+root:x:0:root
+nobody:x:65534:
+users:x:100:IBMUSER,MVSCE01
+staff:x:50:IBMUSER
+```)
+
+#cmd("/etc/passwd") has one line for each user:
+#cmd("name:x:uid:gid:comment:home:shell"). UFSD uses the name, the uid and the
+gid, and ignores the second field and everything after the fourth.
+#cmd("/etc/group") has one line for each group: #cmd("name:x:gid:member,member"). UFSD uses
+the gid and the members. It does not keep the name of a group, so a group is its
+gid. A user is a member of the groups whose line names the user, and the group
+of the user's gid is not counted again. A session gets at most 16 of them, in
+the order of the file.
+
+#deflist(width: 1.5in,
+  [Names], [A user name has 1 to 8 characters and no blank. UFSD turns it to
+    upper case, so #cmd("ibmuser") in the file is #cmd("IBMUSER") in the ACEE. If a
+    name stands in two lines, the first one counts. A member that has no line in
+    #cmd("/etc/passwd") is left out, without a message.],
+  [Numbers], [Digits only, at most 4 294 967 294.],
+  [Lines], [A line of at most 255 characters. A blank line, and a line whose
+    first character other than a blank or a tab is #cmd("#"), is skipped. A
+    line ends at X'15', X'25' or X'0A', and blanks and X'0D' before the end are
+    dropped. The characters are those of the compiler that built the program
+    that wrote the file (EBCDIC), not ASCII.],
+  [Limits], [1,024 users, 256 groups, 4,094 memberships. What is past a limit
+    is skipped with #cmd("UFSD178W").],
+)
+
+UFSD looks for the files as a client does with the paths #cmd("/etc/passwd") and
+#cmd("/etc/group"): in the root file system, or in a file system that is mounted
+at #cmd("/etc"). A file system mounted there takes the place of the directory
+#cmd("/etc") of the root, and the files are #cmd("passwd") and #cmd("group") at the
+top of that file system. Something that is not a regular file is no file.
+
+The table that UFSD builds takes what the files hold: 24 bytes, 16 for a user,
+4 for a group and 4 for a membership. At the limits that is 33,808 bytes. The
+start says what it read with #cmd("UFSD176I"). This is the line of the root
+that is formatted in @ug-config-idsetup (three users, three groups and two
+memberships):
+
+#screen(```
+UFSD176I IDENTITY: 3 USERS 3 GROUPS 2 MEMBERS 92 BYTES
+```)
+
+#tab(caption: [The messages about the files])[
+  #table(columns: (2.2in, 1fr),
+    [Message], [What it says],
+    [#cmd("UFSD176I IDENTITY: n USERS n GROUPS n MEMBERS n BYTES")], [What UFSD kept, and the storage the table takes. 0 bytes: there is no table.],
+    [#cmd("UFSD176I IDENTITY REFRESHED")], [The answer to #cmd("REFRESH"), after the line above.],
+    [#cmd("UFSD177W /ETC/file NOT FOUND")], [There is no such file, or it is not a regular file. Without #cmd("passwd") every program that is not authorized is #cmd("nobody"). Without #cmd("group") no program gets a further group.],
+    [#cmd("UFSD177W /ETC/file CANNOT BE READ")], [The file is there, and UFSD could not read it.],
+    [#cmd("UFSD178W /ETC/file LINE n: text")], [UFSD skipped the line. The text is #cmd("LINE TOO LONG"), #cmd("TOO FEW FIELDS") (fewer than four fields in #cmd("passwd"), fewer than three in #cmd("group")), #cmd("BAD NAME"), #cmd("BAD NUMBER"), #cmd("TABLE FULL") or #cmd("TOO MANY MEMBERSHIPS").],
+    [#cmd("UFSD179E IDENTITY: NO STORAGE FOR n BYTES")], [UFSD could not get the storage. At the start it ends with the return code 8. At a #cmd("REFRESH") the table that was there stays.],
+  )
+]
+
+=== Setting Up the Users <ug-config-idsetup>
+
+#idx("UFSFMT", "OWNER")
+#idx("/etc", "mount")
+*A new root has the files.* #cmd("UFSFMT") writes #cmd("/etc/passwd") and
+#cmd("/etc/group") on every disk of format 2 that it formats. They hold #cmd("root")
+and #cmd("nobody") and, when the job has #cmd("OWNER") or #cmd("GROUP"), the user and the
+group of those statements, with the numbers of #cmd("UID") and #cmd("GID"). The root of the
+test system was formatted like this:
+
+#screen(```
+   FORCE
+   OWNER    IBMUSER
+   GROUP    USERS
+   UID      1000
+   GID      100
+```)
+
+#screen(raw(read("../ex/ug-config/id-fmt-root.txt")))
+
+#cmd("UFSFMT72I") says what it wrote. A program that runs under #cmd("IBMUSER") is
+now uid 1000 and gid 100 (@ug-libufs-who). Give #cmd("UID") and #cmd("GID"), or the
+owner gets the numbers 0 and 0, and with them the uid of #cmd("root").
+
+=== Changing the Users on a Running Server <ug-config-idedit>
+
+A client cannot write to the root once UFSD is up. To edit the files of a
+running server, mount a small file system at #cmd("/etc"), writable by the user
+who maintains the files. The disk needs no more than the smallest size
+(@ug-disks-space-f2). Format it, and add the mount to the member
+(@ug-config-points):
+
+#screen(```
+MOUNT    DSN(IBMUSER.UFSETC)     PATH(/etc)          MODE(RW) OWNER(IBMUSER)
+```)
+
+The statement belongs in the member, and UFSD is started again. The operator
+command #cmd("MOUNT") would mount at #cmd("/ETC"), because the console folds the
+command to upper case (@ug-ops-mount), and #cmd("/ETC") is not #cmd("/etc"). The new file
+system hides the #cmd("/etc") of the root, and it is empty. UFSD finds no files
+and says so:
+
+#screen(raw(read("../ex/ug-config/id-start-etc.txt")))
+
+Every program is #cmd("nobody") now. UFSD has no editor, so write the files with a
+program that opens #cmd("/etc/passwd") and #cmd("/etc/group") for writing. The program
+below is not authorized and it runs under #cmd("IBMUSER"), which is the
+#cmd("OWNER()") of the mount, so UFSD lets it write:
+
+#code(read("../ex/ug-libufs/ufsetc.c"), numbers: true)
+
+Build and run it like the first program (@ug-libufs-build and @ug-libufs-run), with
+#cmd("PGM=UFSETC"):
+
+#screen(raw(read("../ex/ug-config/id-etc-run.txt")))
+
+UFSD reads the files again when the operator asks (@ug-ops-refresh):
+
+#screen(raw(read("../ex/ug-config/id-refresh.txt")))
+
+A program of #cmd("IBMUSER") is now uid 1000 and gid 100 and in the group 50
+(@ug-libufs-who). When a line cannot be used, UFSD names it. The same files
+with a line of #cmd("passwd") that has too few fields, one with a name of more
+than eight characters, and a line of #cmd("group") with a gid that is not a number,
+give:
+
+#screen(raw(read("../ex/ug-config/id-refresh-bad.txt")))
+
+UFSD kept everything else of the files, and the table is the one of the lines
+that were right.
+
+=== What the Identity Relies On <ug-config-idtrust>
+
+#idx("security")
+#idx("SVC 244", "RAKF")
+"Only an authorized program says for whom it acts" holds only where a program
+cannot authorize itself. The programs of this book authorize themselves with
+#cmd("clib_apf_setup"), which uses the SVC 244 of RAKF (@ug-libufs-auth).
+
+- UFSD needs SVC 244 to be secured by RAKF: the FACILITY profile
+  #cmd("SVC244"), which is the default on MVS/CE. For a user who has no READ access
+  to it the call fails with the return code 4 and the program stays unauthorized.
+  On MVS/CE the profile gives READ to the groups #cmd("ADMIN"), #cmd("STARTED") and
+  #cmd("STCGROUP"). A user with READ access can authorize a program and then call
+  #cmd("ufs_setuser") for any user ID, uid 0 included. For UFSD that user is root.
+- Where SVC 244 is not secured, any program can authorize itself and so say that
+  it is anybody.
+- The user ID of an ACEE is as trustworthy as the ACEE that RAKF builds. UFSD
+  adds no check of its own. Whether SVC 244 is secured on TK5 was not examined
+  for this book: look at it before you rely on the identity there.
+- UFSD checks no mode bits yet, so whoever can write #cmd("/etc/passwd") decides
+  who is root. Keep #cmd("/etc") on the root, which clients cannot write, or on a
+  file system mounted with #cmd("OWNER()"), as in the task above. A mount at
+  #cmd("/etc") without #cmd("OWNER()") lets every program change the files.
+- A line #cmd("root") with the uid 0 in #cmd("/etc/passwd") gives the uid 0 to a
+  user #cmd("ROOT") of MVS, if there ever is one.
 
 == The Rules of the Parser <ug-config-rules>
 

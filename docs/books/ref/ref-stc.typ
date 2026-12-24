@@ -77,7 +77,8 @@ needed an authorised caller. A program of such a release does not find #cmd("UFS
 UFSD and UFSDCLNP work in supervisor state and in storage of key 0, so they
 must run authorised. A client of UFSD needs no authority from release 2.0.0 (the
 SVC routine takes the call in supervisor state and copies in the key of the
-caller). There are two ways:
+caller). The authority of a client decides its identity (@ref-cfg-identity). The
+authority that UFSD itself needs comes in two ways:
 
 #tab(caption: [The two ways to authority])[
   #table(columns: (1.4in, 1.6in, 1fr),
@@ -212,6 +213,11 @@ points where an error is listed, and the task is not usable then.
       followed by #cmd("UFSD061E"), for a #cmd("MOUNT") statement by
       #cmd("UFSD123W").],
     [#cmd("UFSD040I")], [The number of mounted file systems.],
+    [#cmd("UFSD177W"), #cmd("UFSD178W"), #cmd("UFSD176I"), #cmd("UFSD179E")], [Release 2.0.0 and
+      later. UFSD reads #cmd("/etc/passwd") and #cmd("/etc/group") after the mounts and before
+      the first caller can get in (@ref-cfg-identity). #cmd("UFSD177W") for a file that is missing, #cmd("UFSD178W") for
+      each line that it skips, and #cmd("UFSD176I") with what it kept. A failure is #cmd("UFSD179E"), no storage
+      for the table. Return code 8, after the end procedure below.],
     [#cmd("UFSD167I")], [The SVC slot is taken, last of all. The text names the
       number, the entry that was in the slot, and the address of the routine. A
       slot that is not free, or a number outside 200 to 255, ends the start with
