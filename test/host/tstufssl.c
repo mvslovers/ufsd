@@ -2,14 +2,16 @@
 **
 ** Host-only.  A client works through libufs; the request goes to the real
 ** file layer (src/ufsd#fil.c), the symbolic link layer (src/ufsd#sym.c), the
-** directory layer (src/ufsd#dir.c), the inode layer (src/ufsd#ino.c), the
-** superblock/allocator (src/ufsd#sbl.c) and the mount table (src/ufsd#mnt.c).
-** Only the two ends are stand-ins: libufs_transport() plays the SVC routine and
-** ufsd_dispatch's response copying, and ufsd_blk_read/write keep the two
-** volumes in RAM images.  The volumes are formatted the way UFSFMT does it,
-** from ufsfmt_geometry().
+** directory layer (src/ufsd#dir.c), the format 2 modules (src/ufsd#u1*.c: inode,
+** allocator, directories, links), the block buffer and group cache and the
+** mount table (src/ufsd#mnt.c).  Only the two ends are stand-ins:
+** libufs_transport() plays the SVC routine and ufsd_dispatch's response
+** copying, and ufsd_blk_read/write keep the two volumes in RAM images.  The
+** volumes are formatted the way UFSFMT does it (ufsfmt_f2_write()).
 **
-** Volume 0 is the root, volume 1 is mounted on /mnt.
+** Volume 0 is the root, volume 1 is mounted on /mnt.  Both are format 2 disks
+** of 4096-byte blocks; a link target of 60 bytes or more lives in a block of
+** its own, a shorter one in the inode, and both are run.
 **
 ** What is checked, per request, with its error cases:
 **
@@ -35,16 +37,20 @@
 
 #include "libufs.h"
 #include "ufsd.h"
+#include "ufsdf2.h"
 #include "ufsfmt.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
 #define TOKEN     1U
-#define BLKSIZE   1024U
-#define NBLK      600U
+#define BSZ       4096U
+#define NBLK      512U          /* 2 MB: two groups of 1 MB            */
 
 #include "ufsrig.h"
 #include "../lnkutil.h"
+
+static unsigned char *g_img;            /* ufsf2chk.h checks the image of the moment */
+#include "ufsf2chk.h"
 
 typedef struct vol {
     unsigned char *img;
@@ -69,7 +75,7 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
     VOL *v = vol_of(disk);
 
     if (sector >= NBLK) return UFSD_RC_IO;
-    memcpy(buf, v->img + (size_t)sector * BLKSIZE, BLKSIZE);
+    memcpy(buf, v->img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
 }
 
@@ -79,7 +85,7 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
     VOL *v = vol_of(disk);
 
     if (sector >= NBLK) return UFSD_RC_IO;
-    memcpy(v->img + (size_t)sector * BLKSIZE, buf, BLKSIZE);
+    memcpy(v->img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
 }
 
@@ -89,27 +95,22 @@ void wtof(const char *text, ...) { (void)text; }
 ** Fixture: two volumes formatted like UFSFMT does it
 ** ============================================================ */
 
-static unsigned char *
-sector(VOL *v, unsigned s)
-{
-    return v->img + (size_t)s * BLKSIZE;
-}
-
 static void
 format(VOL *v, const char *mountpath, unsigned mode)
 {
     free(v->img);
-    v->img = (unsigned char *)calloc(NBLK, BLKSIZE);
+    v->img = (unsigned char *)calloc(NBLK, BSZ);
 
-    CHECK_EQ(rig_format1(v->img, NBLK, BLKSIZE), UFSFMT_GEOM_OK,
-             "geometry of the test volume");
+    CHECK_EQ(rig_format2(v->img, NBLK, BSZ, 8192U), 0,
+             "the test volume is formatted");
 
     memset(&v->disk, 0, sizeof v->disk);
-    v->disk.blksize    = BLKSIZE;
+    v->disk.blksize    = BSZ;
     v->disk.flags      = UFSD_DISK_OPEN;
+    v->disk.format     = (unsigned char)UFSD_FMT_2;
     v->disk.mount_mode = mode;
     strcpy(v->disk.mountpath, mountpath);
-    memcpy(&v->disk.sb, sector(v, 1U), sizeof v->disk.sb);
+    CHECK_EQ(ufsd_fs_mount(&v->disk), UFSD_RC_OK, "the test volume is mounted");
 }
 
 static UFS *
@@ -125,6 +126,10 @@ start(void)
     memset(&g_stc, 0, sizeof g_stc);
     g_stc.ndisks   = 1;             /* the mount comes after its directory */
     g_stc.disks[0] = &g_vol[0].disk;
+    g_stc.bc_max   = 8U;
+    g_stc.cg_max   = 4U;
+    CHECK_EQ(ufsd_fs_attach(&g_stc, &g_vol[0].disk), UFSD_RC_OK, "root: allocator storage");
+    CHECK_EQ(ufsd_fs_attach(&g_stc, &g_vol[1].disk), UFSD_RC_OK, "mount: allocator storage");
     g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
     g_stc.mountpt[1].pdisk = UFSD_MNT_NOPARENT;
 
@@ -147,6 +152,26 @@ start(void)
     g_stc.mountpt[1].ino   = st.inode_number;
     g_stc.mountpt[1].pino  = UFSD_ROOT_INO;
     return ufs;
+}
+
+/* The end of a case: both mounts are written and checked, and given back. */
+static void
+finish(UFS **ufs)
+{
+    unsigned v;
+
+    ufsfree(ufs);
+    for (v = 0; v < 2; v++) {
+        UFSD_DISK *d = &g_vol[v].disk;
+
+        CHECK(ufsd_fs_close(d) == UFSD_RC_OK, "the mount is written at close");
+        g_img = g_vol[v].img;
+        CHECK_EQ(check_image(v == 0U ? "root" : "mount"), 0U,
+                 "the image agrees with its bitmaps, inodes and counters");
+        (void)ufsd_bc_detach(&g_stc, d);
+        (void)ufsd_cg_detach(&g_stc, d);
+        ufsd_f2_umount(d);
+    }
 }
 
 /* ============================================================
@@ -221,14 +246,13 @@ test_symlink(void)
     UFS     *ufs = start();
     UFSDLIST st;
     char     buf[64];
-    unsigned fb, fi;
+    UFSD_FSSTAT before, after;
 
     CHECK(ufs != NULL, "symlink: session");
     if (!ufs) return;
     build(ufs);
 
-    fb = g_vol[0].disk.sb.total_freeblock;
-    fi = g_vol[0].disk.sb.total_freeinode;
+    ufsd_fs_stat(&g_vol[0].disk, &before);
 
     CHECK_EQ(ufs_symlink(ufs, "/d/f", "/l1"), OK, "symlink: create");
     CHECK_EQ(ufs_lstat(ufs, "/l1", &st), OK, "symlink: lstat the link");
@@ -281,15 +305,29 @@ test_symlink(void)
     CHECK_EQ(ufs_symlink(ufs, "x", "/d/f/l"), UFSD_RC_NOTDIR, "symlink: parent is a file");
     CHECK_EQ(ufs_symlink(ufs, "", "/l3"), UFSD_RC_INVALID, "symlink: empty target");
     CHECK_EQ(ufs_symlink(ufs, "x", ""), UFSD_RC_INVALID, "symlink: empty path");
+    /* Names: format 1 allowed 59 characters, format 2 allows 255.  The
+    ** request carries target, NUL, path and NUL in 256 bytes, so the longest
+    ** name a link of target "x" can have is 253; the 255 of the format needs
+    ** a request with a path alone (MKDIR). */
     {
-        char name[100];
+        char name[300];
 
         memset(name, 'n', 60);
         name[60] = '\0';
-        CHECK_EQ(ufs_symlink(ufs, "x", name), UFSD_RC_NAMETOOLONG, "symlink: name of 60");
-        memset(name, 'n', 59);
-        name[59] = '\0';
-        CHECK_EQ(ufs_symlink(ufs, "x", name), OK, "symlink: name of 59");
+        CHECK_EQ(ufs_symlink(ufs, "x", name), OK, "symlink: name of 60");
+        CHECK_EQ(ufs_remove(ufs, name), OK, "symlink: remove the name of 60");
+        memset(name, 'n', 253);
+        name[253] = '\0';
+        CHECK_EQ(ufs_symlink(ufs, "x", name), OK, "symlink: name of 253");
+        CHECK_EQ(ufs_remove(ufs, name), OK, "symlink: remove the name of 253");
+        memset(name, 'n', 254);
+        name[254] = '\0';
+        CHECK_EQ(ufs_symlink(ufs, "x", name), UFSD_RC_INVALID,
+                 "symlink: target and name of 254 do not fit one request");
+        memset(name, 'n', 255);
+        name[255] = '\0';
+        CHECK_EQ(ufs_mkdir(ufs, name), OK, "mkdir: name of 255");
+        CHECK_EQ(ufs_rmdir(ufs, name), OK, "mkdir: remove the name of 255");
     }
 
     /* A link in a directory component of the new path is followed: the link
@@ -310,17 +348,11 @@ test_symlink(void)
     CHECK_EQ(ufs_remove(ufs, "/lg"), OK, "symlink: remove lg");
     CHECK_EQ(ufs_remove(ufs, "/ld"), OK, "symlink: remove ld");
     CHECK_EQ(ufs_remove(ufs, "/d/viadir"), OK, "symlink: remove viadir");
-    {
-        char name[100];
+    ufsd_fs_stat(&g_vol[0].disk, &after);
+    CHECK_EQ(after.bfree, before.bfree, "symlink: every block came back");
+    CHECK_EQ(after.ifree, before.ifree, "symlink: every inode came back");
 
-        memset(name, 'n', 59);
-        name[59] = '\0';
-        CHECK_EQ(ufs_remove(ufs, name), OK, "symlink: remove the long name");
-    }
-    CHECK_EQ(g_vol[0].disk.sb.total_freeblock, fb, "symlink: every block came back");
-    CHECK_EQ(g_vol[0].disk.sb.total_freeinode, fi, "symlink: every inode came back");
-
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 /* ============================================================
@@ -371,7 +403,7 @@ test_readlink(void)
     CHECK_EQ(ufs_readlink(ufs, "/mnt/ld", buf, sizeof buf), OK, "readlink: on the mounted volume");
     CHECK(same(buf, "data"), "readlink: target on the mounted volume");
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 /* ============================================================
@@ -443,7 +475,7 @@ test_lstat(void)
     CHECK_EQ(ufs_stat(ufs, "/d/f/x", &st), UFSD_RC_NOTDIR, "stat: ENOTDIR");
     CHECK_EQ(ufs_lstat(ufs, "", &ls), UFSD_RC_INVALID, "lstat: empty path");
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 /* ============================================================
@@ -546,7 +578,7 @@ test_follow(void)
     CHECK_EQ(ufs_stat(ufs, "/ld/nothing/x", &st), UFSD_RC_NOFILE, "stat: missing below a link");
     CHECK_EQ(ufs_mkdir(ufs, "/ld/nothing/x"), UFSD_RC_NOFILE, "mkdir: parent missing below a link");
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 static void
@@ -583,7 +615,7 @@ test_dangling(void)
     CHECK(ufs_fopen(ufs, "/dang2", "w") == NULL, "dangling: fopen w, parent of the target missing");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "dangling: that is ENOENT");
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 static void
@@ -676,7 +708,7 @@ test_loops(void)
     CHECK_EQ(ufs_stat(ufs, "/q1/r1", &st), UFSD_RC_LOOP,
              "5 directory links and 5 file links are 10 in one resolution");
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 static void
@@ -722,7 +754,7 @@ test_mounts(void)
     CHECK(same(get(ufs, "/tomnt"), "DATA-MNT"), "mount: reading is fine");
     g_vol[1].disk.mount_mode = UFSD_MOUNT_RW;
 
-    ufsfree(&ufs);
+    finish(&ufs);
 }
 
 int
