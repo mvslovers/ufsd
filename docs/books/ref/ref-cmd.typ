@@ -216,8 +216,9 @@ messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E") and
 #cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
 blank between the words; with two blanks the text is read as a mount and ends
-in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose owner differs from the owner stored in the
-root directory of the disk is mounted with the warning #cmd("UFSD125W").
+in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose #cmd("OWNER()") and whose owner stored in the
+root directory of the disk are both names or both numbers, and differ, is mounted with the warning
+#cmd("UFSD125W").
 @apx-messages explains each of them.
 
 *A disk of format 1 is not mounted.* Release 2.0.0 and later mounts disks of

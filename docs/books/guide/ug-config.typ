@@ -238,14 +238,19 @@ format 2 stores numbers, so a name that is not a number is stored as 0
 
 Because of this, the owner stored in the root directory of a disk (the
 #cmd("UID") of #cmd("UFSFMT")) and the #cmd("OWNER()") of the #cmd("MOUNT")
-statement can differ. UFSD points out the difference with #cmd("UFSD125W") when
-it mounts, and it follows the #cmd("OWNER()"). The owner stored on a disk of
-format 2 is a number, and #cmd("UFSFMT") writes 0 unless it is given a
-#cmd("UID"). A #cmd("MOUNT") statement with #cmd("OWNER(IBMUSER)") on such a
-disk therefore gets #cmd("UFSD125W dsn ROOT OWNER=0, MOUNTED OWNER=IBMUSER") at
-every mount, and the mount goes on (the start in @ug-ops-start has three). To
-change who may write, change the #cmd("OWNER()"). Formatting again or changing
-the owners in the inodes has no effect on access.
+statement can differ. The owner stored on a disk of format 2 is a number, and
+#cmd("UFSFMT") writes 0 unless it is given a #cmd("UID"). A user ID such as
+#cmd("IBMUSER") is a name. UFSD does not compare a number with a name, because
+it has no way to map one to the other, so a #cmd("MOUNT") statement with
+#cmd("OWNER(IBMUSER)") on such a disk gets no message (the start in
+@ug-ops-start has three such mounts). UFSD compares the two only when both are
+numbers or both are names. If they differ, it points out the difference with
+#cmd("UFSD125W dsn ROOT OWNER=a, MOUNTED OWNER=b") when it mounts, and it
+follows the #cmd("OWNER()"). A disk of format 2 stores numbers, so in release
+2.0.0 the message appears when #cmd("OWNER()") is a number that is not the one
+stored. In both cases the mount goes on. To change who may write, change the
+#cmd("OWNER()"). Formatting again or changing the owners in the inodes has no
+effect on access.
 
 If a file system holds data that not every client may see, do not mount it
 for a server that serves everybody, or let the server decide who may read.

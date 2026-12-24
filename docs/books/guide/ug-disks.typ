@@ -238,10 +238,10 @@ stores. They are statements of format 1, and #cmd("UID"), #cmd("GID"),
 of the other format is refused (@ug-disks-format-f2).
 
 UFSD compares the owner stored in the root directory with the #cmd("OWNER()")
-of the mount. A number is not a user ID, so a mount with #cmd("OWNER(IBMUSER)")
-of a disk that was formatted with the default #cmd("UID 0") gets
-#cmd("UFSD125W") at every mount. The mount goes on, and #cmd("OWNER()") of the
-statement is what counts (@ug-config-access).
+of the mount only when both are numbers or both are names. A number is not a
+user ID, so a mount with #cmd("OWNER(IBMUSER)") of a disk that was formatted
+with the default #cmd("UID 0") gets no message. #cmd("OWNER()") of the
+statement is what counts in every case (@ug-config-access).
 
 == Reformat Protection <ug-disks-protect>
 
@@ -562,8 +562,8 @@ The messages of the start are:
 
 #screen(raw(read("../ex/ug-disks/f2-rw-mount.txt")))
 
-The three #cmd("UFSD125W") lines belong to the home disks, which were formatted
-with the default #cmd("UID 0") and are mounted with an #cmd("OWNER()")
+The three home disks were formatted with the default #cmd("UID 0") and are
+mounted with an #cmd("OWNER()"). That gives no #cmd("UFSD125W")
 (@ug-disks-owner). #cmd("MOUNT LIST") marks every disk with #cmd("FORMAT=2") and
 shows the mode of the disk, here #cmd("RW") for #cmd("/F2W"):
 
@@ -770,8 +770,9 @@ group #cmd("STAFF").
   in the member (@ug-config-member), or mount it with the console command
   (@ug-ops-mount). The example mounts the new disk read/write with the console
   command. The root of the new disk holds the number 1001 that #cmd("convert")
-  took from the file #cmd("passwd"), and the mount names #cmd("IBMUSER"), so
-  #cmd("UFSD125W") says so (@ug-disks-owner):
+  took from the file #cmd("passwd"), and the mount names #cmd("IBMUSER"). A
+  number is not compared with a name, so there is no #cmd("UFSD125W")
+  (@ug-disks-owner):
 
   #screen(raw(read("../ex/ug-disks/conv-mount.txt")))
 
