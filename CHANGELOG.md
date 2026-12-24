@@ -77,7 +77,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   `UFSD072I`) and the reclaim of unlinked inodes at mount (`UFSD160I`,
   `UFSD161W`): a format 2 disk is checked with `UFSFSCK`. `UFSFMT` still writes
   format 1 when `FORMAT 1` is given, and says so in `UFSFMT18I`.
-- The load module `UFSD` is 1,760 bytes shorter (ufsd#330): the DD name of a
+- The load module `UFSD` is 1,752 bytes shorter (ufsd#330): the DD name of a
   mount (`UFD00001`, `UFD00002`, ...) is built by hand, and the C library's
   formatted-output code is no longer linked into the module for it. The names
   are the same as before. After 99,999 mounts in one run the number wraps to
