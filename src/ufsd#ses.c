@@ -249,31 +249,66 @@ sess_by_token(UFSD_ANCHOR *anchor, unsigned token)
 }
 
 /* ============================================================
+** sess_refuse
+**
+** The lookup found no session for `req`: count it for the address space the
+** request came from and, after a few, say so in the trace (#313).  The
+** counters are in UFSD_STC (see the note at the top of this file); a lookup
+** without one (a unit test, a server not yet started) only refuses.
+** Returns NULL, so that a refusal reads `return sess_refuse(...)`.
+** ============================================================ */
+static UFSD_SESSION *
+sess_refuse(UFSD_ANCHOR *anchor, const UFSREQ *req)
+{
+    UFSD_STC *stc = (UFSD_STC *)anchor->server_stc;
+    unsigned  count;
+
+    if (!stc) return NULL;
+    count = ufsd_badsess_note(stc->badsess, UFSD_BADSESS_SLOTS,
+                              req->client_asid);
+    if (count != 0U)
+        ufsd_trace(anchor, UFSD_T_BADREPT, req->client_asid,
+                   (unsigned short)(count > 0xFFFFU ? 0xFFFFU : count));
+    return NULL;
+}
+
+/* ============================================================
 ** ufsd_sess_find
 **
 ** Validate the session token in `req` and return the active session slot,
 ** or NULL if the token is invalid, the slot is not active, or the request
-** does not come from the address space that opened the session.
+** does not come from the job in the address space that opened the session.
 **
 ** A session belongs to the address space that opened it (#309): the token
 ** alone is not enough.  The ASCB and the ASID the open recorded
-** (who.ascb, client_asid) must be those the request carries; the SSI router
-** (and the SVC routine of #287) stamp them from the caller's own address
-** space, not from anything the caller sends.  Every function that takes a
-** session reaches it through here, so no handler checks the caller itself.
+** (who.ascb, client_asid) must be those the request carries; the SVC routine
+** stamps them from the caller's own address space, not from anything the
+** caller sends.  An address space can run more than one job, so it belongs
+** to the job as well (#313): the SVC routine stamps the JES job id of the
+** caller on every request, and a request whose job id
+** and the recorded one are both known and differ is refused.  When either is
+** unknown (all zero) the address space alone decides.  Every function that
+** takes a session reaches it through here, so no handler checks the caller
+** itself.  A refusal is counted per address space (sess_refuse).
 ** ============================================================ */
 UFSD_SESSION *
 ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)
 {
     UFSD_SESSION *sess;
 
-    if (!req) return NULL;
+    if (!anchor || !anchor->sessions || !req) return NULL;
     sess = sess_by_token(anchor, req->session_token);
-    if (!sess) return NULL;
+    if (!sess) return sess_refuse(anchor, req);
 
     /* The right token from another address space is no session. */
-    if ((unsigned)(size_t)req->client_ascb != sess->who.ascb) return NULL;
-    if (req->client_asid != sess->client_asid) return NULL;
+    if ((unsigned)(size_t)req->client_ascb != sess->who.ascb)
+        return sess_refuse(anchor, req);
+    if (req->client_asid != sess->client_asid)
+        return sess_refuse(anchor, req);
+
+    /* Nor is it one from another job in the same address space. */
+    if (ufsd_owner_otherjob(&sess->who, req->client_jobid))
+        return sess_refuse(anchor, req);
 
     return sess;
 }

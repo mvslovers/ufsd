@@ -168,6 +168,66 @@ check_superseded(void)
     CHECK(!ufsd_owner_gone(&rec, NULL), "nothing read: not gone");
 }
 
+/* ============================================================
+** #313: the job a request comes from, against the job the session was opened
+** by.  Both ids known and different: another job.  An id unknown on either
+** side decides nothing.
+** ============================================================ */
+static void
+check_otherjob(void)
+{
+    UFSD_OWNER rec = rec_job();
+
+    CHECK(ufsd_owner_otherjob(&rec, "JOB00045"), "another job id: another job");
+    CHECK(!ufsd_owner_otherjob(&rec, "JOB00044"), "the same job id: the same job");
+    CHECK(!ufsd_owner_otherjob(&rec, "\0\0\0\0\0\0\0\0"), "the request's id unknown: not another job");
+    rec = job(ASCB_A, CSCB_1, "SESLEAK ", "S01     ", NULL);
+    CHECK(!ufsd_owner_otherjob(&rec, "JOB00045"), "the recorded id unknown: not another job");
+    CHECK(!ufsd_owner_otherjob(NULL, "JOB00045"), "no record: not another job");
+    CHECK(!ufsd_owner_otherjob(&rec, NULL), "no id: not another job");
+}
+
+/* ============================================================
+** #313: the count of refused requests per address space.  Said at the
+** fifth, then each time it has doubled, per address space.
+** ============================================================ */
+static void
+check_badsess(void)
+{
+    UFSD_BADSESS tab[3];
+    unsigned     i;
+    unsigned     said[8];
+    unsigned     nsaid = 0U;
+
+    memset(tab, 0, sizeof(tab));
+    for (i = 1U; i <= 41U; i++) {
+        unsigned c = ufsd_badsess_note(tab, 3U, 0x21U);
+        if (c != 0U && nsaid < 8U) said[nsaid++] = c;
+    }
+    CHECK(nsaid == 4U && said[0] == 5U && said[1] == 10U && said[2] == 20U && said[3] == 40U,
+          "reported at 5, 10, 20 and 40");
+
+    memset(tab, 0, sizeof(tab));
+    for (i = 1U; i <= 4U; i++) {
+        CHECK(ufsd_badsess_note(tab, 3U, 0x21U) == 0U, "four from one address space: not yet");
+        CHECK(ufsd_badsess_note(tab, 3U, 0x22U) == 0U, "four from another: its own count");
+    }
+    CHECK(ufsd_badsess_note(tab, 3U, 0x21U) == 5U, "the fifth from the first");
+    CHECK(ufsd_badsess_note(tab, 3U, 0x22U) == 5U, "the fifth from the second");
+
+    /* a full table gives up the address space with the fewest refusals */
+    memset(tab, 0, sizeof(tab));
+    for (i = 1U; i <= 4U; i++) (void)ufsd_badsess_note(tab, 3U, 0x21U);
+    for (i = 1U; i <= 3U; i++) (void)ufsd_badsess_note(tab, 3U, 0x22U);
+    (void)ufsd_badsess_note(tab, 3U, 0x23U);
+    (void)ufsd_badsess_note(tab, 3U, 0x24U);       /* takes the slot of 0x23 */
+    CHECK(ufsd_badsess_note(tab, 3U, 0x21U) == 5U, "the address space with the most refusals is kept");
+
+    CHECK(ufsd_badsess_note(tab, 3U, 0U) == 0U, "ASID 0 is not counted");
+    CHECK(ufsd_badsess_note(NULL, 3U, 0x21U) == 0U, "no table: nothing");
+    CHECK(ufsd_badsess_note(tab, 0U, 0x21U) == 0U, "no slots: nothing");
+}
+
 int
 main(void)
 {
@@ -176,5 +236,7 @@ main(void)
     check_not_a_job();
     check_no_ascb();
     check_superseded();
+    check_otherjob();
+    check_badsess();
     return mbt_test_summary("TSTUFSOW");
 }

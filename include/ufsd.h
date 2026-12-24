@@ -257,6 +257,7 @@ struct ufsd_stc {
     ** (key 8) and is reachable from anywhere via anchor->server_stc. */
     unsigned        ddn_seq;        /* DYNALLOC DD name sequence    */
     unsigned        sess_serial;    /* session token serial         */
+    UFSD_BADSESS    badsess[UFSD_BADSESS_SLOTS]; /* refusals per ASID (#313) */
     /* The block buffer of ufsdbc.h: one for all mounts, created when the
     ** first disk that wants it is mounted. bc_max is its bound, 0 = default. */
     UFSD_BCACHE    *bcache;
@@ -490,7 +491,8 @@ struct ufsreq {
     unsigned        func;           /* function code (UFSREQ_*)   */
     unsigned        session_token;  /* client session ID           */
     unsigned        client_asid;    /* caller ASID (for cleanup)   */
-    char            client_jobid[8];/* caller's JES job id, 0s: unknown (#228) */
+    char            client_jobid[8];/* caller's JES job id, 0s: unknown; on
+                                    ** every request (#313) */
     int             rc;             /* return code                 */
     int             errno_val;      /* errno                       */
     unsigned        data_len;       /* bytes used in data[]        */
@@ -529,6 +531,8 @@ struct ufsbuf {
 #define UFSD_T_CORRUPT      0x00F0U  /* corrupt request block       */
 #define UFSD_T_BADFUNC      0x00F1U  /* invalid function code       */
 #define UFSD_T_BADSESS      0x00F2U  /* invalid session token       */
+#define UFSD_T_BADREPT      0x00F3U  /* repeated BADSESS from one address
+                                     ** space: token = ASID, rc = count (#313) */
 
 struct ufsd_trace {
     unsigned        timestamp;      /* STCK low word (TOD)         */
