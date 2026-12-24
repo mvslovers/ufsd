@@ -1,0 +1,89 @@
+//UFSMIGR  JOB (ACCT),'UFSMIGR',CLASS=A,MSGCLASS=H
+//*
+//* UFSMIGR - Convert a UFS disk of format 1 to format 2
+//*
+//* UFSD 2.0.0 mounts disks of format 2 only; a disk that UFSD 1.x wrote
+//* is refused with UFSD041E.  UFSMIGR copies the files, directories, links
+//* and symbolic links of such a disk into a disk of format 2 that UFSFMT
+//* made, with their contents, permission bits and times.  It reads the old
+//* disk and never writes it: it stays as it is, which is the way back to the
+//* release you came from.  UFSD does not have to run, and it must not have
+//* either disk mounted.
+//*
+//* Step 1 (ALLOC, FORMAT) makes the new disk.  Give it at least the size of
+//* the old one, more when that is nearly full (UFSMIGR says when the target
+//* is too small, before it writes).  UID and GID are the owner of its root
+//* directory, OWNER and GROUP name the user and the group that UFSFMT puts
+//* into /etc/passwd and /etc/group of the new disk, with root and nobody.
+//*
+//* Step 2 (CONVERT) looks at everything first, and writes only when it can go
+//* through to the end:
+//*
+//*   - TARGET must hold nothing but the /etc that UFSFMT wrote (it may
+//*     be DISP=SHR with CHECK);
+//*   - format 1 names the owner and the group of a file, format 2 numbers
+//*     them.  Each name is looked up in /etc/passwd and /etc/group of the
+//*     target, and in the data sets PASSWD and GROUP (Unix text, one line a
+//*     record, and these lines come first).  A group name that is not in
+//*     the group file is looked up as a user name and takes that user's gid.
+//*     No name at all is root (0).  Every name without an entry is listed,
+//*     and the run ends with return code 8 and nothing written;
+//*   - NOBODY gives a name without an entry the number 65534 instead.
+//*
+//* Return code 0: converted.  4: converted, and the report names objects
+//* that were left out (a device, a pipe) or times after January 2038, which
+//* format 2 cannot hold (they become 2038-01-19 03:14:07).  8: refused,
+//* nothing was written: the report says why.  12: a read or a write failed,
+//* and a target that was already written to is incomplete: format it again.
+//*
+//* Run CHECK first.  It does everything but the copy, changes nothing and
+//* ends with return code 0 or 4 when the conversion would go through.
+//*
+//* Afterwards run UFSFSCK on the target (samplib member UFSFSCK), name it in
+//* the parmlib of UFSD, and start.
+//*
+//* The step takes about 412 KB with a source of 6 MB; the region of 2 MB leaves
+//* room for the tables of a disk with many files.
+//*
+//* Comments in SYSIN use slash-star and star-slash and must not start in
+//* column 1.  PARM= is not supported.
+//*
+//ALLOC    EXEC PGM=IEFBR14
+//DISKFILE DD  DSN=IBMUSER.UFSHOME,DISP=(NEW,CATLG),
+//             UNIT=SYSDA,SPACE=(4096,1280),
+//             DCB=(DSORG=PS,RECFM=U,BLKSIZE=4096)
+//*
+//FORMAT   EXEC PGM=UFSFMT
+//STEPLIB  DD  DISP=SHR,DSN=@LINKLIB@
+//DISKFILE DD  DISP=OLD,DSN=IBMUSER.UFSHOME
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=*
+//SYSIN    DD  *
+   UID    1001
+   GID    200
+   OWNER  IBMUSER
+   GROUP  STAFF
+/*
+//*
+//CONVERT  EXEC PGM=UFSMIGR,REGION=2M
+//STEPLIB  DD  DISP=SHR,DSN=@LINKLIB@
+//SOURCE   DD  DISP=SHR,DSN=IBMUSER.UFSHOME.OLD
+//TARGET   DD  DISP=OLD,DSN=IBMUSER.UFSHOME
+//PASSWD   DD  *
+ibmuser:x:1001:200:Mike:/u/ibmuser:/bin/sh
+alice:x:1002:200:Alice:/u/alice:/bin/sh
+/*
+//GROUP    DD  *
+staff:x:200:ibmuser,alice
+/*
+//SYSPRINT DD  SYSOUT=*
+//SYSTERM  DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=*
+//SYSIN    DD  *
+   CHECK
+/*
+//*
+//* Remove CHECK from SYSIN above (or make it NOBODY) to convert.
+//*
+//

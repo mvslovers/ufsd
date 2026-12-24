@@ -23,6 +23,27 @@ lists carry the mark and `UFSD158I` does not appear again.
 
 ### Added
 
+- **UFSMIGR, the conversion of a disk of format 1 to format 2** (ufsd#324).
+  UFSD 2.0.0 mounts format 2 only (`UFSD041E`); a disk that UFSD 1.x wrote is
+  copied by this batch program into a disk of format 2 that `UFSFMT` made. It
+  runs without the server, from the load library of the release, and never
+  writes the old disk, which stays as the way back to the release you came
+  from. Files, directories, hard links and symbolic links keep their
+  contents, permission bits, code pages and times (a time after January 2038,
+  which format 2 cannot hold, becomes 2038-01-19 03:14:07, as in `ufsd-utils
+  convert`, and the report counts them). The owner and the group of a file
+  are names in format 1 and numbers in format 2: each name is looked up in
+  `/etc/passwd` and `/etc/group` of the target, which `UFSFMT` wrote, and in
+  the data sets `PASSWD` and `GROUP` of the job, by the rules of `ufsd-utils
+  convert`. The program looks at everything first, and writes nothing when a
+  name has no entry (every such name is listed, return code 8; `NOBODY` maps
+  them to 65534 instead), when the target holds more than the `/etc` of
+  `UFSFMT`, or when the target is too small. `CHECK` does all of that without
+  the copy. The member is `UFSMIGR` of `UFSD.LINKLIB`, a sample job is in
+  `UFSD.SAMPLIB(UFSMIGR)`. Return codes: 0 converted, 4 converted with objects
+  left out or times cut, 8 refused (nothing written), 12 a read or write
+  failed (a target that was written to is formatted again).
+
 - **A new request, `FTRUNCATE` (`0x0025`), and the library function
   `ufs_ftruncate(fp, length)`** (ufsd#214). It sets the size of a file that is
   open for writing. A shorter size gives back the blocks past the new end, with
