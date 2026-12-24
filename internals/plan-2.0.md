@@ -1376,6 +1376,11 @@ C.5 as written, with what differs and why:
   directory, and each directory entered after it are checked for search; the
   directory the answer names is not. A symbolic link does not open a directory its
   caller could not search: the walk of an absolute target checks the root again.
+  A path that starts with a mount path is walked from the root of what is mounted
+  there, so `walk_mountpath` first checks search on `/` and on each directory of
+  the mount path that exists on the filesystem holding it (the mount point need not
+  exist, UFSD126W: the check ends at the first missing name). `/priv/m/x` is refused
+  where `/priv/x` is, when `/priv` is closed (security review of #352).
   Cost: one inode read for the start of a walk; each directory entered is the inode
   the walk reads anyway. `frame.max` is 1,488 (1,312 before; the walk).
 - **Owners are numbers.** The inode of format 2 carries uid and gid; `UFSD_DINODE`

@@ -47,6 +47,7 @@ static unsigned char *g_img;
 #include "ufsf2chk.h"
 
 static UFSD_DISK g_disk;
+static UFSD_DISK g_mnt;     /* the same volume again, mounted at /priv/m */
 
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
@@ -390,6 +391,58 @@ finish(UFS **ufs)
         if (ufs_ != NULL) { fn(ufs_); finish(&ufs_); }       \
     } while (0)
 
+/* A path through a mount path is walked from the root of what is mounted, so
+** the directories of the mount path are never looked up.  They still need
+** search (the same volume stands in for a second filesystem; read only). */
+static void
+test_mount_path(UFS *ufs)
+{
+    UFSD_RESOLVED r;
+
+    printf("-- the directories of a mount path need search\n");
+    ROOT();
+    CHECK_EQ(ufs_symlink(ufs, "/priv/m/pub/readme", "/lnk-mnt"), OK, "fixture: link through the mount path");
+    g_mnt = g_disk;
+    strcpy(g_mnt.mountpath, "/priv/m");
+    g_stc.disks[1]         = &g_mnt;
+    g_stc.ndisks           = 2;
+    g_stc.mountpt[1].pdisk = UFSD_MNT_NOPARENT;
+
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, NULL, "/priv/m/pub/readme", 0U, &r), OK,
+             "the server resolves through the mount path");
+    CHECK(r.ino != 0U && r.didx == 1, "it is on the mounted filesystem");
+    CAROL();
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/priv/pub/readme", 0U, &r), EACC,
+             "carol: /priv has no search for her");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/priv/m/pub/readme", 0U, &r), EACC,
+             "carol: the same through the mount path");
+    CHECK(r.ino == 0U, "a refusal names no inode");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/lnk-mnt", 0U, &r), EACC,
+             "carol: an absolute link into the mount path");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/priv/m", 0U, &r), EACC,
+             "carol: the mount point itself is reached through /priv");
+    ALICE();
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/priv/m/pub/readme", 0U, &r), OK,
+             "alice owns /priv: through the mount path");
+    CHECK(r.ino != 0U && r.didx == 1, "alice: on the mounted filesystem");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/lnk-mnt", 0U, &r), OK,
+             "alice: through the link");
+
+    printf("-- a mount path below directories everybody may search\n");
+    strcpy(g_mnt.mountpath, "/pub/m");
+    CAROL();
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/pub/m/pub/readme", 0U, &r), OK,
+             "carol: /pub is searchable");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/pub/m/priv/file", 0U, &r), EACC,
+             "carol: a closed directory on the mounted filesystem is still closed");
+    strcpy(g_mnt.mountpath, "/nodir/deep/m");
+    CHECK_EQ(ufsd_resolve(&g_stc, &g_ufs, &g_sess, "/nodir/deep/m/pub/readme", 0U, &r), OK,
+             "carol: a mount path whose directories do not exist");
+
+    g_stc.ndisks   = 1;
+    g_stc.disks[1] = NULL;
+}
+
 /* What only the host can do: the mount, the server's own lookup. */
 static void
 test_host_only(void)
@@ -421,6 +474,8 @@ test_host_only(void)
     CHECK_EQ(ufs_chmod(ufs, "/pub/readme", 0600), OK, "chmod: that user");
     g_disk.mount_owner[0] = '\0';
     g_sess.owner[0]       = '\0';
+
+    test_mount_path(ufs);
 
     printf("-- the server's own lookups ask nothing\n");
     CAROL();

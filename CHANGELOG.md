@@ -242,8 +242,10 @@ lists carry the mark and `UFSD158I` does not appear again.
   the directories others write to `rwxrwxrwt` (`ufs_chmod`) or give them a group.
   Until `SETUSER`, an authorized caller is `nobody`: a server that
   forgot the call used to work and now reads what is world-readable and writes
-  nothing. Nothing changes on disk. A UFSD that is started without `/etc/passwd`
-  makes every unauthorized caller `nobody` (`UFSD177W`).
+  nothing. A path through a mount path needs search on the directories that lead
+  to the mount point, as any other path does. Nothing changes on disk. A UFSD
+  that is started without `/etc/passwd` makes every unauthorized caller `nobody`
+  (`UFSD177W`).
 - **`FTRUNCATE` does not change the disk format.** A disk that this release has
   written with holes in files mounts on release 1.5.x. There a hole inside a
   file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the

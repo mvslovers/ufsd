@@ -87,14 +87,86 @@ struct walk {
     int         needx;      /* cur has not been checked for search yet (#289) */
 };
 
+/* walk_lookup is defined below; walk_mountpath uses it. */
+static unsigned walk_lookup(UFSD_STC *stc, WALK *w, const char *comp,
+                            int *crossed);
+
+/* ============================================================
+** walk_mountpath
+**
+** A path that starts with a mount path is walked from the root of what is
+** mounted there; the directories of the mount path itself are skipped.  They
+** still guard it: the session needs search on "/" and on each directory of
+** the mount path that exists on the filesystem holding it (#289).  The mount
+** point need not exist (UFSD126W), so the walk ends quietly at the first
+** name that is missing or not a directory.  The mount point itself is the
+** root that is mounted on it and is checked as such.
+**
+** w->work is cut at each name for the lookup and put back; w->p, w->disk,
+** w->didx and w->cur are restored.
+** ============================================================ */
+static int
+walk_mountpath(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
+{
+    const char  *keep_p    = w->p;
+    UFSD_DISK   *keep_disk = w->disk;
+    int          keep_didx = w->didx;
+    char        *end_all   = w->work + strlen(stc->disks[w->didx]->mountpath);
+    char        *s         = w->work;
+    char        *e;
+    char         save;
+    UFSD_DINODE  dino;
+    unsigned     found;
+    int          crossed;
+    int          rc = UFSD_RC_OK;
+
+    w->didx = 0;
+    w->disk = stc->disks[0];
+    w->cur  = UFSD_ROOT_INO;
+    if (!w->disk) rc = UFSD_RC_IO;
+
+    while (rc == UFSD_RC_OK) {
+        if (ufsd_fs_ino_read(w->disk, w->cur, &dino) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+        rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
+        if (rc != UFSD_RC_OK) break;
+
+        while (s < end_all && *s == '/') s++;
+        e = s;
+        while (e < end_all && *e != '/') e++;
+        if (s >= end_all || e >= end_all) break;    /* the mount point */
+
+        save = *e;
+        *e   = '\0';
+        found = walk_lookup(stc, w, s, &crossed);
+        *e   = save;
+        if (found == 0U) break;
+        if (ufsd_fs_ino_read(w->disk, found, &dino) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+        if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) break;
+        w->cur = found;
+        s      = e;
+    }
+
+    w->p    = keep_p;
+    w->disk = keep_disk;
+    w->didx = keep_didx;
+    return rc;
+}
+
 /* ============================================================
 ** walk_root
 **
 ** Start the walk at the root of the tree: `work` is an absolute path, and
-** the mount table says which filesystem its first part is on.
+** the mount table says which filesystem its first part is on.  For a session
+** (`who`) the directories above a mount point are checked for search.
 ** ============================================================ */
 static int
-walk_root(UFSD_STC *stc, WALK *w)
+walk_root(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
 {
     w->didx  = resolve_mount(stc, w->work, &w->p);
     w->cur   = UFSD_ROOT_INO;
@@ -102,6 +174,11 @@ walk_root(UFSD_STC *stc, WALK *w)
     if (w->didx < 0 || w->didx >= (int)stc->ndisks || !stc->disks[w->didx])
         return UFSD_RC_IO;
     w->disk = stc->disks[w->didx];
+    if (who != NULL && w->didx > 0) {
+        int rc = walk_mountpath(stc, who, w);
+        w->cur = UFSD_ROOT_INO;
+        return rc;
+    }
     return UFSD_RC_OK;
 }
 
@@ -154,7 +231,8 @@ walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
 ** leave this filesystem.  *nlinks counts the links of the whole resolution.
 ** ============================================================ */
 static int
-walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
+walk_link(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w,
+          const UFSD_DINODE *dino,
           const char *rest, unsigned *nlinks)
 {
     char     tbuf[SYM_TARGET_MAX];
@@ -178,7 +256,7 @@ walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
     memcpy(w->work, tbuf, tlen);
 
     w->p = w->work;
-    if (w->work[0] == '/') return walk_root(stc, w);
+    if (w->work[0] == '/') return walk_root(stc, who, w);
     return UFSD_RC_OK;
 }
 
@@ -205,7 +283,9 @@ walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
 ** walk, a root or the directory of a relative path, and each one entered
 ** after.  A directory the answer names itself is not searched.  NULL is the
 ** server resolving for itself (UFSD#IDR reads /etc/passwd this way) and
-** checks nothing.
+** checks nothing.  A path that starts with a mount path is walked from the
+** root of what is mounted there; the directories of the mount path are
+** checked for search first (walk_mountpath).
 ** ============================================================ */
 int
 ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
@@ -234,7 +314,7 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
     w.p    = w.work;
 
     if (w.work[0] == '/') {
-        rc = walk_root(stc, &w);
+        rc = walk_root(stc, who, &w);
         if (rc != UFSD_RC_OK) return rc;
     } else {
         w.didx  = ufs->disk_idx;
@@ -298,7 +378,7 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
             if ((dino.mode & UFSD_IFMT) == UFSD_IFLNK) {
                 /* An absolute target starts at a root nobody has checked
                 ** (walk_root sets needx). */
-                rc = walk_link(stc, &w, &dino, rest, &nlinks);
+                rc = walk_link(stc, who, &w, &dino, rest, &nlinks);
                 if (rc != UFSD_RC_OK) return rc;
                 continue;
             }

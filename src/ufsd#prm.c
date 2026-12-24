@@ -22,7 +22,7 @@ ufsd_prm_id(const char *text, unsigned *id)
     unsigned n = 0U;
     unsigned v = 0U;
 
-    while (text[n] >= '0' && text[n] <= '9' && n < 9U)
+    while (n < 9U && text[n] >= '0' && text[n] <= '9')
         v = v * 10U + (unsigned)(text[n++] - '0');
     if (n == 0U || n > 8U || text[n] != '\0') return 0;
     *id = v;
