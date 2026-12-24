@@ -40,6 +40,7 @@
 #
 # The server does not have to be swapped: UFSMIGR runs from UFSD.DEV.LINKLIB.
 # KEEP=1 keeps the data sets and the spool files, for a look at what went wrong.
+# QUICK=1 runs the stages 1 to 7 only.
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
@@ -275,6 +276,12 @@ check "format 1 as the target: return code" 0008 "$(cc c8)"
 check "it says so" 1 "$(sysprint c8 | grep -a -c 'UFSMIG025E TARGET IS A DISK OF FORMAT 1')"
 getds "$old" "$tmp/old.after2.img"
 check "the source is still byte for byte what it was" "$oldsha" "$(sha "$tmp/old.after2.img")"
+
+if [[ -n "${QUICK:-}" ]]; then   # QUICK=1: stages 1 to 7 only (the rest takes about ten minutes)
+    echo
+    if [ "$fail" = 0 ]; then echo "migrate.sh (quick): all checks passed"; else echo "migrate.sh (quick): A CHECK FAILED"; fi
+    exit "$fail"
+fi
 
 # --------------------------------------------------- other block sizes
 # A disk of format 1 has the block size it was formatted with, 512 to 8192;

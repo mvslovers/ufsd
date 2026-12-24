@@ -340,29 +340,44 @@ bad_line(void *arg, unsigned lineno)
     err("UFSMIG027E LINE %u OF DD %s IS NOT AN ENTRY\n", lineno, (const char *)arg);
 }
 
+/* The buffer *text of *cap bytes holds at least `need`: 0, or -1 for no
+** storage (then *text is as it was). */
+static int
+text_room(char **text, unsigned *cap, unsigned need)
+{
+    unsigned ncap = *cap;
+    char    *q;
+
+    if (need <= ncap) return 0;
+    while (ncap < need) ncap *= 2U;
+    q = (char *)realloc(*text, ncap);
+    if (!q) return -1;
+    *text = q;
+    *cap  = ncap;
+    return 0;
+}
+
 /* The whole of a data set of text, in storage; NULL for no storage. */
 static char *
 read_text(FILE *fp, unsigned *len)
 {
     char     line[512];
     unsigned cap = 4096U;
+    unsigned used = 0U;
     char    *text = (char *)malloc(cap);
 
-    *len = 0U;
     while (text && fgets(line, (int)sizeof line, fp)) {
         unsigned n = (unsigned)strlen(line);
 
-        if (*len + n > cap) {
-            char *q;
-
-            while (cap < *len + n) cap *= 2U;
-            q = (char *)realloc(text, cap);
-            if (!q) { free(text); return NULL; }
-            text = q;
+        if (text_room(&text, &cap, used + n) != 0) {
+            free(text);
+            text = NULL;
+            break;
         }
-        memcpy(text + *len, line, n);
-        *len += n;
+        memcpy(text + used, line, n);
+        used += n;
     }
+    *len = used;
     return text;
 }
 
