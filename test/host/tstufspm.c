@@ -228,6 +228,22 @@ test_decision_edges(void)
     mk_ino(&dir, UFSD_IFDIR, 0777U, "0", "0");
     CHECK_EQ(ufsd_prm_new(&s, &dir, &d, UFSD_IFREG, 0644U), EACC,
              "a uid of nine digits cannot own a new file");
+
+    /* setgid at creation follows the CHMOD rule: it stays only for a member
+    ** of the group the new object takes from the directory. */
+    mk_ino(&dir, UFSD_IFDIR, 0777U, "0", "100");
+    mk_sess(&s, 1000, 200, 0);
+    CHECK_EQ(ufsd_prm_new(&s, &dir, &d, UFSD_IFREG, 02755U), UFSD_RC_OK,
+             "new setgid: a non-member creates");
+    CHECK_EQ(d.mode, UFSD_IFREG | 0755U, "new setgid: and the bit is gone");
+    mk_sess(&s, 1000, 100, 0);
+    CHECK_EQ(ufsd_prm_new(&s, &dir, &d, UFSD_IFREG, 02755U), UFSD_RC_OK,
+             "new setgid: a member creates");
+    CHECK_EQ(d.mode, UFSD_IFREG | 02755U, "new setgid: and the bit stays");
+    mk_sess(&s, 0, 200, 0);
+    CHECK_EQ(ufsd_prm_new(&s, &dir, &d, UFSD_IFREG, 02755U), UFSD_RC_OK,
+             "new setgid: uid 0 creates");
+    CHECK_EQ(d.mode, UFSD_IFREG | 02755U, "new setgid: and the bit stays for uid 0");
 }
 
 static void

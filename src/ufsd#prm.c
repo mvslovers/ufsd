@@ -140,7 +140,10 @@ ufsd_prm_new(const UFSD_SESSION *s, const UFSD_DINODE *parent,
     if (!ufsd_prm_text(d->owner, s->uid)) return UFSD_RC_EACCES;
 
     memcpy(d->group, parent->group, sizeof d->group);
-    d->mode = (unsigned short)(type | (perm & UFSD_PRM_BITS));
+    perm &= UFSD_PRM_BITS;
+    if (s->uid != 0U && !in_group(s, group_of(parent)))
+        perm &= ~UFSD_PRM_ISGID;   /* same rule as CHMOD */
+    d->mode = (unsigned short)(type | perm);
     return UFSD_RC_OK;
 }
 

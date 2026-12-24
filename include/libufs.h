@@ -102,6 +102,8 @@ struct libufs_sys {
 /* UFS flags */
 #define LIBUFS_U_PERM   0x80000000U  /* ufs_set_create_perm was called: the
                                      ** value goes to UFSD with every create */
+#define LIBUFS_U_PERMDEF 0x40000000U /* ... and the handle came to it from the
+                                     ** default: setting 0755 puts it back */
 
 typedef struct libufs_ufs  UFS;
 struct libufs_ufs {

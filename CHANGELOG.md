@@ -185,10 +185,15 @@ lists carry the mark and `UFSD158I` does not appear again.
 - **`ufs_set_create_perm` is sent to UFSD** (ufsd#289). Until it is called, a
   file is created `rw-r--r--` and a directory `rwxr-xr-x`, as before. After it,
   the value (the twelve bits, setuid and sticky too) is the permission of every
-  file and directory the handle creates; `ufs_get_create_perm` still says 0755 at
-  the start, and the setter returns the old value. There is no separate mask. A
-  path of 252 to 255 characters creates a file with the default, as its request
-  has no room for the bits.
+  file and directory the handle creates, except that setgid is dropped unless the
+  caller is in the group of the directory (as `CHMOD` does). The setter returns
+  the old value, and `ufs_get_create_perm` says 0755 at the start although a
+  handle that never set it creates files `rw-r--r--`: 0755 is the value to hand
+  back. Setting 0755 while the handle still runs on its start (set a value,
+  create, set 0755 "to restore") puts it back on the defaults, so the next file
+  is `rw-r--r--` again. There is no separate mask. A path of 252 to 255
+  characters creates with the default even after the setter, as its request has
+  no room for the bits.
 
 ### Fixed
 

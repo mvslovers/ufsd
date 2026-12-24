@@ -368,7 +368,20 @@ ufs_set_create_perm(UFS *ufs, UINT32 perm)
     UINT32 old;
 
     if (!ufs) return 0U;
-    old              = ufs->create_perm;
+    old = ufs->create_perm;
+
+    /* Handing back the value the handle started with, while the handle still
+    ** runs on that start, is the restore of a caller that set and restores
+    ** ("to put the default back"): the handle goes back to creating with the
+    ** defaults instead of sending 0755 with every create. */
+    if ((ufs->flags & LIBUFS_U_PERMDEF) && perm == 0755U) {
+        ufs->create_perm = 0755U;
+        ufs->flags      &= ~(LIBUFS_U_PERM | LIBUFS_U_PERMDEF);
+        return old;
+    }
+
+    if (!(ufs->flags & LIBUFS_U_PERM))
+        ufs->flags |= LIBUFS_U_PERMDEF;
     ufs->create_perm = perm;
     ufs->flags      |= LIBUFS_U_PERM;
     return old;

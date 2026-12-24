@@ -595,6 +595,27 @@ test_permissions(void)
     CHECK(get_u32(g_seen[0].data) & UFSD_OPEN_PERM, "fopen: and that is said");
     close_file(&fp);
 
+    /* Set and restore, as mvsMF does around one create: giving back the
+    ** value the handle started with puts it back on its defaults, so the next
+    ** create sends no bits (rw-r--r-- as in 1.x, not 0755). */
+    CHECK_EQ(ufs_set_create_perm(ufs, 0755), 0U, "restore: the setter hands back the last value");
+    CHECK_EQ(ufs_get_create_perm(ufs), 0755U, "restore: the getter says 0755");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ(get_u32(g_seen[0].data), UFSD_OPEN_WRITE, "restore: the next create carries no bits");
+    close_file(&fp);
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "restore: mkdir");
+    CHECK_EQ(g_seen[0].data_len, sizeof("/d"), "restore: the next mkdir carries no bits either");
+    CHECK_EQ(ufs_set_create_perm(ufs, 0600), 0755U, "restore: set again");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ((get_u32(g_seen[0].data) >> UFSD_OPEN_PERM_SHIFT) & 07777U, 0600U, "restore: the second set is honoured");
+    close_file(&fp);
+
     /* a path that leaves no room for the word */
     memset(path, 'p', 252);
     path[252] = '\0';
