@@ -1407,7 +1407,7 @@ C.5 as written, with what differs and why:
 - **Not in 2.0.0**: ACLs, a umask in the session, `access()` with the real uid
   (UFSD has one uid), a limit on hard links to files the caller does not own
   (Linux `protected_hardlinks`).
-- **Memory.** `code.UFSD` 227,200 (limit 242,576; 220,824 before this step: 6,376
+- **Memory.** `code.UFSD` 227,168 (limit 242,576; 220,824 before this step: 6,344
   for `ufsd#prm.c`, the checks and the two requests); `code.libufs` 29,312 (limit
   29,528; 28,264 before); `sess.slot` 660, `csa.*` and `request.peak.f2` as before.
   A request block, a session and the control blocks in common storage do not
