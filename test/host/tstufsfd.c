@@ -35,16 +35,10 @@ static unsigned      g_reads;
 static unsigned      g_warn;
 
 /* The layers fs.c reaches that detect does not: never called here. */
-int  ufsd_sb_alloc_block(UFSD_DISK *d, unsigned *b) { (void)d; (void)b; return UFSD_RC_IO; }
-void ufsd_sb_free_block(UFSD_DISK *d, unsigned b) { (void)d; (void)b; }
 int  ufsd_blk_write(UFSD_DISK *d, unsigned s, void *b) { (void)d; (void)s; (void)b; return UFSD_RC_IO; }
-int  ufsd_ino_read(UFSD_DISK *d, unsigned i, UFSD_DINODE *o) { (void)d; (void)i; (void)o; return UFSD_RC_IO; }
 void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *d, const UFSD_DINODE *n) { (void)w; (void)d; (void)n; }
-int  ufsd_bmap_get(UFSD_BMWALK *w, unsigned l, unsigned *p) { (void)w; (void)l; (void)p; return UFSD_RC_IO; }
 void ufsd_bmap_end(UFSD_BMWALK *w) { (void)w; }
 void ufsd_bmap_reset(UFSD_BMWALK *w) { (void)w; }
-int  ufsd_bmap_alloc_at(UFSD_DISK *d, UFSD_DINODE *i, unsigned l, unsigned *b, int *s) { (void)d; (void)i; (void)l; (void)b; (void)s; return UFSD_RC_IO; }
-int  ufsd_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n) { (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 
 /* The block device.  Like ufsd_blk_read() on MVS, it warns once unless
 ** io_error is already set, and sets it. */

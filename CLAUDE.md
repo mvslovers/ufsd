@@ -129,7 +129,7 @@ in `test/host/include/`.
 | UFSD#RCL | `src/ufsd#rcl.c` | Orphan reclaim + liveness guard (startup + UFSDCLNP) |
 | UFSD#ASV | `src/ufsd#asv.c` | ASVT membership scan (portable, host-tested) |
 | UFSD#MNT | `src/ufsd#mnt.c` | Mount point table (portable, host-tested) |
-| UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection (a format 1 disk is told apart only to be refused, `UFSD045E`), the empty-directory test and the file write; everything else in `ufsdfs.h` is a forward to format 2 |
+| UFSD#FS | `src/ufsd#fs.c` | Storage layer (`include/ufsdfs.h`): format detection (a format 1 disk is told apart only to be refused, `UFSD041E`), the empty-directory test and the file write; everything else in `ufsdfs.h` is a forward to format 2 |
 | UFSDCLNP | `src/ufsdclnp.c` | Emergency cleanup utility (batch, AC(1)) |
 | UFSFMT | `src/ufsfmt.c`, `src/ufsfmtg.c`, `src/ufsfmtf.c` | Disk format utility (batch); `ufsfmtg.c` is the portable geometry of format 1, `ufsfmtf.c` writes format 2. Still writes format 1 on `FORMAT 1`, as the input of the conversion; the server does not mount it |
 

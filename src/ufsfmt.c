@@ -1446,8 +1446,8 @@ static int
 format_disk(DCB *dcb, const UFSFMT_GEOM *g, char *buf)
 {
     /* One V7 free list chain block: a count followed by block
-    ** numbers, which is how ufsd_sb_alloc_block() reads it back
-    ** (chain[0] = count, chain[1..] = blocks, src/ufsd#sbl.c). */
+    ** numbers, which is the layout of a format 1 free list chain
+    ** (chain[0] = count, chain[1..] = blocks). */
     struct chain {
         unsigned nfreeblock;
         unsigned freeblock[UFSFMT_MAX_FREEBLOCK];
