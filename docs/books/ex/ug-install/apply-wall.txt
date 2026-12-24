@@ -1,12 +1,12 @@
- APPLY S(TUFS152) DIS(WRITE) .
-HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
-HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS152
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS152
-HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
+ APPLY S(TUFS200) DIS(WRITE) .
+HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ELEM   ELEMENT   ELEM      CURRENT  CURRENT  MAC/SRC   DISTSRC   ASSEM    LOAD MOD  ---LMOD SYSLIB---  SYSMOD   SYSMOD
 TYPE   NAME      STATUS    FMID     RMID     SYSLIB    LIBRARY   NAMES                                 NAME     STATUS
-MOD    UFSD      NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDCLNP  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDSSIR  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSFMT    NOT SEL                                                                               TUFS152  APPLIED
+MOD    UFSD      NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSDCLNP  NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSDSVC   APPLIED   TUFS200  TUFS200                               UFSDSVC   LINKLIB            TUFS200  APPLIED
+MOD    UFSFMT    NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSFSCK   APPLIED   TUFS200  TUFS200                               UFSFSCK   LINKLIB            TUFS200  APPLIED

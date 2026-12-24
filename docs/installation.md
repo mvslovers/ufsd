@@ -417,33 +417,31 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=AUFSDLOD
 
 **Submitting the accept job a second time** ends it with `JCL ERROR`: the first
 run scratched the staging library, and the `ACCEPT` step names it
-(`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). `GUARD` ends
-RC 00 and no step after it runs, so the second run changes nothing.
+(`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). No step runs,
+not even `GUARD`, so the second run changes nothing.
 
-After the accept job, check three more things: `UFSD.AUFSDLOD` lists the four
+After the accept job, check three more things: `UFSD.AUFSDLOD` lists the five
 members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 `LIST ACDS SYSMOD(<fmid>)` show the function as `REC APP ACC` (the ACDS adds
 `RGN`).
 
 **What has been measured, and with what.** These statements, and the two tables
-above, were measured on a TK5 test container with a package of the tree that was 1.6.0-dev
-then (it is 2.0.0-dev now), built locally with mbt 3.0.1 (`FMID TUFS160`, `DELETE(TUFS140)`): a first
-install, an upgrade from 1.4.0, the accept job after both, a second submit,
-a `RESTORE` before the accept on a first install, and the accept job after
-that `RESTORE`. The refusal of `RESTORE` before the accept on an upgrade was
-measured with a second local package (a function that deletes `TUFS160`)
-applied over an accepted package of that tree. The UFSD server of the container was running
-during every job (the jobs do not touch it; the new modules are used from the
-next start). Not measured: the accept job on MVS/CE, and on a system with more
-than one SMP product in the zones.
+above, were measured on TK5 test containers with a package of release 2.0.0
+(`FMID TUFS200`, `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`) built locally with
+mbt 3.0.1: a first install, an upgrade from 1.5.3 (installed from its published
+package), the accept job after both, a second submit, a `RESTORE` before the
+accept on a first install and the accept job after that `RESTORE`, and the
+refusal of `RESTORE` before the accept on an upgrade. The UFSD server of the
+image (1.4.0) was stopped before the libraries were changed. Not measured: the
+accept job on MVS/CE, and on a system with more than one SMP product in the
+zones.
 
-The tree that became release 2.0.0 (built with mbt 3.0.1, `FMID TUFS200`) was
-run in a throwaway TK5 container for the places of this guide that name it: the
-install job and the accept job over an accepted 1.5.3 that had been installed
-from its published package (section 10), the install job on a system where
-`TUFS140` still owned the modules (section 10, "Coming from 1.4.0"), the listing
-of the members and the start (step 8). The two tables above were not measured
-again for 2.0.0.
+The install job and the accept job were also run over each of 1.5.0, 1.5.1 and
+1.5.2 (published packages, section 10), the install job on a system where
+`TUFS140` still owned the modules (section 10, "Coming from 1.4.0"), the removal
+(`uninstall.md`) and a development build. The start of the server (step 8) was run on
+a system on which the release was installed after the cleanup of a development build
+(`uninstall.md`).
 
 ---
 
@@ -913,8 +911,14 @@ Run `LIST CDS MOD(UFSD)` first, as at the top of this section, and check that th
 `FMID` is one of `TUFS150` to `TUFS153`. SMP does not complain when it is not: it
 prints `NOT SEL` and ends RC 00.
 
-This direct upgrade, from each of the three, has not been run against this release
-yet.
+This direct upgrade was run from each of the three, on throwaway TK5 systems with the
+published packages of 1.5.0, 1.5.1 and 1.5.2 (install job with the accept in the same
+job, as these releases have it) and the package of 2.0.0: the `APPLY` ended RC 04 with
+`HMA2461` naming `TUFS150`, `TUFS151` or `TUFS152` respectively, printed `HMA2240` for
+the four modules of the old release (with `UFSDSSIR`) and `HMA2380` for the five of 2.0.0,
+the accept job ended RC 00, `LIST CDS MOD(UFSD)` named `TUFS200` as owner, and both
+libraries listed the five modules and no `UFSDSSIR`. The server was not started in these
+runs.
 
 ### Coming from 1.4.0
 
@@ -967,21 +971,26 @@ ordinary upgrades), or release the inventory by hand:
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the routes above; do not run its step 2 or its step 5.
    If you have already run the plain install once, as above, it has applied
-   `TUFS200` and entered `UFSDSVC` and `UFSFSCK` as its modules. That `UCLIN`
-   job names the FMIDs up to `TUFS152` and the modules of 1.5.x, and it does not
-   name `TUFS200`, `UFSDSVC` or `UFSFSCK`, so it leaves them in the zones. It
-   does not touch the `SMPPTS` either, where the received `TUFS200` stays: a
-   second install job then ends at `RECV` with return code 08 (`ALREADY
-   RECEIVED`), and the job header says that no step after it runs. A `REJECT`
-   of `TUFS200` would take it out of the `SMPPTS`; that was not run.
+   `TUFS200` and entered `UFSDSVC` and `UFSFSCK` as its modules. The `UCLIN` job
+   of the fallback names `TUFS200` and the five modules, so it removes them
+   from the zones again. It does not touch the `SMPPTS`, where the received
+   `TUFS200` stays: a second install job ends at `RECV` with return code 08
+   (`HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED`), and the job header says that
+   no step after it runs. Take it out first with `REJECT S(TUFS200)`, the job
+   that [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
+   shows after the fallback: it ended RC 04 (`HMA4081`) and the `SMPPTS` then
+   no longer held `TUFS200`.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
 
-With release 1.5.2 this route was run once, on a throwaway system that had 1.4.0 installed under
-SMP, after the plain install above had failed in the way shown. The fallback
-ended RC 08 for the ids that system never had (see uninstall.md), steps 3 and 5
-then ended RC 00 and copied the four modules (`HMA2380`, once per module and
-library), and the server came up as 1.5.2.
+This route was run once with release 2.0.0, on a throwaway system that had 1.4.0
+installed under SMP, after the plain install above had failed in the way shown.
+The fallback ended RC 08 for the ids that system never had (see uninstall.md), the
+`REJECT` ended RC 04, and steps 3 and 5 then ended RC 00 and copied the five modules
+(`HMA2380`, once per module and library). The server was not started in that run.
+**`UFSDSSIR` of 1.4.0 stays** in both libraries: SMP no longer owns it, and release
+2.0.0 has no module of that name that it could replace. Nothing in 2.0.0 loads it.
+The removal of UFSD then lists it once more (uninstall.md, step 2).
 
 ### Coming from 1.3.0
 
@@ -1050,13 +1059,15 @@ SYSMODS`), accepted or not. A `RESTORE` also takes the function out of the
 `SMPPTS`, so a `REJECT` after it finds nothing (`HMA2462`), and a retry starts
 with the install job again. `REJECT` is no way back for a function that is
 applied: after an upgrade it printed `HMA4081 … NOT APPLIED OR NOT ACCEPTED`
-and ended RC 04, and what it left in the zones was not checked. The
+and ended RC 04. It takes the function out of the `SMPPTS` and leaves it applied in
+the target zone, so a `REJECT` between the install job and the accept job makes the
+accept job end RC 12 (`HMA4012`). The
 measurements are described, with the package they were made on, in
 [The accept job](#the-accept-job). The way back that holds in every case is the
 next one.
 
 The way back is a **dummy function**, `TUFSDEL`, that deletes every release of
-UFSD up to 1.5.2 and takes the load modules out of both libraries. It carries
+UFSD up to 2.0.0 and takes the load modules out of both libraries. It carries
 no elements and is not a release FMID; the same procedure frees it again. Then
 a `UCLIN` job removes the entries from the two SMP zones, and you read the
 `LIST` and scratch the libraries. A way with `UCLIN` alone is the fallback.
