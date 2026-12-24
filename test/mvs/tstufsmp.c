@@ -229,7 +229,7 @@ check_ddname(void)
     unsigned bad = 0U;
 
     for (seq = 1U; seq <= 99999U; seq++) {
-        sprintf(want, "UFD%05u", seq);
+        snprintf(want, sizeof want, "UFD%05u", seq);
         memset(got, '#', sizeof got);
         ufsd_mount_ddname(got, seq);
         if (strcmp(got, want) != 0 || got[9] != '#') {
