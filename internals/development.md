@@ -192,8 +192,8 @@ address space that opened it (#309). `TSTUFSSE` on the host runs the real
 `src/ufsd#ses.c` over sessions set up by hand; `sesbind.sh` runs two jobs in two
 initiators (`TSTUFSSO` with `OWN` and `FOREIGN`): the second presents the first
 one's token and file descriptor, and every request must be answered `UFSD_RC_BADSESS`
-(16) and change nothing in the first job's session. Throwaway container only, run as
-`sesprune.sh`.
+(16) and change nothing in the first job's session. Throwaway container only, run like `f2root.sh`
+(above): `test/stc/sesbind.sh` after the build is deployed.
 
 The binding to the job (#313) is host-tested the same way: `TSTUFSSE` covers the
 same address space under another job id (refused), the same job id (accepted)
@@ -203,7 +203,7 @@ refusals per address space; `TSTUFSOW` covers the two helpers in `src/ufsd#own.c
 and ends, the next job in the same initiator presents that token and file
 descriptor (`TSTUFSSO` with `LEFT` and `STOLEN`), and every request must be
 answered `UFSD_RC_BADSESS` (16) and change nothing in the session. Throwaway
-container only, run as `sesjob.sh`.
+container only, run as `sesbind.sh`.
 
 After several deploys the DEV library's directory is full and `mbt deploy`
 says so without failing: add `--reallocate`, and check the commit in the
