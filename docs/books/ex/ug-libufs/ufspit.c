@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
-#include <mvs/apf.h>
 #include "libufs.h"
 
 #define D "/tmp/ufspit"
@@ -12,7 +11,7 @@ static void show(UFS *ufs, const char *what)
     printf("%-34s last_rc=%d\n", what, ufs_last_rc(ufs));
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS      *ufs;
     UFSFILE  *fp;
@@ -22,8 +21,6 @@ int main(int argc, char **argv)
     int       n;
     int       c;
 
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) return 12;
     ufs = ufsnew();
     if (!ufs) return 12;
     ufs_mkdir(ufs, D);

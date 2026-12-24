@@ -1,0 +1,1 @@
+WAIT    flock rc=0 after 13 seconds

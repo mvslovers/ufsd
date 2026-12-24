@@ -283,10 +283,10 @@ in the boot block.
   )
 ]
 
-The mode, the owner and the group are information only. UFSD makes no check
-of them for any access. Whether a client may write is decided by the mode of
-the mount (read only or read/write) and by the #cmd("OWNER()") of the mount
-(@ref-cfg-access). This holds for disks of format 2, too.
+From release 2.0.0 UFSD holds every call to the mode, the owner and the group, with
+the identity of the session (@ref-lib-perm). Before, they were information only, and
+only the mode of the mount (read only or read/write) and the #cmd("OWNER()") of the
+mount (@ref-cfg-access) decided on a write.
 
 #idx("symbolic link", "disk format")
 The type is the upper four bits of the mode: hex 4000 for a directory, hex 8000
@@ -555,27 +555,37 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 255 characters. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path of more than 59 characters, when it creates the mount points at the start (#cmd("UFSD122W")).],
     [68], [0044], [ROFS], [The file system is mounted read only. From release 2.0.0 a file system gives it for every call that would write when it is mounted read only, because the mode says so or because UFSD cannot write it (#cmd("UFSD164I")).],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")
-      of the mount (@ref-cfg-access).],
+      of the mount (@ref-cfg-access), or, from release 2.0.0, a permission bit is
+      missing for the uid, the gid and the groups of the session
+      (@ref-lib-perm).],
     [76], [004C], [LOOP], [From release 2.0.0: a path crosses more than 8 symbolic
       links (@ref-lib-links).],
     [80], [0050], [XDEV], [Release 2.0.0 and later. The two names of a
       #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems.],
     [84], [0054], [PERM], [Release 2.0.0 and later. The operation is not
-      permitted: #cmd("ufs_link") of a directory, and #cmd("ufs_setuser") or
+      permitted: #cmd("ufs_link") of a directory, #cmd("ufs_setuser") or
       #cmd("ufs_setids") from a caller that is not authorized
-      (@ref-cfg-identity).],
+      (@ref-cfg-identity), #cmd("ufs_chmod") or #cmd("ufs_chown") by a caller that
+      may not change that file, the removal of an entry of a directory with the
+      sticky bit by a caller that owns neither, and times given to
+      #cmd("ufs_utime") by a caller that is not the owner (@ref-lib-perm).],
     [88], [0058], [MLINK], [Release 2.0.0 and later. The file has 65535 links,
       the most that its link count holds, and #cmd("ufs_link") can add no more.],
     [92], [005C], [BUSY], [Release 2.0.0 and later. A directory with a file
-      system mounted on it cannot be renamed or replaced by #cmd("ufs_rename").],
+      system mounted on it cannot be renamed or replaced by #cmd("ufs_rename").
+      #cmd("ufs_flock") gets it when another call of the same handle waits.],
+    [96], [0060], [WOULDBLOCK], [Release 2.0.0 and later. #cmd("ufs_flock") with
+      #cmd("UFS_LOCK_NB"): another handle holds a lock that conflicts
+      (@ref-lib-flock).],
   )
 ]
 
 The counter #cmd("ERRORS") of #cmd("STATS") counts only the codes that point
 to a fault of the system: CORRUPT, BADFUNC, BADSESS, INVALID, NOSPACE, NOINODES
-and IO. The others are normal answers, the new codes XDEV, PERM, MLINK and BUSY
-of release 2.0.0 among them.
+and IO. The others are normal answers, the codes that release 2.0.0 adds (LOOP,
+XDEV, PERM, MLINK, BUSY and WOULDBLOCK) among them.
 
-A server of a release before 2.0.0 answers the four requests of release 2.0.0
-(#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"))
-with NOTIMPL, and it has none of the four new codes.
+A server of a release before 2.0.0 answers a request that release 2.0.0 adds with
+NOTIMPL, and it has none of the codes that release 2.0.0 adds. The requests and
+the codes are the rows marked "release 2.0.0" in these tables and in the table of
+the function codes (@ref-lib-codes).

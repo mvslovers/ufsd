@@ -1,12 +1,11 @@
 /* UFSLIM - how many files a directory and a session can hold. */
 #include <stdio.h>
 #include <string.h>
-#include <mvs/apf.h>
 #include "libufs.h"
 
 #define D "/tmp/ufslim"
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS     *ufs;
     UFSFILE *f[70];
@@ -14,8 +13,6 @@ int main(int argc, char **argv)
     char     name[200];
     int      i, n;
 
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) return 12;
     ufs = ufsnew();
     if (!ufs) return 12;
     ufs_mkdir(ufs, D);

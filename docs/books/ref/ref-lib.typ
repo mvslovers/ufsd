@@ -119,6 +119,8 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_rename")], [#cmd("UFS#REN")], [Names and totals],
     [#cmd("ufs_link")], [#cmd("UFS#LNK")], [Names and totals],
     [#cmd("ufs_utime")], [#cmd("UFS#UTM")], [Names and totals],
+    [#cmd("ufs_chmod")], [#cmd("UFS#CHM")], [Names and totals],
+    [#cmd("ufs_chown")], [#cmd("UFS#CHO")], [Names and totals],
     [#cmd("ufs_statfs")], [#cmd("UFS#STFS")], [Names and totals],
     [#cmd("ufs_fopen")], [#cmd("UFS#FOPN")], [Files],
     [#cmd("ufs_fclose")], [#cmd("UFS#FCLS")], [Files],
@@ -130,6 +132,7 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_fputs")], [#cmd("UFS#FPTS")], [Files],
     [#cmd("ufs_fputc")], [#cmd("UFS#FPTC")], [Files],
     [#cmd("ufs_ftruncate")], [#cmd("UFS#FTRN")], [Files],
+    [#cmd("ufs_flock")], [#cmd("UFS#FLCK")], [Files],
     [#cmd("ufs_feof")], [#cmd("UFS#FEOF")], [Files],
     [#cmd("ufs_ferror")], [#cmd("UFS#FERR")], [Files],
     [#cmd("ufs_clearerr")], [#cmd("UFS#CERR")], [Files],
@@ -374,6 +377,90 @@ path of 256 characters or more for #cmd("ufs_fopen") (252 or more before release
 an empty path or a path of 256 characters or more (for #cmd("ufs_symlink"), an
 empty target or a target and a path of 255 characters or more together).
 
+== The Permission Check <ref-lib-perm>
+
+#idx("permissions")
+#idx("access control", "mode bits")
+Release 2.0.0 and later. UFSD holds a call to the mode bits of what it touches,
+with the identity that it gave the session (@ref-lib-getuser): the uid, the gid
+and the other groups. Before this release the mode bits, the owner and the group
+of a file were information and no check read them. The rules are those of Unix,
+and one module of the server applies them:
+
+- *The user 0 passes every check.* The only exception: it may not execute a file
+  that has no execute bit at all.
+- *Anybody else is held to the owner bits if its uid is the owner of the file,
+  otherwise to the group bits if its gid or one of its other groups is the group
+  of the file, otherwise to the other bits.* Only one of the three sets counts:
+  an owner who has no access in the owner bits is not given the access of the
+  group or of the others.
+- *The owner or the group of an inode that is not a number of up to eight digits
+  matches nobody.* A check fails closed. A session whose identity is
+  #cmd("nobody") (uid 65534) is an ordinary user: it owns what #cmd("nobody") created.
+- *Search.* Every directory on the way of a path needs the execute bit for the
+  session: the start of the walk, each directory that is entered, and the root
+  again after an absolute target of a symbolic link. A symbolic link does not open
+  a directory that the session could not search. The directory that the path
+  names is not searched for the call that names it, so #cmd("ufs_stat") of a
+  directory needs search on the directories above it and nothing on the directory
+  itself.
+
+#tab(caption: [What each call needs, for the session that makes it])[
+  #table(columns: (2.1in, 1fr),
+    [Call], [What it needs],
+    [#cmd("ufs_fopen") for reading], [Read on the file.],
+    [#cmd("ufs_fopen") for writing, the file exists], [Write on the file (the call
+      empties it).],
+    [#cmd("ufs_fopen") for writing, the file is new], [Write and search on the
+      directory that will hold it.],
+    [#cmd("ufs_diropen")], [Read on the directory.],
+    [#cmd("ufs_chgdir")], [Search on the directory.],
+    [#cmd("ufs_mkdir"), #cmd("ufs_symlink"), #cmd("ufs_link"), #cmd("ufs_remove"),
+      #cmd("ufs_rmdir"), #cmd("ufs_rename")], [Write and search on every directory
+      whose entries change. #cmd("ufs_link") asks nothing of the file. A directory
+      that is moved to another parent needs write on itself, too.],
+    [A directory with the sticky bit (#cmd("01000"))], [An entry may be removed or
+      replaced only by the owner of the entry, the owner of the directory, or the
+      user 0. Any other caller gets #cmd("UFSD_RC_PERM"), although it may write
+      the directory.],
+    [#cmd("ufs_utime") with times], [The owner of the file, or the user 0
+      (#cmd("UFSD_RC_PERM")).],
+    [#cmd("ufs_utime") without times (the current time)], [The owner, the user 0, or
+      write on the file.],
+    [#cmd("ufs_chmod"), #cmd("ufs_chown")], [The rules of their entries.],
+    [#cmd("ufs_stat"), #cmd("ufs_lstat"), #cmd("ufs_statfs"),
+      #cmd("ufs_readlink")], [Search on the directories of the path, and nothing on
+      the object.],
+    [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_dirread") and the other
+      calls on an open file], [Nothing more. The open was the check. The mode and
+      the #cmd("OWNER()") of the mount are still checked at every write
+      (@ref-lib-setuser).],
+  )
+]
+
+The refusal is #cmd("UFSD_RC_EACCES") (72) for a missing bit and
+#cmd("UFSD_RC_PERM") (84) for an operation that only an owner may do. The check of
+the mount comes on top of these, and it too has to pass: a file system that is
+mounted read only refuses every write with #cmd("UFSD_RC_ROFS"), and
+the #cmd("OWNER()") of a mount (@ref-cfg-access) refuses a session of another
+user ID.
+
+A file that a program creates belongs to the uid of the session, and to the
+group of the directory in which it is made. Its mode is the value of
+#cmd("ufs_set_create_perm") (@ref-lib-fields) if the program called it, and
+#cmd("rw-r--r--") for a file and #cmd("rwxr-xr-x") for a directory if it did not.
+A caller that is not the user 0, and is not in the group of the directory, does not
+get the setgid bit that it asked for. A uid above 99 999 999 cannot be written to
+an inode, and a session of such a user cannot create anything: it gets
+#cmd("UFSD_RC_EACCES"). UFSD runs no programs, so the setuid and setgid bits
+are stored and returned and have no other effect.
+
+#note[The user 0 is whoever #cmd("/etc/passwd") says is 0. An MVS user that is
+mapped to the uid 0 is root for UFSD, and so is an authorized program that calls
+#cmd("ufs_setuser") or #cmd("ufs_setids") with 0. The files #cmd("/etc/passwd")
+and #cmd("/etc/group") are protected by their mode and nothing else
+(@ref-cfg-identity).]
+
 == Directory Functions <ref-lib-dir>
 
 A path is absolute if it begins with a slash. Otherwise UFSD takes it from the
@@ -395,7 +482,7 @@ block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
       request is sent; the code is stored for #cmd("ufs_last_rc"). UFSD 1.5.0
       cut a path of 256 characters or more to 255 and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
-    [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set.],
+    [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set (a path of 256 characters or more is refused before a request is sent).],
     [#cmd("ufs_stat"), #cmd("ufs_lstat")], [255], [Return #cmd("UFSD_RC_INVALID");
       the code is not stored for #cmd("ufs_last_rc").],
     [#cmd("ufs_readlink")], [255], [Returns #cmd("UFSD_RC_INVALID") before a
@@ -526,7 +613,9 @@ int ufs_mkdir(UFS *ufs, const char *path);
 ```)
 
 Creates a directory. The parent has to exist. The directory is created with the
-mode #cmd("rwxr-xr-x"). Release 2.0.0 and later: the number of links of the
+mode that #cmd("ufs_set_create_perm") gave the handle, and with #cmd("rwxr-xr-x")
+if the program never called it. It belongs to the uid of the session and to the
+group of its parent directory (@ref-lib-perm). Release 2.0.0 and later: the number of links of the
 parent goes up by 1, for the #cmd("..") of the new directory. A directory has
 2 links and one more for each subdirectory\; #cmd("ufs_mkdir"),
 #cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory keep the count. A
@@ -622,12 +711,16 @@ files of the session (@ref-lim-limits).
 
 *Return value:* the handle, or NULL if the path is 256 characters or longer, the
 directory cannot be read or the program has no memory for the handle or the
-entries. *#cmd("ufs_last_rc") is set only in one case*: if UFSD has accepted
-the open and then the allocation or a read fails, the code is
-#cmd("UFSD_RC_IO"). If UFSD refuses the open (#cmd("UFSD_RC_NOFILE"),
-#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOREQ") when the 64 files of the session
-or the 256 files of the system are open), or if the client fails before the
-request, the value stays as it was. To find the cause, call #cmd("ufs_stat").
+entries. Release 2.0.0 and later: #cmd("ufs_last_rc") holds the code that UFSD
+answered when it refused the open (#cmd("UFSD_RC_NOFILE"),
+#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_EACCES") for a directory without read or
+on a path without search, #cmd("UFSD_RC_NOREQ") when the 64 files of the session
+or the 256 files of the system are open), or -1 if the request did not reach UFSD,
+and #cmd("UFSD_RC_IO") if UFSD accepted the open and the allocation or a read
+failed. A path of 256 characters or more, and a NULL argument, return NULL before a
+request is sent, and leave #cmd("ufs_last_rc") as it was. Releases before 2.0.0
+stored the code only for #cmd("UFSD_RC_IO"): after a refused open it still held
+the code of an earlier call.
 
 === ufs_dirread <ref-lib-dirread>
 
@@ -862,14 +955,74 @@ directory. The times are in milliseconds since 1 January 1970, as in the field
 means the current time of UFSD for it, so
 #cmd("ufs_utime(ufs, path, NULL, NULL)") touches the object. The time of the
 last change is the one that #cmd("ufs_stat") and #cmd("ufs_dirread") report. The
-call changes no other field of the inode.
+call changes no other field of the inode. Release 2.0.0 and later: times that
+the program gives are for the owner of the file and for the user 0, and
+the current time (a NULL for both) is also for a caller that may write the file
+(@ref-lib-perm).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_INVALID") (a
 NULL or empty path, or a path longer than 235 characters),
-#cmd("UFSD_RC_NOFILE"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES") and
+#cmd("UFSD_RC_NOFILE"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+#cmd("UFSD_RC_PERM") (release 2.0.0 and later: times given by a caller that is
+neither the owner nor the user 0) and
 #cmd("UFSD_RC_IO"). The mount is checked for the right to write after the path,
 so a path that does not exist gets #cmd("UFSD_RC_NOFILE") also on a read only file
 system.
+
+=== ufs_chmod <ref-lib-chmod>
+
+#idx("ufs_chmod")
+#idx("permissions", "changing")
+#screen(```
+int ufs_chmod(UFS *ufs, const char *path, UINT32 mode);
+```)
+
+Release 2.0.0 and later. Sets the permission bits of the file or the directory
+that the path names. A symbolic link in the last component is followed, so the
+call acts on what the link leads to. #cmd("mode") has twelve bits: the setuid bit
+(#cmd("04000")), the setgid bit (#cmd("02000")), the sticky bit (#cmd("01000")) and
+#cmd("rwx") for the owner, the group and the others (#cmd("0777")). UFSD stores
+and returns all twelve. #cmd("ufs_stat") and #cmd("ufs_dirread") show the nine
+#cmd("rwx") bits in #cmd("attr") and no more (@ref-lib-types). UFSD runs no
+programs, so the setuid and the setgid bit have no effect but being stored.
+
+*Who may call it:* the owner of the file and the user 0, and nobody else. A caller
+that is not the user 0 and not in the group of the file does not get the setgid bit
+that it asks for: the bit is dropped, and the call succeeds with the other bits.
+The time of the last change of the inode is set.
+
+*Return value:* 0, or a return code, or -1 if the request did not reach UFSD.
+The result is stored for #cmd("ufs_last_rc"). Codes: #cmd("UFSD_RC_INVALID") (a NULL
+or empty path, a path of 252 characters or more, or a #cmd("mode") above
+#cmd("07777")), #cmd("UFSD_RC_NOFILE"), #cmd("UFSD_RC_PERM") (the caller is not the
+owner), #cmd("UFSD_RC_EACCES") (a directory of the path cannot be searched, or the
+#cmd("OWNER()") of the mount is another user), #cmd("UFSD_RC_ROFS") and
+#cmd("UFSD_RC_IO"). A file system that is mounted read only refuses it, as it
+refuses every change.
+
+=== ufs_chown <ref-lib-chown>
+
+#idx("ufs_chown")
+#idx("UFS_NOID")
+#screen(```
+#define UFS_NOID 0xFFFFFFFFU
+int ufs_chown(UFS *ufs, const char *path, UINT32 uid, UINT32 gid);
+```)
+
+Release 2.0.0 and later. Sets the owner and the group of the file or the directory
+that the path names, a symbolic link in the last component followed. The owner and
+the group are numbers. #cmd("UFS_NOID") in place of one of them leaves it as it is.
+
+*Who may call it:* the user 0 may set any owner and any group. The owner of the
+file may give it to a group that the session is in (its #cmd("gid") or one of
+its other groups, @ref-lib-getuser) and may name itself as the owner. Anybody else
+gets #cmd("UFSD_RC_PERM"). When the owner or the group of a regular file changes,
+UFSD takes the setuid and the setgid bit off the file, also when the user 0 makes
+the change.
+
+*Return value:* as for #cmd("ufs_chmod"), with these differences: a path of 248
+characters or more is #cmd("UFSD_RC_INVALID"), and so is a number above 99 999 999
+(it cannot be written to an inode).
 
 === ufs_statfs <ref-lib-statfs>
 
@@ -929,14 +1082,16 @@ Opens a file. If the first character of #cmd("mode") is #cmd("r") or
 creates the file if it is missing and empties it if it exists. There is no
 append mode, no mode for both directions, and the other characters of
 #cmd("mode") are not read: #cmd("\"a\""), #cmd("\"w+\"") and #cmd("\"wb\"") are
-the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
-#cmd("ufs_set_create_perm") is not sent to UFSD.
+the same. A file that is created has the mode that #cmd("ufs_set_create_perm") gave the
+handle, and #cmd("rw-r--r--") if the program never called it (before release 2.0.0
+the value was not sent to UFSD, and the mode was always #cmd("rw-r--r--")). The
+file belongs to the uid of the session (@ref-lib-perm).
 
 *Return value:* the handle, or NULL with the code in #cmd("ufs_last_rc"):
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_NOFILE") (also if a directory of the path
 is missing\; a name longer than 59 characters gave this code before release 2.0.0,
 and a name longer than 255 characters gives 64 from release 2.0.0, @ref-lib-links), #cmd("UFSD_RC_ROFS"),
-#cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD releases
+#cmd("UFSD_RC_EACCES") (also for a missing permission bit, @ref-lib-perm), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block\; UFSD releases
 before 2.0.0 also when the directory held 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
 256), #cmd("UFSD_RC_INVALID"), and #cmd("UFSD_RC_IO") if the file system cannot
@@ -1168,6 +1323,71 @@ inode no longer names the blocks that are free. The new size may or may not have
 been written; read it with #cmd("ufs_stat"). Where the size was not set, what is
 gone reads as holes.
 
+=== ufs_flock <ref-lib-flock>
+
+#idx("ufs_flock")
+#idx("locks", "file")
+#screen(```
+#define UFS_LOCK_SH 1U
+#define UFS_LOCK_EX 2U
+#define UFS_LOCK_NB 4U
+#define UFS_LOCK_UN 8U
+int ufs_flock(UFSFILE *fp, unsigned op);
+```)
+
+Release 2.0.0 and later. Locks the whole of an open file, or releases the lock.
+The lock is *advisory*: only a program that calls #cmd("ufs_flock") is held back by
+it, and a program that does not is not stopped, and may read and write the file.
+There are no locks on a part of a file. #cmd("op") is one of:
+
+#tab(caption: [The operations of ufs_flock])[
+  #table(columns: (1.9in, 1fr),
+    [#cmd("op")], [Effect],
+    [#cmd("UFS_LOCK_SH")], [A shared lock. Any number of handles may hold it
+      together.],
+    [#cmd("UFS_LOCK_EX")], [An exclusive lock. One handle holds it, and no shared
+      lock is held beside it.],
+    [#cmd("UFS_LOCK_UN")], [Releases the lock.],
+    [#cmd("UFS_LOCK_NB") added to #cmd("SH") or #cmd("EX")], [Does not wait: if
+      another handle holds a lock that conflicts, the call returns at once with
+      #cmd("UFSD_RC_WOULDBLOCK").],
+  )
+]
+
+*The lock belongs to the handle*, not to the program. Two handles of one file
+conflict, also in one program and in one session. A lock ends with
+#cmd("UFS_LOCK_UN"), with #cmd("ufs_fclose") of the handle, with #cmd("ufsfree"), and
+when the address space of the program ends (the end of the job, a cancel, an
+abend): a program that abends leaves nothing locked. A handle that holds a lock and
+asks again converts it: without #cmd("UFS_LOCK_NB") the old lock is given up while
+the call waits, and with it a refusal leaves the old lock as it was.
+
+*A call that must wait* parks the caller, not the server: UFSD goes on serving
+other clients. The call returns when the lock is granted. The waiting calls are
+served oldest first among those that can be granted: a call for a shared lock may
+be granted while an older call for an exclusive lock still waits, if only shared
+locks are held. At most 16 calls wait at the same time, for all clients together, and
+at most 4 for one session. The fifth call of a session gets #cmd("UFSD_RC_NOREQ"),
+also when fewer than 16 calls wait. The text that the program has collected for the handle
+with #cmd("ufs_fputs") or #cmd("ufs_fputc") goes to UFSD before the call, so that
+the next holder sees it. What #cmd("ufs_fgetc") has read ahead is not read again
+after the lock. A call that waits when UFSD stops returns
+#cmd("UFSD_RC_CORRUPT").
+
+UFSD finds out that the job of a client has ended when a lock conflicts, and every 5
+seconds while a call waits. It then releases the session as #cmd("SESSIONS PRUNE")
+does (@ref-cmd-sessions), with #cmd("UFSD052I"), and with it the locks. The lock
+table is one allocation of 216 bytes at the start (#cmd("UFSD180E") if it
+fails).
+
+*Return value:* 0, or a return code. #cmd("UFSD_RC_WOULDBLOCK") (96): #cmd("UFS_LOCK_NB")
+was given and another handle holds a conflicting lock. #cmd("UFSD_RC_NOREQ") (4):
+16 calls wait already, or 4 of this session. #cmd("UFSD_RC_BUSY") (92): another call of this handle waits.
+#cmd("UFSD_RC_BADFD") (56): the handle is not an open file, or it was closed while
+the call waited. #cmd("UFSD_RC_INVALID") (20): #cmd("op") is not one of the values
+above. -1 means that the request did not reach UFSD. The code of the handle's error flag is returned if the handle has failed
+before.
+
 === ufs_feof, ufs_ferror and ufs_clearerr <ref-lib-feof>
 
 #idx("ufs_feof")
@@ -1219,8 +1439,16 @@ program. They send nothing to UFSD.
       handle only. UFSD does not change its directory; use #cmd("ufs_chgdir").],
     [#cmd("UINT32 ufs_get_create_perm(UFS *)"), #cmd("UINT32 ufs_set_create_perm(UFS *, UINT32)")],
       [Read and set a value of the handle (0755 at the start; the setter returns
-      the old value). UFSD never receives it: new files get #cmd("rw-r--r--") and new
-      directories #cmd("rwxr-xr-x").],
+      the old value). Release 2.0.0 and later: from the first call of the setter
+      the value, twelve bits, is sent with every create, and it is the mode of every
+      file and directory that the handle makes afterwards. Before the first call a
+      file is created #cmd("rw-r--r--") and a directory #cmd("rwxr-xr-x"). The
+      value is the mode asked for, not a mask. A call of the setter with 0755
+      after an earlier call is read as the restore of the value that the handle
+      started with: the handle goes back to the defaults, and nothing is sent again
+      (so a program that sets 0755 twice gets the defaults, not 0755). A path of 252 to 255 characters for
+      #cmd("ufs_fopen") creates the file with the default mode. In releases before
+      2.0.0 UFSD never received the value.],
     [#cmd("void *ufs_get_acee(UFS *)"), #cmd("void *ufs_set_acee(UFS *, void *)")],
       [Read and set a pointer in the handle that nothing uses.],
     [#cmd("UFSSYS *ufs_get_sys"), #cmd("ufs_set_sys"), #cmd("ufs_sys_new"),
@@ -1256,26 +1484,33 @@ table gives the code of each request and the functions that send it.
       #cmd("ufs_fputc"), #cmd("ufs_fsync") and #cmd("ufs_fclose") when they send
       the collected text],
     [0025], [FTRUNCATE], [#cmd("ufs_ftruncate") (from release 2.0.0)],
+    [0026], [FLOCK], [#cmd("ufs_flock") (from release 2.0.0)],
     [0030], [MKDIR], [#cmd("ufs_mkdir")],
     [0031], [CHGDIR], [#cmd("ufs_chgdir")],
     [0032], [RMDIR], [#cmd("ufs_rmdir")],
     [0033], [REMOVE], [#cmd("ufs_remove")],
+    [0034], [RENAME], [#cmd("ufs_rename") (from release 2.0.0)],
+    [0035], [LINK], [#cmd("ufs_link") (from release 2.0.0)],
     [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 2.0.0)],
     [0040], [DIROPEN], [#cmd("ufs_diropen")],
     [0041], [DIRREAD], [#cmd("ufs_diropen"), once for each entry. #cmd("ufs_dirread")
       sends nothing: the entries are in the memory of the program.],
+    [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
     [0043], [DIRNAME], [#cmd("ufs_diropen"), once more for each entry whose name has
       more than 59 characters (release 2.0.0 and later).],
-    [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
     [0060], [STAT], [#cmd("ufs_stat")],
     [0061], [READLINK], [#cmd("ufs_readlink") (from release 2.0.0)],
     [0062], [LSTAT], [#cmd("ufs_lstat") (from release 2.0.0)],
+    [0063], [UTIME], [#cmd("ufs_utime") (from release 2.0.0)],
+    [0064], [STATFS], [#cmd("ufs_statfs") (from release 2.0.0)],
+    [0065], [CHMOD], [#cmd("ufs_chmod") (from release 2.0.0)],
+    [0066], [CHOWN], [#cmd("ufs_chown") (from release 2.0.0)],
   )
 ]
 
 The codes 0001 (a round trip without work), 0024 (seek), and 0050 (the working
 directory) are known to the header, but no function of #cmd("libufs") sends
-them. The codes 0065 and 0066 are reserved for later releases. UFSD answers a
+them. UFSD answers a
 code that it has no handler for, in the range 0001 to 00FF, with
 #cmd("UFSD_RC_NOTIMPL"), and a code outside that range with
 #cmd("UFSD_RC_BADFUNC") and #cmd("UFSD151E").

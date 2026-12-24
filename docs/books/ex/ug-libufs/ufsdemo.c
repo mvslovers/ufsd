@@ -1,7 +1,6 @@
 /* UFSDEMO - create, write, read, list and remove a file through UFSD. */
 #include <stdio.h>
 #include <string.h>
-#include <mvs/apf.h>
 #include "libufs.h"
 
 #define DIR_NAME  "/tmp/ufsdemo"
@@ -13,7 +12,7 @@ static int fail(UFS *ufs, const char *what)
     return 8;
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS      *ufs;
     UFSFILE  *fp;
@@ -23,13 +22,6 @@ int main(int argc, char **argv)
     char      line[80];
     int       rc = 0;
 
-    (void)argc;
-
-    /* UFSD only serves authorized callers (see the Guide). */
-    if (clib_apf_setup(argv[0]) != 0) {
-        printf("not authorized: cannot call UFSD\n");
-        return 12;
-    }
 
     ufs = ufsnew();
     if (!ufs) {

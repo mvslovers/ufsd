@@ -564,6 +564,12 @@ client again with the library of 2.0.0, and put the new UFSD and the new
 clients into service together (@ug-libufs-relink). No program needs authority
 any more. A program that calls #cmd("clib_apf_setup") can go on doing so.
 
+#note[A build of the development tree that has the SVC transport and not yet the
+checks of identity and permissions lets every program on the system send any
+request, and so read and write every file. Do not run such a build on a system whose
+users you do not trust. Release 2.0.0 has all of them, with the binding of a session
+to the address space that opened it (@ug-libufs-who).]
+
 Plan the stop of the old UFSD with the stop of its clients: stop the clients,
 stop UFSD (#cmd("P UFSD")), install the release, start UFSD, and start the
 relinked clients.
@@ -628,14 +634,16 @@ that is started does not mount it. Only the releases before 2.0.0 mount a disk o
 format 1. There is no tool that converts a disk of format 2 into format 1
 (@ug-disks-convert).
 
-=== The Identity of a Session After the Upgrade <ug-install-identity>
+=== The Identity and the Permissions of a Session After the Upgrade <ug-install-identity>
 
 #idx("upgrade", "identity")
-Release 2.0.0 gives every session an identity (@ug-config-identity). For the
-clients of an earlier release, which are authorized programs, nothing changes
-that they can see: a session is #cmd("nobody") with no user ID until the program
-calls #cmd("ufs_setuser"), as it always did, and the call returns 0 as before. FTPD and
-mvsMF call it for the user they serve. What is new:
+#idx("upgrade", "permissions")
+Release 2.0.0 gives every session an identity (@ug-config-identity), and holds every
+call to the permission bits of the files with it (@ug-config-perm). The clients of an
+earlier release are authorized programs. A session of such a program is
+#cmd("nobody") with no user ID until the program calls #cmd("ufs_setuser"), as it
+always did, and the call returns 0 as before. FTPD and mvsMF call it for the user they
+serve. What is new:
 
 - *A program that is not authorized can use UFSD,* and it is the user of its
   ACEE. A mount with #cmd("OWNER()") lets it write when its user ID is the owner.
@@ -648,6 +656,19 @@ mvsMF call it for the user they serve. What is new:
   program that is not authorized is #cmd("nobody"), with its user ID as the name of the
   session. To give the users numbers, make the files (@ug-config-idsetup).
 - *The files need a place that clients cannot write* (@ug-config-idtrust).
+- *The permission bits are checked.* A program that is #cmd("nobody"), because it
+  never named a user, is an ordinary user with the uid 65534, and mostly held to the
+  bits for the others. A server that made
+  files in a directory that was open to every client before, a mount without an
+  #cmd("OWNER()"), may now be refused with 72 (EACCES). A new file system has a
+  root directory that belongs to the #cmd("UID") and the #cmd("GID") that
+  #cmd("UFSFMT") was given, with the mode #cmd("rwxr-xr-x"). Before you start the
+  clients, look at the mode and the owner of each directory that they write in. Give
+  the directory the bits that the users need, with #cmd("ufs_chmod") and
+  #cmd("ufs_chown") (@ug-config-perm has a program for it). The owner of every file on a disk that was
+  converted from format 1 is a number from the files of the conversion, or 65534
+  for a name that is in none of them (@ug-disks-convert). Look at the owners after the
+  conversion, too.
 
 === From 1.5.3 <ug-install-from153>
 

@@ -1,7 +1,6 @@
 /* UFSNAMES - links, renames, times, totals, and a file that outlives its name. */
 #include <stdio.h>
 #include <string.h>
-#include <mvs/apf.h>
 #include <ext/time64.h>
 #include "libufs.h"
 
@@ -32,7 +31,7 @@ static void links(UFS *ufs, const char *path)
         printf("stat    %-18s rc=%d\n", path, rc);
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
     UFS      *ufs;
     UFSFILE  *fp;
@@ -43,8 +42,6 @@ int main(int argc, char **argv)
     unsigned  held;
     int       rc, i;
 
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) return 12;
     ufs = ufsnew();
     if (!ufs) return 12;
 

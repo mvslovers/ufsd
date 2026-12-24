@@ -1,11 +1,8 @@
 #include <stdio.h>
-#include <mvs/apf.h>
 #include "libufs.h"
-int main(int argc, char **argv)
+int main(void)
 {
     UFS *ufs; UFSFILE *fp; UFSDLIST st; int rc;
-    (void)argc;
-    if (clib_apf_setup(argv[0]) != 0) return 12;
     ufs = ufsnew();
     if (!ufs) return 12;
     ufs_mkdir(ufs, "/tmp/ufsrel");

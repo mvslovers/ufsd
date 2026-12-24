@@ -454,6 +454,15 @@ that is not authorized is #cmd("nobody").
 == Things to Know <ug-ops-know>
 
 - UFSD handles one request at a time. A slow disk delays all clients.
+- #note[*A defect* (ufsd\#307): a client that is cancelled while it waits in the SVC
+  routine for UFSD's answer (a cancelled batch job, a cancelled TSO command, a task
+  that is detached) leaves its request block, and the count of requests in flight,
+  behind. The 32 request blocks are one pool for every client. In a test of the
+  security review, five jobs that called the SVC in a loop and were cancelled left 30
+  of the 32 blocks gone. When the pool is used up, every call gets 4 (NOREQ) until
+  UFSD is restarted. A #cmd("P UFSD") then waits for the count and says
+  #cmd("UFSD098W"), and keeps the common storage, which the next start frees.
+  #cmd("STATS") shows the free request blocks (@ug-ops-stats).]
 - UFSD writes the superblock of a read/write file system back at the stop
   and at an unmount. Use #cmd("P UFSD") to stop it, and cancel it only when
   it does not react (@ug-recover).

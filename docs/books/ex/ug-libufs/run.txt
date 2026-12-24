@@ -1,9 +1,9 @@
 session open
 read    Hello from libufs
 read    second line
-entry   drwxr-xr-x 0           512 .
-entry   drwxr-xr-x 0           512 ..
-entry   -rw-r--r-- 0            30 hello.txt
-stat    hello.txt: 30 bytes, owner "0"
+entry   drwxr-xr-x 1000        512 .
+entry   drwxr-xr-x 1000        512 ..
+entry   -rw-r--r-- 1000         30 hello.txt
+stat    hello.txt: 30 bytes, owner "1000"
 expected failure: fopen r missing, rc=28
 session closed, rc=0

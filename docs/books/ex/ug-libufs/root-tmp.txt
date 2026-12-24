@@ -1,0 +1,4 @@
+before  drwxr-xr-x 1000  100   /tmp
+chmod   rc=84 (the caller is nobody)
+chmod   rc=0 (the caller is root)
+after   drwxrwxrwx 1000  100   /tmp

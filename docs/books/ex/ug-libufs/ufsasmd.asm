@@ -16,14 +16,6 @@ MAIN     DS    0H
          LA    15,256(,15)
          ST    15,76(,13)
 *        frame: 88 outgoing list, 104 UFS, 108 FILE, 112 line buffer
-         L     2,4(,1)            argv
-         L     3,0(,2)            argv[0]
-         ST    3,88(,13)
-         LA    1,88(,13)
-         L     15,=V(@@APFSET)
-         BALR  14,15
-         LTR   15,15
-         BNZ   NOAUTH
          SR    1,1
          L     15,=V(UFSNEW)
          BALR  14,15
@@ -106,9 +98,6 @@ MAIN     DS    0H
          BALR  14,15
          SR    15,15
          B     EXIT
-NOAUTH   LA    0,MSGAUTH
-         LA    2,12
-         B     SAY
 NOSESS   LA    0,MSGSESS
          LA    2,12
          B     SAY
@@ -128,7 +117,6 @@ FILENAME DC    C'/tmp/ufsasm/hello.txt',X'00'
 MODEW    DC    C'w',X'00'
 MODER    DC    C'r',X'00'
 TEXT     DC    C'Hello from assembler MAIN',X'00'
-MSGAUTH  DC    C'not authorized: cannot call UFSD',X'00'
 MSGSESS  DC    C'ufsnew failed: is UFSD running?',X'00'
 MSGOPEN  DC    C'ufs_fopen failed',X'00'
          LTORG
