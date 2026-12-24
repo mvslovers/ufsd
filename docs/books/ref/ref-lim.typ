@@ -585,6 +585,7 @@ to a fault of the system: CORRUPT, BADFUNC, BADSESS, INVALID, NOSPACE, NOINODES
 and IO. The others are normal answers, the new codes XDEV, PERM, MLINK, BUSY and
 WOULDBLOCK of release 2.0.0 among them.
 
-A server of a release before 2.0.0 answers the four requests of release 2.0.0
-(#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"))
-with NOTIMPL, and it has none of the four new codes.
+A server of a release before 2.0.0 answers the seven requests that release 2.0.0
+adds (#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
+#cmd("ufs_statfs"), #cmd("ufs_chmod"), #cmd("ufs_chown"), #cmd("ufs_flock"))
+with NOTIMPL, and it has none of the five new codes.

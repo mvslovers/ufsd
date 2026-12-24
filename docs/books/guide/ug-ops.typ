@@ -454,7 +454,7 @@ that is not authorized is #cmd("nobody").
 == Things to Know <ug-ops-know>
 
 - UFSD handles one request at a time. A slow disk delays all clients.
-- #note[*A defect* (ufsd#307): a client that is cancelled while it waits in the SVC
+- #note[*A defect* (ufsd\#307): a client that is cancelled while it waits in the SVC
   routine for UFSD's answer (a cancelled batch job, a cancelled TSO command, a task
   that is detached) leaves its request block, and the count of requests in flight,
   behind. The 32 request blocks are one pool for every client. In a test of the
