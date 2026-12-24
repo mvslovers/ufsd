@@ -28,6 +28,8 @@
 */
 
 #include <mbtcheck.h>
+#include <stdio.h>
+#include <string.h>
 #include "ufsdmnt.h"
 
 /* Disk indices, in mount order (parents before children, as
@@ -209,6 +211,51 @@ check_remove_bounds(void)
     CHECK(1, "a null table does not fault");
 }
 
+/* ============================================================
+** check_ddname
+**
+** The DD name of a mount is what the old sprintf(..., "UFD%05u", seq)
+** produced, for every sequence number a mount can have: 1 to 99999.
+** Compared with sprintf itself, so the test needs no table of its own.
+** Past 99999 the old call wrote nine characters and a NUL into a
+** nine byte buffer; the name now keeps its low five digits.
+** ============================================================ */
+static void
+check_ddname(void)
+{
+    char     want[16];
+    char     got[9 + 3];
+    unsigned seq;
+    unsigned bad = 0U;
+
+    for (seq = 1U; seq <= 99999U; seq++) {
+        sprintf(want, "UFD%05u", seq);
+        memset(got, '#', sizeof got);
+        ufsd_mount_ddname(got, seq);
+        if (strcmp(got, want) != 0 || got[9] != '#') {
+            if (bad++ == 0U)
+                printf("  first difference at %u: \"%s\" want \"%s\"\n",
+                       seq, got, want);
+        }
+    }
+    CHECK_EQ(bad, 0U, "UFD%05u for 1 to 99999, nothing written past the NUL");
+
+    memset(got, '#', sizeof got);
+    ufsd_mount_ddname(got, 1U);
+    CHECK(strcmp(got, "UFD00001") == 0, "the first mount is UFD00001");
+
+    ufsd_mount_ddname(got, 99999U);
+    CHECK(strcmp(got, "UFD99999") == 0, "the last five digit name is UFD99999");
+
+    memset(got, '#', sizeof got);
+    ufsd_mount_ddname(got, 100000U);
+    CHECK(strcmp(got, "UFD00000") == 0 && got[9] == '#',
+          "100000 keeps its low five digits and stays in nine bytes");
+
+    ufsd_mount_ddname(got, 123456U);
+    CHECK(strcmp(got, "UFD23456") == 0, "123456 keeps its low five digits");
+}
+
 int
 main(void)
 {
@@ -218,6 +265,7 @@ main(void)
     check_remove_reindex();
     check_remove_orphan();
     check_remove_bounds();
+    check_ddname();
 
     return mbt_test_summary("TSTUFSMP");
 }

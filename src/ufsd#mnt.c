@@ -58,3 +58,18 @@ ufsd_mount_remove(UFSD_MOUNTPT *tab, unsigned ntab, unsigned removed)
     tab[ntab - 1U].ino   = 0U;
     tab[ntab - 1U].pino  = 0U;
 }
+
+void
+ufsd_mount_ddname(char *out, unsigned seq)
+{
+    int i;
+
+    out[0] = 'U';
+    out[1] = 'F';
+    out[2] = 'D';
+    for (i = 7; i >= 3; i--) {
+        out[i] = (char)('0' + (int)(seq % 10U));
+        seq /= 10U;
+    }
+    out[8] = '\0';
+}
