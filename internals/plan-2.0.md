@@ -1338,12 +1338,94 @@ in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
   Whoever has READ on `SVC244` (ADMIN, STCGROUP) can authorize a program and
   then `SETUSER` any user id, uid 0 included: for UFSD that user is root, as
   intended. With SVC 244 unsecured (delivered TK3) any program can. The ACEE is as
-  trustworthy as RAKF's own; UFSD adds no check. Not measured: TK5. `/etc` is on
-  the root (read-only for clients) or on a mount with `OWNER()`, because no mode
-  bits are checked yet. A line `root` with uid 0 in `/etc/passwd` gives that uid
+  trustworthy as RAKF's own; UFSD adds no check. Not measured: TK5. The integrity
+  of `/etc/passwd` rests on the mode bits of step C3 now (root's files, `rw-r--r--`),
+  and on `/etc` being on the root or on a mount with `OWNER()`. A line `root`
+  with uid 0 in `/etc/passwd` gives that uid
   to an MVS user `ROOT`, if one ever exists. Measured as well: in a TSO session
   and in batch (also under `IKJEFT01`) the step stays unauthorized while a user
   program runs; a store into the ACEE from key 8 ends in `S0C4`.
+
+### Step C3, permissions: as built (#289)
+
+C.5 as written, with what differs and why:
+
+- **One module decides, the handlers ask.** `ufsd#prm.c` (`include/ufsdprm.h`) holds
+  every decision: `ufsd_prm_check` (the POSIX bits of one inode for one session),
+  `ufsd_prm_dirmod` (write and search on a directory, and the sticky rule),
+  `ufsd_prm_owner`, `ufsd_prm_new`, `ufsd_prm_chmod`, `ufsd_prm_chown`. It touches
+  no disk and no control block but the identity of the session and the inode it is
+  handed, and fails closed (no session, no inode, an owner or group that is not a
+  number of up to eight digits, a uid that does not fit the text of an inode).
+  The plan said "one function, called at one place in the dispatcher before any
+  request runs". That cannot be: what the check needs, the inode, is known only
+  after the path is resolved, and the resolver is in the handlers. So the one
+  decision is called from the places that act on an inode, and the places are these:
+  `ufsd_resolve` (search on every directory a name is looked up in), `do_fopen`
+  (read, write, and the directory a name is created in), `do_diropen` (read),
+  `do_chgdir` (search), `do_mkdir`, `do_rmdir`, `do_remove`, `ufsd_sym_symlink`
+  (`ufsd_parent_check`), `do_link`, `do_rename`, `do_utime`, `do_chmod`, `do_chown`.
+  `do_stat`, `do_statfs` and `READLINK` ask nothing but the search of the path, as
+  in Unix. A request on an open file (`FREAD`, `FWRITE`, `FTRUNCATE`, `FLOCK`,
+  `DIRREAD`, `DIRNAME`, `DIRCLOSE`, `FCLOSE`, `GETCWD`) asks nothing: `FOPEN` and
+  `DIROPEN` were the check, and the session bound to its job (#309, #313) is the
+  only one that can use the handle. `TSTUFSPM` runs every request that names a
+  path behind a directory without search and wants each refused.
+- **`ufsd_resolve` takes the session** (`who`; NULL for the server's own reads of
+  `/etc/passwd`, `ufsd#idr.c`). The start of a walk, a root or the working
+  directory, and each directory entered after it are checked for search; the
+  directory the answer names is not. A symbolic link does not open a directory its
+  caller could not search: the walk of an absolute target checks the root again.
+  A path that starts with a mount path is walked from the root of what is mounted
+  there, so `walk_mountpath` first checks search on `/` and on each directory of
+  the mount path that exists on the filesystem holding it (the mount point need not
+  exist, UFSD126W: the check ends at the first missing name). `/priv/m/x` is refused
+  where `/priv/x` is, when `/priv` is closed (security review of #352).
+  Cost: one inode read for the start of a walk; each directory entered is the inode
+  the walk reads anyway. `frame.max` is 1,488 (1,312 before; the walk).
+- **Owners are numbers.** The inode of format 2 carries uid and gid; `UFSD_DINODE`
+  has them as decimal text (`owner[9]`, `group[9]`), which is how the storage layer
+  built them already and how `ufsd_f2_ino_write` writes them back (digits only).
+  New objects get `ufsd_prm_text(uid)` and the group text of the parent directory;
+  before this step the session's user id text was put there, which the writer did
+  not parse, so a new file on a format 2 disk was uid 0. A name that does not fit
+  (a uid over 99,999,999) creates nothing (`UFSD_RC_EACCES`).
+- **Create mask: the plan's "mask" is the mode asked for.** `ufs_set_create_perm`
+  was a value of the handle that mvsMF sets to the mode a client wants
+  (`ussapi.c`, 0755 at the start), which cannot be a mask (a file would then be 0022).
+  It is the permission of what is created, sent in the mode word of `FOPEN`
+  (`UFSD_OPEN_PERM`, bits 8 to 19) and behind the NUL of the path of `MKDIR`, from
+  the first call of the setter on. Until it is called nothing is sent and a file is
+  `0644`, a directory `0755`, as before. A path of 252 to 255 characters (one byte
+  of mode) creates a file with the default; `MKDIR` of such a path with the bits set
+  is `INVALID`. A real umask, session state, would be a new request.
+- **CHMOD and CHOWN** as in C.5; `CHMOD` of a caller outside the file's group drops
+  setgid, and a change of owner or group of a regular file drops setuid and setgid,
+  for uid 0 as well (Linux clears them for any caller on a regular file). A mode
+  of more than twelve bits is `INVALID`, a uid or gid of nine digits is `INVALID`.
+- **`UTIME`**: given times need the owner or uid 0, the current time also write.
+- **Sticky**: the entry's owner or the directory's owner, else `UFSD_RC_PERM`
+  (Linux; POSIX allows `EACCES` or `EPERM`). `RENAME` over a name applies it to the
+  replaced entry too, and a directory that changes its parent needs write on itself.
+- **`ufs_diropen` stores the code UFSD answered** (it did not, so a refused
+  `DIROPEN` could not be told from any other failure). Noted for the books.
+- **Not in 2.0.0**: ACLs, a umask in the session, `access()` with the real uid
+  (UFSD has one uid), a limit on hard links to files the caller does not own
+  (Linux `protected_hardlinks`).
+- **Memory.** `code.UFSD` 227,168 (limit 242,576; 220,824 before this step: 6,344
+  for `ufsd#prm.c`, the checks and the two requests); `code.libufs` 29,312 (limit
+  29,528; 28,264 before); `sess.slot` 660, `csa.*` and `request.peak.f2` as before.
+  A request block, a session and the control blocks in common storage do not
+  change.
+- **Tests.** `TSTUFSPM` (host): the decision for 512 modes x 7 accesses x 5 kinds of
+  caller, its edges, `CHMOD` and `CHOWN` rules, then the scenarios of
+  `test/common/prmbat.h` as five users over a RAM volume: each rule let through once
+  and refused once. `TSTUFSPR` (MVS) runs the same scenarios against the server as
+  an authorized task taking the identities with `ufs_setids`. `TSTUFSPU` (MVS): an
+  unauthorized program reads a file it may read and is refused one it may not, and
+  `test/stc/perm.sh` adds files of root's (an authorized job seeds them). The
+  tests that are about the disk, not the permissions (`TSTUFSLS`, `TSTUFSWR`,
+  `TSTUFSMX`, `TSTUFSFN`, `TSTUFSDB`, `TSTUFSDH`, `TSTUFSFH`), take uid 0.
 
 ### Not measured
 

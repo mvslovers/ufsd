@@ -100,6 +100,10 @@ typedef struct ufsd_cgcache    UFSD_CGCACHE;
 /* File open mode flags (AP-1e) */
 #define UFSD_OPEN_READ   0x01U  /* open for reading                           */
 #define UFSD_OPEN_WRITE  0x02U  /* open for writing (create + truncate)       */
+#define UFSD_OPEN_PERM   0x00100000U  /* the mode word carries the permission bits of a new file */
+#define UFSD_OPEN_PERM_SHIFT 8U       /* where they are in it                       */
+#define UFSD_DEFAULT_FPERM   0644U    /* a new file without UFSD_OPEN_PERM          */
+#define UFSD_DEFAULT_DPERM   0755U    /* a new directory without them               */
 
 /* ============================================================
 ** AP-1e: On-disk Superblock  (512 bytes at sector 1, offset 0)
@@ -473,12 +477,10 @@ struct ufsd_anchor {
 #define UFSREQ_STAT         0x0060U  /* stat file/dir metadata       */
 #define UFSREQ_READLINK     0x0061U  /* read the target of a symlink */
 #define UFSREQ_LSTAT        0x0062U  /* stat, final symlink not followed */
-/* Reserved for the permission step: no handler yet, a request with one of
-** these codes is answered UFSD_RC_NOTIMPL. */
-#define UFSREQ_CHMOD        0x0065U
-#define UFSREQ_CHOWN        0x0066U
 #define UFSREQ_UTIME        0x0063U  /* set access and modify time   */
 #define UFSREQ_STATFS       0x0064U  /* filesystem totals            */
+#define UFSREQ_CHMOD        0x0065U  /* set the permission bits (ufsdprm.h) */
+#define UFSREQ_CHOWN        0x0066U  /* set owner and group          */
 #define UFSREQ_MAX          0x00FFU
 
 /* Return codes (shared with libufs.h) */
@@ -658,7 +660,18 @@ struct ufsd_session {
 #define UFSD_DIRREAD_RLEN_LONG  102U
 #define UFSD_STAT_NOTOKEN       0xFFFFFFFFU
 
-/* RENAME and LINK request in req->data[]:
+/* The permission bits a new file or directory is asked to have (plan-2.0 C.5):
+** FOPEN carries them in the mode word, MKDIR as a word behind the NUL of the
+** path.  Without them a file is made rw-r--r-- and a directory rwxr-xr-x.
+**   FOPEN  mode word: UFSD_OPEN_PERM set, the bits in UFSD_OPEN_PERM_SHIFT..
+**          (the 12 bits of a mode: setuid, setgid, sticky and rwxrwxrwx); a
+**          path of 252 to 255 characters, whose mode is one byte, carries none
+**   MKDIR  path, NUL, then one unsigned: the bits (data_len says whether it
+**          is there)
+** CHMOD request: [0..3] the permission bits (0 to 07777), [4..] path
+** CHOWN request: [0..3] uid, [4..7] gid, each UFSD_PRM_NOID to leave it, [8..]
+**   path.  Both follow a symbolic link in the last component.
+** RENAME and LINK request in req->data[]:
 **   [0..]   old path (NUL-terminated), then the new path (NUL-terminated)
 ** UTIME request:
 **   [0..3]  flags: UFSD_UTIME_ATIME and/or UFSD_UTIME_MTIME say which of the
@@ -980,6 +993,9 @@ int  ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** ufsd_inode_release: clear the inode on disk, then give it back. */
 int  ufsd_req_string_ok(const UFSREQ *req, unsigned off)             asm("UFSD@RSO");
 int  ufsd_check_write(UFSD_DISK *disk, UFSD_SESSION *sess)           asm("UFSD@CKW");
+int  ufsd_parent_check(UFSD_DISK *disk, const UFSD_SESSION *sess,
+                       unsigned parent_ino, const UFSD_DINODE *entry,
+                       UFSD_DINODE *pdino)                           asm("UFSD@CKP");
 void ufsd_stamp(UFSD_DINODE *dino)                                   asm("UFSD@STP");
 int  ufsd_inode_release(UFSD_DISK *disk, unsigned ino)               asm("UFSD@IRL");
 
@@ -1023,8 +1039,9 @@ struct ufsd_resolved {
     char        name[UFSD_NAME_MAX_ANY + 1]; /* last component, "" = root  */
 };
 
-int  ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
-                  unsigned flags, UFSD_RESOLVED *out)                asm("UFSD@RSV");
+int  ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
+                  const char *path, unsigned flags,
+                  UFSD_RESOLVED *out)                                asm("UFSD@RSV");
 int  ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
                       char *resp_data, unsigned *resp_data_len)      asm("UFSD@SYL");
 int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
@@ -1058,5 +1075,6 @@ int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@N
 #include "ufsdcg.h"
 #include "ufsdfs.h"
 #include "ufsdflk.h"
+#include "ufsdprm.h"
 
 #endif /* UFSD_H */

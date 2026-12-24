@@ -3,6 +3,7 @@
 ** ufsd_resolve (UFSD@RSV)       resolve a path, following symbolic links
 ** ufsd_sym_symlink (UFSD@SYL)   SYMLINK: create a symbolic link
 ** ufsd_sym_readlink (UFSD@RDL)  READLINK: the target of a symbolic link
+** ufsd_parent_check (UFSD@CKP)  may the session change a directory (create, remove)
 **
 ** A symbolic link is an inode of type UFSD_IFLNK whose data -- the first
 ** block, addr[0] -- is the target string, filesize bytes without a NUL.
@@ -83,22 +84,101 @@ struct walk {
     UFSD_DISK  *disk;
     int         didx;
     unsigned    cur;
+    int         needx;      /* cur has not been checked for search yet (#289) */
 };
+
+/* walk_lookup is defined below; walk_mountpath uses it. */
+static unsigned walk_lookup(UFSD_STC *stc, WALK *w, const char *comp,
+                            int *crossed);
+
+/* ============================================================
+** walk_mountpath
+**
+** A path that starts with a mount path is walked from the root of what is
+** mounted there; the directories of the mount path itself are skipped.  They
+** still guard it: the session needs search on "/" and on each directory of
+** the mount path that exists on the filesystem holding it (#289).  The mount
+** point need not exist (UFSD126W), so the walk ends quietly at the first
+** name that is missing or not a directory.  The mount point itself is the
+** root that is mounted on it and is checked as such.
+**
+** w->work is cut at each name for the lookup and put back; w->p, w->disk,
+** w->didx and w->cur are restored.
+** ============================================================ */
+static int
+walk_mountpath(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
+{
+    const char  *keep_p    = w->p;
+    UFSD_DISK   *keep_disk = w->disk;
+    int          keep_didx = w->didx;
+    char        *end_all   = w->work + strlen(stc->disks[w->didx]->mountpath);
+    char        *s         = w->work;
+    char        *e;
+    char         save;
+    UFSD_DINODE  dino;
+    unsigned     found;
+    int          crossed;
+    int          rc = UFSD_RC_OK;
+
+    w->didx = 0;
+    w->disk = stc->disks[0];
+    w->cur  = UFSD_ROOT_INO;
+    if (!w->disk) rc = UFSD_RC_IO;
+
+    while (rc == UFSD_RC_OK) {
+        if (ufsd_fs_ino_read(w->disk, w->cur, &dino) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+        rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
+        if (rc != UFSD_RC_OK) break;
+
+        while (s < end_all && *s == '/') s++;
+        e = s;
+        while (e < end_all && *e != '/') e++;
+        if (s >= end_all || e >= end_all) break;    /* the mount point */
+
+        save = *e;
+        *e   = '\0';
+        found = walk_lookup(stc, w, s, &crossed);
+        *e   = save;
+        if (found == 0U) break;
+        if (ufsd_fs_ino_read(w->disk, found, &dino) != UFSD_RC_OK) {
+            rc = UFSD_RC_IO;
+            break;
+        }
+        if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) break;
+        w->cur = found;
+        s      = e;
+    }
+
+    w->p    = keep_p;
+    w->disk = keep_disk;
+    w->didx = keep_didx;
+    return rc;
+}
 
 /* ============================================================
 ** walk_root
 **
 ** Start the walk at the root of the tree: `work` is an absolute path, and
-** the mount table says which filesystem its first part is on.
+** the mount table says which filesystem its first part is on.  For a session
+** (`who`) the directories above a mount point are checked for search.
 ** ============================================================ */
 static int
-walk_root(UFSD_STC *stc, WALK *w)
+walk_root(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
 {
-    w->didx = resolve_mount(stc, w->work, &w->p);
-    w->cur  = UFSD_ROOT_INO;
+    w->didx  = resolve_mount(stc, w->work, &w->p);
+    w->cur   = UFSD_ROOT_INO;
+    w->needx = 1;
     if (w->didx < 0 || w->didx >= (int)stc->ndisks || !stc->disks[w->didx])
         return UFSD_RC_IO;
     w->disk = stc->disks[w->didx];
+    if (who != NULL && w->didx > 0) {
+        int rc = walk_mountpath(stc, who, w);
+        w->cur = UFSD_ROOT_INO;
+        return rc;
+    }
     return UFSD_RC_OK;
 }
 
@@ -151,7 +231,8 @@ walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
 ** leave this filesystem.  *nlinks counts the links of the whole resolution.
 ** ============================================================ */
 static int
-walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
+walk_link(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w,
+          const UFSD_DINODE *dino,
           const char *rest, unsigned *nlinks)
 {
     char     tbuf[SYM_TARGET_MAX];
@@ -175,7 +256,7 @@ walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
     memcpy(w->work, tbuf, tlen);
 
     w->p = w->work;
-    if (w->work[0] == '/') return walk_root(stc, w);
+    if (w->work[0] == '/') return walk_root(stc, who, w);
     return UFSD_RC_OK;
 }
 
@@ -196,10 +277,19 @@ walk_link(UFSD_STC *stc, WALK *w, const UFSD_DINODE *dino,
 **   - the last component is the answer
 **
 ** The links followed are counted over the whole resolution.
+**
+** `who` is the session the path is resolved for: every directory a name is
+** looked up in needs search (x) for it (UFSD_RC_EACCES), the start of the
+** walk, a root or the directory of a relative path, and each one entered
+** after.  A directory the answer names itself is not searched.  NULL is the
+** server resolving for itself (UFSD#IDR reads /etc/passwd this way) and
+** checks nothing.  A path that starts with a mount path is walked from the
+** root of what is mounted there; the directories of the mount path are
+** checked for search first (walk_mountpath).
 ** ============================================================ */
 int
-ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
-             unsigned flags, UFSD_RESOLVED *out)
+ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
+             const char *path, unsigned flags, UFSD_RESOLVED *out)
 {
     WALK         w;
     char         comp[UFSD_NAME_MAX_ANY + 1];
@@ -224,11 +314,12 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
     w.p    = w.work;
 
     if (w.work[0] == '/') {
-        rc = walk_root(stc, &w);
+        rc = walk_root(stc, who, &w);
         if (rc != UFSD_RC_OK) return rc;
     } else {
-        w.didx = ufs->disk_idx;
-        w.cur  = ufs->cwd_ino;
+        w.didx  = ufs->disk_idx;
+        w.cur   = ufs->cwd_ino;
+        w.needx = 1;
         if (w.didx < 0 || w.didx >= (int)stc->ndisks || !stc->disks[w.didx])
             return UFSD_RC_IO;
         w.disk = stc->disks[w.didx];
@@ -258,6 +349,14 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         while (*rest == '/') rest++;
         last = (*rest == '\0');
 
+        if (w.needx && who != NULL) {
+            if (ufsd_fs_ino_read(w.disk, w.cur, &dino) != UFSD_RC_OK)
+                return UFSD_RC_IO;
+            rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
+            if (rc != UFSD_RC_OK) return rc;
+        }
+        w.needx = 0;
+
         found = walk_lookup(stc, &w, comp, &crossed);
 
         if (found == 0U) {
@@ -277,7 +376,9 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
                 return UFSD_RC_IO;
 
             if ((dino.mode & UFSD_IFMT) == UFSD_IFLNK) {
-                rc = walk_link(stc, &w, &dino, rest, &nlinks);
+                /* An absolute target starts at a root nobody has checked
+                ** (walk_root sets needx). */
+                rc = walk_link(stc, who, &w, &dino, rest, &nlinks);
                 if (rc != UFSD_RC_OK) return rc;
                 continue;
             }
@@ -287,6 +388,12 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
         }
 
         if (!last) {
+            /* The directory about to be searched: its search bit is that of
+            ** the inode just read. */
+            if (who != NULL) {
+                rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
+                if (rc != UFSD_RC_OK) return rc;
+            }
             w.cur = found;
             w.p   = rest;
             continue;
@@ -307,6 +414,25 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
 }
 
 /* ============================================================
+** ufsd_parent_check
+**
+** A name is created in, removed from or replaced in the directory parent_ino:
+** the session needs write and search on it, and with the sticky bit set also
+** the ownership of `entry` (the inode that goes, NULL when none does).  *pdino
+** is the inode of the directory, for the group a new object inherits.
+** UFSD_RC_OK, UFSD_RC_EACCES, UFSD_RC_PERM or UFSD_RC_IO.
+** ============================================================ */
+int
+ufsd_parent_check(UFSD_DISK *disk, const UFSD_SESSION *sess,
+                  unsigned parent_ino, const UFSD_DINODE *entry,
+                  UFSD_DINODE *pdino)
+{
+    if (ufsd_fs_ino_read(disk, parent_ino, pdino) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    return ufsd_prm_dirmod(sess, pdino, entry);
+}
+
+/* ============================================================
 ** ufsd_sym_symlink
 **
 ** SYMLINK: create the symbolic link `path` whose data is `target`.
@@ -322,6 +448,7 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS     *ufs;
     UFSD_DISK    *disk;
     UFSD_DINODE   dino;
+    UFSD_DINODE   pdino;
     UFSD_RESOLVED r;
     const char   *target;
     const char   *path;
@@ -344,7 +471,7 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     path = req->data + tlen + 1U;
     if (path[0] == '\0') return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk = r.disk;
 
@@ -354,26 +481,28 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
     /* Write check after path validation: NOFILE takes priority over ROFS */
     rc = ufsd_check_write(disk, sess);
     if (rc != UFSD_RC_OK) return rc;
+    rc = ufsd_parent_check(disk, sess, r.parent_ino, NULL, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
 
     /* ufsd_resolve reads the target back in one piece. */
     if (tlen > ufsd_fs_link_max(disk) || tlen >= (unsigned)SYM_TARGET_MAX)
         return UFSD_RC_NAMETOOLONG;
 
+    memset(&dino, 0, sizeof(dino));
+    rc = ufsd_prm_new(sess, &pdino, &dino, UFSD_IFLNK, 0777U);
+    if (rc != UFSD_RC_OK) return rc;
+
     if (ufsd_fs_ino_alloc(disk, r.parent_ino, 0, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
-    memset(&dino, 0, sizeof(dino));
     rc = ufsd_fs_link_make(disk, target, tlen, &dino);
     if (rc != UFSD_RC_OK) {
         ufsd_fs_ino_free(disk, new_ino, 0);
         return rc;
     }
 
-    dino.mode     = (unsigned short)(UFSD_IFLNK | 0777U);
     dino.nlink    = 1;
     ufsd_stamp(&dino);
-    memcpy(dino.owner, sess->owner, 9);
-    memcpy(dino.group, sess->group, 9);
 
     if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
         (void)ufsd_fs_bmap_free_all(disk, &dino);
@@ -417,7 +546,7 @@ ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess,
     path = req->data;
     if (path[0] == '\0') return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     if (r.ino == 0U) return UFSD_RC_NOFILE;
 

@@ -490,6 +490,141 @@ test_wire(void)
 }
 
 /* ============================================================
+** The permission requests and the bits of what is created (#289)
+** ============================================================ */
+
+static void
+test_permissions(void)
+{
+    UFS     *ufs;
+    UFSFILE *fp;
+    char     path[300];
+
+    printf("\n--- wire: CHMOD, CHOWN and the permission bits of new objects ---\n");
+
+    begin();
+    s_ok_u32(TOKEN);
+    ufs = ufsnew();
+    if (!ufs) { CHECK(0, "perm: session"); return; }
+
+    /* Until ufs_set_create_perm is called, nothing about the bits is sent. */
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "mkdir before the setter: ok");
+    CHECK_EQ(g_seen[0].data_len, sizeof("/d"), "mkdir before the setter: the path only");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ(get_u32(g_seen[0].data), UFSD_OPEN_WRITE, "fopen before the setter: no bits in the mode");
+    close_file(&fp);
+
+    /* CHMOD: the bits, then the path */
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_chmod(ufs, "/f", 04755), UFSD_RC_OK, "chmod: ok");
+    EXPECT_CALLS(1, "chmod");
+    CHECK_EQ(g_seen[0].func, UFSREQ_CHMOD, "chmod: CHMOD");
+    CHECK_EQ(g_seen[0].token, TOKEN, "chmod: session token");
+    CHECK_EQ(get_u32(g_seen[0].data), 04755U, "chmod: the bits");
+    CHECK(strcmp(g_seen[0].data + 4, "/f") == 0, "chmod: the path after the bits");
+    CHECK_EQ(g_seen[0].data_len, 4 + 3, "chmod: bits + path + NUL");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_OK, "chmod: last_rc");
+    begin();
+    s_rc(UFSD_RC_PERM);
+    CHECK_EQ(ufs_chmod(ufs, "/f", 0644), UFSD_RC_PERM, "chmod: the code UFSD answered");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_PERM, "chmod: stored for ufs_last_rc");
+    begin();
+    CHECK_EQ(ufs_chmod(ufs, "", 0644), UFSD_RC_INVALID, "chmod: empty path");
+    CHECK_EQ(ufs_chmod(ufs, NULL, 0644), UFSD_RC_INVALID, "chmod: NULL path");
+    memset(path, 'p', 252);
+    path[252] = '\0';
+    CHECK_EQ(ufs_chmod(ufs, path, 0644), UFSD_RC_INVALID, "chmod: a path the request cannot carry");
+    CHECK_EQ(g_ncall, 0, "chmod: nothing was sent for those");
+    path[251] = '\0';
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_chmod(ufs, path, 0644), UFSD_RC_OK, "chmod: the longest path");
+    CHECK_EQ(g_seen[0].data_len, 256U, "chmod: it fills the request");
+
+    /* CHOWN: uid, gid, then the path */
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_chown(ufs, "/f", 1000U, UFS_NOID), UFSD_RC_OK, "chown: ok");
+    EXPECT_CALLS(1, "chown");
+    CHECK_EQ(g_seen[0].func, UFSREQ_CHOWN, "chown: CHOWN");
+    CHECK_EQ(get_u32(g_seen[0].data), 1000U, "chown: the uid");
+    CHECK_EQ(get_u32(g_seen[0].data + 4), 0xFFFFFFFFU, "chown: UFS_NOID leaves the gid");
+    CHECK(strcmp(g_seen[0].data + 8, "/f") == 0, "chown: the path after the two ids");
+    CHECK_EQ(g_seen[0].data_len, 8 + 3, "chown: two ids + path + NUL");
+    begin();
+    s_rc(UFSD_RC_PERM);
+    CHECK_EQ(ufs_chown(ufs, "/f", 0, 0), UFSD_RC_PERM, "chown: the code UFSD answered");
+    begin();
+    CHECK_EQ(ufs_chown(ufs, "", 0, 0), UFSD_RC_INVALID, "chown: empty path");
+    path[248] = '\0';
+    CHECK_EQ(ufs_chown(ufs, path, 0, 0), UFSD_RC_INVALID,
+             "chown: 248 characters and the ids do not fit");
+    CHECK_EQ(g_ncall, 0, "chown: nothing was sent for those");
+
+    /* The setter makes the bits part of every create */
+    CHECK_EQ(ufs_set_create_perm(ufs, 04750), 0755U, "setter: the old value is 0755");
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "mkdir after the setter: ok");
+    CHECK_EQ(g_seen[0].data_len, sizeof("/d") + 4U, "mkdir after the setter: path, NUL and a word");
+    CHECK(strcmp(g_seen[0].data, "/d") == 0, "mkdir after the setter: the path first");
+    CHECK_EQ(get_u32(g_seen[0].data + 3), 04750U, "mkdir after the setter: the bits");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ(get_u32(g_seen[0].data) & 0xFFU, UFSD_OPEN_WRITE, "fopen after the setter: write mode");
+    CHECK(get_u32(g_seen[0].data) & UFSD_OPEN_PERM, "fopen after the setter: the flag that says the bits follow");
+    CHECK_EQ((get_u32(g_seen[0].data) >> UFSD_OPEN_PERM_SHIFT) & 07777U, 04750U, "fopen after the setter: the bits");
+    CHECK(strcmp(g_seen[0].data + 4, "/f") == 0, "fopen after the setter: the path where it was");
+    close_file(&fp);
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "rb");
+    CHECK_EQ(get_u32(g_seen[0].data) & 0xFFU, UFSD_OPEN_READ, "fopen rb after the setter: read mode");
+    close_file(&fp);
+    CHECK_EQ(ufs_set_create_perm(ufs, 0), 04750U, "setter: the old value again");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ((get_u32(g_seen[0].data) >> UFSD_OPEN_PERM_SHIFT) & 07777U, 0U, "fopen: bits 0 are asked for");
+    CHECK(get_u32(g_seen[0].data) & UFSD_OPEN_PERM, "fopen: and that is said");
+    close_file(&fp);
+
+    /* Set and restore, as mvsMF does around one create: giving back the
+    ** value the handle started with puts it back on its defaults, so the next
+    ** create sends no bits (rw-r--r-- as in 1.x, not 0755). */
+    CHECK_EQ(ufs_set_create_perm(ufs, 0755), 0U, "restore: the setter hands back the last value");
+    CHECK_EQ(ufs_get_create_perm(ufs), 0755U, "restore: the getter says 0755");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ(get_u32(g_seen[0].data), UFSD_OPEN_WRITE, "restore: the next create carries no bits");
+    close_file(&fp);
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "restore: mkdir");
+    CHECK_EQ(g_seen[0].data_len, sizeof("/d"), "restore: the next mkdir carries no bits either");
+    CHECK_EQ(ufs_set_create_perm(ufs, 0600), 0755U, "restore: set again");
+    begin();
+    s_ok_u32(7U);
+    fp = ufs_fopen(ufs, "/f", "w");
+    CHECK_EQ((get_u32(g_seen[0].data) >> UFSD_OPEN_PERM_SHIFT) & 07777U, 0600U, "restore: the second set is honoured");
+    close_file(&fp);
+
+    /* a path that leaves no room for the word */
+    memset(path, 'p', 252);
+    path[252] = '\0';
+    begin();
+    CHECK_EQ(ufs_mkdir(ufs, path), UFSD_RC_INVALID, "mkdir: a path with no room for the bits");
+    CHECK_EQ(g_ncall, 0, "mkdir: and nothing sent");
+}
+
+/* ============================================================
 ** Transport failure: there is no server to reach
 ** ============================================================ */
 
@@ -1442,7 +1577,7 @@ test_path_limit_others(void)
     CHECK_EQ(g_ncall, 1, "diropen 255: one request");
     CHECK_EQ(g_seen[0].func, UFSREQ_DIROPEN, "diropen 255: function");
     CHECK_EQ(g_seen[0].data_len, 256U, "diropen 255: data_len counts the NUL");
-    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_EXIST, "diropen 255: last_rc unchanged");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "diropen 255: the code UFSD refused with is stored (#289: EACCES must reach the caller)");
     for (n = 256U; n <= 262U; n += 6U) {
         make_path(path, n);
         begin();
@@ -2409,6 +2544,7 @@ main(void)
 
     test_stub_conditions();
     test_wire();
+    test_permissions();
     test_transport_failure();
     test_router_refusal();
     test_server_error();

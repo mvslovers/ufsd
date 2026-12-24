@@ -368,8 +368,22 @@ ufs_set_create_perm(UFS *ufs, UINT32 perm)
     UINT32 old;
 
     if (!ufs) return 0U;
-    old              = ufs->create_perm;
+    old = ufs->create_perm;
+
+    /* Handing back the value the handle started with, while the handle still
+    ** runs on that start, is the restore of a caller that set and restores
+    ** ("to put the default back"): the handle goes back to creating with the
+    ** defaults instead of sending 0755 with every create. */
+    if ((ufs->flags & LIBUFS_U_PERMDEF) && perm == 0755U) {
+        ufs->create_perm = 0755U;
+        ufs->flags      &= ~(LIBUFS_U_PERM | LIBUFS_U_PERMDEF);
+        return old;
+    }
+
+    if (!(ufs->flags & LIBUFS_U_PERM))
+        ufs->flags |= LIBUFS_U_PERMDEF;
     ufs->create_perm = perm;
+    ufs->flags      |= LIBUFS_U_PERM;
     return old;
 }
 
@@ -571,9 +585,39 @@ ufs_chgdir(UFS *ufs, const char *path)
 int
 ufs_mkdir(UFS *ufs, const char *path)
 {
-    int rc;
+    UFSCALL  ufscall;
+    unsigned pathlen;
+    unsigned perm;
+    int      rc;
+
     if (!ufs) return -1;
-    rc = path_req(UFSREQ_MKDIR, ufs->token, path);
+    if (!(ufs->flags & LIBUFS_U_PERM)) {
+        rc = path_req(UFSREQ_MKDIR, ufs->token, path);
+        ufs->last_rc = rc;
+        return rc;
+    }
+
+    /* The permission bits the program set go behind the NUL of the path. */
+    if (!path || path[0] == '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    pathlen = strlen(path);
+    if (pathlen + 1U + (unsigned)sizeof perm > (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    perm = ufs->create_perm & 07777U;
+
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_MKDIR;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = pathlen + 1U + (unsigned)sizeof perm;
+    memcpy(ufscall.data, path, pathlen + 1U);
+    memcpy(ufscall.data + pathlen + 1U, &perm, sizeof perm);
+
+    rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
     ufs->last_rc = rc;
     return rc;
 }
@@ -693,6 +737,61 @@ ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
     rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
     ufs->last_rc = rc;
     return rc;
+}
+
+/* CHMOD: [0..3] permission bits, [4..] path.  CHOWN: [0..3] uid, [4..7] gid,
+** [8..] path; UFS_NOID leaves one alone. */
+static int
+id_req(UFS *ufs, unsigned func, const unsigned *words, unsigned nwords,
+       const char *path)
+{
+    UFSCALL  ufscall;
+    unsigned pathlen;
+    unsigned off = nwords * (unsigned)sizeof(unsigned);
+    int      rc;
+
+    if (!ufs) return -1;
+
+    if (!path || path[0] == '\0') {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+    pathlen = strlen(path);
+    if (off + pathlen + 1U > (unsigned)UFSREQ_MAX_INLINE) {
+        ufs->last_rc = UFSD_RC_INVALID;
+        return UFSD_RC_INVALID;
+    }
+
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = func;
+    ufscall.token    = ufs->token;
+    memcpy(ufscall.data, words, off);
+    memcpy(ufscall.data + off, path, pathlen + 1U);
+    ufscall.data_len = off + pathlen + 1U;
+
+    rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
+    ufs->last_rc = rc;
+    return rc;
+}
+
+int
+ufs_chmod(UFS *ufs, const char *path, UINT32 mode)
+{
+    unsigned w[1];
+
+    w[0] = (unsigned)mode;
+    return id_req(ufs, UFSREQ_CHMOD, w, 1U, path);
+}
+
+int
+ufs_chown(UFS *ufs, const char *path, UINT32 uid, UINT32 gid)
+{
+    unsigned w[2];
+
+    w[0] = (unsigned)uid;
+    w[1] = (unsigned)gid;
+    return id_req(ufs, UFSREQ_CHOWN, w, 2U, path);
 }
 
 int
@@ -932,8 +1031,14 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
     ufscall.data_len = pathlen + 1U;
     memcpy(ufscall.data, path, pathlen + 1U);
 
-    if (libufs_issue(&ufscall) != LIBUFS_TOK)    return NULL;
-    if (ufscall.rc != UFSD_RC_OK)            return NULL;
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
+        ufs->last_rc = -1;
+        return NULL;
+    }
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;      /* UFSD_RC_EACCES: not a directory to list */
+        return NULL;
+    }
     if (ufscall.data_len < sizeof(int))      return NULL;
 
     fd = *(int *)ufscall.data;
@@ -1285,7 +1390,11 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
     ufscall.func             = UFSREQ_FOPEN;
     ufscall.token            = ufs->token;
     if (4U + pathlen + 1U <= (unsigned)UFSREQ_MAX_INLINE) {
-        /* 4 bytes mode + path + NUL */
+        /* 4 bytes mode + path + NUL.  The permission bits of a file that is
+        ** created ride in the mode word once the program has set them. */
+        if (ufs->flags & LIBUFS_U_PERM)
+            mode |= UFSD_OPEN_PERM
+                    | ((ufs->create_perm & 07777U) << UFSD_OPEN_PERM_SHIFT);
         *(unsigned *)ufscall.data = mode;
         memcpy(ufscall.data + 4, path, pathlen + 1U);
         ufscall.data_len         = 4U + pathlen + 1U;

@@ -95,6 +95,11 @@ main(int argc, char **argv)
         return 8;
     }
 
+    /* These tests are about the disk, not about permissions: take the identity of
+    ** uid 0 (an authorized caller is nobody until it says who it is, #288, and the
+    ** mounts of the scripts that prepare them belong to whoever formatted them, #289). */
+    (void)ufs_setids(ufs, "IBMUSER", "SYS1", 0U, 0U, NULL, 0U);
+
     if (ufs_statfs(ufs, VOL, &s) == UFSD_RC_OK && s.bsize == BSIZE)
         test_100mb(ufs);
     else

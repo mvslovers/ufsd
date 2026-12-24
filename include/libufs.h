@@ -99,11 +99,17 @@ struct libufs_sys {
 #define LIBUFS_F_EOF    0x80000000U  /* end-of-file reached */
 #define LIBUFS_F_ERR    0x40000000U  /* I/O error occurred  */
 
+/* UFS flags */
+#define LIBUFS_U_PERM   0x80000000U  /* ufs_set_create_perm was called: the
+                                     ** value goes to UFSD with every create */
+#define LIBUFS_U_PERMDEF 0x40000000U /* ... and the handle came to it from the
+                                     ** default: setting 0755 puts it back */
+
 typedef struct libufs_ufs  UFS;
 struct libufs_ufs {
     char     eye[8];        /* "LIBUFSUFS"                   */
     unsigned token;         /* UFSD session token            */
-    unsigned flags;         /* reserved                      */
+    unsigned flags;         /* LIBUFS_U_*                    */
     unsigned create_perm;   /* default 0755                  */
     UFSCWD   cwd;           /* local copy of current dir     */
     UFSSYS  *sys;           /* stub system pointer           */
@@ -236,6 +242,11 @@ UFSCWD *ufs_set_cwd(UFS *ufs, UFSCWD *cwd)                      asm("UFS#SCWD");
 void   *ufs_get_acee(UFS *ufs)                                  asm("UFS#GACE");
 void   *ufs_set_acee(UFS *ufs, void *acee)                      asm("UFS#SACE");
 UINT32  ufs_get_create_perm(UFS *ufs)                           asm("UFS#GCRE");
+/* The permission bits of what the program creates after the call: a file or
+** a directory gets perm (setuid, setgid, sticky and rwxrwxrwx).  The value
+** is 0755 at the start, but until it is set a file is created rw-r--r-- and a
+** directory rwxr-xr-x, as in releases before 2.0.0.  The setter returns the
+** old value. */
 UINT32  ufs_set_create_perm(UFS *ufs, UINT32 perm)              asm("UFS#SCRE");
 
 /* Signon / signoff  (Phase 1 stubs -- no RACF integration) */
@@ -366,6 +377,24 @@ int      ufs_utime(UFS *ufs, const char *path, const mtime64_t *atime,
                    const mtime64_t *mtime)                      asm("UFS#UTM");
 int      ufs_statfs(UFS *ufs, const char *path,
                     UFSSTATFS *out)                             asm("UFS#STFS");
+
+/* Permissions (plan-2.0 C.5).  UFSD checks them against the identity of the
+** session (ufs_getuser): a file needs r to be opened for reading and w for
+** writing, a directory x to be searched or entered and r to be listed, and a
+** name is made, removed or renamed in a directory that has w and x.  A
+** failure is UFSD_RC_EACCES, or UFSD_RC_PERM for what only the owner or uid 0
+** may do.
+**
+** ufs_chmod sets the 12 permission bits (setuid 04000, setgid 02000, sticky
+** 01000, rwxrwxrwx) of what the path names, a link in the last component
+** followed; the owner and uid 0 may.  ufs_chown sets the owner and the group;
+** UFS_NOID leaves one as it is.  Only uid 0 may change the owner; the owner
+** may give the file to a group the session is in.  Both return UFSD_RC_OK or
+** the code of the failure and store it for ufs_last_rc(). */
+#define UFS_NOID        0xFFFFFFFFU
+int      ufs_chmod(UFS *ufs, const char *path, UINT32 mode)     asm("UFS#CHM");
+int      ufs_chown(UFS *ufs, const char *path, UINT32 uid,
+                   UINT32 gid)                                  asm("UFS#CHO");
 
 /* Seek / status */
 INT32    ufs_fseek(UFSFILE *fp, INT32 offset, INT32 whence)     asm("UFS#FSEE");

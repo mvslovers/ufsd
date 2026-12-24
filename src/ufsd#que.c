@@ -285,6 +285,8 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_LINK:
     case UFSREQ_UTIME:
     case UFSREQ_STATFS:
+    case UFSREQ_CHMOD:
+    case UFSREQ_CHOWN:
         sess = ufsd_sess_find(anchor, req);
         if (!sess) {
             rc = UFSD_RC_BADSESS;

@@ -147,11 +147,59 @@ lists carry the mark and `UFSD158I` does not appear again.
   program and then call `SETUSER` for any user id, uid 0 included, so for UFSD
   that user is root, as intended. Where SVC 244 is not secured, any program can
   do it. The user id of an ACEE is as trustworthy as the ACEE RAKF builds; UFSD
-  adds no check of its own. Not measured: TK5. `/etc` must be on the root (read-only
-  for clients) or on a file system mounted with `OWNER()`, because UFSD checks no
-  mode bits yet and the integrity of `/etc/passwd` rests on that. A line `root`
-  with uid 0 in `/etc/passwd` gives uid 0 to an MVS user `ROOT`, should there ever
-  be one.
+  adds no check of its own. Not measured: TK5. The integrity of `/etc/passwd`
+  rests on the mode bits below: keep both files owned by root and not writable
+  by others (`UFSFMT` writes them `rw-r--r--`). A line `root` with uid 0 in
+  `/etc/passwd` gives uid 0 to an MVS user `ROOT`, should there ever be one.
+
+- **UFSD enforces Unix permissions** (ufsd#289). One module decides every check
+  against the identity of the session (uid, gid, up to 16 other groups) and the
+  owner, group and mode of the inode; every request that names a path asks it.
+  The rules are the POSIX ones. Uid 0 passes every check, except execute on a
+  file that has no execute bit at all. Anybody else is judged by the owner bits
+  when the uid is the owner's, else by the group bits when the primary gid or
+  one of the other groups is the file's group, else by the other bits. Every
+  directory of a path needs search (`x`), a file needs `r` to be opened for
+  reading and `w` to be opened for writing (also to be truncated), a directory
+  needs `r` to be listed and `x` to be made the working directory; a name is
+  made, removed, renamed or linked in a directory that has `w` and `x`; a
+  directory that changes its parent needs `w` itself. With the sticky bit on a
+  directory, removing or replacing an entry needs ownership of the entry or of
+  the directory (`UFSD_RC_PERM`, as on Linux). A refusal is `UFSD_RC_EACCES` (72)
+  and nothing was changed. A path that goes through a symbolic link is walked
+  with the same rights: a link does not open a directory its caller could not
+  search. The `OWNER()` limit of a mount stays, as a coarse limit on top.
+  New objects belong to the uid of the session and to the group of the directory
+  they are made in (the owner of a new file on a format 2 disk was uid 0 before,
+  as the user id was text and the disk stores numbers). A request on a file that
+  is already open (`FREAD`, `FWRITE`, `FTRUNCATE`, `FLOCK`, `DIRREAD`) asks
+  nothing more: it was checked when the file was opened, and a mode taken away
+  from an open file does not close it.
+- **Two new requests, `CHMOD` (`0x0065`) and `CHOWN` (`0x0066`), and the library
+  functions `ufs_chmod(ufs, path, mode)` and `ufs_chown(ufs, path, uid, gid)`**
+  (ufsd#289). `CHMOD` sets the twelve permission bits (setuid, setgid, sticky and
+  `rwxrwxrwx`; UFSD stores and returns them and runs no programs, so what setuid
+  means is for the layer above); the owner and uid 0 may, anybody else gets
+  `UFSD_RC_PERM`; a caller who is not uid 0 and not in the file's group loses the
+  setgid bit. `CHOWN` sets owner and group (`UFS_NOID` leaves one as it is): only
+  uid 0 may change the owner; the owner may give the file to a group that is its
+  primary or one of its other groups; anything else is `UFSD_RC_PERM`. A regular
+  file whose owner or group changes loses its setuid and setgid bits. Both follow
+  a symbolic link in the last component, set the change time, and are refused on a
+  read-only mount and by `OWNER()` like every other write. `UTIME` with times needs
+  the owner or uid 0, with the current time also write permission.
+- **`ufs_set_create_perm` is sent to UFSD** (ufsd#289). Until it is called, a
+  file is created `rw-r--r--` and a directory `rwxr-xr-x`, as before. After it,
+  the value (the twelve bits, setuid and sticky too) is the permission of every
+  file and directory the handle creates, except that setgid is dropped unless the
+  caller is in the group of the directory (as `CHMOD` does). The setter returns
+  the old value, and `ufs_get_create_perm` says 0755 at the start although a
+  handle that never set it creates files `rw-r--r--`: 0755 is the value to hand
+  back. Setting 0755 while the handle still runs on its start (set a value,
+  create, set 0755 "to restore") puts it back on the defaults, so the next file
+  is `rw-r--r--` again. There is no separate mask. A path of 252 to 255
+  characters creates with the default even after the setter, as its request has
+  no room for the bits.
 
 ### Fixed
 
@@ -188,8 +236,22 @@ lists carry the mark and `UFSD158I` does not appear again.
   `/etc/passwd` and `/etc/group` where UFSD finds them: `UFSFMT` writes them on a new
   format 2 root, and a small file system mounted at `/etc` with `MODE(RW)` is how
   they are edited on a running server (`F UFSD,REFRESH` reads them again; a session
-  that is open keeps the identity it was given). Until the permission checks of
-  step C (ufsd#289) nothing but the `OWNER()` of a mount acts on the identity.
+  that is open keeps the identity it was given).
+- **Permissions are enforced; look at the owner and the mode of what your
+  programs use.** Every program is now judged by the mode bits of the files, with
+  its identity: a program that is not authorized by the user of its ACEE, an
+  authorized one (FTPD, HTTPD, mvsMF, a Unix layer) by what it said in `SETUSER`,
+  and `nobody` (uid 65534) until it did. A program that created or changed files
+  where its user may not now gets `UFSD_RC_EACCES` or `UFSD_RC_PERM`. On a disk
+  that `UFSFMT` formatted the root directory is `rwxr-xr-x` and belongs to the
+  `UID` and `GID` given to it, so only that user (and uid 0) may create there; make
+  the directories others write to `rwxrwxrwt` (`ufs_chmod`) or give them a group.
+  Until `SETUSER`, an authorized caller is `nobody`: a server that
+  forgot the call used to work and now reads what is world-readable and writes
+  nothing. A path through a mount path needs search on the directories that lead
+  to the mount point, as any other path does. Nothing changes on disk. A UFSD
+  that is started without `/etc/passwd` makes every unauthorized caller `nobody`
+  (`UFSD177W`).
 - **`FTRUNCATE` does not change the disk format.** A disk that this release has
   written with holes in files mounts on release 1.5.x. There a hole inside a
   file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the

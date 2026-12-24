@@ -10,7 +10,7 @@
 **
 ** AP-1e Simplifications (all intentional for Phase 1 PoC):
 **   - Block map: direct and up to triple indirect (ufsd#u1w.c)
-**   - No permission/ACEE checks
+**   - Permissions: ufsd#prm.c decides, the handlers ask (plan-2.0 C.5)
 **   - Timestamps: mtime64() wallclock (AP-1g)
 **   - No inode caching (direct BDAM reads every time)
 **   - fseek deferred
@@ -130,6 +130,20 @@ ufsd_req_string_ok(const UFSREQ *req, unsigned off)
     return memchr(req->data + off, '\0', req->data_len - off) != NULL;
 }
 
+/* The permission bits MKDIR asks for: the word behind the NUL of the path, or
+** `dflt` when it is not there.  UFSD_RC_INVALID for any other length. */
+static int
+mkdir_perm(const UFSREQ *req, unsigned pathlen, unsigned dflt, unsigned *perm)
+{
+    *perm = dflt;
+    if (req->data_len == pathlen + 1U) return UFSD_RC_OK;
+    if (req->data_len != pathlen + 1U + (unsigned)sizeof(unsigned))
+        return UFSD_RC_INVALID;
+    memcpy(perm, req->data + pathlen + 1U, sizeof *perm);
+    if (*perm > UFSD_PRM_BITS) return UFSD_RC_INVALID;
+    return UFSD_RC_OK;
+}
+
 static int
 do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
@@ -137,6 +151,8 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
+    UFSD_DINODE  pdino;
+    unsigned     perm;
     UFSD_RESOLVED r;
     const char  *path;
     const char  *dir_name;
@@ -154,10 +170,12 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     if (!ufsd_req_string_ok(req, 0U)) return UFSD_RC_INVALID;
     path = req->data;
     if (path[0] == '\0') return UFSD_RC_INVALID;
+    rc = mkdir_perm(req, (unsigned)strlen(path), UFSD_DEFAULT_DPERM, &perm);
+    if (rc != UFSD_RC_OK) return rc;
 
     /* A link in the last component is not followed: it is a name that
     ** exists, whatever it leads to. */
-    rc = ufsd_resolve(stc, ufs, path, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     parent_ino = r.parent_ino;
@@ -169,22 +187,24 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     /* Write check after path validation: NOFILE takes priority over ROFS */
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
+    rc = ufsd_parent_check(disk, sess, parent_ino, NULL, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
+
+    memset(&dino, 0, sizeof(dino));
+    rc = ufsd_prm_new(sess, &pdino, &dino, UFSD_IFDIR, perm);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_fs_ino_alloc(disk, parent_ino, 1, &new_ino) != UFSD_RC_OK)
         return UFSD_RC_NOINODES;
 
-    memset(&dino, 0, sizeof(dino));
     rc = ufsd_fs_dir_make(disk, new_ino, parent_ino, &dino);
     if (rc != UFSD_RC_OK) {
         ufsd_fs_ino_free(disk, new_ino, 1);
         return rc;
     }
 
-    dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
     dino.nlink    = 2;
     ufsd_stamp(&dino);
-    memcpy(dino.owner, sess->owner, 9);
-    memcpy(dino.group, sess->group, 9);
 
     if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
         (void)ufsd_fs_bmap_free_all(disk, &dino);
@@ -224,6 +244,7 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
+    UFSD_DINODE  pdino;
     UFSD_RESOLVED r;
     const char  *path;
     const char  *dir_name;
@@ -244,7 +265,7 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     /* A link in the last component is not followed: RMDIR on a link is
     ** ENOTDIR below, it never removes the directory the link leads to. */
-    rc = ufsd_resolve(stc, ufs, path, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     parent_ino = r.parent_ino;
@@ -260,6 +281,9 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
+
+    rc = ufsd_parent_check(disk, sess, parent_ino, &dino, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (!ufsd_fs_dir_isempty(disk, dir_ino)) return UFSD_RC_NOTEMPTY;
 
@@ -309,7 +333,7 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
     path = req->data;
     if (path[0] == '\0') return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk    = r.disk;
     didx    = r.didx;
@@ -318,6 +342,8 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
     if (dir_ino == 0) return UFSD_RC_NOFILE;
     if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
+    rc = ufsd_prm_check(sess, &dino, UFSD_PRM_X);
+    if (rc != UFSD_RC_OK) return rc;
 
     ufs->cwd_ino  = dir_ino;
     ufs->disk_idx = didx;
@@ -342,6 +368,7 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
+    UFSD_DINODE  pdino;
     UFSD_RESOLVED r;
     const char  *path;
     const char  *file_name;
@@ -362,7 +389,7 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     /* A link in the last component is not followed: REMOVE on a link
     ** removes the link and leaves what it leads to alone. */
-    rc = ufsd_resolve(stc, ufs, path, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     parent_ino = r.parent_ino;
@@ -378,6 +405,9 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     if (ufsd_fs_ino_read(disk, file_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
+
+    rc = ufsd_parent_check(disk, sess, parent_ino, &dino, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
 
     rc = ufsd_fs_dir_remove(disk, parent_ino, file_name);
     if (rc != UFSD_RC_OK) return rc;
@@ -405,12 +435,14 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
+    UFSD_DINODE  pdino;
     UFSD_GFILE  *gfile;
     UFSD_RESOLVED r;
     const char  *path;
     const char  *file_name;
     char         pbuf[UFSREQ_MAX_INLINE];
     unsigned     mode;
+    unsigned     perm;
     unsigned     parent_ino;
     unsigned     file_ino;
     unsigned     new_ino;
@@ -423,6 +455,8 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     ufs = (UFSD_UFS *)sess->ufs;
     if (!ufs) return UFSD_RC_BADSESS;
+
+    perm = UFSD_DEFAULT_FPERM;
 
     /* The request is the mode as a word and the path with its NUL.  A path of
     ** 252 to 255 characters (names of format 2) leaves no room for that, so
@@ -440,11 +474,14 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             return UFSD_RC_INVALID;
         mode = *(unsigned *)req->data;
         path = req->data + 4;
+        if (mode & UFSD_OPEN_PERM)
+            perm = (mode >> UFSD_OPEN_PERM_SHIFT) & UFSD_PRM_BITS;
+        mode &= ~(UFSD_OPEN_PERM | (UFSD_PRM_BITS << UFSD_OPEN_PERM_SHIFT));
     }
 
     /* A link in the last component is followed; one that leads nowhere
     ** leaves the name it points at to be created, as open(2) does. */
-    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     didx       = r.didx;
@@ -462,6 +499,9 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
+            rc = ufsd_prm_check(sess, &dino, UFSD_PRM_W
+                    | ((mode & UFSD_OPEN_READ) ? UFSD_PRM_R : 0U));
+            if (rc != UFSD_RC_OK) return rc;
             /* Fail before the inode is stamped as empty: on error the
             ** file keeps both its blocks and its size. */
             rc = ufsd_fs_bmap_free_all(disk, &dino);
@@ -480,14 +520,15 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                 return UFSD_RC_NOFILE;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
+            rc = ufsd_parent_check(disk, sess, parent_ino, NULL, &pdino);
+            if (rc != UFSD_RC_OK) return rc;
+            memset(&dino, 0, sizeof(dino));
+            rc = ufsd_prm_new(sess, &pdino, &dino, UFSD_IFREG, perm);
+            if (rc != UFSD_RC_OK) return rc;
             if (ufsd_fs_ino_alloc(disk, parent_ino, 0, &new_ino) != UFSD_RC_OK)
                 return UFSD_RC_NOINODES;
-            memset(&dino, 0, sizeof(dino));
-            dino.mode  = (unsigned short)(UFSD_IFREG | 0644U);
             dino.nlink = 1;
             ufsd_stamp(&dino);
-            memcpy(dino.owner, sess->owner, 9);
-            memcpy(dino.group, sess->group, 9);
             if (ufsd_fs_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
                 ufsd_fs_ino_free(disk, new_ino, 0);
                 return UFSD_RC_IO;
@@ -505,6 +546,8 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         if (ufsd_fs_ino_read(disk, file_ino, &dino) != UFSD_RC_OK)
             return UFSD_RC_IO;
         if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
+        rc = ufsd_prm_check(sess, &dino, UFSD_PRM_R);
+        if (rc != UFSD_RC_OK) return rc;
         new_ino = file_ino;
     }
 
@@ -971,7 +1014,7 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     path = req->data;
     if (path[0] == '\0') return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk    = r.disk;
     didx    = r.didx;
@@ -981,6 +1024,8 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (ufsd_fs_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
+    rc = ufsd_prm_check(sess, &dino, UFSD_PRM_R);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_gft_alloc(anchor, &gidx) != UFSD_RC_OK) return UFSD_RC_NOREQ;
 
@@ -1273,7 +1318,7 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     path = req->data;
     if (path[0] == '\0') return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, flags, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, flags, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk = r.disk;
     ino  = r.ino;
@@ -1396,6 +1441,8 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     case UFSREQ_LINK:
     case UFSREQ_UTIME:
     case UFSREQ_STATFS:
+    case UFSREQ_CHMOD:
+    case UFSREQ_CHOWN:
         return ufsd_nam_dispatch(anchor, stc, sess, req, resp_data,
                                  resp_data_len);
 
