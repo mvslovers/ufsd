@@ -127,5 +127,7 @@ check "one UFSD060I for each disk" "${#dsns[@]}" "$(grep -a -c "UFSD060I MOUNTED
 check "no disk mounted read-only because of its format (UFSD164I)" 0 "$(grep -a -c "UFSD164I" "$tmp/start.txt")"
 check "no free list rebuild (UFSD158I): a clean format 2 disk" 0 "$(grep -a -c "UFSD158I" "$tmp/start.txt")"
 check "no UFSD error message at start" 0 "$(grep -a -c -E "UFSD[0-9]{3}E" "$tmp/start.txt")"
+check "no UFSD warning at start (UFSD006W, a modified working tree, apart)" 0 \
+    "$(grep -a -E "UFSD[0-9]{3}W" "$tmp/start.txt" | grep -a -c -v "UFSD006W")"
 [ "$fail" = 0 ] && echo "f2root: all checks passed" || echo "f2root: FAILED"
 exit "$fail"
