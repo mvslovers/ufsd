@@ -146,6 +146,7 @@ are written by UFSFMT itself (step C2, #288), so the script adds nothing to the 
 
 ```sh
 eval "$(mvsce-target up NAME)"                 # or: mvsce-target status NAME
+mbt target ping env --tso --wait 60            # mvsMF up is not TSO up
 mbt build --all && mbt deploy --target env     # -> UFSD.DEV.LINKLIB
 test/stc/f2root.sh                             # the container on format 2 disks
 mbt test --mvs --target env                    # and anything else on top of it
