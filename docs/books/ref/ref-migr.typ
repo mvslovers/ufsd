@@ -88,9 +88,10 @@ not begin in column 1, where slash-star ends an in-stream data set.
   #table(columns: (1.1in, 1fr),
     [Keyword], [Meaning],
     [#cmd("CHECK")], [Do everything but the copy: open both disks, look at the
-      target, read the whole source, resolve every owner and group name, test the room.
-      Report what would be converted and which names have no entry. Nothing is
-      written. #cmd("TARGET") may be #cmd("DISP=SHR"). The run ends with
+      target, walk the whole source (the directories, the inodes and the targets of the
+      symbolic links, but not the data of the files), resolve every owner and group
+      name, test the room. Report what would be converted and which names have no
+      entry. Nothing is written. #cmd("TARGET") may be #cmd("DISP=SHR"). The run ends with
       #cmd("UFSMIG140I") and return code 0 or 4 when the conversion would go through.],
     [#cmd("NOBODY")], [A name that has no entry becomes 65534, as uid for an owner and
       as gid for a group, and the run goes on (@ref-migr-names). Each such name is
@@ -119,7 +120,8 @@ Without a #cmd("SYSIN") DD the defaults apply. A read error of #cmd("SYSIN") is
 When #cmd("HELP") is given, UFSMIGR prints a short description, a table of the
 keywords and the DD statements, and an example job, and ends with return code 4.
 It writes nothing to either data set. The text goes to #cmd("SYSPRINT") and is
-not suppressed by #cmd("QUIET"). The banner comes first.
+not suppressed by #cmd("QUIET"). The banner comes first, unless #cmd("QUIET") is
+given.
 
 #screen(raw(read("../ex/ref-migr/help.txt")))
 
@@ -130,7 +132,8 @@ The program does the same thing in the same order every time, and it stops at
 the first stage that fails. Up to the end of the fifth stage it writes nothing.
 
 + *The statements.* #cmd("SYSIN") is read. The banner #cmd("UFSMIG010I") is issued
-  after it, also for #cmd("HELP") and for statement errors.
+  after it, also for #cmd("HELP") and for statement errors, but not with
+  #cmd("QUIET").
 + *The source.* #cmd("SOURCE") is opened for input. The program reads the boot
   block and the superblock and applies the checks of a mount of format 1: the
   boot block is the one of format 1 (the halfwords 0002 and FFFD), the volume is
@@ -150,8 +153,10 @@ the first stage that fails. Up to the end of the fifth stage it writes nothing.
   the job.
 + *The look at the source.* The program walks the whole tree. It counts what it finds,
   notes every owner and group name, and notes every object that collides with the
-  target (@ref-migr-etc). A source that cannot be read to its end stops the run
-  here. When the walk found no collision the program issues #cmd("UFSMIG115I"). Then
+  target (@ref-migr-etc). It reads the directories, the inodes and the targets of
+  the symbolic links, but not a block of the data of a regular file. A source whose
+  directories or inodes cannot be read stops the run here. A block of a file that
+  cannot be read shows only in the copy (@ref-migr-rc). When the walk found no collision the program issues #cmd("UFSMIG115I"). Then
   every name must have an id (@ref-migr-names), and the target must have the inodes
   and the room (@ref-migr-room). It issues #cmd("UFSMIG116W") when times will be cut
   (@ref-migr-times). A run with #cmd("CHECK") ends here, with #cmd("UFSMIG140I").
@@ -218,8 +223,11 @@ such name becomes 65534, #cmd("UFSMIG123I") says so, and the run goes on.
 A number above 99,999,999 cannot be stored in the owner field of the inode, which
 holds the number as text. It is reported with #cmd("UFSMIG124E") and return code 8.
 The program holds at most 4,096 different names of owners and groups
-(#cmd("UFSMIG110E")), and at most 65,536 different names in each of the two tables of
-ids, the users and the groups (#cmd("UFSMIG028E")).
+(#cmd("UFSMIG110E")). The table has one entry for each pair of kind and name, so a
+name that is both an owner and a group counts twice. The data sets #cmd("PASSWD") and
+#cmd("GROUP") hold at most 65,536 different names in each of the two tables of ids,
+the users and the groups (#cmd("UFSMIG028E")). The target's own #cmd("/etc/passwd") and
+#cmd("/etc/group") that overflow give #cmd("UFSMIG110E NO STORAGE FOR THE NAMES").
 
 == The Target <ref-migr-target>
 
@@ -284,7 +292,7 @@ a directory, when the target has one. Return code 8, nothing written.
     [A symbolic link], [A symbolic link with the same target.],
     [A device, a pipe, a socket], [Not converted. #cmd("UFSMIG113W") names it, and the
       return code is 4.],
-    [A symbolic link whose target cannot be used (none, longer than a block, or with
+    [A symbolic link whose target cannot be used (none, of 256 bytes or more, or with
       a zero byte)], [Not converted, #cmd("UFSMIG113W"), return code 4.],
   )
 ]
@@ -301,7 +309,7 @@ link, are not remembered: a second name of the same inode becomes a second,
 independent copy.
 
 A directory that is reached by two names (a directory has one) is
-#cmd("UFSMIG111E") and return code 12, as is a directory nested deeper than 128.
+#cmd("UFSMIG111E") and return code 12, as is a directory nested more than 127 deep below the root.
 
 #screen(raw(read("../ex/ref-migr/warn-skipped.txt")))
 
@@ -312,8 +320,8 @@ A directory that is reached by two names (a directory has one) is
 A time of a disk of format 2 is a 32-bit number of seconds that ends on
 19 January 2038, 03:14:07 UTC. A time of the source that is later gets that
 second, with its microseconds, as #cmd("ufsd-utils convert") does it. The plan counts
-them, one for each object that has one or more such times, and says so with
-#cmd("UFSMIG116W"). The return code is 4.
+them, one for each time that is cut, and says so with #cmd("UFSMIG116W"). An object
+whose three times are all after 2038 counts 3. The return code is 4.
 
 #screen(raw(read("../ex/ref-migr/warn-2038.txt")))
 
@@ -331,8 +339,10 @@ was written.
 
 #screen(raw(read("../ex/ref-migr/err-room.txt")))
 
-The figure of #cmd("UFSMIG131E") is a lower bound: the indirect blocks of the
-large files, and the blocks that a file takes whole, are not in it. A target that
+The figure of #cmd("UFSMIG131E") is a lower bound for a file without holes: the
+indirect blocks of the large files, and the blocks that a file takes whole, are not
+in it. The plan counts the size of every file, holes included, and the copy does not
+allocate a hole, so a sparse source can be refused where it would fit. A target that
 is just large enough can still fill during the copy. Then the copy stops with
 #cmd("UFSMIG150E NO SPACE LEFT ON THE TARGET") and return code 12, and the
 target is formatted again (@ref-migr-rc).
@@ -359,8 +369,8 @@ sample job asks for a region of 2 MB.
       size the disk was formatted with (#cmd("UFSMIG023E")). UFSD 1.x formatted
       sizes from 512 to 8192.],
     [Block size of the target], [4096 (#cmd("UFSMIG024E")).],
-    [Directories one inside the other], [128 (#cmd("UFSMIG111E")); a path of
-      255 characters holds 127.],
+    [Directories one inside the other], [127 below the root, the 128th is refused
+      (#cmd("UFSMIG111E")); a path of 255 characters holds 127.],
     [A name], [59 characters in the source, the longest that format 1 has.],
     [Distinct owner and group names], [4,096 (#cmd("UFSMIG110E")).],
     [Lines of one table of ids], [65,536 (#cmd("UFSMIG028E")).],
@@ -415,7 +425,7 @@ of the numbers 100 and up are written in the order of the run
       a disk of format 1, a TARGET that is not an empty disk of format 2 or has another
       block size, a line of #cmd("PASSWD") or #cmd("GROUP") that is no entry, a name without an
       entry, a collision in #cmd("/etc"), a target without the inodes or the room, or a DD
-      that cannot be opened.],
+      that cannot be opened for input.],
     [12], [A read or a write failed, or the program had no storage. The old disk is
       never touched. What it means for the target depends on where the run was
       (below).],
@@ -426,13 +436,19 @@ of the numbers 100 and up are written in the order of the run
 before the copy, for example on a record of the source that cannot be read, on a
 directory that it meets twice, or for lack of storage (#cmd("UFSMIG023E"),
 #cmd("UFSMIG028E"), #cmd("UFSMIG100E"), #cmd("UFSMIG110E"), or #cmd("UFSMIG111E")
-without #cmd("UFSMIG152E") after it), the target was only read. Correct the cause and
+without #cmd("UFSMIG152E") after it), the target was only read. The same holds when
+the copy cannot open the target again (#cmd("UFSMIG021E ... FOR UPDATE")) or mount it
+for writing (#cmd("UFSMIG026E ... FOR WRITING")): nothing was written, and
+#cmd("UFSMIG152E") does not follow. Correct the cause and
 run again; the target does not need a new #cmd("UFSFMT").
 
 *Return code 12 from the copy needs a new #cmd("UFSFMT").* A copy that failed
 says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT
 AGAIN"), and so does a copy whose counts differ from the plan's
-(#cmd("UFSMIG153E")). The target was written to, and it is not a disk to use. Format
+(#cmd("UFSMIG153E")). The target was written to, and it is not a disk to use. A block of a file that
+cannot be read, or a block pointer of a file outside the volume, ends the copy this
+way (#cmd("UFSMIG111E") with the path of the file), because #cmd("CHECK") does not
+read the data of the files. Format
 it again with #cmd("FORCE"), and run again. The source is never touched.
 
 The end of the copy is #cmd("UFSMIG160I") with return code 0 or 4. A target of a
