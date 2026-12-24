@@ -19,6 +19,12 @@
 ** it no longer needs is gone.  A server that stops half way leaves a count
 ** too high (a leak UFSFSCK finds but nothing can lose), never a name
 ** that points at a free inode or a count below the number of names.
+** That is the order of the changes in memory.  The changed records of a
+** format 2 disk stay in the block buffer and the group cache until the
+** ufsd_fs_sync at the end of the request, and reach the disk in the order of
+** the records, not of the changes: a stop inside that flush can leave a name
+** without its inode or an inode without a name after a RENAME into another
+** directory (TSTUFSNM counts the crash points).  UFSFSCK finds what is left.
 **
 ** Nothing here is writable static data: the module is part of UFSD, which is
 ** linked AC(1) (see CLAUDE.md, constraint 7).
