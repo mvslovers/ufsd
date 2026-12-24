@@ -1489,16 +1489,20 @@ table gives the code of each request and the functions that send it.
     [0031], [CHGDIR], [#cmd("ufs_chgdir")],
     [0032], [RMDIR], [#cmd("ufs_rmdir")],
     [0033], [REMOVE], [#cmd("ufs_remove")],
+    [0034], [RENAME], [#cmd("ufs_rename") (from release 2.0.0)],
+    [0035], [LINK], [#cmd("ufs_link") (from release 2.0.0)],
     [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 2.0.0)],
     [0040], [DIROPEN], [#cmd("ufs_diropen")],
     [0041], [DIRREAD], [#cmd("ufs_diropen"), once for each entry. #cmd("ufs_dirread")
       sends nothing: the entries are in the memory of the program.],
+    [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
     [0043], [DIRNAME], [#cmd("ufs_diropen"), once more for each entry whose name has
       more than 59 characters (release 2.0.0 and later).],
-    [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
     [0060], [STAT], [#cmd("ufs_stat")],
     [0061], [READLINK], [#cmd("ufs_readlink") (from release 2.0.0)],
     [0062], [LSTAT], [#cmd("ufs_lstat") (from release 2.0.0)],
+    [0063], [UTIME], [#cmd("ufs_utime") (from release 2.0.0)],
+    [0064], [STATFS], [#cmd("ufs_statfs") (from release 2.0.0)],
     [0065], [CHMOD], [#cmd("ufs_chmod") (from release 2.0.0)],
     [0066], [CHOWN], [#cmd("ufs_chown") (from release 2.0.0)],
   )
