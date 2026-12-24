@@ -59,9 +59,7 @@ static TASK task[NOWN + 1];
 static void
 fill(char *buf, int id)
 {
-    unsigned i;
-
-    for (i = 0; i < BUFSZ; i++) buf[i] = (char)('A' + (i + (unsigned)id) % 26);
+    for (unsigned i = 0; i < BUFSZ; i++) buf[i] = (char)('A' + (i + (unsigned)id) % 26);
 }
 
 /* A: a session of the subtask's own, a file, back and compare. */
@@ -71,7 +69,8 @@ own_task(void *arg1, void *arg2)
     TASK     *t = (TASK *)arg1;
     UFS      *ufs;
     UFSFILE  *fp;
-    char     *out, *in;
+    char     *out;
+    char     *in;
     char      path[40];
 
     (void)arg2;
@@ -82,7 +81,7 @@ own_task(void *arg1, void *arg2)
     out = (char *)malloc(BUFSZ);
     in  = (char *)malloc(BUFSZ);
     if (out && in) {
-        sprintf(path, "%s/QATH%d", HOME, t->id);
+        snprintf(path, sizeof path, "%s/QATH%d", HOME, t->id);
         fill(out, t->id);
         (void)ufs_remove(ufs, path);
         fp = ufs_fopen(ufs, path, "w");
@@ -134,7 +133,8 @@ static int
 run_tasks(int n, int (*fn)(void *, void *), TASK *tasks)
 {
     CTHDTASK *th[NOWN + 1];
-    int       i, rc = 0;
+    int       i;
+    int       rc = 0;
 
     for (i = 0; i < n; i++) {
         th[i] = cthread_create_ex((void *)fn, &tasks[i], NULL, 64U * 1024U);
@@ -155,7 +155,8 @@ main(int argc, char **argv)
     UFSFILE   *fp;
     UFSDLIST   st;
     char       buf[100];
-    int        i, rc;
+    int        i;
+    int        rc;
 
     (void)argc;
     rc = clib_apf_setup(argv[0]);
@@ -169,7 +170,12 @@ main(int argc, char **argv)
         printf("TSTUFSTH: ufsnew() failed -- UFSD running?\n");
         return 8;
     }
-    (void)ufs_setuser(ufs, OWNER, "SYS1");
+    rc = ufs_setuser(ufs, OWNER, "SYS1");
+    if (rc != UFSD_RC_OK) {
+        printf("TSTUFSTH: SETUSER failed, RC=%d\n", rc);
+        ufsfree(&ufs);
+        return 8;
+    }
 
     /* A */
     for (i = 0; i < NOWN; i++) {
