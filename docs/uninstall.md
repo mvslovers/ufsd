@@ -918,10 +918,10 @@ UFSD      LASTUPD         = TUFS200  TYPE=ADD
 ```
 
 `TUFS160` and `TUFSDEL` are not found in either zone, and `TUFS140` is not found
-in the target zone. `TUFS150`, `TUFS152` and `TUFS153` are there with `DELBY =
-TUFS200`: that is the mark which the release leaves for the ids of its `DELETE`
-list, as described at the top of this document, and not a rest of the
-development build.
+in the target zone. `TUFS150`, `TUFS151`, `TUFS152` and `TUFS153` are there, in
+both zones, with `DELBY = TUFS200`: that is the mark which the release leaves
+for the ids of its `DELETE` list, as described at the top of this document, and
+not a rest of the development build.
 
 **What happens without this section.** The 2.0.0 install job ends with return
 code 00 in all its steps, and prints no warning. In the `APPLY CHECK`, the

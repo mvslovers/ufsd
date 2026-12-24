@@ -645,9 +645,10 @@ the module, and not #cmd("TUFS160"):
 
 #cmd("TUFS160") and #cmd("TUFSDEL") are not found in either zone, and
 #cmd("TUFS140") is not found in the target zone. #cmd("TUFS150"),
-#cmd("TUFS152") and #cmd("TUFS153") are there with #cmd("DELBY = TUFS200"): that
-is the mark which the release leaves for the ids of its #cmd("DELETE") list, as
-described in @ug-remove-what, and not a rest of the development build. Start
+#cmd("TUFS151"), #cmd("TUFS152") and #cmd("TUFS153") are there, in both zones,
+with #cmd("DELBY = TUFS200"): that is the mark which the release leaves for the
+ids of its #cmd("DELETE") list, as described in @ug-remove-what, and not a rest
+of the development build. Start
 UFSD and read the banner; it must name the release, and must not end in
 #cmd("-DEV"):
 
