@@ -28,7 +28,8 @@
 #
 # Every step's output goes to a file in DIR (--keep DIR; default a new directory
 # in $TMPDIR, removed at the end); the table gives the exit code and the
-# PASS/FAIL lines of each step.  It takes about an hour on one CPU.
+# PASS/FAIL lines (assertions, for the mbt steps) of each step.  It takes about
+# 70 minutes on a loaded 4-CPU host.
 #
 # Exit code: 0 every step passed, 1 a step failed, 2 the setup failed.
 
@@ -68,7 +69,14 @@ step() {
     rc=$?
     p=$(grep -a -c -E '^PASS|^   PASS' "$out/$name.txt")
     f=$(grep -a -c -E '^FAIL|^   FAIL' "$out/$name.txt")
-    echo "   exit $rc, $p PASS lines, $f FAIL lines"
+    # mbt prints assertion totals: "assertions: 1824 PASS, 0 FAIL" (host) or
+    # "assertions (batch+tso): 1824 PASS, 0 FAIL" (MVS)
+    if [ "$p" = 0 ] && [ "$f" = 0 ]; then
+        p=$(sed -n 's/.*assertions[^:]*: \([0-9]*\) PASS, \([0-9]*\) FAIL.*/\1/p' "$out/$name.txt" | tail -1)
+        f=$(sed -n 's/.*assertions[^:]*: \([0-9]*\) PASS, \([0-9]*\) FAIL.*/\2/p' "$out/$name.txt" | tail -1)
+        p=${p:-0}; f=${f:-0}
+    fi
+    echo "   exit $rc, $p PASS, $f FAIL"
     names+=("$name"); codes+=("$rc"); passes+=("$p"); fails+=("$f")
 }
 
