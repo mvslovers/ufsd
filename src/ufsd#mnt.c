@@ -7,6 +7,7 @@
 */
 
 #include "ufsdmnt.h"
+#include <string.h>
 
 int
 ufsd_mount_child(const UFSD_MOUNTPT *tab, unsigned ntab,
@@ -72,4 +73,29 @@ ufsd_mount_ddname(char *out, unsigned seq)
         seq /= 10U;
     }
     out[8] = '\0';
+}
+
+/* Is the text, up to 8 bytes, a decimal number (and not empty)? */
+static int
+owner_is_number(const char *s)
+{
+    unsigned i;
+
+    if (s[0] == '\0') return 0;
+    for (i = 0; i < 8U && s[i] != '\0'; i++)
+        if (s[i] < '0' || s[i] > '9') return 0;
+    return 1;
+}
+
+int
+ufsd_owner_differs(const char *root_owner, const char *mount_owner)
+{
+    if (!root_owner || !mount_owner
+        || root_owner[0] == '\0' || mount_owner[0] == '\0')
+        return 0;
+
+    if (owner_is_number(root_owner) != owner_is_number(mount_owner))
+        return 0;
+
+    return strncmp(root_owner, mount_owner, 8) != 0;
 }

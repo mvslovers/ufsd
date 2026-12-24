@@ -529,13 +529,13 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     /* The disk was formatted for one userid and mounted for another.
     ** Both stay as they are: OWNER() decides who may write, the inode
     ** owner is metadata, and only the operator can say which of the
-    ** two is the mistake (issue #52). */
+    ** two is the mistake (issue #52).  A format 2 disk stores a number, and a
+    ** number is not compared with a name (ufsd_owner_differs, issue #337). */
     if (disk->mount_owner[0]) {
         UFSD_DINODE rdino;
 
         if (ufsd_fs_ino_read(disk, UFSD_ROOT_INO, &rdino) == UFSD_RC_OK
-            && rdino.owner[0]
-            && strncmp(rdino.owner, disk->mount_owner, 8) != 0)
+            && ufsd_owner_differs(rdino.owner, disk->mount_owner))
             wtof("UFSD125W %s ROOT OWNER=%.8s, MOUNTED OWNER=%.8s",
                  disk->dsn, rdino.owner, disk->mount_owner);
     }
