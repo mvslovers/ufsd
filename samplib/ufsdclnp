@@ -2,9 +2,12 @@
 //*
 //* UFSDCLNP - Emergency UFSD Cleanup
 //*
-//* Deregisters the UFSD SSCT, unloads the SSI router from CSA,
+//* Gives the SVC slot back if the dead server still holds it,
+//* deregisters the UFSD SSCT, frees the SVC routine module in CSA,
 //* and frees all CSA pools (requests, buffers, trace, anchor).
-//* Run this after an UFSD abend before restarting UFSD.
+//* Run this after an UFSD abend if a plain /S UFSD does not
+//* reclaim the leftovers itself (UFSD does that at startup).
+//* Refuses (RC=8) while UFSD is still running: stop it first.
 //*
 //* As STC:       /S UFSDCLNP
 //* As batch:     Submit the UFSDCLNP JCL from SAMPLIB
