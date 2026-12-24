@@ -127,4 +127,26 @@ void ufsd_mount_remove(UFSD_MOUNTPT *tab, unsigned ntab,
 ** ============================================================ */
 void ufsd_mount_ddname(char *out, unsigned seq)   UFSD_MNT_EXTNAME("UFSD@MDN");
 
+/* ============================================================
+** ufsd_owner_differs
+**
+** Should the mount say UFSD125W: is the owner stored in the root directory
+** a different one from the OWNER() of the MOUNT statement (issue #337)?
+**
+**   root_owner   the root inode's owner text, as the storage layer returns it
+**   mount_owner  OWNER() of the MOUNT statement, empty when there is none
+**
+** Returns 1 when the two name different owners, 0 when they agree or when
+** they cannot be compared.  Both are compared over their first 8 bytes.
+**
+** A format 2 disk stores a number, not a name: the root owner is the decimal
+** text of the uid (0 on a disk made by UFSFMT without UID), and there is no
+** mapping between numbers and names yet.  A number and a name are no pair of
+** different owners -- nobody formatted the disk for one user and mounted it
+** for another -- so that pair is not compared.  Two numbers, or two names,
+** are, and differ when the text differs.
+** ============================================================ */
+int ufsd_owner_differs(const char *root_owner,
+                       const char *mount_owner)   UFSD_MNT_EXTNAME("UFSD@MOD");
+
 #endif /* UFSDMNT_H */

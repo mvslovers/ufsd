@@ -256,6 +256,40 @@ check_ddname(void)
     CHECK(strcmp(got, "UFD23456") == 0, "123456 keeps its low five digits");
 }
 
+/* ============================================================
+** check_owner
+**
+** The check behind UFSD125W (issues #52, #337).  A format 2 disk made by
+** UFSFMT without UID has the root owner "0"; mounted with OWNER(HERC01) it
+** must not warn.  A different name, or a different number, still must.
+** ============================================================ */
+static void
+check_owner(void)
+{
+    CHECK_EQ(ufsd_owner_differs("0", "HERC01"), 0,
+             "number 0 on the disk, OWNER(name): not a mismatch");
+    CHECK_EQ(ufsd_owner_differs("1001", "HERC01"), 0,
+             "any number on the disk, OWNER(name): not a mismatch");
+    CHECK_EQ(ufsd_owner_differs("HERC02", "HERC01"), 1,
+             "a different name on the disk is a mismatch");
+    CHECK_EQ(ufsd_owner_differs("HERC01", "HERC01"), 0,
+             "the same name agrees");
+    CHECK_EQ(ufsd_owner_differs("HERC01", "1001"), 0,
+             "a name on the disk, OWNER(number): not comparable");
+    CHECK_EQ(ufsd_owner_differs("0", "1001"), 1,
+             "two different numbers are a mismatch");
+    CHECK_EQ(ufsd_owner_differs("1001", "1001"), 0,
+             "the same number agrees");
+    CHECK_EQ(ufsd_owner_differs("", "HERC01"), 0,
+             "no owner on the disk: nothing to compare");
+    CHECK_EQ(ufsd_owner_differs("0", ""), 0,
+             "no OWNER() on the mount: nothing to compare");
+    CHECK_EQ(ufsd_owner_differs("HERC0001", "HERC0002"), 1,
+             "names that differ in the 8th byte are a mismatch");
+    CHECK_EQ(ufsd_owner_differs(NULL, "HERC01"), 0,
+             "a null owner does not fault");
+}
+
 int
 main(void)
 {
@@ -266,6 +300,7 @@ main(void)
     check_remove_orphan();
     check_remove_bounds();
     check_ddname();
+    check_owner();
 
     return mbt_test_summary("TSTUFSMP");
 }
