@@ -312,8 +312,9 @@ space or another job (@ref-lib-conv). When the count of an address space reaches
 refused close of a session leaves none. A request with the ASID 0 is not counted.
 UFSD keeps the counts of 16 address spaces. When the table is full, the
 address space with the fewest refusals gives up its place and starts again at 0.
-The counts start with UFSD. They go on while the trace is off, but the entry is
-written only while it is on. The four entries below are from a run in which
+The counts start at 0 when UFSD starts. They are not locked: two requests
+refused at the same moment may be counted as one. They go on while the trace is
+off, but the entry is written only while it is on. The four entries below are from a run in which
 the fifth refused request came from the address space 000A, and the token that
 it named was 00010001:
 
