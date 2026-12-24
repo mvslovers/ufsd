@@ -463,6 +463,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: drives the server through the SSI
 sources = ["test/mvs/tstufslk.c", "client/libufs.c"]
 
+# TSTUFSTH -- the tasks of one job against a running server (#313): subtasks made by
+# cthread_create_ex() each open a session of their own, and one uses the session its
+# parent opened; none may be refused as a foreign job. Needs a running UFSD and the
+# working area /u/ibmuser.
+[test.TSTUFSTH]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SVC
+sources = ["test/mvs/tstufsth.c", "client/libufs.c"]
+
 [test.TSTUFSDB]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SVC
