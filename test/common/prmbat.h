@@ -7,11 +7,11 @@
 **   root    0/0          alice 1000/100          bob 1001/100 + 200
 **   carol   1002/300     nobody 65534/65534
 **
-** The tree root makes, under pmb_base (empty on the host, a directory of /tmp on
+** The tree root makes, under pmb_base (empty on the host, a directory of a mount on
 ** MVS):
 **   /pub          0755 alice:100     /pub/readme 0644   /pub/secret 0600
 **   /pub/grp      0660 alice:200     /priv 0700 alice:100 with /priv/file 0644
-**   /xonly 0711   /ronly 0744        /shared 0775 alice:100    /tmp 01777 root
+**   /xonly 0711   /ronly 0744        /shared 0775 alice:100    /stk 01777 root
 **
 ** The includer has mbtcheck.h, libufs.h and string.h before this file, defines the two
 ** functions declared below after it, and sets pmb_base.  The scenario functions need the session to start as uid 0.
@@ -36,7 +36,7 @@ static void     pmb_who(UFS *ufs, unsigned uid, unsigned gid, unsigned g1,
 ** includer cannot say: libufs shows nine */
 static unsigned pmb_mode12(UFS *ufs, const char *path);
 
-static char pmb_base[96];       /* "" or "/tmp/name", no trailing slash */
+static char pmb_base[96];       /* "" or "/dir/name", no trailing slash */
 
 /* base + rel, in one of four buffers (a call may name two paths) */
 static const char *
@@ -215,8 +215,8 @@ pmb_build(UFS *ufs)
     CHECK(mkd(ufs, P("/ronly"), 0744, 1000, 100), "fixture: /ronly");
     CHECK(mkf(ufs, P("/ronly/file"), "r", 0644, 1000, 100), "fixture: /ronly/file");
     CHECK(mkd(ufs, P("/shared"), 0775, 1000, 100), "fixture: /shared");
-    CHECK(mkd(ufs, P("/tmp"), 01777, 0, 0), "fixture: /tmp");
-    CHECK(pmb_mode_is(ufs, P("/tmp"), 01777U), "fixture: the sticky bit is stored");
+    CHECK(mkd(ufs, P("/stk"), 01777, 0, 0), "fixture: /stk");
+    CHECK(pmb_mode_is(ufs, P("/stk"), 01777U), "fixture: the sticky bit is stored");
 }
 
 
@@ -416,31 +416,31 @@ pmb_directory_changes(UFS *ufs)
 
     printf("-- the sticky bit\n");
     ALICE();
-    CHECK_EQ(open_rc(ufs, P("/tmp/alice"), "w"), OK, "anyone creates in /tmp");
+    CHECK_EQ(open_rc(ufs, P("/stk/alice"), "w"), OK, "anyone creates in /stk");
     BOB();
-    CHECK_EQ(open_rc(ufs, P("/tmp/bob"), "w"), OK, "bob too");
-    CHECK_EQ(ufs_remove(ufs, P("/tmp/alice")), EPRM, "bob may not remove alice's file");
-    CHECK_EQ(ufs_rename(ufs, P("/tmp/alice"), P("/tmp/bobs")), EPRM, "nor rename it");
-    CHECK_EQ(ufs_rename(ufs, P("/tmp/bob"), P("/tmp/alice")), EPRM, "nor replace it");
-    CHECK_EQ(stat_rc(ufs, P("/tmp/alice")), OK, "it is still there");
-    CHECK_EQ(ufs_mkdir(ufs, P("/tmp/bdir")), OK, "fixture: bob's directory");
-    CHECK_EQ(ufs_remove(ufs, P("/tmp/bob")), OK, "bob removes his own file");
+    CHECK_EQ(open_rc(ufs, P("/stk/bob"), "w"), OK, "bob too");
+    CHECK_EQ(ufs_remove(ufs, P("/stk/alice")), EPRM, "bob may not remove alice's file");
+    CHECK_EQ(ufs_rename(ufs, P("/stk/alice"), P("/stk/bobs")), EPRM, "nor rename it");
+    CHECK_EQ(ufs_rename(ufs, P("/stk/bob"), P("/stk/alice")), EPRM, "nor replace it");
+    CHECK_EQ(stat_rc(ufs, P("/stk/alice")), OK, "it is still there");
+    CHECK_EQ(ufs_mkdir(ufs, P("/stk/bdir")), OK, "fixture: bob's directory");
+    CHECK_EQ(ufs_remove(ufs, P("/stk/bob")), OK, "bob removes his own file");
     ALICE();
-    CHECK_EQ(ufs_rmdir(ufs, P("/tmp/bdir")), EPRM, "alice may not remove bob's directory");
-    CHECK_EQ(ufs_remove(ufs, P("/tmp/alice")), OK, "alice removes her own");
+    CHECK_EQ(ufs_rmdir(ufs, P("/stk/bdir")), EPRM, "alice may not remove bob's directory");
+    CHECK_EQ(ufs_remove(ufs, P("/stk/alice")), OK, "alice removes her own");
     BOB();
-    CHECK_EQ(ufs_rmdir(ufs, P("/tmp/bdir")), OK, "bob removes his directory");
+    CHECK_EQ(ufs_rmdir(ufs, P("/stk/bdir")), OK, "bob removes his directory");
     ALICE();
-    CHECK_EQ(open_rc(ufs, P("/tmp/a2"), "w"), OK, "fixture: /tmp/a2");
+    CHECK_EQ(open_rc(ufs, P("/stk/a2"), "w"), OK, "fixture: /stk/a2");
     ROOT();
-    CHECK_EQ(ufs_remove(ufs, P("/tmp/a2")), OK, "uid 0 removes anything in a sticky directory");
+    CHECK_EQ(ufs_remove(ufs, P("/stk/a2")), OK, "uid 0 removes anything in a sticky directory");
     CAROL();
-    CHECK_EQ(ufs_mkdir(ufs, P("/tmp/cdir")), OK, "carol makes a directory");
-    CHECK_EQ(ufs_chmod(ufs, P("/tmp/cdir"), 01777), OK, "and makes it sticky");
+    CHECK_EQ(ufs_mkdir(ufs, P("/stk/cdir")), OK, "carol makes a directory");
+    CHECK_EQ(ufs_chmod(ufs, P("/stk/cdir"), 01777), OK, "and makes it sticky");
     BOB();
-    CHECK_EQ(open_rc(ufs, P("/tmp/cdir/b"), "w"), OK, "bob creates in it");
+    CHECK_EQ(open_rc(ufs, P("/stk/cdir/b"), "w"), OK, "bob creates in it");
     CAROL();
-    CHECK_EQ(ufs_remove(ufs, P("/tmp/cdir/b")), OK, "the owner of the sticky directory removes bob's file");
+    CHECK_EQ(ufs_remove(ufs, P("/stk/cdir/b")), OK, "the owner of the sticky directory removes bob's file");
 
 }
 

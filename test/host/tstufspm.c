@@ -16,7 +16,7 @@
 ** The tree root makes:
 **   /pub          0755 alice:100     /pub/readme 0644   /pub/secret 0600
 **   /pub/grp      0660 alice:200     /priv 0700 alice:100 with /priv/file 0644
-**   /xonly 0711   /ronly 0744        /shared 0775 alice:100    /tmp 01777 root
+**   /xonly 0711   /ronly 0744        /shared 0775 alice:100    /stk 01777 root
 **
 ** The counters are file statics: this is a test, not an AC(1) module.
 */
@@ -90,8 +90,8 @@ mk_ino(UFSD_DINODE *d, unsigned type, unsigned perm, const char *owner,
 {
     memset(d, 0, sizeof *d);
     d->mode = (unsigned short)(type | perm);
-    strcpy(d->owner, owner);
-    strcpy(d->group, group);
+    strncpy(d->owner, owner, sizeof d->owner - 1U);
+    strncpy(d->group, group, sizeof d->group - 1U);
 }
 
 /* All 512 modes, every access asked for, the five kinds of caller: the

@@ -18,16 +18,16 @@
 **
 ** It skips with a message when the user of the job has no entry in
 ** /etc/passwd (it would be nobody and may create nothing).  The tree is
-** /tmp/c3unauth; it is removed at the end.
+** /u/ibmuser/c3unauth; it is removed at the end.
 **
 ** With a parameter it is one of the jobs test/stc/perm.sh submits, which add
 ** what the program can not make itself, files of another user:
 **
-**   SEED    authorized: becomes root and makes /tmp/c3share (readable,
+**   SEED    authorized: becomes root and makes /u/ibmuser/c3share (readable,
 **           secret, a directory that is shut, a sticky directory)
 **   SHARE   not authorized: reads what the others' bits allow, is refused the
 **           rest (EACCES, EPERM)
-**   CLEAN   authorized, as root: removes /tmp/c3share
+**   CLEAN   authorized, as root: removes /u/ibmuser/c3share
 */
 
 #include <mbtcheck.h>
@@ -37,7 +37,7 @@
 #include <mvs/apf.h>
 #include "libufs.h"
 
-#define BASE  "/tmp/c3unauth"
+#define BASE  "/u/ibmuser/c3unauth"
 
 #define OK    UFSD_RC_OK
 #define EACC  UFSD_RC_EACCES
@@ -130,7 +130,7 @@ attr_is(UFS *ufs, const char *path, const char *want)
     return ufs_stat(ufs, path, &st) == OK && strcmp(st.attr, want) == 0;
 }
 
-#define SHARE "/tmp/c3share"
+#define SHARE "/u/ibmuser/c3share"
 
 static unsigned
 u_uid(UFS *ufs)
@@ -144,7 +144,7 @@ u_uid(UFS *ufs)
 static int
 as_root(UFS *ufs)
 {
-    int rc = ufs_setids(ufs, "ROOT", "ROOT", 0U, 0U, NULL, 0U);
+    int rc = ufs_setids(ufs, "IBMUSER", "ROOT", 0U, 0U, NULL, 0U);   /* OWNER() of /u/ibmuser */
 
     if (rc != OK) printf("TSTUFSPU: SETIDS to root rc=%d\n", rc);
     return rc;
@@ -282,7 +282,7 @@ main(int argc, char **argv)
     CHECK(put(ufs, BASE "/file", "hello"), "create a file");
     CHECK(attr_is(ufs, BASE "/file", "-rw-r--r--"), "a new file is rw-r--r--");
     CHECK_EQ(ufs_stat(ufs, BASE "/file", &st), OK, "stat it");
-    sprintf(want, "%u", u.uid);
+    snprintf(want, sizeof want, "%u", u.uid);
     CHECK(strcmp(st.owner, want) == 0, "it is the program's own: the uid of the session is the owner");
     CHECK_EQ(open_rc(ufs, BASE "/file", "r"), OK, "read a file it may read");
     CHECK(strcmp(get(ufs, BASE "/file"), "hello") == 0, "and see what is in it");

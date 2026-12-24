@@ -8,7 +8,7 @@
 # its ACEE (IBMUSER, uid 1000 once the root of the container has been formatted
 # by UFSFMT with OWNER IBMUSER and UID 1000), meets them:
 #
-#   A  SEED          an authorized job makes /tmp/c3share: a file rw-r--r--, a
+#   A  SEED          an authorized job makes /u/ibmuser/c3share: a file rw-r--r--, a
 #                    file rw-------, a directory rwx------ with a file in it, a
 #                    directory rwxrwxrwt with a file of root's, all root's
 #   B  SHARE         the unauthorized job (TSTUFSPU): reads the first, is refused

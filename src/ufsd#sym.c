@@ -84,6 +84,7 @@ struct walk {
     UFSD_DISK  *disk;
     int         didx;
     unsigned    cur;
+    int         needx;      /* cur has not been checked for search yet (#289) */
 };
 
 /* ============================================================
@@ -95,8 +96,9 @@ struct walk {
 static int
 walk_root(UFSD_STC *stc, WALK *w)
 {
-    w->didx = resolve_mount(stc, w->work, &w->p);
-    w->cur  = UFSD_ROOT_INO;
+    w->didx  = resolve_mount(stc, w->work, &w->p);
+    w->cur   = UFSD_ROOT_INO;
+    w->needx = 1;
     if (w->didx < 0 || w->didx >= (int)stc->ndisks || !stc->disks[w->didx])
         return UFSD_RC_IO;
     w->disk = stc->disks[w->didx];
@@ -219,12 +221,10 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
     unsigned     n;
     int          crossed;
     int          last;
-    int          needx;     /* w.cur has not been checked for search yet */
     int          rc;
 
     memset(out, 0, sizeof *out);
     if (!stc || !ufs || !path) return UFSD_RC_INVALID;
-    needx = who != NULL;
 
     n = strlen(path);
     if (n >= sizeof w.work) return UFSD_RC_NAMETOOLONG;
@@ -237,8 +237,9 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
         rc = walk_root(stc, &w);
         if (rc != UFSD_RC_OK) return rc;
     } else {
-        w.didx = ufs->disk_idx;
-        w.cur  = ufs->cwd_ino;
+        w.didx  = ufs->disk_idx;
+        w.cur   = ufs->cwd_ino;
+        w.needx = 1;
         if (w.didx < 0 || w.didx >= (int)stc->ndisks || !stc->disks[w.didx])
             return UFSD_RC_IO;
         w.disk = stc->disks[w.didx];
@@ -268,13 +269,13 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
         while (*rest == '/') rest++;
         last = (*rest == '\0');
 
-        if (needx) {
+        if (w.needx && who != NULL) {
             if (ufsd_fs_ino_read(w.disk, w.cur, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
             rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
             if (rc != UFSD_RC_OK) return rc;
-            needx = 0;
         }
+        w.needx = 0;
 
         found = walk_lookup(stc, &w, comp, &crossed);
 
@@ -295,25 +296,24 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
                 return UFSD_RC_IO;
 
             if ((dino.mode & UFSD_IFMT) == UFSD_IFLNK) {
+                /* An absolute target starts at a root nobody has checked
+                ** (walk_root sets needx). */
                 rc = walk_link(stc, &w, &dino, rest, &nlinks);
                 if (rc != UFSD_RC_OK) return rc;
-                /* An absolute target starts at a root nobody has checked. */
-                if (who != NULL && w.work[0] == '/') needx = 1;
                 continue;
             }
 
             if (!last && (dino.mode & UFSD_IFMT) != UFSD_IFDIR)
                 return UFSD_RC_NOTDIR;
-
-            /* The directory about to be searched: its search bit is this
-            ** inode's, already read. */
-            if (!last && who != NULL) {
-                rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
-                if (rc != UFSD_RC_OK) return rc;
-            }
         }
 
         if (!last) {
+            /* The directory about to be searched: its search bit is that of
+            ** the inode just read. */
+            if (who != NULL) {
+                rc = ufsd_prm_check(who, &dino, UFSD_PRM_X);
+                if (rc != UFSD_RC_OK) return rc;
+            }
             w.cur = found;
             w.p   = rest;
             continue;

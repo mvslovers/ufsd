@@ -198,6 +198,32 @@ authorized(UFS *ufs, const char *spec)
     return worst;
 }
 
+/* SEED and CLEAN are root's jobs; AUTH is authorized as itself */
+static int
+is_root_job(const char *mode)
+{
+    return strncmp(mode, "SEED,", 5) == 0 || strcmp(mode, "CLEAN") == 0;
+}
+
+/* The mount at /etc is limited to IBMUSER (OWNER()); the files are root's. */
+static int
+become_root(UFS *ufs)
+{
+    if (ufs_setids(ufs, "IBMUSER", "ROOT", 0U, 0U, NULL, 0U) == UFSD_RC_OK)
+        return 0;
+    printf("TSTUFSIU: cannot become uid 0 (rc %d)\n", ufs_last_rc(ufs));
+    return 8;
+}
+
+static void
+clean(UFS *ufs)
+{
+    (void)ufs_remove(ufs, "/etc/passwd");
+    (void)ufs_remove(ufs, "/etc/group");
+    (void)ufs_rmdir(ufs, "/etc");
+    printf("TSTUFSIU CLEANED\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -219,8 +245,7 @@ main(int argc, char **argv)
         return mbt_test_summary("TSTUFSIU");
     }
 
-    if (strncmp(mode, "AUTH", 4) == 0 || strncmp(mode, "SEED", 4) == 0
-        || strcmp(mode, "CLEAN") == 0) {
+    if (strncmp(mode, "AUTH", 4) == 0 || is_root_job(mode)) {
         rc = clib_apf_setup(argv[0]);
         if (rc) {
             printf("TSTUFSIU: APF setup failed, RC=%d\n", rc);
@@ -237,21 +262,14 @@ main(int argc, char **argv)
         return 8;
     }
 
-    if (strncmp(mode, "SEED,", 5) == 0 || strcmp(mode, "CLEAN") == 0) {
-        /* the mount at /etc is limited to IBMUSER (OWNER()), the files are root's */
-        if (ufs_setids(ufs, "IBMUSER", "ROOT", 0U, 0U, NULL, 0U) != UFSD_RC_OK) {
-            printf("TSTUFSIU: cannot become uid 0 (rc %d)\n", ufs_last_rc(ufs));
-            ufsfree(&ufs);
-            return 8;
-        }
+    if (is_root_job(mode) && become_root(ufs) != 0) {
+        ufsfree(&ufs);
+        return 8;
     }
     if (strncmp(mode, "SEED,", 5) == 0) {
         rc = seed(ufs, atoi(mode + 5));
     } else if (strcmp(mode, "CLEAN") == 0) {
-        (void)ufs_remove(ufs, "/etc/passwd");
-        (void)ufs_remove(ufs, "/etc/group");
-        (void)ufs_rmdir(ufs, "/etc");
-        printf("TSTUFSIU CLEANED\n");
+        clean(ufs);
     } else if (strncmp(mode, "WHO,", 4) == 0) {
         UFS_USER u;
 

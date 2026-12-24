@@ -8,9 +8,9 @@
 ** 200, carol 1002/300, nobody.  TSTUFSPU is the program that is not authorized
 ** and gets the refusals as the user of its own ACEE.
 **
-** The tree is made in /tmp/c3perm and removed again, at the start of each
+** The tree is made in /u/ibmuser/c3perm and removed again, at the start of each
 ** scenario and at the end.  Needs a running UFSD with a build of this source
-** and a writable /tmp that the caller, as uid 0, may use.  What is not there is
+** and a writable /u/ibmuser (OWNER(IBMUSER), as the standard parmlib has it).  What is not there is
 ** skipped with a message.
 */
 
@@ -21,10 +21,10 @@
 #include <mvs/apf.h>
 #include "libufs.h"
 
-#define BASE  "/tmp/c3perm"
+#define BASE  "/u/ibmuser/c3perm"
 
-/* The session becomes that user.  The user id is a name that no mount's
-** OWNER() knows, so the mounts' own limits stay out of the way. */
+/* The session becomes that user.  The name is the one the OWNER() of the mount
+** names, so that limit lets all five through; the permission bits decide. */
 static void
 pmb_who(UFS *ufs, unsigned uid, unsigned gid, unsigned g1, unsigned g2)
 {
@@ -34,7 +34,7 @@ pmb_who(UFS *ufs, unsigned uid, unsigned gid, unsigned g1, unsigned g2)
 
     if (g1 != 0U) groups[n++] = g1;
     if (g2 != 0U) groups[n++] = g2;
-    rc = ufs_setids(ufs, "PMBTEST", "PMBGRP", uid, gid, groups, n);
+    rc = ufs_setids(ufs, "IBMUSER", "PMBGRP", uid, gid, groups, n);
     CHECK_EQ(rc, UFSD_RC_OK, "the session takes the identity");
 }
 
@@ -77,8 +77,8 @@ main(int argc, char **argv)
 
     strcpy(pmb_base, BASE);
     pmb_who(ufs, 0, 0, 0, 0);
-    if (stat_rc(ufs, "/tmp") != UFSD_RC_OK) {
-        printf("TSTUFSPR: /tmp is not mounted, tests skipped\n");
+    if (stat_rc(ufs, "/u/ibmuser") != UFSD_RC_OK) {
+        printf("TSTUFSPR: /u/ibmuser is not mounted, tests skipped\n");
         ufsfree(&ufs);
         return mbt_test_summary("TSTUFSPR");
     }
