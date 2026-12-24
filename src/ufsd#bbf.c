@@ -18,9 +18,8 @@
 ** ufsd_bc_attach   ufsd_bc_detach    a disk starts / stops using it
 ** ufsd_bc_read     ufsd_bc_write     whole records
 ** ufsd_bc_update   part of a record
-** ufsd_bc_flush    ufsd_bc_forget    write what changed / drop a freed block
+** ufsd_bc_flush    write what changed
 ** ufsd_bc_discard  drop what changed, unwritten (the abend path)
-** ufsd_bc_stat     the counters
 */
 
 #include "ufsd.h"
@@ -321,7 +320,7 @@ ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)
 }
 
 /* ============================================================
-** ufsd_bc_flush / ufsd_bc_forget / ufsd_bc_stat
+** ufsd_bc_flush / ufsd_bc_discard
 ** ============================================================ */
 int
 ufsd_bc_flush(UFSD_DISK *disk)
@@ -340,19 +339,6 @@ ufsd_bc_flush(UFSD_DISK *disk)
     return rc;
 }
 
-void
-ufsd_bc_forget(UFSD_DISK *disk, unsigned sector)
-{
-    int f;
-
-    if (!disk || !disk->bc) return;
-    f = slot_find(disk->bc, disk, sector);
-    if (f >= 0) {
-        disk->bc->slot[f].disk  = NULL;
-        disk->bc->slot[f].dirty = 0;
-    }
-}
-
 /* The records of disk are dropped, the changed ones without a write (see
 ** ufsd_cg_discard). */
 void
@@ -369,25 +355,4 @@ ufsd_bc_discard(UFSD_DISK *disk)
             bc->slot[i].disk  = NULL;
             bc->slot[i].dirty = 0;
         }
-}
-
-void
-ufsd_bc_stat(const UFSD_DISK *disk, UFSD_BCSTAT *out)
-{
-    const UFSD_BCACHE *bc;
-    unsigned           i;
-
-    memset(out, 0, sizeof(*out));
-    if (!disk || !disk->bc) return;
-    bc = disk->bc;
-
-    out->nbuf        = bc->nbuf;
-    out->blksize     = bc->blksize;
-    out->hits        = bc->hits;
-    out->misses      = bc->misses;
-    out->disk_reads  = bc->disk_reads;
-    out->disk_writes = bc->disk_writes;
-    out->evictions   = bc->evictions;
-    for (i = 0; i < bc->nbuf; i++)
-        if (bc->slot[i].disk && bc->slot[i].dirty) out->dirty++;
 }

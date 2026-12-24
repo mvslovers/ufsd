@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ufsd.h"
+#include "ufsdtst.h"
 
 #define NGRP      4U                /* groups per volume                    */
 #define VOLREC    (1U + NGRP)       /* record 0 is not a group              */
@@ -253,6 +254,8 @@ test_storage(void)
         CHECK(ufsd_cg_attach(&stc, &d, &g) == UFSD_RC_OK, "storage: attach");
         ib = (unsigned char *)ufsd_cg_ibuf(&stc);
         CHECK(ib != NULL, "storage: ibuf is there");
+        CHECK(ib == (unsigned char *)ufsd_cg_dibuf(&d),
+              "storage: the test's ibuf is the product's dibuf");
         CHECK(((size_t)ib & 7U) == 0U, "storage: ibuf is doubleword aligned");
         CHECK(ib + UFSD_CG_SLOT <= (unsigned char *)stc.cgcache + ufsd_cg_size(n),
               "storage: ibuf ends inside the allocation");
@@ -677,6 +680,9 @@ test_ibuf(void)
     attach(0); attach(1);
     ib = (unsigned char *)ufsd_cg_ibuf(&g_stc);
     CHECK(ib != NULL && ufsd_cg_ibuf(&g_stc) == ib, "one buffer, the same every time");
+    CHECK(ib == (unsigned char *)ufsd_cg_dibuf(&g_disk[0])
+          && ib == (unsigned char *)ufsd_cg_dibuf(&g_disk[1]),
+          "the test's ibuf is the product's dibuf, for every mount");
     if (!ib) { detach_all(2); return; }
     memset(ib, 0xAB, UFSD_CG_SLOT);
     for (i = 0; i < 40; i++) {

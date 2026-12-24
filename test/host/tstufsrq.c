@@ -1,6 +1,9 @@
 /* TSTUFSRQ.C - the request queue loses no request (#159)
 **
-** Host-only.  Links the real src/ufsd#rq.c.  The one machine-dependent step
+** Host-only.  Links the real src/ufsd#rq.c (the server's pop).  The push
+** is the SVC routine's, in assembler (the loop at QUEUE in
+** asm/ufsdsvc.asm); here it is a C model of that loop, kept in this file so
+** that the load module carries no second copy.  The one machine-dependent step
 ** under it, the CS (src/ufsd#rqc.c on the target), is a stand-in here, and
 ** it is where another CPU gets to run: before it compares, it can push or
 ** take the chain.  That is the whole race.
@@ -105,10 +108,19 @@ new_req(void)
     return &g_req[g_next_req++];
 }
 
+/* The client's push: link behind what was read, swap, retry on a lost race.
+** Returns 1 if the chain was empty (that client posts the server). */
 static int
 push(UFSREQ *req)
 {
-    return ufsd_rq_push(&g_anchor, req);
+    UFSREQ *seen;
+
+    seen = *(UFSREQ * volatile *)&g_anchor.req_head;
+    for (;;) {
+        req->next = seen;
+        if (ufsd_rq_cs(&g_anchor.req_head, &seen, req) == 0)
+            return seen == NULL;
+    }
 }
 
 static UFSREQ *

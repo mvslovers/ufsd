@@ -9,8 +9,8 @@
 ** POST.  All client ECB notifications use __xmpost (CVT0PT01 branch
 ** entry) from supervisor state.  __xmpost does not issue SVC 2.
 **
-** IMPORTANT: ufsd_req_free must NOT be called from dispatch.  The
-** req block is owned by the SVC routine (client side) until after
+** IMPORTANT: a request block must NOT be given back to its pool from
+** dispatch.  The req block is owned by the SVC routine (client side) until after
 ** the client's WAIT returns.  The routine frees the block via
 ** CDS-push after copying the result.  Double-freeing causes pool
 ** corruption.  The one exception is a caller whose address space is gone

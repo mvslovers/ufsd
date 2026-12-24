@@ -112,7 +112,7 @@ Runs in the **client address space**. Contains **zero business logic**.
    this counter to zero before freeing the router module + pools)
 5. Copy parameters + ACEE userid/group into request
 6. FWRITE 4K: copy client buffer into CSA pool buffer
-7. CS-push onto the request queue (`ufsd_rq_push` → returns was_empty)
+7. CS-push onto the request queue (the loop at `QUEUE` in `asm/ufsdsvc.asm`; it finds out whether the chain was empty)
 8. Conditional `__xmpost` (only if queue was previously empty)
 9. Switch to problem state, timed WAIT on stack ECB (key-8); on each timeout
    revalidate the anchor eye catcher + `UFSD_ANCHOR_ACTIVE`, and bail
@@ -130,7 +130,7 @@ Runs in the **client address space**. Contains **zero business logic**.
 ### 4.0 Request queue (UFSD#RQ)
 
 Many clients, one server, no lock. A client pushes its request onto
-`req_head`, a LIFO chain, with one CS (`ufsd_rq_push`). The server swaps the
+`req_head`, a LIFO chain, with one CS (the push is in the SVC routine, `asm/ufsdsvc.asm`). The server swaps the
 whole chain out of `req_head` with one CS (`head -> NULL`), reverses it into
 FIFO order and keeps it in `req_ready`, which only the server touches
 (`ufsd_rq_pop`, called from `ufsd_dequeue`). The server never writes a word a
@@ -148,7 +148,7 @@ client can write, except by that one swap.
   fails unless the head is still that; the take stores NULL, not a successor
   read earlier. Neither can install a stale pointer, so the queue needs no
   tag (the pools do, #142).
-- **Wake-up.** `ufsd_rq_push` returns 1 when it found the chain empty; that
+- **Wake-up.** The push finds out whether the chain was empty; that
   client posts the server. The server resets its ECB and looks at `req_head`
   once more before it waits (`ufsd.c`), so a push that found the chain in use
   is picked up by that look or by the take under way. A client that pushes
@@ -157,8 +157,8 @@ client can write, except by that one swap.
 - **Layout.** `req_tail` became `req_ready` and `req_lock` is the unused
   `rsv_req_lock`; no offset moved. All three load modules are rebuilt and
   deployed together, as before.
-- **Test.** `TSTUFSRQ` (host) drives `ufsd_rq_push`/`ufsd_rq_pop` with a CS
-  stand-in that runs another CPU between a read and its swap.
+- **Test.** `TSTUFSRQ` (host) drives `ufsd_rq_pop` and a C model of the
+  push with a CS stand-in that runs another CPU between a read and its swap.
 
 ### 4.1 FREAD reply contract
 

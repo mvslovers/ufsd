@@ -1,6 +1,6 @@
 /* UFSD#RQC.C - compare and swap on a request queue word (#159)
 **
-** The one machine-dependent step under ufsd_rq_push / ufsd_rq_pop.
+** The one machine-dependent step under ufsd_rq_pop.
 **
 ** S/370 CS R1,R3,D2(B2): compare memory[D2+B2] with R1; if equal, store R3
 ** into memory (CC 0, R1 unchanged); if unequal, load memory into R1 (CC 1,
