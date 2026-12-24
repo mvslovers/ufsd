@@ -17,7 +17,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # EQU name -> (struct, member) of an offsetof, or ("sizeof", struct), or
-# ("define", macro) for a constant, or ("const", None) for one only the
+# ("define", macro) for a constant, ("hibyte", macro) for a flag that is the
+# first byte of its word, or ("const", None) for one only the
 # assembler holds (checked against the value given as the last element).
 MAP = {
     "ANCVER":   ("UFSD_ANCHOR", "version"),
@@ -45,6 +46,9 @@ MAP = {
     "REQDATA":  ("UFSREQ", "data"),
     "REQECB":   ("UFSREQ", "ecb"),
     "REQSTATE": ("UFSREQ", "state"),
+    "REQUSER":  ("UFSREQ", "client_user"),
+    "REQCFLG":  ("UFSREQ", "client_flags"),
+    "REQRSV":   ("UFSREQ", "rsv_cf"),
     "BUFDATA":  ("UFSBUF", "data"),
     "PLFUNC":   ("UFSCALL", "func"),
     "PLTOKEN":  ("UFSCALL", "token"),
@@ -54,6 +58,7 @@ MAP = {
     "PLBUFP":   ("UFSCALL", "buf_ptr"),
     "PLLEN":    ("sizeof", "UFSCALL"),
     "ANCV":     ("define", "UFSD_ANCHOR_VERSION"),
+    "CFAUTH":   ("hibyte", "UFSREQ_CF_AUTH"),
     "SPARKED":  ("define", "UFSREQ_S_PARKED"),
     "SDONE":    ("define", "UFSREQ_S_DONE"),
     "FSOPEN":   ("define", "UFSREQ_SESS_OPEN"),
@@ -108,6 +113,10 @@ def main():
             want = size.get(b)
         elif a == "define":
             want = defs.get(b)
+        elif a == "hibyte":
+            # a flag the assembler sets with OI on the first byte of the word
+            want = defs[b] >> 24 if b in defs and defs[b] & 0x00FFFFFF == 0 \
+                else None
         else:
             want = off.get((a, b))
         if want is None:

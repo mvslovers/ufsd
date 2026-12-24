@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,592 bytes. No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,792 bytes (1,592 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
@@ -26,7 +26,9 @@ of 1.x finds no `UFS2` and fails the same way. The name must still not match
 the procedure name (`UFSD`, #55) nor the eye catcher of the parameter list.
 
 `UFSREQ` gained two words: `ecb` (what the caller waits on, in CSA) and `state`
-(who owns the block while its caller is parked). `UFSD_ANCHOR` is version 3: the
+(who owns the block while its caller is parked), and with the identity (#288)
+`client_user` (the user id of the caller's ACEE, 8 bytes) and `client_flags`
+(`UFSREQ_CF_AUTH`, the caller is authorized): 336 bytes. `UFSD_ANCHOR` is version 3: the
 SVC fields at the end (`svc_no`, `svc_taken`, `svc_epa`, `svc_slot`,
 `svc_saved[2]`); the words of the SSVT and of the router module stay where they
 were and are unused or renamed.
@@ -69,6 +71,26 @@ the caller's address space and task.
    nobody has referenced yet is such a page): the touch made it present and it
    is asked again. A range that reaches 16 MB or has a bit above bit 24 is
    refused with `UFSD_RC_INVALID` and no fault.
+6. **Who is calling** (#288, plan-2.0 C.3), still before anything is claimed.
+   *Authorized* is: the SVC was issued in supervisor state, or with a PSW key 0
+   to 7 (both from `RBOPSW` of the RB that issued the SVC, found by
+   `RBLINK` of our SVRB: the `RBOPSW` of the SVRB itself is the entry PSW of the
+   routine, `07 0C 00 00 ...` here, and says nothing about the caller), or the
+   job step is APF authorized (`JSCBAUTH` of the JSCB of the task, or of the
+   active JSCB). A caller that is not authorized is looked up: the ASXB of its
+   ASCB, `ASXBSENV`, the eye catcher `ACEE`, the length byte (1 to 8) and the
+   user id; any link that is not what it should be leaves no user id. The
+   pointers are system control blocks of the caller's own address space, which a
+   program that is not authorized cannot change, so the reads are made before the
+   claim and a fault in them would be a `0C4` of the caller's own task with
+   nothing held. An authorized caller's ACEE is **not** read: `ASXBSENV` is one
+   slot of the address space that every thread of an authorized server may swap,
+   and the pointer can be freed under the routine (ufsd#10, an `S0C4` in the
+   router of 1.x); the server takes the identity of such a caller from
+   `SETUSER`. The user id and the flag go into the request block after the claim
+   (`client_user`, `client_flags`), in key 0; the caller supplies neither, and
+   the routine sets both on every call. MVS 3.8j has no `TCBSENV`: its TCB ends
+   at X'128', so the task has no ACEE of its own to look at first.
 
 **Then:** count itself in (`inflight`, CS), check `ACTIVE`, pop a request block
 (CDS on head and tag, as the C code does), and copy token and the data bytes
@@ -207,9 +229,31 @@ freeing its buffer during the call (below).
   program while they are in flight and, in the pool buffers, after. This is the
   state of 1.x. Wiping the blocks and buffers on release would shrink the
   window and cost a 4 KB clear per transfer; not done here.
-- **Identity and permissions are not in this step.** A caller of the SVC can
-  send any request, `SETUSER` included, and nothing checks it (C2: identity from
-  the ACEE; C3: permission checks). 2.0.0 is not releasable without them.
+- **Identity is in C2 (#288); permissions are not.** The identity of a session
+  is the user id of the caller's ACEE mapped through `/etc/passwd` (an
+  authorized caller: what it sets with `SETUSER`, EPERM for anybody else). Until
+  the permission checks of C3 nothing acts on it but the owner check of a mount
+  (`OWNER()` against the user id): 2.0.0 is not releasable without them. A
+  session belongs to the address space that opened it (#309), so another
+  address space cannot use a token to borrow the identity of a session; two tasks
+  of one address space share it. A file that makes the table (`/etc/passwd`,
+  `/etc/group` of the root or of a filesystem mounted at `/etc`) is as
+  trustworthy as whoever may write it: the root is read-only for clients, a
+  mount at `/etc` is owner-checked like any other.
+- **What "only an authorized program may say who it acts for" rests on.** It holds
+  only where a program cannot authorize itself. UFSD needs SVC 244 secured by
+  RAKF (FACILITY `SVC244`, the MVS/CE default): measured in a throwaway
+  container, a normal user gets return code 4 from `__autask()` and stays
+  unauthorized, an ADMIN user gets 0. Whoever holds READ on `SVC244` (ADMIN,
+  STCGROUP) can authorize a program and then call `SETUSER` for any user id, uid
+  0 included; for UFSD that user is root, as intended. Where SVC 244 is not
+  secured (the delivered TK3), any program can do it. The user id of the ACEE is
+  as trustworthy as the ACEE RAKF builds; UFSD adds no check of its own. Not
+  measured: TK5, where the state of SVC 244 is open. `/etc` has to be on the
+  root (read-only for clients) or on a file system mounted with `OWNER()`: UFSD
+  checks no mode bits yet, and the integrity of `/etc/passwd` depends on it. A
+  line `root` with uid 0 in `/etc/passwd` gives uid 0 to an MVS user `ROOT`, if
+  there ever is one.
 - `UFSD_ANCHOR` and the routine are versioned by `UFSD_ANCHOR_VERSION` (3). An
   anchor of another version makes the routine answer `UFSD_RC_CORRUPT` and
   libufs not issue the SVC at all.
@@ -222,7 +266,7 @@ numbers of `plan-2.0.md` "Memory budget":
 | | `main` before this step | now | limit |
 |---|---|---|---|
 | `code.UFSD` | 232,336 | 235,840 | 242,576 |
-| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** | 4,096 |
+| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,792 with #288) | 4,096 |
 | `code.libufs` | 26,816 | 27,040 | 29,528 |
 | `csa.reqpool` (32 blocks, 312 -> 320 bytes) | 10,048 | 10,304 | 12,608 |
 | `csa.anchor` | 192 | 192 | 192 |

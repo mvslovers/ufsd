@@ -164,7 +164,7 @@ struct ufsfmt_f2_io {
 **
 ** Writes the file system: a group block and a copy of the superblock in
 ** every group, the summary area, the root directory (inode 2, one fragment
-** with "." and "..", owner uid and gid, mode 0755) and last the superblock at
+** with "." and "..", owner uid and gid, mode 0755; with /etc, see below) and last the superblock at
 ** byte 8192, the only thing UFSD recognises the disk by.  The records must
 ** read as zeros before: the format runs after the fill phase.  Everything
 ** between the records the format writes (inode table, data) stays zero.
@@ -176,5 +176,48 @@ struct ufsfmt_f2_io {
 ** ============================================================ */
 int ufsfmt_f2_write(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
                     unsigned uid, unsigned gid)                   asm("UFSFMF#W");
+
+/* ============================================================
+** ufsfmt_f2_write_etc
+**
+** As ufsfmt_f2_write, and the root holds /etc with /etc/passwd and /etc/group
+** (plan-2.0 C.4): inodes 3, 4 and 5, mode 0755, 0644 and 0644, owned by uid
+** and gid like the root, whose link count is 3.  The texts are written as they
+** are (names, as for the directories, as this compiler's characters), a
+** fragment each: one longer than a fragment is refused with UFSFMT_F2_ARG
+** before anything is written.  etc NULL is ufsfmt_f2_write.
+** ============================================================ */
+typedef struct ufsfmt_f2_etc UFSFMT_F2_ETC;
+struct ufsfmt_f2_etc {
+    const char *passwd;
+    const char *group;
+};
+int ufsfmt_f2_write_etc(UFSFMT_F2 *g, const UFSFMT_F2_IO *io, unsigned now,
+                        unsigned uid, unsigned gid, const UFSFMT_F2_ETC *etc)
+                                                                  asm("UFSFMF#E");
+
+/* ============================================================
+** ufsfmt_f2_etc_text
+**
+** The minimal /etc/passwd and /etc/group of a new root (plan-2.0 C.4): root
+** (uid and gid 0), nobody (65534), and the owner and group the job named
+** (OWNER and GROUP; "" for none) with the uid and gid of the root directory:
+**
+**   root:x:0:0:root:/:
+**   nobody:x:65534:65534:nobody:/:
+**   OWNER:x:uid:gid:OWNER:/:
+**   root:x:0:root
+**   nobody:x:65534:
+**   GROUP:x:gid:OWNER
+**
+** A name that is root or nobody (in any case) adds no second line.  Into
+** passwd[] and group[] of UFSFMT_F2_ETC_MAX bytes each; names of at most 8
+** characters (UFSFMT checks them).  Returns 0, or -1 when a line did not fit
+** (it is then left out).
+** ============================================================ */
+#define UFSFMT_F2_ETC_MAX   256U
+int ufsfmt_f2_etc_text(const char *owner, const char *group, unsigned uid,
+                       unsigned gid, char *passwd, char *grp)
+                                                                  asm("UFSFMF#T");
 
 #endif /* UFSFMTF_H */

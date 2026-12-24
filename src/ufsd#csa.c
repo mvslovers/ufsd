@@ -192,45 +192,4 @@ ufsd_csa_free(UFSD_ANCHOR *anchor)
     __prob(savekey, NULL);
 }
 
-/* ============================================================
-** ufsd_req_alloc
-**
-** Pop one request block from the free pool.
-** Returns NULL if the pool is exhausted.
-** ============================================================ */
-UFSREQ *
-ufsd_req_alloc(UFSD_ANCHOR *anchor)
-{
-    UFSREQ         *req;
-    unsigned char   savekey;
-
-    if (__super(PSWKEY0, &savekey)) return NULL;
-
-    req = (UFSREQ *)ufsd_pool_pop(&anchor->req_pool,
-                                  (unsigned)offsetof(UFSREQ, next));
-    if (req) __udec(&anchor->free_count);
-
-    __prob(savekey, NULL);
-    return req;
-}
-
-/* ============================================================
-** ufsd_req_free
-**
-** Push one request block back onto the free pool.
-** ============================================================ */
-void
-ufsd_req_free(UFSD_ANCHOR *anchor, UFSREQ *req)
-{
-    unsigned char savekey;
-
-    if (!req) return;
-    if (__super(PSWKEY0, &savekey)) return;
-
-    ufsd_pool_push(&anchor->req_pool, req, (unsigned)offsetof(UFSREQ, next));
-    __uinc(&anchor->free_count);
-
-    __prob(savekey, NULL);
-}
-
 /* ufsd_buf_alloc / ufsd_buf_free  -->  moved to ufsd#buf.c */

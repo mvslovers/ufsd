@@ -214,8 +214,12 @@ static const char *help_text[] = {
 "INODES    1.0-50.0                 10.0      Percent of space for inodes",
 "                                   (format 2: 1.5625, an inode for each",
 "                                   8192 bytes, when not given)",
-"OWNER     1-8 characters           (none)    Root directory owner (format 1)",
-"GROUP     1-8 characters           (none)    Root directory group (format 1)",
+"OWNER     1-8 characters           (none)    Root directory owner (format 1);",
+"                                              format 2: the name of UID in",
+"                                              /etc/passwd",
+"GROUP     1-8 characters           (none)    Root directory group (format 1);",
+"                                              format 2: the name of GID in",
+"                                              /etc/group",
 "UID       0-4294967294             0         Root directory owner (format 2)",
 "GID       0-4294967294             0         Root directory group (format 2)",
 "FRAGSIZE  512-4096, power of 2     1024      Fragment size in bytes (format 2)",
@@ -246,8 +250,10 @@ static const char *help_text[] = {
 "decided by OWNER() on the UFSD parmlib MOUNT statement, not by them.",
 "Give OWNER here when you want the disk to carry the name of the userid",
 "it is being handed to.  A format 2 disk has numbers, not names: UID and",
-"GID (both 0 unless given).  OWNER and GROUP are refused on format 2, UID,",
-"GID, FRAGSIZE and GROUPSIZE on format 1; nothing is written then.",
+"GID (both 0 unless given).  It also gets /etc/passwd and /etc/group with",
+"root, nobody and, when OWNER and GROUP are given, the names of UID and GID;",
+"UFSD maps the user id of a caller through them.  UID, GID, FRAGSIZE and",
+"GROUPSIZE are refused on format 1; nothing is written then.",
 " ",
 "A combination that cannot be laid out is refused with a message before",
 "the dataset is touched (UFSFMT105E): a group block must fit in one",
@@ -1837,9 +1843,6 @@ f2_layout(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, int early)
 static int
 check_statements(const UFSFMT_PARMS *p)
 {
-    static const struct { unsigned kw; const char *name; } f1only[] = {
-        { KW_OWNER, "OWNER" }, { KW_GROUP, "GROUP" }
-    };
     static const struct { unsigned kw; const char *name; } f2only[] = {
         { KW_UID, "UID" }, { KW_GID, "GID" },
         { KW_FRAGSIZE, "FRAGSIZE" }, { KW_GROUPSIZE, "GROUPSIZE" }
@@ -1848,19 +1851,9 @@ check_statements(const UFSFMT_PARMS *p)
     int rc = 0;
 
     if (p->format == 2U) {
-        for (i = 0; i < sizeof f1only / sizeof f1only[0]; i++)
-            if (p->seen & f1only[i].kw) {
-                err("UFSFMT104E %s IS A STATEMENT OF FORMAT 1; FORMAT 2 "
-                    "IS WRITTEN (THE DEFAULT) AND TAKES UID AND GID -- "
-                    "GIVE FORMAT 1 TO WRITE THE OLD FORMAT\n",
-                    f1only[i].name);
-                rc = 8;
-            }
-        if (!rc) {
-            UFSFMT_F2 g;
+        UFSFMT_F2 g;
 
-            rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT, 1);
-        }
+        rc = f2_layout(p, &g, UFSFMT_BLOCK_LIMIT, 1);
     } else {
         for (i = 0; i < sizeof f2only / sizeof f2only[0]; i++)
             if (p->seen & f2only[i].kw) {
@@ -1908,6 +1901,9 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
 {
     F2DISK        d;
     UFSFMT_F2_IO  io;
+    UFSFMT_F2_ETC etc;
+    char          passwd[UFSFMT_F2_ETC_MAX];
+    char          group[UFSFMT_F2_ETC_MAX];
     time64_t      now;
     DCB          *dcb;
     int           rc;
@@ -1929,8 +1925,16 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
     io.write  = f2_write;
     io.arg    = &d;
 
+    if (ufsfmt_f2_etc_text(p->owner, p->group, p->uid, p->gid, passwd, group)) {
+        err("UFSFMT04E OWNER \"%s\" IS NOT A VALID NAME\n", p->owner);
+        disk_close(dcb);
+        return 8;
+    }
+    etc.passwd = passwd;
+    etc.group  = group;
     time64(&now);
-    rc = ufsfmt_f2_write(g, &io, (unsigned)__64_to_u32(&now), p->uid, p->gid);
+    rc = ufsfmt_f2_write_etc(g, &io, (unsigned)__64_to_u32(&now), p->uid,
+                             p->gid, &etc);
     disk_close(dcb);
 
     switch (rc) {
@@ -1952,6 +1956,8 @@ format_f2(const UFSFMT_PARMS *p, UFSFMT_F2 *g, unsigned blocks, char *dsn)
             UFSFMT_F2_ROOT_INO, g->root_frag);
     msg("UFSFMT71I Root directory created, uid=%u, gid=%u, mode=0%o\n",
         p->uid, p->gid, UFSFMT_F2_ROOT_MODE);
+    msg("UFSFMT72I /etc/passwd and /etc/group written: root and nobody%s%s\n",
+        p->owner[0] ? ", " : "", p->owner[0] ? p->owner : "");
 
     report_f2(p, g, dsn);
     return 0;

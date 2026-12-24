@@ -244,9 +244,33 @@ int     ufs_signon(UFS *ufs, const char *userid,
                    const char *group)                           asm("UFS#SON");
 void    ufs_signoff(UFS *ufs)                                   asm("UFS#SOFF");
 
-/* Set session owner userid and group (for per-user permission checks) */
+/* Set session owner userid and group (for per-user permission checks).
+** Only an authorized caller may: any other gets UFSD_RC_PERM (#288).  UFSD
+** maps the user id through /etc/passwd and /etc/group of its root. */
 int     ufs_setuser(UFS *ufs, const char *userid,
                     const char *group)                          asm("UFS#SUSR");
+
+/* The same with the numbers given, for a caller that has mapped the user
+** itself: uid, primary gid and up to UFS_MAXGROUPS supplementary gids. */
+#define UFS_MAXGROUPS   16
+int     ufs_setids(UFS *ufs, const char *userid, const char *group,
+                   unsigned uid, unsigned gid, const unsigned *groups,
+                   unsigned ngroups)                            asm("UFS#SIDS");
+
+/* The identity UFSD gives this session: the user id of the caller's ACEE
+** mapped through /etc/passwd, nobody (65534) when there is none, or what an
+** authorized caller set.  source: 0 nobody, 1 from the ACEE, 2 SETUSER. */
+typedef struct ufs_user UFS_USER;
+struct ufs_user {
+    unsigned    uid;
+    unsigned    gid;
+    unsigned    ngroups;                /* entries of groups[] in use   */
+    unsigned    source;
+    unsigned    groups[UFS_MAXGROUPS];  /* supplementary gids           */
+    char        owner[9];               /* user id of the session       */
+    char        group[9];               /* name of its gid, or empty    */
+};
+int     ufs_getuser(UFS *ufs, UFS_USER *out)                    asm("UFS#GUSR");
 
 /* Last error code from a failed operation */
 int     ufs_last_rc(UFS *ufs)                                   asm("UFS#GLRC");

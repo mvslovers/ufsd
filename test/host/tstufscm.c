@@ -44,6 +44,8 @@ int  ufsd_disk_mount_dyn(UFSD_STC *s, const char *a, const char *b, unsigned c, 
 { (void)s; (void)a; (void)b; (void)c; (void)o; return 0; }
 int  ufsd_disk_umount(UFSD_STC *s, const char *p) { (void)s; (void)p; return 0; }
 unsigned ufsd_sess_cleanup(UFSD_ANCHOR *a) { (void)a; return 0; }
+int  ufsd_idr_load(UFSD_STC *s, UFSD_IDTAB **t, UFSD_IDINFO *i)
+{ (void)s; (void)i; *t = NULL; return 0; }
 void ufsd_sess_list(UFSD_ANCHOR *a) { (void)a; }
 void ufsd_trace_dump(UFSD_ANCHOR *a) { (void)a; }
 int __super(unsigned char k, unsigned char *s) { (void)k; (void)s; return 0; }

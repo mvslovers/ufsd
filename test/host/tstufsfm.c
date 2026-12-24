@@ -13,6 +13,10 @@
 **              reports the free counts of the superblock
 **   geometry   the refusals: a block size, a fragment size or a group size
 **              that does not fit is refused and nothing is written
+**   etc        a root with /etc/passwd and /etc/group (ufsfmt_f2_write_etc,
+**              #288): the audit follows the three inodes and their fragments,
+**              UFSD lists /etc and reads both files, and the identity reader
+**              (src/ufsd#idr.c) maps the users the text names
 **
 ** With UFSFM_DUMP=dir in the environment every volume is also written to
 ** dir/NAME.img, for fsck_ffs and Linux (tools/check-format2.sh); the names are
@@ -32,6 +36,7 @@
 #include "ufsd.h"
 #include "ufsfmt.h"
 #include "ufsfmtf.h"
+#include "ufsdidn.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
@@ -65,6 +70,12 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 }
 
 void wtof(const char *text, ...) { (void)text; }
+
+/* what ufsd#sym.c calls in ufsd#fil.c; the test resolves paths only */
+int  ufsd_req_string_ok(const UFSREQ *req, unsigned off) { (void)req; (void)off; return 0; }
+int  ufsd_check_write(UFSD_DISK *d, UFSD_SESSION *s) { (void)d; (void)s; return UFSD_RC_OK; }
+void ufsd_stamp(UFSD_DINODE *dino) { (void)dino; }
+int  ufsd_inode_release(UFSD_DISK *d, unsigned ino) { (void)d; (void)ino; return UFSD_RC_OK; }
 
 static int
 io_read(void *arg, unsigned rec, void *buf)
@@ -119,6 +130,12 @@ bit(const unsigned char *map, unsigned i)
 }
 
 static unsigned g_problems;
+
+/* the /etc of the volume being checked: NULL for the root of step B */
+static const UFSFMT_F2_ETC *g_etc;
+static char           g_passwd[UFSFMT_F2_ETC_MAX];
+static char           g_group[UFSFMT_F2_ETC_MAX];
+static UFSFMT_F2_ETC  g_etcbuf;
 
 #define AUDIT(cond, what) \
     do { if (!(cond)) { g_problems++; printf("  AUDIT: %s\n", what); } } while (0)
@@ -215,8 +232,17 @@ audit_reserved(const UFSFMT_F2 *g, unsigned cgx, const unsigned char *cg)
     const unsigned char *inos = cg + be32(cg + 92U);
 
     if (cgx == 0U) {
-        for (unsigned i = 0; i < g->dblkno + g->cssize / g->fsize + 1U; i++)
+        unsigned fixed = g_etc ? 4U : 1U;     /* root, /etc, passwd, group */
+
+        for (unsigned i = 0; i < g->dblkno + g->cssize / g->fsize + fixed; i++)
             AUDIT(!bit(map, i), "a table or the summary area is marked free");
+        if (g_etc) {
+            AUDIT((inos[0] & 0x3FU) == 0x3FU && !bit(inos, 6),
+                  "inodes 0 to 5 in use, 6 not");
+            AUDIT(be32(cg + 24U) == 2U, "two directories");
+            AUDIT(be32(cg + 32U) == g->ipg - 6U, "six inodes used");
+            return;
+        }
         AUDIT((inos[0] & 7U) == 7U, "inodes 0 to 2 in use");
         AUDIT(be32(cg + 24U) == 1U, "one directory");
         AUDIT(be32(cg + 32U) == g->ipg - 3U, "three inodes used");
@@ -261,6 +287,50 @@ audit_group(const UFSFMT_F2 *g, unsigned cgx, unsigned *tot)
     tot[3] += be32(cg + 36U);
 }
 
+/* /etc: inodes 3 (the directory), 4 (passwd) and 5 (group), each one
+** fragment, and the bytes of the two files */
+static void
+audit_etc(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
+{
+    const unsigned char *ino;
+    const unsigned char *dir;
+    const char *text[2];
+    unsigned i;
+
+    text[0] = g_etc->passwd;
+    text[1] = g_etc->group;
+
+    ino = at(g, g->iblkno) + 3U * 128U;
+    AUDIT(be16(ino) == (0040000U | 0755U) && be16(ino + 2U) == 2U
+          && be32(ino + 12U) == 512U && be32(ino + 40U) == g->root_frag + 1U
+          && be32(ino + 104U) == g->fsize / 512U
+          && be32(ino + 112U) == uid && be32(ino + 116U) == gid,
+          "/etc is a directory of one fragment, owned like the root");
+    dir = at(g, g->root_frag + 1U);
+    AUDIT(be32(dir) == 3U && be16(dir + 4U) == 12U && dir[7] == 1U
+          && be32(dir + 12U) == 2U && be16(dir + 16U) == 12U && dir[19] == 2U,
+          "/etc has . and ..");
+    AUDIT(be32(dir + 24U) == 4U && be16(dir + 28U) == 16U && dir[30] == 8U
+          && dir[31] == 6U && memcmp(dir + 32U, "passwd", 6) == 0,
+          "/etc has passwd (inode 4, a file)");
+    AUDIT(be32(dir + 40U) == 5U && be16(dir + 44U) == 512U - 40U && dir[46] == 8U
+          && dir[47] == 5U && memcmp(dir + 48U, "group", 5) == 0,
+          "/etc has group (inode 5, a file), to the end of the chunk");
+    for (i = 0; i < 2U; i++) {
+        unsigned len = (unsigned)strlen(text[i]);
+
+        ino = at(g, g->iblkno) + (4U + i) * 128U;
+        AUDIT(be16(ino) == (0100000U | 0644U) && be16(ino + 2U) == 1U
+              && be32(ino + 12U) == len
+              && be32(ino + 40U) == g->root_frag + 2U + i
+              && be32(ino + 104U) == g->fsize / 512U
+              && be32(ino + 112U) == uid && be32(ino + 116U) == gid,
+              "a file of /etc: mode 0644, one link, one fragment");
+        AUDIT(memcmp(at(g, g->root_frag + 2U + i), text[i], len) == 0,
+              "its bytes are the text");
+    }
+}
+
 static void
 audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
 {
@@ -299,7 +369,7 @@ audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
     /* the root: inode 2, a directory of 512 bytes in one fragment */
     ino = at(g, g->iblkno) + 2U * 128U;
     AUDIT(be16(ino) == (0040000U | 0755U), "root mode drwxr-xr-x");
-    AUDIT(be16(ino + 2U) == 2U, "root link count");
+    AUDIT(be16(ino + 2U) == (g_etc ? 3U : 2U), "root link count");
     AUDIT(be32(ino + 12U) == 512U, "root size");
     AUDIT(be32(ino + 40U) == g->root_frag, "root block");
     AUDIT(be32(ino + 104U) == g->fsize / 512U, "root blocks in sectors");
@@ -308,9 +378,10 @@ audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
     dir = at(g, g->root_frag);
     AUDIT(be32(dir) == 2U && be16(dir + 4U) == 12U && dir[6] == 4U
           && dir[7] == 1U && dir[8] == (unsigned char)'.', "entry .");
-    AUDIT(be32(dir + 12U) == 2U && be16(dir + 16U) == 500U && dir[18] == 4U
-          && dir[19] == 2U && dir[20] == (unsigned char)'.'
+    AUDIT(be32(dir + 12U) == 2U && be16(dir + 16U) == (g_etc ? 12U : 500U)
+          && dir[18] == 4U && dir[19] == 2U && dir[20] == (unsigned char)'.'
           && dir[21] == (unsigned char)'.', "entry ..");
+    if (g_etc) audit_etc(g, uid, gid);
 
     /* the boot area is not touched, and the inode table has only the root */
     {
@@ -320,15 +391,67 @@ audit_image(const UFSFMT_F2 *g, unsigned uid, unsigned gid)
         AUDIT(zero, "the boot area stays zero");
         zero = 1;
         for (i = 0; i < 128U * 2U; i++) if (at(g, g->iblkno)[i]) zero = 0;
-        for (i = 128U * 3U; i < g->inopb * 128U; i++)
+        for (i = 128U * (g_etc ? 6U : 3U); i < g->inopb * 128U; i++)
             if (at(g, g->iblkno)[i]) zero = 0;
-        AUDIT(zero, "inodes 0, 1 and 3 up are zero");
+        AUDIT(zero, "inodes 0, 1 and the ones above the last used are zero");
     }
 }
 
 /* ============================================================
 ** The reader mounts it
 ** ============================================================ */
+/* UFSD reads /etc through its own layers, and the reader of the identity
+** tables maps what the text says */
+static void
+etc_check(const UFSFMT_F2 *g)
+{
+    static UFSD_STC stc;
+    UFSD_IDINFO     info;
+    UFSD_IDTAB     *t = NULL;
+    UFSD_DINODE     di;
+    unsigned        ino, uid, gid, grp[UFSD_ID_MAXGRP], ng;
+
+    (void)g;
+    ino = ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/passwd", NULL, NULL);
+    CHECK(ino == 4U, "/etc/passwd is inode 4");
+    CHECK(ufsd_fs_ino_read(&g_disk, ino, &di) == UFSD_RC_OK
+          && (di.mode & UFSD_IFMT) == UFSD_IFREG
+          && di.filesize == (unsigned)strlen(g_passwd), "a regular file of the size of the text");
+    ino = ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/group", NULL, NULL);
+    CHECK(ino == 5U, "/etc/group is inode 5");
+
+    stc.disks[0] = &g_disk;
+    stc.ndisks   = 1U;
+    CHECK_EQ(ufsd_idr_load(&stc, &t, &info), UFSD_RC_OK, "the identity tables load from the disk");
+    CHECK(t != NULL && info.skipped == 0U, "and every line is good");
+    CHECK(ufsd_idn_user(t, "ROOT", &uid, &gid, grp, UFSD_ID_MAXGRP, &ng) && uid == 0U && gid == 0U,
+          "root is uid 0");
+    CHECK(ufsd_idn_user(t, "nobody", &uid, &gid, grp, UFSD_ID_MAXGRP, &ng)
+          && uid == 65534U && gid == 65534U, "nobody is 65534");
+    if (g_etcbuf.passwd != NULL && strstr(g_passwd, "HERC01:") != NULL) {
+        CHECK(ufsd_idn_user(t, "herc01", &uid, &gid, grp, UFSD_ID_MAXGRP, &ng)
+              && uid == 1001U && gid == 100U, "the owner is the uid and gid the root has");
+        CHECK(ng == 0U, "in no other group");
+    }
+    ufsd_idn_free(t);
+}
+
+/* A name that cannot fit: -1, no overrun, the line left out. */
+static void
+test_etc_toolong(void)
+{
+    static char big[400], pw[UFSFMT_F2_ETC_MAX], gr[UFSFMT_F2_ETC_MAX];
+
+    printf("=== the /etc text refuses a line that does not fit\n");
+    memset(big, 'A', sizeof big - 1U);
+    CHECK_EQ(ufsfmt_f2_etc_text("HERC01", "STAFF", 1001U, 100U, pw, gr), 0, "fits");
+    CHECK(strstr(pw, "HERC01:x:1001:100:HERC01:/:\n") != NULL, "the owner line");
+    CHECK(ufsfmt_f2_etc_text(big, "STAFF", 1001U, 100U, pw, gr) != 0, "a long owner is refused");
+    CHECK(strlen(pw) < UFSFMT_F2_ETC_MAX && strstr(pw, "AAAA") == NULL, "and its line is not there");
+    CHECK(ufsfmt_f2_etc_text("HERC01", big, 1001U, 100U, pw, gr) != 0, "a long group is refused");
+    CHECK(strlen(gr) < UFSFMT_F2_ETC_MAX, "and the group text ends");
+}
+
 static void
 mount_check(const UFSFMT_F2 *g)
 {
@@ -354,12 +477,20 @@ mount_check(const UFSFMT_F2 *g)
         if (strcmp(item.name, ".") == 0 || strcmp(item.name, "..") == 0)
             dots++;
     }
-    CHECK(rc == UFSD_FS_END && n == 2U && dots == 2U,
-          "the root lists \".\" and \"..\" and nothing else");
-    CHECK(ufsd_fs_dir_isempty(&g_disk, UFSD_ROOT_INO) == 1, "it is empty");
+    if (g_etc == NULL) {
+        CHECK(rc == UFSD_FS_END && n == 2U && dots == 2U,
+              "the root lists \".\" and \"..\" and nothing else");
+        CHECK(ufsd_fs_dir_isempty(&g_disk, UFSD_ROOT_INO) == 1, "it is empty");
+    } else {
+        CHECK(rc == UFSD_FS_END && n == 3U && dots == 2U,
+              "the root lists \".\", \"..\" and etc");
+        CHECK(ufsd_fs_dir_isempty(&g_disk, UFSD_ROOT_INO) == 0, "it is not empty");
+        etc_check(g);
+    }
     ufsd_fs_stat(&g_disk, &st);
     CHECK(st.bsize == g->bsize && st.bfree == g->nbfree
-          && st.ifree == g->nifree && st.inodes == g->ipg * g->ncg - 2U
+          && st.ifree == g->nifree
+          && st.inodes == g->ipg * g->ncg - 2U
           && st.blocks == g->dsize / g->frag,
           "STATFS reports the totals");
     ufsd_f2_umount(&g_disk);
@@ -395,6 +526,8 @@ struct vol {
     unsigned    nbpi;
     unsigned    uid;
     unsigned    gid;
+    const char *owner;      /* non-NULL: the root gets /etc, for this owner and group */
+    const char *group;
 };
 
 static void
@@ -420,7 +553,14 @@ volume(const VOL *v)
            "summary %u, data from fragment %u\n",
            g.ncg, g.fpg, g.ipg, g.cgsize, g.cssize, g.dblkno);
 
-    rc = ufsfmt_f2_write(&g, &g_io, 1766000000U, v->uid, v->gid);
+    g_etc = NULL;
+    if (v->owner != NULL) {
+        ufsfmt_f2_etc_text(v->owner, v->group, v->uid, v->gid, g_passwd, g_group);
+        g_etcbuf.passwd = g_passwd;
+        g_etcbuf.group  = g_group;
+        g_etc = &g_etcbuf;
+    }
+    rc = ufsfmt_f2_write_etc(&g, &g_io, 1766000000U, v->uid, v->gid, g_etc);
     snprintf(what, sizeof what, "%s: the format is written", v->name);
     CHECK_EQ(rc, 0, what);
     if (rc == 0) {
@@ -648,28 +788,36 @@ main(void)
 {
     static const VOL vols[] = {
         /* name, size in 1/16 MB, block, fragment, group MB, bytes per inode */
-        { "f2-1m",      16U * 1U,    4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-2m",      16U * 2U,    4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-16m",     16U * 16U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-17m",     16U * 17U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-32m",     16U * 32U,   4096U, 1024U, 16U, 8192U, 1000U, 100U },
-        { "f2-33m",     16U * 33U,   4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-100m",    16U * 100U,  4096U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-frag512", 16U * 40U,   4096U, 512U,  8U,  8192U, 0U, 0U },
-        { "f2-frag2k",  16U * 40U,   4096U, 2048U, 16U, 8192U, 0U, 0U },
-        { "f2-frag4k",  16U * 40U,   4096U, 4096U, 16U, 8192U, 0U, 0U },
-        { "f2-g8",      16U * 40U,   4096U, 1024U, 8U,  8192U, 0U, 0U },
-        { "f2-g20",     16U * 50U,   4096U, 1024U, 20U, 8192U, 0U, 0U },
-        { "f2-ino4k",   16U * 40U,   4096U, 1024U, 16U, 4096U, 0U, 0U },
-        { "f2-ino1280", 16U * 40U,   4096U, 1024U, 16U, 1280U, 0U, 0U },
-        { "f2-b8k",     16U * 40U,   8192U, 1024U, 16U, 8192U, 0U, 0U },
-        { "f2-b8k-f4k", 16U * 40U,   8192U, 4096U, 32U, 8192U, 0U, 0U },
+        { "f2-1m",      16U * 1U,    4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-2m",      16U * 2U,    4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-16m",     16U * 16U,   4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-17m",     16U * 17U,   4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-32m",     16U * 32U,   4096U, 1024U, 16U, 8192U, 1000U, 100U, NULL, NULL },
+        { "f2-33m",     16U * 33U,   4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-100m",    16U * 100U,  4096U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-frag512", 16U * 40U,   4096U, 512U,  8U,  8192U, 0U, 0U, NULL, NULL },
+        { "f2-frag2k",  16U * 40U,   4096U, 2048U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-frag4k",  16U * 40U,   4096U, 4096U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-g8",      16U * 40U,   4096U, 1024U, 8U,  8192U, 0U, 0U, NULL, NULL },
+        { "f2-g20",     16U * 50U,   4096U, 1024U, 20U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-ino4k",   16U * 40U,   4096U, 1024U, 16U, 4096U, 0U, 0U, NULL, NULL },
+        { "f2-ino1280", 16U * 40U,   4096U, 1024U, 16U, 1280U, 0U, 0U, NULL, NULL },
+        { "f2-b8k",     16U * 40U,   8192U, 1024U, 16U, 8192U, 0U, 0U, NULL, NULL },
+        { "f2-b8k-f4k", 16U * 40U,   8192U, 4096U, 32U, 8192U, 0U, 0U, NULL, NULL },
+        /* with /etc (ufsfmt_f2_write_etc): the same layouts, an owner and a group */
+        { "f2e-2m",     16U * 2U,    4096U, 1024U, 16U, 8192U, 1001U, 100U, "HERC01", "STAFF" },
+        { "f2e-32m",    16U * 32U,   4096U, 1024U, 16U, 8192U, 0U, 0U, "", "" },
+        { "f2e-frag512", 16U * 40U,  4096U, 512U,  8U,  8192U, 1001U, 100U, "HERC01", "STAFF" },
+        { "f2e-frag4k", 16U * 40U,   4096U, 4096U, 16U, 8192U, 1001U, 100U, "HERC01", "STAFF" },
+        { "f2e-b8k",    16U * 40U,   8192U, 1024U, 16U, 8192U, 1001U, 100U, "HERC01", "STAFF" },
+        { "f2e-b8k-f4k", 16U * 40U,  8192U, 4096U, 32U, 8192U, 1001U, 100U, "ROOT", "root" },
     };
 
     printf("TSTUFSFM: UFSFMT writes format 2\n");
     test_geometry();
     test_group_limit();
     test_toomany_from();
+    test_etc_toolong();
     for (unsigned i = 0; i < sizeof vols / sizeof vols[0]; i++)
         volume(&vols[i]);
     test_failures();

@@ -18,6 +18,17 @@
 *      (see TOUCH), which is the 0C4 in the caller's own task, with
 *      nothing claimed. A range that is only not in real storage is
 *      made present by the same touch and then passes.
+*   1b. Finds out WHO is calling (plan-2.0 C.3), still before anything
+*      is claimed: authorized (the SVC was issued in supervisor state
+*      or with a PSW key 0 to 7, or the job step is APF authorized,
+*      JSCBAUTH) or not; and, for a caller that is not, the user id of
+*      the ACEE of its address space (ASCB, ASXB, ASXBSENV). An
+*      authorized caller's ACEE is not read: ASXBSENV is one slot that
+*      every task of an authorized server may swap, and this routine
+*      must not follow a pointer a second task can free. MVS 3.8j has
+*      no TCBSENV (its TCB ends at X'128'), so the task has no ACEE of
+*      its own to look at first. Both go into the block as the
+*      routine's own stamp; the caller supplies none of it.
 *   2. Counts itself in (inflight), pops a request block from the pool
 *      and copies the rest of the parameter list into it with MVCK in
 *      the caller's key -- never a key 0 fetch of a caller address.
@@ -75,7 +86,7 @@ ANCRQPL  EQU   136                 req_pool
 ANCBFPL  EQU   144                 buf_pool
 ANCV     EQU   3                   UFSD_ANCHOR_VERSION
 
-* UFSREQ, 320 bytes
+* UFSREQ, 336 bytes
 REQNEXT  EQU   8
 REQECBP  EQU   12
 REQASCB  EQU   16
@@ -90,6 +101,9 @@ REQBUF   EQU   52
 REQDATA  EQU   56
 REQECB   EQU   312
 REQSTATE EQU   316
+REQUSER  EQU   320                 client_user, CL8
+REQCFLG  EQU   328                 client_flags
+REQRSV   EQU   332
 
 * UFSBUF: chain word, then 4096 bytes
 BUFDATA  EQU   4
@@ -103,6 +117,9 @@ PLDLEN   EQU   20
 PLDATA   EQU   24
 PLBUFP   EQU   280
 PLLEN    EQU   288
+
+* client_flags: the high byte of UFSREQ_CF_AUTH (X'80000000')
+CFAUTH   EQU   X'80'
 
 * request states, UFSREQ_S_*
 SPARKED  EQU   1
@@ -132,6 +149,14 @@ JSCBSSIB EQU   316                 JSCB+X'13C' -> SSIB
 JSCBACT  EQU   348                 JSCB+X'15C' -> the active JSCB
 SSIBJBID EQU   12                  SSIB+X'0C' JES job id, CL8
 RBEXSAVE EQU   96                  SVRB+X'60', 48 bytes (IHARB)
+RBOPSW   EQU   16                  RB+X'10', the PSW it was left with
+RBLINK   EQU   28                  RB+X'1C', the RB it was called from
+JSCBOPTS EQU   236                 JSCB+X'EC'
+JSCBAUTH EQU   X'01'               the step is authorized
+ASCBASXB EQU   108                 ASCB+X'6C'
+ASXBSENV EQU   200                 ASXB+X'C8' -> the ACEE
+ACEEUSRL EQU   20                  ACEE+X'14', length of the user id
+ACEEUSRI EQU   21                  ACEE+X'15', the user id, 8 bytes
 
 * What is kept in the SVRB extended save area (12 words)
 RBXR14   EQU   0                   saved around the POST
@@ -145,6 +170,10 @@ RBXBUFL  EQU   28                  buf_len
 RBXFUNC  EQU   32                  func, as read before the claim
 RBXDLEN  EQU   36                  data_len, likewise
 RBXEYE   EQU   40                  the eye catcher; later a word
+* Before the claim the first three words hold who the caller is, until
+* the request block takes it; the POST is the only other user of them.
+RBXUSER  EQU   0                   the ACEE user id, 8 bytes
+RBXAUTH  EQU   8                   the caller is authorized, X'80'
 * CVT0PT01 (CVT+X'98') comes from the CVT mapping macro at the end of
 * this file; an EQU of it here collides with the macro's own symbol.
 *---------------------------------------------------------------------*
@@ -229,6 +258,64 @@ NOBUF    BAL   R15,GETRBX
          ST    R3,RBXBUFL(,R13)
 BUFOK    DS    0H
 *---------------------------------------------------------------------*
+* WHO is calling. Nothing is claimed yet and no caller storage is
+* touched: the pointers followed are the system's own control blocks of
+* the caller's task and address space.
+         BAL   R15,GETRBX
+         XC    RBXUSER(12,R13),RBXUSER(R13)   no user, not authorized
+         SLR   R10,R10
+         L     R10,PSATOLD(,R10)     caller TCB
+* The PSW the SVC was issued with is in the RB of the program that
+* issued it (RBOPSW of the RB our SVRB links back to), not in our SVRB.
+         L     R11,TCBRBP(,R10)      our SVRB
+         L     R11,RBLINK(,R11)      the RB the SVC was issued from
+         N     R11,=X'00FFFFFF'
+         BZ    NOPSW                 none: judged by the step
+         TM    RBOPSW+1(R11),X'01'   problem state at the SVC?
+         BZ    AUTHYES               supervisor state
+         TM    RBOPSW+1(R11),X'80'   PSW key 0 to 7?
+         BZ    AUTHYES
+* TCBJSCB and JSCBACT are the same JSCB on every path measured (batch,
+* batch under IKJEFT01, TSO); either one answers. JSCBAUTH belongs to
+* the job step, not to the task, so what is read is the step's.
+NOPSW    L     R4,TCBJSCB(,R10)
+         N     R4,=X'00FFFFFF'
+         BZ    NOTAUTH
+         TM    JSCBOPTS(R4),JSCBAUTH the job step is authorized?
+         BO    AUTHYES
+         L     R5,JSCBACT(,R4)
+         N     R5,=X'00FFFFFF'
+         BZ    NOTAUTH
+         TM    JSCBOPTS(R5),JSCBAUTH the active step
+         BNO   NOTAUTH
+AUTHYES  OI    RBXAUTH(R13),CFAUTH
+         B     IDDONE
+* Not authorized: the user id of the ACEE of the address space. Every
+* pointer is checked; anything that is not what it should be leaves no
+* user id, which the server maps to nobody.
+NOTAUTH  L     R4,ASCBASXB(,R7)      caller ASCB -> ASXB
+         N     R4,=X'00FFFFFF'
+         BZ    IDDONE
+         L     R5,ASXBSENV(,R4)      -> ACEE
+         N     R5,=X'00FFFFFF'
+         BZ    IDDONE
+         CLC   0(4,R5),=C'ACEE'
+         BNE   IDDONE
+         SLR   R1,R1
+         IC    R1,ACEEUSRL(,R5)
+         LTR   R1,R1
+         BZ    IDDONE
+         C     R1,=A(8)
+         BH    IDDONE
+         LA    R4,RBXUSER(,R13)
+         MVI   0(R4),C' '
+         MVC   1(7,R4),0(R4)         blank padded
+         BCTR  R1,0
+         EX    R1,MVCUSER
+         B     IDDONE
+MVCUSER  MVC   0(0,R4),ACEEUSRI(R5)
+IDDONE   DS    0H
+*---------------------------------------------------------------------*
 * The anchor. No caller storage is touched.
          L     R2,SVCANCH
          LTR   R2,R2
@@ -268,6 +355,9 @@ BUFOK    DS    0H
          ST    R4,REQSTATE(,R7)
          XC    REQJOBID(8,R7),REQJOBID(R7)
          BAL   R15,GETRBX
+         MVC   REQUSER(8,R7),RBXUSER(R13)   who the caller is
+         MVC   REQCFLG(4,R7),RBXAUTH(R13)
+         ST    R4,REQRSV(,R7)
          L     R0,RBXFUNC(,R13)
          ST    R0,REQFUNC(,R7)
          L     R0,RBXDLEN(,R13)

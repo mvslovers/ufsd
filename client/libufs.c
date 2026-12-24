@@ -402,7 +402,9 @@ ufs_signoff(UFS *ufs)
 ** per-user identity for permission checks on owner-restricted
 ** mount points.
 **
-** If group is NULL or "", the existing group is kept unchanged.
+** If group is NULL or "", the group is the one UFSD finds for the user
+** in /etc/passwd and /etc/group, or none.  Only an authorized caller may:
+** any other gets UFSD_RC_PERM (#288).
 **
 ** Wire: data[0..8]  = userid (8 chars + NUL)
 **       data[9..17] = group  (8 chars + NUL, or all-zero = keep)
@@ -439,6 +441,94 @@ ufs_setuser(UFS *ufs, const char *userid, const char *group)
     if (libufs_issue(&ufscall) != LIBUFS_TOK) return -1;
     ufs->last_rc = ufscall.rc;
     return ufscall.rc;
+}
+
+/* ============================================================
+** ufs_setids
+**
+** SETUSER with the numbers: the user id and group names as for
+** ufs_setuser, then uid, gid and n supplementary gids (at most
+** UFS_MAXGROUPS).  Authorized callers only (UFSD_RC_PERM otherwise).
+**
+** Wire: data[0..17]  as ufs_setuser
+**       data[18..21] uid, data[22..25] gid
+**       data[26..27] n, data[28..29] zero, data[30..]  n gids
+** ============================================================ */
+int
+ufs_setids(UFS *ufs, const char *userid, const char *group,
+           unsigned uid, unsigned gid, const unsigned *groups,
+           unsigned ngroups)
+{
+    UFSCALL        ufscall;
+    unsigned       len;
+    unsigned short n = (unsigned short)ngroups;
+
+    if (!ufs || !userid || ngroups > UFS_MAXGROUPS
+        || (ngroups > 0U && !groups))
+        return UFSD_RC_INVALID;
+
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_SETUSER;
+    ufscall.token    = ufs->token;
+
+    len = strlen(userid);
+    if (len > 8U) len = 8U;
+    memcpy(ufscall.data, userid, len);
+    if (group && group[0]) {
+        len = strlen(group);
+        if (len > 8U) len = 8U;
+        memcpy(ufscall.data + 9, group, len);
+    }
+    memcpy(ufscall.data + 18, &uid, sizeof uid);
+    memcpy(ufscall.data + 22, &gid, sizeof gid);
+    memcpy(ufscall.data + 26, &n, sizeof n);
+    if (ngroups > 0U) memcpy(ufscall.data + 30, groups, ngroups * 4U);
+    ufscall.data_len = 30U + 4U * ngroups;
+
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) return -1;
+    ufs->last_rc = ufscall.rc;
+    return ufscall.rc;
+}
+
+/* ============================================================
+** ufs_getuser
+**
+** The identity of this session (UFSREQ_GETUSER, UFSD_GETUSER_RLEN bytes).
+** Returns UFSD_RC_* (0 = ok), -1 when UFSD could not be reached.
+** ============================================================ */
+int
+ufs_getuser(UFS *ufs, UFS_USER *out)
+{
+    UFSCALL        ufscall;
+    unsigned char  n, src;
+
+    if (!ufs || !out) return UFSD_RC_INVALID;
+
+    memset(&ufscall, 0, sizeof(ufscall));
+    memcpy(ufscall.eye, UFSCALL_EYE, 4);
+    ufscall.func     = UFSREQ_GETUSER;
+    ufscall.token    = ufs->token;
+    ufscall.data_len = 0;
+
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) return -1;
+    ufs->last_rc = ufscall.rc;
+    if (ufscall.rc != UFSD_RC_OK) return ufscall.rc;
+    if (ufscall.data_len < UFSD_GETUSER_RLEN) return UFSD_RC_INVALID;
+
+    memset(out, 0, sizeof *out);
+    memcpy(&out->uid, ufscall.data, 4);
+    memcpy(&out->gid, ufscall.data + 4, 4);
+    n   = (unsigned char)ufscall.data[72];
+    src = (unsigned char)ufscall.data[73];
+    out->ngroups = (n > UFS_MAXGROUPS) ? UFS_MAXGROUPS : n;
+    out->source  = src;
+    memcpy(out->groups, ufscall.data + 8, sizeof out->groups);
+    memcpy(out->owner, ufscall.data + 74, 9);
+    out->owner[8] = '\0';
+    memcpy(out->group, ufscall.data + 83, 9);
+    out->group[8] = '\0';
+    return UFSD_RC_OK;
 }
 
 /* ============================================================

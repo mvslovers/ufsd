@@ -2309,6 +2309,99 @@ test_ftruncate_wire(void)
     close_session(&ufs);
 }
 
+/* ============================================================
+** The identity calls (#288): ufs_setids, ufs_getuser
+** ============================================================ */
+static void
+test_identity(void)
+{
+    UFS          *ufs;
+    UFS_USER      u;
+    STEP         *st;
+    unsigned      groups[3] = { 10U, 20U, 30U };
+    unsigned      many[UFS_MAXGROUPS + 1];
+    unsigned short n;
+
+    printf("\n--- identity: setuser, setids, getuser ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    /* SETUSER: the old form is 18 bytes, and an authorized caller's only */
+    begin();
+    s_rc(UFSD_RC_PERM);
+    CHECK_EQ(ufs_setuser(ufs, "IBMUSER", "SYS1"), UFSD_RC_PERM, "setuser: EPERM passed through");
+    CHECK_EQ(g_seen[0].func, UFSREQ_SETUSER, "setuser: function");
+    CHECK_EQ(g_seen[0].data_len, 18U, "setuser: 18 bytes, the names form");
+    CHECK(strcmp(g_seen[0].data, "IBMUSER") == 0 && strcmp(g_seen[0].data + 9, "SYS1") == 0,
+          "setuser: user id and group");
+
+    /* the numeric form */
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_setids(ufs, "HERC01", "USERS", 1001U, 100U, groups, 3U), UFSD_RC_OK, "setids: ok");
+    CHECK_EQ(g_seen[0].func, UFSREQ_SETUSER, "setids: function");
+    CHECK_EQ(g_seen[0].data_len, 30U + 12U, "setids: 30 bytes and the three gids");
+    CHECK(strcmp(g_seen[0].data, "HERC01") == 0 && strcmp(g_seen[0].data + 9, "USERS") == 0,
+          "setids: the names");
+    CHECK_EQ(get_u32(g_seen[0].data + 18), 1001U, "setids: uid");
+    CHECK_EQ(get_u32(g_seen[0].data + 22), 100U, "setids: gid");
+    memcpy(&n, g_seen[0].data + 26, 2);
+    CHECK_EQ(n, 3U, "setids: count");
+    CHECK(g_seen[0].data[28] == 0 && g_seen[0].data[29] == 0, "setids: the pad is zero");
+    CHECK_EQ(get_u32(g_seen[0].data + 30), 10U, "setids: first gid");
+    CHECK_EQ(get_u32(g_seen[0].data + 38), 30U, "setids: third gid");
+
+    begin();
+    CHECK_EQ(ufs_setids(ufs, "HERC01", NULL, 1U, 1U, many, UFS_MAXGROUPS + 1U), UFSD_RC_INVALID,
+             "setids: 17 groups refused here");
+    CHECK_EQ(ufs_setids(ufs, "HERC01", NULL, 1U, 1U, NULL, 2U), UFSD_RC_INVALID,
+             "setids: a count with no list");
+    CHECK_EQ(ufs_setids(ufs, NULL, NULL, 1U, 1U, NULL, 0U), UFSD_RC_INVALID, "setids: no user id");
+    CHECK_EQ(g_ncall, 0, "setids: nothing sent");
+
+    begin();
+    s_rc(UFSD_RC_PERM);
+    CHECK_EQ(ufs_setids(ufs, "HERC01", NULL, 1U, 1U, NULL, 0U), UFSD_RC_PERM, "setids: EPERM");
+    CHECK_EQ(g_seen[0].data_len, 30U, "setids: no groups, 30 bytes");
+    begin();
+    s_transport(TR_DOWN);
+    CHECK_EQ(ufs_setids(ufs, "HERC01", NULL, 1U, 1U, NULL, 0U), -1, "setids: -1 when UFSD is not there");
+
+    /* GETUSER */
+    begin();
+    st = s_resp(UFSD_GETUSER_RLEN);
+    memset(st->data, 0, UFSD_GETUSER_RLEN);
+    put_u32(st->data, 1000U);
+    put_u32(st->data + 4, 100U);
+    put_u32(st->data + 8, 50U);
+    put_u32(st->data + 12, 10U);
+    st->data[72] = 2;
+    st->data[73] = 1;
+    strcpy(st->data + 74, "IBMUSER");
+    strcpy(st->data + 83, "USERS");
+    memset(&u, 0xEE, sizeof u);
+    CHECK_EQ(ufs_getuser(ufs, &u), UFSD_RC_OK, "getuser: ok");
+    CHECK_EQ(g_seen[0].func, UFSREQ_GETUSER, "getuser: function");
+    CHECK_EQ(g_seen[0].data_len, 0U, "getuser: no data");
+    CHECK(u.uid == 1000U && u.gid == 100U && u.ngroups == 2U && u.source == 1U, "getuser: the numbers");
+    CHECK(u.groups[0] == 50U && u.groups[1] == 10U, "getuser: the groups");
+    CHECK(strcmp(u.owner, "IBMUSER") == 0 && strcmp(u.group, "USERS") == 0, "getuser: the names");
+
+    begin();
+    s_resp(UFSD_GETUSER_RLEN - 1U);
+    CHECK_EQ(ufs_getuser(ufs, &u), UFSD_RC_INVALID, "getuser: a short answer is refused");
+    begin();
+    s_rc(UFSD_RC_BADSESS);
+    CHECK_EQ(ufs_getuser(ufs, &u), UFSD_RC_BADSESS, "getuser: rc passed through");
+    begin();
+    s_transport(TR_DOWN);
+    CHECK_EQ(ufs_getuser(ufs, &u), -1, "getuser: -1 when UFSD is not there");
+    CHECK_EQ(ufs_getuser(NULL, &u), UFSD_RC_INVALID, "getuser: no handle");
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -2332,6 +2425,7 @@ main(void)
     test_long_names();
     test_ftruncate_wire();
     test_flock_wire();
+    test_identity();
 
     CHECK_EQ(g_badcall, 0, "every UFSCALL libufs built was well formed");
 

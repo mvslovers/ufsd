@@ -20,6 +20,7 @@
 #include <ext/int64.h>
 #include "ufsdmnt.h"
 #include "ufsdown.h"
+#include "ufsdidn.h"
 
 /* ============================================================
 ** UFSTIMEV — Dual-format on-disk timestamp (8 bytes)
@@ -280,6 +281,9 @@ struct ufsd_stc {
     ** The ESTAE routine reads it: what a request that did not finish left
     ** in the caches of a format 2 disk is not written (#272). */
     unsigned        busy;
+    /* /etc/passwd and /etc/group (UFSD#IDN), read at start and on REFRESH;
+    ** NULL: no entry, every unauthorized caller is nobody (#288). */
+    UFSD_IDTAB     *idtab;
 };
 
 /* ============================================================
@@ -445,7 +449,8 @@ struct ufsd_anchor {
 #define UFSREQ_PING         0x0001U  /* AP-1c: round-trip test       */
 #define UFSREQ_SESS_OPEN    0x0010U  /* AP-1d: open session          */
 #define UFSREQ_SESS_CLOSE   0x0011U  /* AP-1d: close session         */
-#define UFSREQ_SETUSER      0x0012U  /* set session owner + group     */
+#define UFSREQ_SETUSER      0x0012U  /* set session identity (authorized callers only) */
+#define UFSREQ_GETUSER      0x0013U  /* the identity of this session  */
 #define UFSREQ_FOPEN        0x0020U  /* AP-1e: open file             */
 #define UFSREQ_FCLOSE       0x0021U  /* AP-1e: close file            */
 #define UFSREQ_FREAD        0x0022U  /* AP-1e: read file             */
@@ -498,7 +503,24 @@ struct ufsreq {
     char            data[UFSREQ_MAX_INLINE]; /* inline parm/result */
     ECB             ecb;            /* the caller's WAIT target (CSA)   */
     unsigned        state;          /* who owns the block while parked  */
-}; /* 320 bytes */
+    /* Who the caller is, stamped by the SVC routine in supervisor state
+    ** from the caller's own control blocks (plan-2.0 C.2 step 3, C.3).  The
+    ** caller supplies none of it, and the routine clears both before it
+    ** decides. */
+    char            client_user[8]; /* the user id of the address space's
+                                    ** ACEE, blank padded, upper case as
+                                    ** the ACEE has it; all zero: no ACEE,
+                                    ** or an authorized caller, whose
+                                    ** identity is its SETUSER (#288)       */
+    unsigned        client_flags;   /* UFSREQ_CF_*                          */
+    unsigned        rsv_cf;         /* keeps the block on a doubleword      */
+}; /* 336 bytes */
+
+/* client_flags: the caller is authorized, by any of: the job step is APF
+** authorized (JSCBAUTH), the SVC was issued in supervisor state, or the
+** PSW key of the SVC was 0 to 7.  Only an authorized caller may act for
+** someone else (SETUSER). */
+#define UFSREQ_CF_AUTH      0x80000000U
 
 /* ============================================================
 ** AP-1b: 4K Data Buffer  (pre-allocated in CSA pool)
@@ -547,6 +569,17 @@ struct ufsd_trace {
 ** ============================================================ */
 
 #define UFSD_MAX_FD         64   /* max open files per session     */
+
+/* Identity of a session (plan-2.0 C.3): a uid, a primary gid and up to
+** UFSD_ID_MAXGRP supplementary gids.  idsrc says where they came from. */
+#define UFSD_ID_MAXGRP      16
+#define UFSD_ID_NOBODY      65534U  /* uid and gid of nobody           */
+#define UFSD_ID_SRC_NOBODY  0       /* no ACEE, or no entry: nobody    */
+#define UFSD_ID_SRC_ACEE    1       /* the ACEE user id, mapped        */
+#define UFSD_ID_SRC_SETUSER 2       /* set by an authorized caller     */
+
+/* GETUSER answers this many bytes (ufsd#ids.c has the layout). */
+#define UFSD_GETUSER_RLEN   92U
 #define UFSD_MAX_SESSIONS   64   /* max concurrent sessions        */
 
 /* AP-1b: CSA pool sizes */
@@ -575,9 +608,16 @@ struct ufsd_session {
     unsigned        client_asid;    /* client address space        */
     unsigned        flags;          /* UFSD_SESS_*                 */
     void           *ufs;            /* server-side UFS handle      */
-    char            owner[9];       /* client userid + NUL          */
-    char            group[9];       /* client group  + NUL          */
-    char            pad_ses[2];     /* alignment                   */
+    /* The identity (plan-2.0 C.3, #288).  One run of UFSD_GETUSER_RLEN bytes
+    ** from uid on: it is what GETUSER answers, as it stands. */
+    unsigned        uid;            /* numeric identity                */
+    unsigned        gid;            /* primary group                   */
+    unsigned        groups[UFSD_ID_MAXGRP]; /* supplementary groups    */
+    unsigned char   ngroups;        /* how many of them are in use     */
+    unsigned char   idsrc;          /* UFSD_ID_SRC_*                   */
+    char            owner[9];       /* client userid + NUL: what a mount's
+                                    ** OWNER() checks */
+    char            group[9];       /* the name of gid, or empty       */
     UFSD_OWNER      who;            /* what the open knew of the client (#228) */
     UFSD_FD         fd_table[UFSD_MAX_FD];
 };
@@ -787,8 +827,6 @@ UFSD_ANCHOR *ufsd_anchor_alloc(void)                                 asm("UFSD@A
 void         ufsd_anchor_free(UFSD_ANCHOR *anchor)                   asm("UFSD@ANF");
 int          ufsd_csa_init(UFSD_ANCHOR *anchor)                      asm("UFSD@CAI");
 void         ufsd_csa_free(UFSD_ANCHOR *anchor)                      asm("UFSD@CAF");
-UFSREQ      *ufsd_req_alloc(UFSD_ANCHOR *anchor)                     asm("UFSD@RQA");
-void         ufsd_req_free(UFSD_ANCHOR *anchor, UFSREQ *req)         asm("UFSD@RQF");
 
 /* ufsd#pol.c -- CDS pop/push on a UFSPOOL (portable, host-tested).
 ** link_off: offset of the chain word inside an item.  Key-0 callers:
@@ -872,6 +910,12 @@ int           ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)      asm("UFSD@S
 void          ufsd_sess_list(UFSD_ANCHOR *anchor)                    asm("UFSD@SLS");
 UFSD_SESSION *ufsd_sess_find(UFSD_ANCHOR *anchor, const UFSREQ *req)  asm("UFSD@SFN");
 int           ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)  asm("UFSD@SSU");
+
+/* UFSD#IDS: the identity of a session (plan-2.0 C.3, #288) */
+void          ufsd_ident_open(UFSD_STC *stc, UFSD_SESSION *sess,
+                              const UFSREQ *req)                   asm("UFSD@IDO");
+int           ufsd_ident_setuser(UFSD_STC *stc, UFSD_SESSION *sess,
+                                 const UFSREQ *req)                asm("UFSD@IDS");
 unsigned      ufsd_sess_cleanup(UFSD_ANCHOR *anchor)               asm("UFSD@SCU");
 int           ufsd_sess_alive(UFSD_ANCHOR *anchor, unsigned token) asm("UFSD@SAL");
 
