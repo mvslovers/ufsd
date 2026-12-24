@@ -4,37 +4,33 @@
 ** Everything the requests (ufsd#fil, #nam, #sym), the mount code (#ini) and
 ** the operator commands (#cmd) ask of the disk goes through the functions
 ** below: no request reads an inode list block, parses a directory block,
-** reads a free list counter or knows where a symbolic link keeps its target.
-** The layout behind them is the format of the disk, UFSD_DISK.format:
+** reads an allocator counter or knows where a symbolic link keeps its target.
+** The layout behind them is format 2, the only one the server mounts:
 **
-**   UFSD_FMT_1   the V7 layout of internals/ufsdisk-spec.md (this file's
-**                only implementation: ufsd#ino, #sbl, #bmp, #dir, #blk and
-**                the format 1 half of ufsd#fs.c)
 **   UFSD_FMT_2   4.4BSD UFS1 (plan-2.0, step B), big-endian: ufsd#u1.c
 **                (mount, read), ufsd#u1a.c (allocator), ufsd#u1w.c (inode,
 **                block map, file data), ufsd#u1d.c (directories, links).
 **                A disk whose group cache would not fit the volume is
 **                mounted read-only.
+**   UFSD_FMT_1   the V7 layout of UFSD 1.x (internals/ufsdisk-spec.md).  The
+**                server only recognizes it, in ufsd_fs_detect, to refuse the
+**                disk at mount (UFSD045E); UFSCONV converts it.  UFSFMT still
+**                writes it, with code of its own.
 **
 ** The inode a caller sees is UFSD_DINODE whatever the disk holds.  A block
-** number is a sector number of the data set, UFSD_DISK.blksize bytes.
+** number is a fragment address (ufsd_f2_data_read).
 **
-** Where the dispatch is.  The functions that only forward (the second group
-** below) are static inline here, and each of them asks `d->format ==
-** UFSD_FMT_2` first; that is the one place.  ufsd_inode_release (ufsd#fil.c)
-** is the one exception: it asks once, at its head.  The functions of the first group
-** (ufsd#fs.c) switch on the format inside.
-** Static inline, not external, so that a host test which stubs a layer
-** below (ufsd_ino_read, ufsd_blk_read, ...) keeps stubbing it.
+** The functions that only forward (the second group below) are static inline
+** here.  Static inline, not external, so that a host test which stubs a layer
+** below (ufsd_blk_read, ...) keeps stubbing it.
 **
-** Storage: format 1 costs one byte per mounted filesystem (UFSD_DISK.format,
-** in padding that was there).  Format 2 costs a pointer and one UFSD_F2 with
-** the 16 bytes of summary of each group, taken at mount; the cylinder groups
-** and the indirect buffer are the one cache of all mounts (ufsdcg.h) and the
-** records the one block buffer (ufsdbc.h).  Nothing per session or open file.
-** The only other buffers are the ones the callers always had, one block each,
-** taken and freed inside one call, and the indirect blocks of a block map
-** walk (at most three).
+** Storage: format 2 costs a pointer and one UFSD_F2 with the 16 bytes of
+** summary of each group, taken at mount; the cylinder groups and the indirect
+** buffer are the one cache of all mounts (ufsdcg.h) and the records the one
+** block buffer (ufsdbc.h).  Nothing per session or open file.  The only other
+** buffers are the ones the callers always had, one block each, taken and
+** freed inside one call, and the indirect blocks of a block map walk (at most
+** three).
 */
 
 #ifndef UFSDFS_H
@@ -44,12 +40,9 @@
 #define UFSD_FMT_2      1U
 #define UFSD_FMT_NONE   0xFFU /* ufsd_fs_detect: neither                    */
 
-/* "No further entry" of ufsd_fs_dir_next and ufsd_fs_orphans: not an error.
-** Distinct from every UFSD_RC_* code. */
+/* "No further entry" of ufsd_fs_dir_next: not an error.  Distinct from every
+** UFSD_RC_* code. */
 #define UFSD_FS_END     1
-
-/* End of a scan cursor (ufsd_fs_orphans). */
-#define UFSD_FS_SCAN_END  0xFFFFFFFFU
 
 /* One directory entry as a request sees it. */
 typedef struct ufsd_diritem UFSD_DIRITEM;
@@ -224,10 +217,12 @@ int  ufsd_f2_attach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@U
 
 /* A new, empty directory: the inode gets its first block holding "." (self)
 ** and ".." (parent), its size and its block address.  Mode, owner, times and
-** link count are the caller's, which has zeroed *dino.  On failure no block is held.  UFSD_RC_NOSPACE
-** or UFSD_RC_IO. */
-int  ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
-                      UFSD_DINODE *dino)                              asm("UFSD@FDM");
+** link count are the caller's, which has zeroed *dino.  On failure no block is
+** held.  UFSD_RC_NOSPACE or UFSD_RC_IO. */
+static inline int
+ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
+                 UFSD_DINODE *dino)
+{ return ufsd_f2_dir_make(disk, self, parent, dino); }
 
 /* 1 when the directory holds nothing but "." and "..", 0 when it holds
 ** something or cannot be read. */
@@ -238,189 +233,122 @@ int  ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)         asm("UFSD@FD
 ** *pos is the position after it; UFSD_FS_END at the end (*pos unchanged);
 ** UFSD_RC_IO when no storage is left.  A block that cannot be read is
 ** skipped. */
-int  ufsd_fs_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir,
-                      unsigned *pos, UFSD_DIRITEM *out)              asm("UFSD@FDN");
+static inline int
+ufsd_fs_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir,
+                 unsigned *pos, UFSD_DIRITEM *out)
+{ return ufsd_f2_dir_next(disk, dir, pos, out); }
 
 /* Make the ".." entry of directory dir_ino name parent. */
-int  ufsd_fs_dir_reparent(UFSD_DISK *disk, unsigned dir_ino,
-                          unsigned parent)                           asm("UFSD@FDR");
+static inline int
+ufsd_fs_dir_reparent(UFSD_DISK *disk, unsigned dir_ino, unsigned parent)
+{ return ufsd_f2_dir_reparent(disk, dir_ino, parent); }
 
 /* The target of a symbolic link, NUL-terminated in buf, its length in *len.
 ** UFSD_RC_NOFILE for an empty target; UFSD_RC_IO for a damaged inode, a
 ** target of bufsz or more bytes, or a read error. */
-int  ufsd_fs_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
-                       char *buf, unsigned bufsz, unsigned *len)     asm("UFSD@FLR");
+static inline int
+ufsd_fs_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
+                  char *buf, unsigned bufsz, unsigned *len)
+{ return ufsd_f2_link_read(disk, dino, buf, bufsz, len); }
 
 /* Store a symbolic link target of tlen bytes (not NUL-terminated) in the
 ** inode: its storage and its size.  The caller has checked the length
 ** against ufsd_fs_link_max and zeroed *dino.  On failure nothing is held.
 ** UFSD_RC_NOSPACE or UFSD_RC_IO. */
-int  ufsd_fs_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
-                       UFSD_DINODE *dino)                            asm("UFSD@FLM");
+static inline int
+ufsd_fs_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
+                  UFSD_DINODE *dino)
+{ return ufsd_f2_link_make(disk, target, tlen, dino); }
 
 /* Write count bytes at *pos of the file in *dino, block by block.  *written
 ** and *pos say how far it got, also on an error (UFSD_RC_NOSPACE, UFSD_RC_IO),
 ** and *dino holds the size and the pointers so far: the caller writes it.
-** *sb_dirty is set when the allocator state changed (format 1 only). */
+** *sb_dirty is set when the allocator state changed. */
 int  ufsd_fs_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                         unsigned *pos, const char *src, unsigned count,
                         unsigned *written, int *sb_dirty)            asm("UFSD@FFW");
 
 /* Sizes and free counts, as STATFS and the operator display report them. */
-void ufsd_fs_stat(const UFSD_DISK *disk, UFSD_FSSTAT *out)           asm("UFSD@FST");
-
-/* The inodes that are in use and have no link, one unit of the inode list at
-** a time.  *cursor is 0 at the start; each call fills cand with the orphans
-** of one unit (at most cap of them: UFSD_RC_CORRUPT when a unit can hold
-** more), counts them in *n, and moves *cursor on; UFSD_FS_SCAN_END after the
-** last unit.  UFSD_RC_IO on a read error or when no storage is left.  The
-** caller frees the candidates between the calls; the unit just read is not
-** read again. */
-int  ufsd_fs_orphans(UFSD_DISK *disk, unsigned *cursor, unsigned *cand,
-                     unsigned cap, unsigned *n)                      asm("UFSD@FOR");
+static inline void
+ufsd_fs_stat(const UFSD_DISK *disk, UFSD_FSSTAT *out)
+{ ufsd_f2_stat(disk, out); }
 
 /* ============================================================
-** Forwards.  Format 1 calls the V7 code, format 2 the ufsd#u1*.c modules.
-** A format 2 disk has no free list to rebuild (fsck_ffs checks it): that
-** request is refused with UFSD_RC_ROFS.
+** Forwards to the ufsd#u1*.c modules.
 ** ============================================================ */
 
-#define UFSD_IS_F2(d)   ((d)->format == UFSD_FMT_2)
-
-/* The longest name a directory of this disk can hold. */
+/* The longest name a directory can hold. */
 static inline unsigned
 ufsd_fs_name_max(const UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? UFSD_NAME_MAX_ANY : UFSD_NAME_MAX; }
+{ (void)d; return UFSD_NAME_MAX_ANY; }
 
-/* A read/write mount of a format 2 disk takes the storage its allocator
-** needs; UFSD_RC_NOSPACE says it cannot (mount it read-only).  Format 1 needs
-** nothing. */
+/* A read/write mount takes the storage its allocator needs;
+** UFSD_RC_NOSPACE says it cannot (mount it read-only). */
 static inline int
 ufsd_fs_attach(UFSD_STC *stc, UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? ufsd_f2_attach(stc, d) : UFSD_RC_OK; }
+{ return ufsd_f2_attach(stc, d); }
 
-/* Mount: read and validate the allocator state; repair what an older UFSD
-** left; rebuild the free lists on request (MODIFY REBUILD).  A format 2 disk
-** has nothing to repair and nothing to rebuild (fsck_ffs does that). */
+/* Mount: read and validate the superblock.  There is nothing to repair and
+** nothing to rebuild (fsck_ffs does that). */
 static inline int
 ufsd_fs_mount(UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? ufsd_f2_mount(d) : ufsd_sb_read(d); }
-static inline int
-ufsd_fs_mount_check(UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? UFSD_RC_OK : ufsd_sb_mount_check(d); }
-static inline int
-ufsd_fs_rebuild(UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? UFSD_RC_ROFS : ufsd_sb_rebuild_free(d); }
+{ return ufsd_f2_mount(d); }
 
-/* Write the allocator state (the free lists and counts, or the cylinder
-** groups, summaries and superblock of a format 2 disk) and what the block
-** buffer holds to disk.  The close is the last one before the unmount. */
+/* Write the cylinder groups, summaries and superblock, and what the block
+** buffer holds, to disk.  The close is the last one before the unmount. */
 static inline int
 ufsd_fs_sync(UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? ufsd_f2_sync(d) : ufsd_sb_write(d); }
+{ return ufsd_f2_sync(d); }
 static inline int
 ufsd_fs_close(UFSD_DISK *d)
-{ return UFSD_IS_F2(d) ? ufsd_f2_close(d) : ufsd_sb_write(d); }
-/* The same on the abend path (ufsd_ufs_term, abend = 1).  A format 1 disk
-** writes its superblock as it does at a close; it has no clean mark. */
+{ return ufsd_f2_close(d); }
+/* The same on the abend path (ufsd_ufs_term, abend = 1): no clean mark. */
 static inline int
 ufsd_fs_abort(UFSD_DISK *d, int inflight)
-{ return UFSD_IS_F2(d) ? ufsd_f2_abort(d, inflight) : ufsd_sb_write(d); }
+{ return ufsd_f2_abort(d, inflight); }
 
 /* Inodes: read, write, take a free one, give one back. */
 static inline int
 ufsd_fs_ino_read(UFSD_DISK *d, unsigned ino, UFSD_DINODE *out)
-{ return UFSD_IS_F2(d) ? ufsd_f2_ino_read(d, ino, out)
-                       : ufsd_ino_read(d, ino, out); }
+{ return ufsd_f2_ino_read(d, ino, out); }
 static inline int
 ufsd_fs_ino_write(UFSD_DISK *d, unsigned ino, const UFSD_DINODE *in)
-{ return UFSD_IS_F2(d) ? ufsd_f2_ino_write(d, ino, in)
-                       : ufsd_ino_write(d, ino, in); }
-/* A new inode: parent is a directory it will be entered in (where a format 2
-** disk places it), isdir 1 for a directory. */
+{ return ufsd_f2_ino_write(d, ino, in); }
+/* A new inode: parent is a directory it will be entered in (where the disk
+** places it), isdir 1 for a directory. */
 static inline int
 ufsd_fs_ino_alloc(UFSD_DISK *d, unsigned parent, int isdir, unsigned *ino)
-{ return UFSD_IS_F2(d) ? ufsd_f2_ino_alloc(d, parent, isdir, ino)
-                       : ufsd_sb_alloc_inode(d, ino); }
+{ return ufsd_f2_ino_alloc(d, parent, isdir, ino); }
 /* Give an inode that was never entered anywhere back (an inode that was in
 ** use goes through ufsd_inode_release). */
 static inline void
 ufsd_fs_ino_free(UFSD_DISK *d, unsigned ino, int isdir)
-{ if (UFSD_IS_F2(d)) (void)ufsd_f2_ino_free(d, ino, isdir);
-  else ufsd_sb_free_inode(d, ino); }
+{ (void)ufsd_f2_ino_free(d, ino, isdir); }
 
-/* Blocks: take a free one, give one back, read and write one by number.  The
-** number of a format 2 block is a fragment address (ufsd_f2_data_read). */
-static inline int
-ufsd_fs_blk_alloc(UFSD_DISK *d, unsigned *blk)
-{ return UFSD_IS_F2(d) ? UFSD_RC_NOTIMPL : ufsd_sb_alloc_block(d, blk); }
-static inline void
-ufsd_fs_blk_free(UFSD_DISK *d, unsigned blk)
-{ if (!UFSD_IS_F2(d)) ufsd_sb_free_block(d, blk); }
+/* Read a data block by number.  The number is a fragment address
+** (ufsd_f2_data_read). */
 static inline int
 ufsd_fs_data_read(UFSD_DISK *d, unsigned blk, void *buf)
-{ return UFSD_IS_F2(d) ? ufsd_f2_data_read(d, blk, buf)
-                       : ufsd_blk_read(d, blk, buf); }
-static inline int
-ufsd_fs_data_write(UFSD_DISK *d, unsigned blk, void *buf)
-{ return UFSD_IS_F2(d) ? UFSD_RC_NOTIMPL : ufsd_blk_write(d, blk, buf); }
+{ return ufsd_f2_data_read(d, blk, buf); }
 
 /* The block map of an inode: logical block to disk block (a walk keeps what
-** it has read), give logical block lbn a disk block, free the whole map. */
+** it has read), and free the whole map or the part from a logical block on. */
 static inline void
 ufsd_fs_bmap_init(UFSD_BMWALK *w, UFSD_DISK *d, const UFSD_DINODE *dino)
 { ufsd_bmap_init(w, d, dino); }
 static inline int
 ufsd_fs_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
-{ return UFSD_IS_F2(w->disk) ? ufsd_f2_bmap_get(w, lbn, phys)
-                             : ufsd_bmap_get(w, lbn, phys); }
-static inline void
-ufsd_fs_bmap_reset(UFSD_BMWALK *w)      { ufsd_bmap_reset(w); }
+{ return ufsd_f2_bmap_get(w, lbn, phys); }
 static inline void
 ufsd_fs_bmap_end(UFSD_BMWALK *w)        { ufsd_bmap_end(w); }
 static inline int
-ufsd_fs_bmap_alloc_at(UFSD_DISK *d, UFSD_DINODE *dino, unsigned lbn,
-                      unsigned *blk, int *sync)
-{ return UFSD_IS_F2(d) ? UFSD_RC_NOTIMPL
-                       : ufsd_bmap_alloc_at(d, dino, lbn, blk, sync); }
-static inline int
 ufsd_fs_bmap_free_all(UFSD_DISK *d, UFSD_DINODE *dino)
-{ return UFSD_IS_F2(d) ? ufsd_f2_bmap_free_all(d, dino)
-                       : ufsd_bmap_free_all(d, dino); }
+{ return ufsd_f2_bmap_free_all(d, dino); }
 /* Free every block from logical block first_lbn on (holes are skipped, an
 ** indirect block that is left empty goes too); the inode keeps the rest. */
 static inline int
 ufsd_fs_bmap_free_from(UFSD_DISK *d, UFSD_DINODE *dino, unsigned first_lbn)
-{ return UFSD_IS_F2(d) ? ufsd_f2_bmap_free_from(d, dino, first_lbn)
-                       : ufsd_bmap_free_from(d, dino, first_lbn); }
-/* The disk block of logical block lbn without a walk; *phys is 0 for a hole.
-** The walk of the disk's own format, and it ends the walk it began. */
-static inline int
-ufsd_fs_bmap_resolve(UFSD_DISK *d, const UFSD_DINODE *dino, unsigned lbn,
-                     unsigned *phys)
-{
-    UFSD_BMWALK w;
-    int         rc;
-
-    if (!UFSD_IS_F2(d)) return ufsd_bmap_resolve(d, dino, lbn, phys);
-    ufsd_bmap_init(&w, d, dino);
-    rc = ufsd_f2_bmap_get(&w, lbn, phys);
-    ufsd_bmap_end(&w);
-    return rc;
-}
-/* How many logical blocks a file can have on this disk: 12 direct blocks and
-** what one, two and three levels of indirect blocks reach (0xFFFFFFFF when
-** that does not fit an unsigned). */
-static inline unsigned
-ufsd_fs_bmap_max_blocks(const UFSD_DISK *d)
-{
-    unsigned n;
-
-    if (!UFSD_IS_F2(d)) return ufsd_bmap_max_blocks(d);
-    n = (unsigned)d->blksize / 4U;
-    if (n > 1024U) return 0xFFFFFFFFU;
-    return UFSD_F2_NDADDR + n + n * n + n * n * n;
-}
+{ return ufsd_f2_bmap_free_from(d, dino, first_lbn); }
 
 /* The longest symbolic link target ufsd_fs_link_make can store. */
 static inline unsigned
@@ -429,16 +357,13 @@ ufsd_fs_link_max(const UFSD_DISK *d)    { return (unsigned)d->blksize - 1U; }
 /* Directories: look a name up, add and remove an entry, walk a path. */
 static inline unsigned
 ufsd_fs_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
-{ return UFSD_IS_F2(d) ? ufsd_f2_dir_lookup(d, dir, name)
-                       : ufsd_dir_lookup(d, dir, name); }
+{ return ufsd_f2_dir_lookup(d, dir, name); }
 static inline int
 ufsd_fs_dir_add(UFSD_DISK *d, unsigned dir, const char *name, unsigned ino)
-{ return UFSD_IS_F2(d) ? ufsd_f2_dir_add(d, dir, name, ino)
-                       : ufsd_dir_add(d, dir, name, ino); }
+{ return ufsd_f2_dir_add(d, dir, name, ino); }
 static inline int
 ufsd_fs_dir_remove(UFSD_DISK *d, unsigned dir, const char *name)
-{ return UFSD_IS_F2(d) ? ufsd_f2_dir_remove(d, dir, name)
-                       : ufsd_dir_remove(d, dir, name); }
+{ return ufsd_f2_dir_remove(d, dir, name); }
 static inline unsigned
 ufsd_fs_path_lookup(UFSD_DISK *d, unsigned start, const char *path,
                     unsigned *parent, char *name)

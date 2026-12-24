@@ -9,10 +9,9 @@
 **        UFSREQ_DIROPEN/DIRREAD/DIRCLOSE handlers.
 **
 ** AP-1e Simplifications (all intentional for Phase 1 PoC):
-**   - Block map: direct, single and double indirect (ufsd#bmp.c)
+**   - Block map: direct and up to triple indirect (ufsd#u1w.c)
 **   - No permission/ACEE checks
 **   - Timestamps: mtime64() wallclock (AP-1g)
-**   - Superblock freeblock cache refill deferred
 **   - No inode caching (direct BDAM reads every time)
 **   - fseek deferred
 **
@@ -62,37 +61,17 @@
 /* ============================================================
 ** ufsd_inode_release
 **
-** Give an inode back to the pool.  A free inode is one whose on-disk
-** mode is 0: that is what the free inode cache refill and the MODIFY
-** REBUILD scan look for, and the 64-entry cache in the superblock drops
-** numbers it has no room for.  So the inode is cleared on disk first.
+** Give an inode back to the pool: the inode is zeroed on disk and its bit
+** cleared in one step (ufsd_f2_ino_release).  There is no cache of free
+** inodes to keep in order.
 **
-** Order matters.  The number goes into the cache only after the clear
-** reached the disk: an inode never sits in the cache while the disk still
-** shows it in use, and a failure between the two steps leaves a cleared
-** inode the scans find, never a lost one.  When the clear fails the number
-** is not cached and the error is returned; the inode keeps its old
-** contents until REBUILD or a later release.
-**
-** The caller persists the superblock.  Returns UFSD_RC_OK or the write
+** The caller persists the allocator state.  Returns UFSD_RC_OK or the write
 ** error.
 ** ============================================================ */
 int
 ufsd_inode_release(UFSD_DISK *disk, unsigned ino)
 {
-    UFSD_DINODE cleared;
-    int         rc;
-
-    /* Format 2: the inode is zeroed and its bit cleared in one step; it has
-    ** no cache of free inodes to keep in order. */
-    if (UFSD_IS_F2(disk)) return ufsd_f2_ino_release(disk, ino);
-
-    memset(&cleared, 0, sizeof(cleared));
-    rc = ufsd_fs_ino_write(disk, ino, &cleared);
-    if (rc != UFSD_RC_OK) return rc;
-
-    ufsd_fs_ino_free(disk, ino, 0);
-    return UFSD_RC_OK;
+    return ufsd_f2_ino_release(disk, ino);
 }
 
 /* ============================================================
@@ -871,87 +850,6 @@ ftr_find(const UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
     return UFSD_RC_OK;
 }
 
-/* Writes the inode with a new size and the current time. */
-static int
-ftr_set_size(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
-             unsigned length)
-{
-    dino->filesize = length;
-    ufsd_stamp(dino);
-    return ufsd_fs_ino_write(disk, ino, dino) == UFSD_RC_OK ? UFSD_RC_OK
-                                                            : UFSD_RC_IO;
-}
-
-/* The block that ends a file cut to `length` (a length inside a block): its
-** content with the part past `length` zeroed, to be written once the blocks
-** past it are free.  *tail stays NULL when there is no such block (a length
-** on a block boundary, or a hole). */
-static int
-ftr_tail(UFSD_DISK *disk, const UFSD_DINODE *dino, unsigned length,
-         char **tail, unsigned *tail_blk)
-{
-    unsigned bsz  = (unsigned)disk->blksize;
-    unsigned off  = length % bsz;
-    unsigned phys = 0;
-    int      rc;
-
-    *tail = NULL;
-    if (off == 0U) return UFSD_RC_OK;
-
-    rc = ufsd_fs_bmap_resolve(disk, dino, length / bsz, &phys);
-    if (rc != UFSD_RC_OK || phys == 0U) return rc;
-
-    *tail = (char *)malloc(bsz);
-    if (*tail == NULL) return UFSD_RC_IO;
-    if (ufsd_fs_data_read(disk, phys, *tail) != UFSD_RC_OK) {
-        free(*tail);
-        *tail = NULL;
-        return UFSD_RC_IO;
-    }
-    memset(*tail + off, 0, bsz - off);
-    *tail_blk = phys;
-    return UFSD_RC_OK;
-}
-
-static int
-ftr_shrink(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
-{
-    unsigned saved_addr[UFSD_NADDR];
-    char    *tail;
-    unsigned tail_blk = 0;
-    unsigned bsz      = (unsigned)disk->blksize;
-    int      rc;
-
-    /* The end block is read now, so that a read error comes before anything
-    ** is freed. */
-    rc = ftr_tail(disk, dino, length, &tail, &tail_blk);
-    if (rc != UFSD_RC_OK) return rc;
-
-    memcpy(saved_addr, dino->addr, sizeof saved_addr);
-    rc = ufsd_fs_bmap_free_from(disk, dino,
-                                length / bsz + (length % bsz != 0U ? 1U : 0U));
-    if (rc == UFSD_RC_OK && tail != NULL
-        && ufsd_fs_data_write(disk, tail_blk, tail) != UFSD_RC_OK)
-        rc = UFSD_RC_IO;
-    free(tail);
-
-    if (rc == UFSD_RC_OK) {
-        rc = ftr_set_size(disk, ino, dino, length);
-        if (rc == UFSD_RC_OK && ufsd_fs_sync(disk) != UFSD_RC_OK)
-            rc = UFSD_RC_IO;
-        return rc;
-    }
-
-    /* Nothing was given back: the file is as it was.  Otherwise the inode
-    ** must stop naming what is free now; the size stays, and what is gone
-    ** reads as holes. */
-    if (memcmp(saved_addr, dino->addr, sizeof saved_addr) != 0) {
-        (void)ufsd_fs_ino_write(disk, ino, dino);
-        (void)ufsd_fs_sync(disk);
-    }
-    return rc;
-}
-
 /* Format 2 sets the size in one call: a short last block gives back its
 ** fragments, a longer file gets its last block (ufsd#u1w.c).  The inode is
 ** written after a failure too: the call may have changed it (a grown tail). */
@@ -974,7 +872,6 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_GFILE  *gfile;
     UFSD_DINODE  dino;
     unsigned     length;
-    unsigned     bsz;
     int          rc;
 
     if (req->data_len < 8U) return UFSD_RC_INVALID;
@@ -985,17 +882,7 @@ do_ftruncate(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (rc != UFSD_RC_OK) return rc;
 
     if (length == dino.filesize) return UFSD_RC_OK;
-    if (UFSD_IS_F2(disk)) return ftr_f2(disk, gfile->ino, &dino, length);
-    if (length < dino.filesize)
-        return ftr_shrink(disk, gfile->ino, &dino, length);
-
-    /* Growing: a size past what the block map can address is refused like
-    ** a write that runs out of blocks, before the size changes. */
-    bsz = (unsigned)disk->blksize;
-    if (length / bsz + (length % bsz != 0U ? 1U : 0U)
-        > ufsd_fs_bmap_max_blocks(disk))
-        return UFSD_RC_NOSPACE;
-    return ftr_set_size(disk, gfile->ino, &dino, length);
+    return ftr_f2(disk, gfile->ino, &dino, length);
 }
 
 /* ============================================================

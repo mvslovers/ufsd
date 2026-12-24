@@ -326,14 +326,13 @@ cmd_trace(UFSD_STC *ufsd, const char *args)
 /* ============================================================
 ** cmd_rebuild
 **
-** Scan all inodes on all mounted disks and rebuild the free
-** block cache.  Recovers from a broken V7 chain.
+** Format 2 has no free list to rebuild, so each read/write disk is
+** skipped and says so.
 ** ============================================================ */
 static void
 cmd_rebuild(UFSD_STC *ufsd)
 {
     unsigned i;
-    int      rc;
 
     if (ufsd->ndisks == 0) {
         wtof("UFSD071W REBUILD: NO DISKS MOUNTED");
@@ -347,23 +346,9 @@ cmd_rebuild(UFSD_STC *ufsd)
             wtof("UFSD072I REBUILD: SKIPPING %.8s (READ-ONLY)", d->ddname);
             continue;
         }
-        if (UFSD_IS_F2(d)) {
-            /* No free list to rebuild: the allocator keeps bitmaps, and the
-            ** check of them is fsck_ffs (#272). */
-            wtof("UFSD072I REBUILD: SKIPPING %.8s (FORMAT 2)", d->ddname);
-            continue;
-        }
-        wtof("UFSD073I REBUILD: SCANNING %.8s ...", d->ddname);
-        rc = ufsd_fs_rebuild(d);
-        if (rc == UFSD_RC_OK) {
-            UFSD_FSSTAT st;
-
-            ufsd_fs_stat(d, &st);
-            wtof("UFSD074I REBUILD: %.8s DONE, FREEBLK=%u FREEINODE=%u",
-                 d->ddname, st.bcached, st.icached);
-        } else
-            wtof("UFSD075E REBUILD: %.8s FAILED RC=%d",
-                 d->ddname, rc);
+        /* No free list to rebuild: the allocator keeps bitmaps, and the
+        ** check of them is fsck_ffs (#272). */
+        wtof("UFSD072I REBUILD: SKIPPING %.8s (FORMAT 2)", d->ddname);
     }
 }
 

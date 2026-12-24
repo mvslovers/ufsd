@@ -166,7 +166,6 @@ struct ufsd_dirent {
 ** One per mounted filesystem.  Opened via DYNALLOC at STC startup.
 ** Closed and freed at STC shutdown.
 **
-** AP-1e: sb field added (read from disk sector 1 at open time).
 ** AP-1f: mountpath added (set by ufsd_ufs_init and ufsd_disk_mount_dyn).
 ** ============================================================ */
 
@@ -188,10 +187,9 @@ struct ufsd_disk {
     unsigned       flags;           /* UFSD_DISK_*                   */
     unsigned short blksize;         /* physical block size from DCB  */
     unsigned short io_error;        /* set by SYNAD / blk I/O error  */
-    UFSD_SB        sb;              /* superblock (read at open)     */
     char           mountpath[128];  /* mount point path              */
     char           mount_owner[9];  /* owner userid (or empty)       */
-    unsigned char  format;          /* UFSD_FMT_1 / UFSD_FMT_2; 0 = 1   */
+    unsigned char  format;          /* UFSD_FMT_2 once mounted         */
     UFSD_F2       *f2;              /* format 2: the geometry (ufsdfs.h)  */
     unsigned       mount_mode;      /* UFSD_MOUNT_RO / UFSD_MOUNT_RW */
     UFSD_BCACHE   *bc;              /* block buffer (ufsdbc.h), NULL = none */
@@ -896,24 +894,8 @@ void          ufsd_cfg_free(UFSD_CONFIG *cfg)                        asm("UFSD@C
 int  ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)      asm("UFSD@BRD");
 int  ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)     asm("UFSD@BWR");
 
-/* ufsd#sbl.c (AP-1e) -- superblock management */
-int  ufsd_sb_read(UFSD_DISK *disk)                                   asm("UFSD@SBR");
-int  ufsd_sb_write(UFSD_DISK *disk)                                  asm("UFSD@SBW");
-int  ufsd_sb_alloc_block(UFSD_DISK *disk, unsigned *out_sector)      asm("UFSD@SAB");
-int  ufsd_sb_alloc_block_for(UFSD_DISK *disk, const UFSD_DINODE *inflight,
-                            unsigned *out_sector)                      asm("UFSD@SAF");
-void ufsd_sb_free_block(UFSD_DISK *disk, unsigned sector)            asm("UFSD@SFB");
-int  ufsd_sb_alloc_inode(UFSD_DISK *disk, unsigned *out_ino)         asm("UFSD@SAI");
-void ufsd_sb_free_inode(UFSD_DISK *disk, unsigned ino)               asm("UFSD@SFI");
-int  ufsd_sb_rebuild_free(UFSD_DISK *disk)                           asm("UFSD@SRF");
-int  ufsd_sb_mount_check(UFSD_DISK *disk)                            asm("UFSD@SMC");
-
-/* ufsd#ino.c (AP-1e) -- inode I/O */
-int  ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)           asm("UFSD@INR");
-int  ufsd_ino_write(UFSD_DISK *disk, unsigned ino, const UFSD_DINODE *in)     asm("UFSD@INW");
-
-/* ufsd#bmp.c (#211) -- block map of an inode: direct, single and double
-** indirect blocks.  A walk keeps the indirect blocks it has read. */
+/* ufsd#bmp.c (#211) -- the walk state of a block map: a walk keeps the
+** indirect blocks it has read.  The map itself is format 2's (ufsd#u1w.c). */
 typedef struct ufsd_bmwalk {
     UFSD_DISK         *disk;
     const UFSD_DINODE *dino;
@@ -927,27 +909,10 @@ typedef struct ufsd_bmwalk {
 
 void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk,
                     const UFSD_DINODE *dino)                         asm("UFSD@BMI");
-int  ufsd_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)     asm("UFSD@BMG");
 void ufsd_bmap_reset(UFSD_BMWALK *w)                                 asm("UFSD@BMX");
 void ufsd_bmap_end(UFSD_BMWALK *w)                                   asm("UFSD@BME");
-int  ufsd_bmap_resolve(UFSD_DISK *disk, const UFSD_DINODE *dino,
-                       unsigned lbn, unsigned *phys)                 asm("UFSD@BMR");
-int  ufsd_bmap_alloc_at(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned lbn,
-                        unsigned *out_sector, int *sb_dirty)         asm("UFSD@BMA");
-int  ufsd_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino,
-                         unsigned first_lbn)                         asm("UFSD@BMF");
-int  ufsd_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)          asm("UFSD@BMZ");
-/* The number of logical blocks a file can have on this disk: 16 direct, N
-** through the single and N * N through the double indirect block. */
-unsigned ufsd_bmap_max_blocks(const UFSD_DISK *disk)                 asm("UFSD@BMM");
 
 /* ufsd#dir.c (AP-1e) -- directory and path operations */
-unsigned ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
-                         const char *name)                            asm("UFSD@DLU");
-int      ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
-                      const char *name, unsigned ino)                 asm("UFSD@DAD");
-int      ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino,
-                         const char *name)                            asm("UFSD@DRM");
 unsigned ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
                           const char *path,
                           unsigned *out_parent_ino,
@@ -1033,8 +998,6 @@ int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
 **                     inode go, unless a file is still open on it
 ** ufsd_nam_close      release a global file table entry; the last close of
 **                     an inode with no name frees its blocks and the inode
-** ufsd_nam_reclaim    at mount: free the inodes that had no name and no open
-**                     file left (a server that stopped with files open)
 ** ufsd_nam_dir_nlink  one subdirectory more (delta > 0) or less in a
 **                     directory's link count */
 int  ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc,
@@ -1045,7 +1008,6 @@ unsigned ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx,
 int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                      unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
 int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
-int  ufsd_nam_reclaim(UFSD_DISK *disk)                                asm("UFSD@NMR");
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
 
 /* The storage layer interface: everything above the disk goes through it. */

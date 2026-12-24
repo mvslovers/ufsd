@@ -189,7 +189,6 @@ mount_vol(unsigned i)
     if (rc != UFSD_RC_OK) return rc;
     rc = ufsd_fs_attach(&g_stc, &v->disk);
     if (rc != UFSD_RC_OK) return rc;
-    (void)ufsd_fs_mount_check(&v->disk);
     return UFSD_RC_OK;
 }
 

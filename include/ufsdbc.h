@@ -11,7 +11,7 @@
 ** One buffer serves every mounted filesystem (UFSD_STC.bcache).  It is one
 ** allocation, taken when the first filesystem that wants it is mounted
 ** (ufsd_bc_attach) and given back when the last one is unmounted; with
-** format 1 only, nothing is allocated and UFSD_DISK.bc stays NULL.
+** read-only mounts only, nothing is allocated and UFSD_DISK.bc stays NULL.
 **
 ** Storage, in bytes asked for, n = number of buffers (1 to UFSD_BC_MAXBUF):
 **
@@ -27,7 +27,7 @@
 ** taken), where n separate 4,096-byte buffers would take 2n.
 **
 ** Rules a caller follows:
-**   - The functions take the UFSD_DISK.  A disk with bc == NULL (format 1,
+**   - The functions take the UFSD_DISK.  A disk with bc == NULL (read-only,
 **     or the buffer could not be allocated) gets the same result without
 **     buffering: ufsd_bc_update reads, changes and writes the record.
 **   - The buffer is write-back for partial updates only.  ufsd_bc_write, a

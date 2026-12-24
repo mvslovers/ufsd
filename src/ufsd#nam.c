@@ -8,7 +8,6 @@
 ** ufsd_nam_unlink     one name less for an inode whose entry is already gone
 ** ufsd_nam_close      release a file table entry; the last close of an inode
 **                     without a name frees it
-** ufsd_nam_reclaim    at mount: free inodes without a name nobody has open
 ** ufsd_nam_dir_nlink  a directory's link count, one subdirectory more or less
 **
 ** Request/response data marshalling: see include/ufsd.h (RENAME and LINK
@@ -18,7 +17,7 @@
 ** The order of the writes is the crash-safety of the requests: a link count is
 ** raised before the name that needs it is added, and lowered after the name
 ** it no longer needs is gone.  A server that stops half way leaves a count
-** too high (a leak a REBUILD cannot see but nothing can lose), never a name
+** too high (a leak UFSFSCK finds but nothing can lose), never a name
 ** that points at a free inode or a count below the number of names.
 **
 ** Nothing here is writable static data: the module is part of UFSD, which is
@@ -33,7 +32,6 @@
 
 #define NAM_NLINK_MAX   0xFFFFU   /* nlink is 16 bits                     */
 #define NAM_WALK_MAX    4096U     /* directory levels to climb at most    */
-#define NAM_IPB_MAX     64U       /* inodes per block at 8192-byte blocks */
 
 /* ============================================================
 ** Small helpers
@@ -141,9 +139,9 @@ ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 ** The directory entry of inode `ino` is gone; *dino is the inode as read
 ** before.  One link less.  At zero the inode and its blocks are freed -- but
 ** not while a file is open on it: the inode then stays, with no link, until
-** the last close (ufsd_nam_close) or, if the server stops first, the next
-** mount (ufsd_nam_reclaim).  The scans count it as in use, so nothing else
-** is given its blocks.
+** the last close (ufsd_nam_close).  If the server stops first, the inode
+** stays in use, so nothing else is given its blocks, until UFSFSCK repairs
+** the disk.
 **
 ** The caller persists the superblock.
 ** ============================================================ */
@@ -161,7 +159,7 @@ ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
 
     /* The directory entry is already gone.  Report a failure rather than
     ** claiming a clean unlink: what could not be released stays attributed
-    ** to the inode until MODIFY REBUILD or the next mount. */
+    ** to the inode until UFSFSCK repairs the disk. */
     rc = ufsd_fs_bmap_free_all(disk, dino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_inode_release(disk, ino);
@@ -206,79 +204,6 @@ ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)
     rc = ufsd_inode_release(disk, g.ino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_fs_sync(disk);
-}
-
-/* ============================================================
-** ufsd_nam_reclaim
-**
-** A file that is open when its last name goes keeps its inode, with a link
-** count of 0.  If the server stops before the last close, nobody has the file
-** open at the next mount, and nothing names it: its inode and blocks are
-** garbage that the scans would count as used for ever.  Every inode in use
-** with no link is freed here.  No writer of this format leaves a named inode
-** at 0 links.
-**
-** A read-only mount scans and writes never.  One message when something was
-** reclaimed, one when the scan could not finish.  A failure does not fail the
-** mount: the inodes stay as they were and the next mount tries again.
-** ============================================================ */
-
-static int
-reclaim_one(UFSD_DISK *disk, unsigned ino)
-{
-    UFSD_DINODE d;
-    int         rc;
-
-    if (ufsd_fs_ino_read(disk, ino, &d) != UFSD_RC_OK) return UFSD_RC_IO;
-    rc = ufsd_fs_bmap_free_all(disk, &d);
-    if (rc != UFSD_RC_OK) return rc;
-    return ufsd_inode_release(disk, ino);
-}
-
-int
-ufsd_nam_reclaim(UFSD_DISK *disk)
-{
-    unsigned     cand[NAM_IPB_MAX];
-    UFSD_FSSTAT  st;
-    unsigned     cursor;
-    unsigned     k;
-    unsigned     ncand;
-    unsigned     found;
-    unsigned     before;
-    int          rc;
-
-    if (!disk) return UFSD_RC_IO;
-    if ((disk->flags & UFSD_DISK_RDONLY) || disk->mount_mode == UFSD_MOUNT_RO)
-        return UFSD_RC_OK;
-
-    found  = 0;
-    cursor = 0;
-    rc     = UFSD_RC_OK;
-    ufsd_fs_stat(disk, &st);
-    before = st.bfree;
-
-    while (cursor != UFSD_FS_SCAN_END && rc == UFSD_RC_OK) {
-        /* Collect first, free after: freeing writes the block just read. */
-        rc = ufsd_fs_orphans(disk, &cursor, cand, NAM_IPB_MAX, &ncand);
-        if (rc == UFSD_RC_CORRUPT) return rc;   /* nothing was read */
-        for (k = 0; k < ncand && rc == UFSD_RC_OK; k++) {
-            rc = reclaim_one(disk, cand[k]);
-            if (rc == UFSD_RC_OK) found++;
-        }
-    }
-
-    if (found > 0) {
-        int wrc = ufsd_fs_sync(disk);
-
-        if (rc == UFSD_RC_OK) rc = wrc;
-        ufsd_fs_stat(disk, &st);
-        wtof("UFSD160I %u UNLINKED INODE(S) OF DSN=%s RECLAIMED "
-             "(%u BLOCKS FREED)", found, disk->dsn, st.bfree - before);
-    }
-    if (rc != UFSD_RC_OK)
-        wtof("UFSD161W RECLAIM OF UNLINKED INODES OF DSN=%s STOPPED RC=%d",
-             disk->dsn, rc);
-    return rc;
 }
 
 /* ============================================================

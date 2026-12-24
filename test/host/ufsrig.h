@@ -1,6 +1,6 @@
 /* UFSRIG.H - the part of the host rigs that every one of them needs
 **
-** TSTUFSBA and TSTUFSSL run libufs against the real file layer.  Only the two
+** The host tests that run libufs against the real file layer.  Only the two
 ** ends are stand-ins: libufs_transport() plays the SVC routine and ufsd_dispatch's
 ** response copying, and the block device is the includer's own.  What is here
 ** is the rest: the clock and 64-bit stubs, the global file table walk, the
@@ -20,6 +20,7 @@
 #include "libufs.h"
 #include "ufsd.h"
 #include "ufsfmt.h"
+#include "ufsfmtf.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
@@ -60,66 +61,56 @@ ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)
     memset(&anchor->gfiles[idx], 0, sizeof(UFSD_GFILE));
 }
 
-/* The superblock UFSFMT writes for the geometry g: the counts, the layout and
-** the free block and inode caches. */
-static void
-rig_superblock(UFSD_SB *sb, const UFSFMT_GEOM *g)
-{
-    unsigned i;
+/* The records of a RAM volume, for ufsfmt_f2_write(): img holds nrec records
+** of bsz bytes. */
+typedef struct rig_f2io {
+    unsigned char *img;
+    unsigned       nrec;
+    unsigned       bsz;
+} RIG_F2IO;
 
-    sb->datablock_start  = g->datablock_start;
-    sb->volume_size      = g->total_blocks;
-    sb->total_freeblock  = g->total_freeblock;
-    sb->total_freeinode  = g->total_freeinode;
-    sb->nfreeblock       = g->nfreeblock;
-    sb->nfreeinode       = g->nfreeinode;
-    sb->inodes_per_block = g->inodes_per_block;
-    sb->blksize_shift    = g->blksize_shift;
-    sb->ilist_sector     = UFSFMT_ILIST_SECTOR;
-    for (i = 0; i < UFSFMT_MAX_FREEBLOCK; i++) sb->freeblock[i] = g->freeblock[i];
-    for (i = 0; i < UFSFMT_MAX_FREEINODE; i++) sb->freeinode[i] = g->freeinode[i];
+static int
+rig_f2_read(void *arg, unsigned rec, void *buf)
+{
+    const RIG_F2IO *a = (const RIG_F2IO *)arg;
+
+    if (rec >= a->nrec) return 1;
+    memcpy(buf, a->img + (size_t)rec * a->bsz, a->bsz);
+    return 0;
 }
 
-/* A format 1 volume of nblk blocks of bsz bytes, zeroed in img, formatted the way
-** UFSFMT does it: the free chain, the root inode and directory, the superblock.
-** Returns the result of ufsfmt_geometry(), UFSFMT_GEOM_OK when it is written. */
-static inline int
-rig_format1(unsigned char *img, unsigned nblk, unsigned bsz)
+static int
+rig_f2_write(void *arg, unsigned rec, void *buf)
 {
-    UFSFMT_GEOM  g;
-    UFSD_DINODE *root;
-    UFSD_DIRENT *de;
-    struct { unsigned n; unsigned blk[UFSFMT_MAX_FREEBLOCK]; } ch;
-    unsigned     b, cs;
-    int          rc = ufsfmt_geometry(&g, nblk, bsz, 50.0);
+    RIG_F2IO *a = (RIG_F2IO *)arg;
 
-    if (rc != UFSFMT_GEOM_OK) return rc;
+    if (rec >= a->nrec) return 1;
+    memcpy(a->img + (size_t)rec * a->bsz, buf, a->bsz);
+    return 0;
+}
 
-    memset(img + (size_t)UFSFMT_ILIST_SECTOR * bsz, 0xFF, 2U * UFSFMT_INODE_SIZE);
+/* A format 2 volume of nrec records of bsz bytes (1,024-byte fragments, groups
+** of 1 MB, one inode for each nbpi bytes), zeroed in img, written the way
+** UFSFMT does it: the groups, the summaries, the root directory and the
+** superblock.  Returns 0 when it is written, else the code of
+** ufsfmt_f2_geometry() or ufsfmt_f2_write(). */
+static inline int
+rig_format2(unsigned char *img, unsigned nrec, unsigned bsz, unsigned nbpi)
+{
+    UFSFMT_F2    g;
+    UFSFMT_F2_IO io;
+    RIG_F2IO     a;
+    int          rc;
 
-    cs = g.datablock_start;
-    memset(&ch, 0, sizeof ch);
-    for (b = g.chain_start; b < g.total_blocks; b++) {
-        ch.blk[ch.n++] = b;
-        if (ch.n == UFSFMT_MAX_FREEBLOCK || b + 1U == g.total_blocks) {
-            memcpy(img + (size_t)cs * bsz, &ch, sizeof ch);
-            cs = ch.blk[0];
-            memset(&ch, 0, sizeof ch);
-        }
-    }
-
-    root = (UFSD_DINODE *)(img + (size_t)UFSFMT_ILIST_SECTOR * bsz + UFSFMT_INODE_SIZE);
-    memset(root, 0, sizeof *root);
-    root->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    root->nlink    = 2;
-    root->filesize = 2U * UFSFMT_DIRENT_SIZE;
-    root->addr[0]  = g.root_block;
-    de = (UFSD_DIRENT *)(img + (size_t)g.root_block * bsz);
-    de[0].ino = UFSFMT_ROOT_INO;  strcpy(de[0].name, ".");
-    de[1].ino = UFSFMT_ROOT_INO;  strcpy(de[1].name, "..");
-
-    rig_superblock((UFSD_SB *)(img + bsz), &g);
-    return UFSFMT_GEOM_OK;
+    a.img  = img;
+    a.nrec = nrec;
+    a.bsz  = bsz;
+    rc = ufsfmt_f2_geometry(&g, nrec, bsz, 1024U, 1U, nbpi);
+    if (rc != UFSFMT_F2_OK) return rc;
+    io.read  = rig_f2_read;
+    io.write = rig_f2_write;
+    io.arg   = &a;
+    return ufsfmt_f2_write(&g, &io, 1U, 0, 0);
 }
 
 /* A client session at the root of disk 0: the file table, the anchor that

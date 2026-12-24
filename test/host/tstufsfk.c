@@ -56,7 +56,7 @@ fk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)
 static UFS *
 start(void)
 {
-    UFS *ufs = start_work(512U, 400U, 1, 50.0);
+    UFS *ufs = start_work(1024U);
 
     g_nposts = 0;
     if (ufs != NULL) g_stc.flk = ufsd_flk_create(fk_post, NULL, NULL);
