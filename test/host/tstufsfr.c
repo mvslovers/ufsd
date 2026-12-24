@@ -2,9 +2,10 @@
 **
 ** Host-only.  do_fread is static in src/ufsd#fil.c, so this test includes the
 ** file whole and reaches it through ufsd_fil_dispatch(UFSREQ_FREAD).  What it
-** replaces is everything below the file layer: ufsd_ino_read and
-** ufsd_blk_read are scripted, and malloc/free are wrapped by a table that
-** knows every live block, so a leak or a double free is a number.
+** replaces is everything below the file layer: ufsd_f2_ino_read,
+** ufsd_f2_bmap_get and ufsd_f2_data_read are scripted, and malloc/free are
+** wrapped by a table that knows every live block, so a leak or a double free
+** is a number.
 **
 ** The ownership rule under test: a 4K read allocates a staging buffer.  On
 ** success the pointer travels to ufsd_dispatch in resp_data[4..7], which
@@ -66,6 +67,10 @@ t_free(void *p)
 
 #include "../../src/ufsd#fil.c"
 #include "namstub.h"
+#define F2STUB_OWN_ufsd_f2_ino_read
+#define F2STUB_OWN_ufsd_f2_bmap_get
+#define F2STUB_OWN_ufsd_f2_data_read
+#include "f2stub.h"
 
 #undef malloc
 #undef free
@@ -79,11 +84,11 @@ t_free(void *p)
 #define SECT_A    10U
 #define SECT_B    11U
 
-static int      g_ino_rc;               /* ufsd_ino_read answers this       */
-static unsigned g_fail_sector;          /* ufsd_blk_read fails for this one */
+static int      g_ino_rc;               /* ufsd_f2_ino_read answers this    */
+static unsigned g_fail_sector;          /* ufsd_f2_data_read fails for this */
 
 int
-ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
+ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 {
     (void)disk; (void)ino;
     if (g_ino_rc != UFSD_RC_OK) return g_ino_rc;
@@ -91,45 +96,33 @@ ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
     out->mode     = UFSD_IFREG;
     out->nlink    = 1;
     out->filesize = FILESIZE;
-    out->addr[0]  = SECT_A;
-    out->addr[1]  = SECT_B;
+    return UFSD_RC_OK;
+}
+
+/* The two blocks of the file are the fragment addresses SECT_A and SECT_B. */
+int
+ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
+{
+    (void)w;
+    *phys = lbn == 0U ? SECT_A : lbn == 1U ? SECT_B : 0U;
     return UFSD_RC_OK;
 }
 
 int
-ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
+ufsd_f2_data_read(UFSD_DISK *disk, unsigned frag, void *buf)
 {
     (void)disk;
-    if (sector == g_fail_sector) return UFSD_RC_IO;
-    memset(buf, (int)('a' + (sector - SECT_A)), BLKSIZE);
+    if (frag == g_fail_sector) return UFSD_RC_IO;
+    memset(buf, (int)('a' + (frag - SECT_A)), BLKSIZE);
     return UFSD_RC_OK;
 }
 
-int  ufsd_blk_write(UFSD_DISK *d, unsigned s, void *b)
-{ (void)d; (void)s; (void)b; return UFSD_RC_IO; }
-int  ufsd_dir_add(UFSD_DISK *d, unsigned i, const char *n, unsigned o)
-{ (void)d; (void)i; (void)n; (void)o; return UFSD_RC_IO; }
-int  ufsd_dir_remove(UFSD_DISK *d, unsigned i, const char *n)
-{ (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 int  ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)
 { (void)a; (void)i; return UFSD_RC_IO; }
 void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i)
 { (void)a; (void)i; }
-int  ufsd_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)
-{ (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
-unsigned ufsd_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
-{ (void)d; (void)dir; (void)name; return 0; }
-int  ufsd_sb_alloc_block(UFSD_DISK *d, unsigned *s)
-{ (void)d; (void)s; return UFSD_RC_IO; }
-int  ufsd_sb_alloc_block_for(UFSD_DISK *d, const UFSD_DINODE *f, unsigned *s)
-{ (void)d; (void)f; (void)s; return UFSD_RC_IO; }
-int  ufsd_sb_alloc_inode(UFSD_DISK *d, unsigned *i)
-{ (void)d; (void)i; return UFSD_RC_IO; }
-void ufsd_sb_free_block(UFSD_DISK *d, unsigned s) { (void)d; (void)s; }
-void ufsd_sb_free_inode(UFSD_DISK *d, unsigned i) { (void)d; (void)i; }
-int  ufsd_sb_write(UFSD_DISK *d) { (void)d; return UFSD_RC_IO; }
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
 void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }

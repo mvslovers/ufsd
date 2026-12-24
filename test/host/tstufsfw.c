@@ -21,20 +21,26 @@
 #include "../../src/ufsd#fil.c"
 #include "namstub.h"
 
+#define F2STUB_OWN_ufsd_f2_ino_read
+#define F2STUB_OWN_ufsd_f2_ino_write
+#define F2STUB_OWN_ufsd_f2_file_write
+#define F2STUB_OWN_ufsd_f2_dir_lookup
+#include "f2stub.h"
+
 #define BLKSIZE   512U
 #define NSECT     160U
-#define DATA_BASE 100U          /* ufsd_sb_alloc_block hands out 100, 101, ... */
+#define DATA_BASE 100U          /* the file's blocks are 100, 101, ... */
 
 static unsigned char g_img[NSECT][BLKSIZE];
-static unsigned g_nblkwrite;            /* ufsd_blk_write calls                */
-static unsigned g_ninowrite;            /* ufsd_ino_write calls                */
-static unsigned g_nlookup;              /* ufsd_dir_lookup calls               */
-static unsigned g_maxblkwrite;          /* ufsd_blk_write fails after this many */
+static unsigned g_nblkwrite;            /* blocks written                      */
+static unsigned g_ninowrite;            /* ufsd_f2_ino_write calls             */
+static unsigned g_nlookup;              /* ufsd_f2_dir_lookup calls            */
+static unsigned g_maxblkwrite;          /* the write fails after this many blocks */
 static unsigned g_nalloc;               /* blocks handed out                   */
 static unsigned g_filesize_written;     /* filesize of the last ino_write      */
 
 int
-ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
+ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 {
     (void)disk; (void)ino;
     memset(out, 0, sizeof *out);
@@ -44,7 +50,7 @@ ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 }
 
 int
-ufsd_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)
+ufsd_f2_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)
 {
     (void)d; (void)i;
     g_ninowrite++;
@@ -52,64 +58,44 @@ ufsd_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)
     return UFSD_RC_OK;
 }
 
+/* The write of the file's bytes, block by block as the real one does it: each
+** block of BLKSIZE bytes lands in g_img[DATA_BASE + n]. */
 int
-ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
+ufsd_f2_file_write(UFSD_DISK *d, unsigned ino, UFSD_DINODE *dino,
+                   unsigned *pos, const char *src, unsigned count,
+                   unsigned *written)
 {
-    (void)disk;
-    if (sector >= NSECT) return UFSD_RC_IO;
-    memcpy(buf, g_img[sector], BLKSIZE);
-    return UFSD_RC_OK;
-}
+    unsigned n;
 
-int
-ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
-{
-    (void)disk;
-    g_nblkwrite++;
-    if (g_nblkwrite > g_maxblkwrite) return UFSD_RC_IO;  /* stops a runaway */
-    if (sector >= NSECT) return UFSD_RC_IO;
-    memcpy(g_img[sector], buf, BLKSIZE);
+    (void)d; (void)ino;
+    *written = 0U;
+    while (*written < count) {
+        g_nblkwrite++;
+        if (g_nblkwrite > g_maxblkwrite) return UFSD_RC_IO;  /* stops a runaway */
+        n = count - *written;
+        if (n > BLKSIZE) n = BLKSIZE;
+        memcpy(g_img[DATA_BASE + g_nalloc++], src + *written, n);
+        *written += n;
+        *pos     += n;
+        if (*pos > dino->filesize) dino->filesize = *pos;
+    }
     return UFSD_RC_OK;
-}
-
-int
-ufsd_sb_alloc_block(UFSD_DISK *d, unsigned *s)
-{
-    (void)d;
-    *s = DATA_BASE + g_nalloc++;
-    return UFSD_RC_OK;
-}
-
-int
-ufsd_sb_alloc_block_for(UFSD_DISK *d, const UFSD_DINODE *inflight, unsigned *s)
-{
-    (void)inflight;
-    return ufsd_sb_alloc_block(d, s);
 }
 
 unsigned
-ufsd_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
+ufsd_f2_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
 {
     (void)d; (void)dir; (void)name;
     g_nlookup++;
     return 0;
 }
 
-int  ufsd_dir_add(UFSD_DISK *d, unsigned i, const char *n, unsigned o)
-{ (void)d; (void)i; (void)n; (void)o; return UFSD_RC_IO; }
-int  ufsd_dir_remove(UFSD_DISK *d, unsigned i, const char *n)
-{ (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 int  ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)
 { (void)a; (void)i; return UFSD_RC_IO; }
 void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i)
 { (void)a; (void)i; }
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
-int  ufsd_sb_alloc_inode(UFSD_DISK *d, unsigned *i)
-{ (void)d; (void)i; return UFSD_RC_IO; }
-void ufsd_sb_free_block(UFSD_DISK *d, unsigned s) { (void)d; (void)s; }
-void ufsd_sb_free_inode(UFSD_DISK *d, unsigned i) { (void)d; (void)i; }
-int  ufsd_sb_write(UFSD_DISK *d) { (void)d; return UFSD_RC_OK; }
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
 void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
