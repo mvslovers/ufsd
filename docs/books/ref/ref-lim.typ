@@ -582,10 +582,10 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
 
 The counter #cmd("ERRORS") of #cmd("STATS") counts only the codes that point
 to a fault of the system: CORRUPT, BADFUNC, BADSESS, INVALID, NOSPACE, NOINODES
-and IO. The others are normal answers, the new codes XDEV, PERM, MLINK, BUSY and
-WOULDBLOCK of release 2.0.0 among them.
+and IO. The others are normal answers, the codes that release 2.0.0 adds (LOOP,
+XDEV, PERM, MLINK, BUSY and WOULDBLOCK) among them.
 
-A server of a release before 2.0.0 answers the seven requests that release 2.0.0
-adds (#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
-#cmd("ufs_statfs"), #cmd("ufs_chmod"), #cmd("ufs_chown"), #cmd("ufs_flock"))
-with NOTIMPL, and it has none of the five new codes.
+A server of a release before 2.0.0 answers a request that release 2.0.0 adds with
+NOTIMPL, and it has none of the codes that release 2.0.0 adds. The requests and
+the codes are the rows marked "release 2.0.0" in these tables and in the table of
+the function codes (@ref-lib-codes).
