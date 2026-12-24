@@ -100,8 +100,8 @@ check() {
     fi
 }
 
-# stop_ufsd   P UFSD; waits for UFSD099I, or for the answer that it is not running
-stop_ufsd() {
+# stc_stop   P UFSD; waits for UFSD099I, or for the answer that it is not running
+stc_stop() {
     local n a i
     n=$(count "UFSD099I UFSD SHUTDOWN COMPLETE")
     a=$(count "IEE341I UFSD     NOT ACTIVE")
@@ -114,8 +114,8 @@ stop_ufsd() {
     die "UFSD did not stop"
 }
 
-# copy_modules   UFSD.DEV.LINKLIB -> $loadlib (UFSD must be stopped)
-copy_modules() {
+# stc_copy   UFSD.DEV.LINKLIB -> $loadlib (UFSD must be stopped)
+stc_copy() {
     cat > "$tmp/swap.jcl" <<JCL
 //UFSSWAP  JOB (ACCT),'SWAP UFSD',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
 //COPY     EXEC PGM=IEBCOPY
@@ -135,8 +135,8 @@ JCL
     job_ok swap || die "the copy job failed: $(cat "$tmp/swap.job")"
 }
 
-# start_ufsd   S UFSD; waits for the banner
-start_ufsd() {
+# stc_start   S UFSD; waits for the banner
+stc_start() {
     local n
     n=$(count "UFSD001I UFSD ")
     console "/S UFSD" 1 >/dev/null
@@ -146,9 +146,9 @@ start_ufsd() {
 # swap_in   stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD again
 swap_in() {
     echo "== stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib, start UFSD"
-    stop_ufsd
-    copy_modules
-    start_ufsd
+    stc_stop
+    stc_copy
+    stc_start
 }
 
 # put_image FILE DSN   load FILE, byte for byte, into a RECFM=U BLKSIZE=4096 data

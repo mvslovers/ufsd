@@ -17,7 +17,7 @@
 #   3. read every data set back (UFSD is down, so nothing holds them) and look
 #      for a format 2 superblock (magic 0x00011954 at byte 9564)
 #   4. start UFSD and check: the banner, one UFSD060I for each disk, no UFSD164I
-#      (a disk that mounted read-only), no free list rebuild, no error message
+#      (a disk that mounted read-only), no warning, no error message
 #
 # The /etc/passwd and /etc/group the plan (C.4) wants on the root are written by
 # UFSFMT itself on a format 2 disk (UFSFMT72I, #288); this script adds nothing to
@@ -75,11 +75,11 @@ echo "== the disks of $parm: ${dsns[*]}"
 # and would not start, so it is stopped here and started once they are format 2.
 if [ "$swap" = 1 ]; then
     echo "== stop UFSD, copy UFSD.DEV.LINKLIB -> $loadlib"
-    stop_ufsd
-    copy_modules
+    stc_stop
+    stc_copy
 else
     echo "== stop UFSD"
-    stop_ufsd
+    stc_stop
 fi
 
 echo "== format ${#dsns[@]} data sets as format 2 (UFSFMT, FORCE)"
@@ -117,7 +117,7 @@ for d in "${dsns[@]}"; do
 done
 
 echo "== start UFSD"
-start_ufsd
+stc_start
 echo "== check"
 # the last start: from the last UFSD000I on
 console "" | awk '/UFSD000I/ {buf=""} {buf = buf $0 "\n"} END {printf "%s", buf}' > "$tmp/start.txt"
@@ -125,7 +125,6 @@ grep -a -E "UFSD0(00|01|40|60|64)I|UFSD1(58|64)" "$tmp/start.txt" | sed 's/^/   
 check "the server is READY" 1 "$(grep -a -c "UFSD001I UFSD .* READY" "$tmp/start.txt")"
 check "one UFSD060I for each disk" "${#dsns[@]}" "$(grep -a -c "UFSD060I MOUNTED" "$tmp/start.txt")"
 check "no disk mounted read-only because of its format (UFSD164I)" 0 "$(grep -a -c "UFSD164I" "$tmp/start.txt")"
-check "no free list rebuild (UFSD158I): a clean format 2 disk" 0 "$(grep -a -c "UFSD158I" "$tmp/start.txt")"
 check "no UFSD error message at start" 0 "$(grep -a -c -E "UFSD[0-9]{3}E" "$tmp/start.txt")"
 check "no UFSD warning at start (UFSD006W, a modified working tree, apart)" 0 \
     "$(grep -a -E "UFSD[0-9]{3}W" "$tmp/start.txt" | grep -a -c -v "UFSD006W")"

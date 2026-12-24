@@ -40,7 +40,7 @@
 #
 # Unless --no-swap is given, the script stops UFSD, copies the four modules from
 # UFSD.DEV.LINKLIB into the library the started task runs from, and starts it
-# again, as test/stc/mountchk.sh does.  It puts TSTUFSLK into the test library
+# again, as sesbind.sh does.  It puts TSTUFSLK into the test library
 # (`mbt test --mvs --only TSTUFSLK`, which also runs the one-job tests).
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.

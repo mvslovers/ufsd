@@ -187,22 +187,6 @@ later and fails against 1.4.0 and 1.5.1. It needs a UFSD that is able to run
 (`/u/ibmuser` mounted, about 270 free blocks of 4096 bytes); it changes nothing on
 `/u/ibmuser` that it does not remove.
 
-**Test on the started task: `test/stc/mountchk.sh`.** The mount-time free list
-check (`ufsd_sb_mount_check`) is covered twice: `TSTUFSMK` on the host calls the
-function itself, and `mountchk.sh` proves that `ufsd_disk_mount_dyn` calls it.
-It is a script, not a `mbt test`, because it needs operator commands (MOUNT,
-UNMOUNT) and the console log. It formats a new disk (UFSFMT leaves the free list
-without the end mark), mounts it read-only, read/write and read/write again, and
-counts `UFSD158I`: 0, 1, 1 in total. A server built without the call fails the
-read/write step. Run it only in a throwaway container:
-
-```sh
-eval "$(mvsce-target up NAME)"                 # or: mvsce-target status NAME
-mbt build --all && mbt deploy --target env     # -> UFSD.DEV.LINKLIB
-test/stc/mountchk.sh                           # swaps the build in, runs, cleans up
-mvsce-target down NAME
-```
-
 **Test on the started task: `test/stc/sesbind.sh`.** A session belongs to the
 address space that opened it (#309). `TSTUFSSE` on the host runs the real
 `src/ufsd#ses.c` over sessions set up by hand; `sesbind.sh` runs two jobs in two

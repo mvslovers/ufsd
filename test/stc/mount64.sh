@@ -34,7 +34,7 @@
 #
 # Unless --no-swap is given, the script stops UFSD, copies the modules from
 # UFSD.DEV.LINKLIB into the library the started task runs from, and starts it
-# again, as test/stc/mountchk.sh does.
+# again, as sesbind.sh does.
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
