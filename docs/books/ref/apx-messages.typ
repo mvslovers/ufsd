@@ -8,8 +8,9 @@ format utility UFSFMT and the consistency check UFSFSCK can issue, in the order 
 the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD162W"),
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
-#cmd("UFSD166E"), #cmd("UFSD107E") and #cmd("UFSD167I") to #cmd("UFSD175W")
-(the SVC) are new in release 2.0.0. In the same release the texts of
+#cmd("UFSD166E"), #cmd("UFSD107E"), #cmd("UFSD167I") to #cmd("UFSD175W")
+(the SVC) and #cmd("UFSD180E") (the lock table) are new in release 2.0.0.
+In the same release the texts of
 #cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD035I"),
 #cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
 changed, and #cmd("UFSD093E") is gone, because the SSI router
@@ -255,11 +256,11 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Cleanup, Reclaim and Requests (140 to 157, 166) <apx-messages-clnp>
+=== Cleanup, Reclaim and Requests (140 to 157, 166 to 175 and 180) <apx-messages-clnp>
 
 The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appear at a start that finds the storage of an earlier run, and in UFSDCLNP. The messages 150 and 151 belong to the request handling.
 
-#tab(caption: [Messages 140 to 157 and 166 to 175])[
+#tab(caption: [Messages 140 to 157, 166 to 175 and 180])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD140I UFSDCLNP STARTING")], [UFSDCLNP begins.],
@@ -291,6 +292,7 @@ The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appea
     [#cmd("UFSD173E CANNOT ENTER SUPERVISOR STATE FOR THE SVC TABLE")], [Release 2.0.0 and later. UFSD could not enter key 0 to look at or take the SVC slot. The start ends with return code 8.],
     [#cmd("UFSD174E PARMLIB: SVC MISSING NUMBER()")], [Release 2.0.0 and later. An SVC statement has no NUMBER(). The member is read to the end, then UFSD061E follows and the step ends with return code 8.],
     [#cmd("UFSD175W RECLAIM: SVC n NOT GIVEN BACK (THE ENTRY IS NOT THE ROUTINE OF THIS ANCHOR)")], [Release 2.0.0 and later. The server that is reclaimed held an SVC slot, but the entry no longer names its routine. The reclaim leaves the entry alone.],
+    [#cmd("UFSD180E CANNOT ALLOCATE LOCK TABLE")], [Release 2.0.0 and later. There is no storage for the table of the file locks (the #cmd("FLOCK") request), a table of about 216 bytes that UFSD takes from the region of the step. The start ends with return code 8. UFSD frees what it had taken so far (the session table, the file table, the SVC routine, the subsystem entry and the common storage). The SVC is not taken yet at this point, so no slot is held, and no #cmd("UFSD001I") and no #cmd("UFSD099I") follow. Action: give the step a larger #cmd("REGION") (see "The Procedure" in the _UFSD User's Guide_) and start again.],
   )
 ]
 

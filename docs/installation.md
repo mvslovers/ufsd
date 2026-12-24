@@ -37,7 +37,7 @@ One placeholder is used throughout:
 
 | | |
 |---|---|
-| `<version>` | the release, e.g. `1.5.2` — it appears in every shipped file name |
+| `<version>` | the release, e.g. `2.0.0` — it appears in every shipped file name |
 
 It is already filled in inside the shipped jobs; you only need it to recognise
 which file is which.
@@ -66,9 +66,12 @@ of the system, follow section 11.
 | `ufsd-<version>-inst.jcl` | receives everything and applies it; ends after the `APPLY` — repeatable |
 | `ufsd-<version>-accept.jcl` | accepts the function once you have tried it, and scratches the staging library — submit **after** the install job, once |
 
-The load modules are `UFSD` (the server), `UFSDSSIR` (the SSI router),
-`UFSDCLNP` (recovery utility), `UFSFMT` (disk format utility) and, from release
-2.0.0, `UFSFSCK` (consistency check and repair of a disk of format 2).
+The load modules are `UFSD` (the server), `UFSDSVC` (the SVC routine, which
+UFSD loads into common storage), `UFSDCLNP` (recovery utility), `UFSFMT` (disk
+format utility) and `UFSFSCK` (consistency check and repair of a disk of
+format 2). `UFSDSVC` and `UFSFSCK` come with release 2.0.0. `UFSDSVC` replaces
+`UFSDSSIR`, the SSI router of the earlier releases, which is not part of the
+product any more.
 
 The separate release asset `ufsd-<version>-lib.tar.gz` is **not** part of this
 archive and is not needed to install UFSD — it is for building client programs
@@ -93,6 +96,10 @@ UFSD.AUFSDLOD    SMP's distribution library (not a way back to the previous rele
   concatenation, and to update a PARMLIB.
 - A way to upload a **binary** file to the host — see step 3.
 - Roughly 15 cylinders of DASD for the product datasets.
+- One free SVC number. Clients reach UFSD through an SVC, number 238 unless you
+  name another in step 6. UFSD takes the number at the end of its start and
+  gives it back when it stops. If the number is held by something else, UFSD
+  does not start (`UFSD168E`).
 
 ### Authorisation
 
@@ -195,19 +202,41 @@ option syntax is client-dependent — consult its file-transfer documentation.
 
 ## 4. Allocate the product datasets
 
-Submit `ufsd-<version>-alloc.jcl` unchanged, unless you want a specific unit or
-volume — the `UNIT=SYSDA` and the space on each DD are the only things worth
-editing.
+Open `ufsd-<version>-alloc.jcl`. It allocates its two libraries on volumes that
+you name, and not on whatever `SYSDA` picks. The two volumes are the parameters
+of the procedure on its `PROC` statement:
 
-It creates `UFSD.LINKLIB` and `UFSD.AUFSDLOD` and nothing else. The libraries
-the next step receives into are deliberately **not** allocated here: TSO
-RECEIVE creates its own target and refuses to merge into an existing dataset.
+| Parameter | Volume of | Default |
+|-----------|-----------|---------|
+| `TGTVOL` | `UFSD.LINKLIB`, the library that SMP installs into | `MVSRES` |
+| `DLBVOL` | `UFSD.AUFSDLOD`, the distribution library that the accept job fills | `SMP000` |
 
-Expect `COND CODE 0000`.
+The defaults are the volumes of an MVS/CE system. **On TK5 write
+`TGTVOL=TK5RES` and `DLBVOL=TK5DLB`**, either on the `PROC` statement or on the
+`EXEC ALLOC` statement. A volume that is not mounted does not fail the job, it
+holds it: the console shows `IEF238D … REPLY DEVICE NAME OR 'CANCEL'` and the
+job waits. Reply `CANCEL`, correct the volume and submit the job again.
+
+If the system already has an entry in `SYS1.PARMLIB(IEAAPF00)` for a library of
+this product, set `TGTVOL` to the volume of that entry: the entry is "dsname
+volser", and a library of the same name on another volume holds the modules and
+is not APF-authorized. The job does not read the list.
+
+Apart from the volumes and the space (in cylinders, on purpose: a track primary
+reaches the 16-extent limit long before the volume is full) there is nothing to
+edit. The job has two steps. `CHECK` looks in the catalog first: on a first run
+it prints `IDC3012I ENTRY … NOT FOUND` for both libraries, and that is the
+answer wanted. `ALLOC` creates `UFSD.LINKLIB` and `UFSD.AUFSDLOD` and nothing
+else. The libraries the next step receives into are deliberately **not**
+allocated here: TSO RECEIVE creates its own target and refuses to merge into an
+existing dataset.
+
+Expect `COND CODE 0000` for both steps.
 
 > **Run this once ever — not once per release.** Since the names carry no
 > version, a later upgrade finds both datasets already there and must skip
-> this step; running it again fails on `DISP=(NEW,CATLG)` and changes nothing.
+> this step. If you run it again, `CHECK` lists the libraries and ends
+> `COND CODE 0008`, `ALLOC` is not run and nothing is allocated.
 >
 > There is no DELETE step in it, on purpose. After the accept job,
 > `UFSD.AUFSDLOD` holds SMP's accepted copy of every module (and after an
@@ -241,12 +270,12 @@ or another volume of yours:
 
 Submit it.
 
-The job runs six steps, each conditional on the one before, so it stops at
-the first failure rather than building on it. **It ends after the `APPLY`**:
+The job runs six steps. Each SMP step is conditional on every SMP step before
+it, so none runs behind a failed or skipped one. **It ends after the `APPLY`**:
 the function is applied, not accepted. The accept is a job of its own,
 `ufsd-<version>-accept.jcl`, which you submit when you have tried the product
-(see [The accept job](#the-accept-job) below). A package before 2.0.0 had five
-files and one job with eight steps, whose last two were `ACCEPT` and `CLEANUP`.
+(see [The accept job](#the-accept-job) below). A package before 1.5.3 had five
+files and one job whose last two steps were `ACCEPT` and `CLEANUP`.
 
 | Step | What it does |
 |------|--------------|
@@ -269,14 +298,20 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ```
 
-The status report that follows lists the predecessor as `DELETED` even on a
-fresh install, because the SYSMOD names it in its `DELETE` operand:
+The status report that follows lists the predecessors as `DELETED` even on a
+fresh install, because the SYSMOD names them in its `DELETE` operand:
 
 ```
 SYSMOD   STATUS    TYPE      FMID     REQUISITE AND SUPEDBY SYSMODS
+TUFS150  DELETED   FUNCTION
 TUFS151  DELETED   FUNCTION
-TUFS152  APPLIED   FUNCTION  TUFS152
+TUFS152  DELETED   FUNCTION
+TUFS153  DELETED   FUNCTION
+TUFS200  APPLIED   FUNCTION  TUFS200
 ```
+
+The element report that follows it has one line for each of the five modules:
+`APPLIED`, `TUFS200` as FMID and RMID, and `LINKLIB` as the library.
 
 An upgrade ends the `APPLY` with RC 04 (`HMA2461`) instead, and that is also
 correct — see [section 10](#10-upgrading-from-an-earlier-release). The job
@@ -300,8 +335,11 @@ bottom with an empty library. ISPF 3.4 does it, or submit this:
 //
 ```
 
-`UFSD`, `UFSDSSIR`, `UFSDCLNP`, `UFSFMT` and (release 2.0.0 and later) `UFSFSCK`
-must all be there.
+`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT` and `UFSFSCK` must all be there. On a
+system that had an earlier release the library can show more than that: a member
+of an older release that SMP does not own stays where it is. After an upgrade
+from 1.5.x `UFSDSSIR` is gone, because the SYSMOD deletes it (`HMA2240`, see
+[section 10](#10-upgrading-from-an-earlier-release)).
 
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
@@ -316,6 +354,11 @@ least one system under `TUFS110`. `LIST CDS MOD(UFSD) .` names the owner;
 the `UCLIN` job in the fallback of
 [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
 removes it.
+
+On a system that still has an older release installed, the listing is not empty
+even then: the members of the old release are in the library, and `UFSDSVC` and
+`UFSFSCK`, which no older release has, are copied all the same (section 10,
+"Coming from 1.4.0").
 
 SMP **copies** these modules rather than re-binding them, which is why the
 authorisation code and the link attributes are exactly what the build produced.
@@ -394,6 +437,14 @@ during every job (the jobs do not touch it; the new modules are used from the
 next start). Not measured: the accept job on MVS/CE, and on a system with more
 than one SMP product in the zones.
 
+The tree that became release 2.0.0 (built with mbt 3.0.1, `FMID TUFS200`) was
+run in a throwaway TK5 container for the places of this guide that name it: the
+install job and the accept job over an accepted 1.5.3 that had been installed
+from its published package (section 10), the install job on a system where
+`TUFS140` still owned the modules (section 10, "Coming from 1.4.0"), the listing
+of the members and the start (step 8). The two tables above were not measured
+again for 2.0.0.
+
 ---
 
 ## 6. Install the procedures and the configuration
@@ -447,7 +498,7 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
 
 This copy is abridged. The member in `UFSD.SAMPLIB` also has two more `MOUNT`
 statements, for the home directories of `MVSCE01` and `MVSCE02`, a commented-out
-`MOUNT` for `UFSD.ARCHIVE`, and comments.
+`SVC` statement, a commented-out `MOUNT` for `UFSD.ARCHIVE`, and comments.
 
 `HTTPD.WEBROOT.UFS` is the web content disk that HTTPD's own installation guide
 creates, mounted read-only on HTTPD's default `DOCROOT`, `/www`. If you do not
@@ -458,10 +509,16 @@ run HTTPD, delete that line.
 - Delete or comment out every `MOUNT` you are not going to create. A `#` in the
   first non-blank column comments a line out — it has to be first, because a
   `#` anywhere else is data (dataset names may contain one).
+- `SVC NUMBER(n)` is optional. It names the SVC number that clients use to reach
+  UFSD, from 200 to 255. Without the statement UFSD uses 238, and the sample has
+  it commented out. UFSD takes the number at the end of its start and gives it
+  back when it stops. A number that something else holds ends the start with
+  `UFSD168E` (see the troubleshooting table), and UFSD touches nothing. Name a
+  free number in the member and start again.
 
-The statements are described in the _UFSD User's Guide_, chapter 4,
-"Configuring UFSD", and in full in the _UFSD Reference_, chapter 2, "The
-UFSDPRM Statements".
+The statements, the `SVC` statement among them, are described in the _UFSD User's
+Guide_, chapter 4, "Configuring UFSD", and in full in the _UFSD Reference_,
+chapter 2, "The UFSDPRM Statements".
 
 ---
 
@@ -492,10 +549,10 @@ read/write; the `UFSFMT91I` line of the report says `MODE(RO)`, so change it
 for a disk that is to be written. A disk that UFSD cannot write (block size
 8192, groups with cluster maps) is mounted read only with `UFSD164I`.
 
-The comments of the job carry a space-planning table for format 1, which does
-not apply to the disks that UFSD mounts. At `BLKSIZE=4096`, 256 blocks is about
-1 MB, and a disk of format 2 is at least one cylinder of 1 MB. The planning of a
-disk of format 2 is in the _UFSD User's Guide_, chapter 3, "Creating Disks".
+The comments of the job carry a space-planning table for format 2. At
+`BLKSIZE=4096`, 256 blocks is 1 MB, the smallest disk: `UFSFMT` refuses a
+smaller one with `UFSFMT27E`. The planning of a disk of format 2 is in the _UFSD
+User's Guide_, chapter 3, "Creating Disks".
 
 Two constraints the job explains and it is worth repeating:
 
@@ -529,27 +586,36 @@ chapter 3, "The UFSFMT Utility".
 ```
 
 A healthy start ends in `UFSD001I … READY`. The set of lines depends on your
-configuration; this is the console of a 1.5.2 system with three filesystems.
-The version, the build stamps and the addresses are those of that system:
+configuration; this is the console of a system with three filesystems, from a
+build of the tree that became release 2.0.0 (the version reads `2.0.0-DEV`
+there). The version, the build stamps and the addresses are those of that
+system:
 
 ```
-UFSD000I UFSD 1.5.2 (591D9A1) STARTING
-UFSD005I LIBC370 2.25.1 (FCDE4E8)
+UFSD000I UFSD 2.0.0-DEV (CEEBF92) STARTING
+UFSD005I LIBC370 2.29.2 (2CE27D4)
 UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)
 UFSD030I CSA ALLOCATED: ANCHOR=009D6F48
-UFSD031I   REQUEST POOL: 32 BLOCKS, 9K
+UFSD031I   REQUEST POOL: 32 BLOCKS, 10K
 UFSD032I   BUFFER POOL:  16 BLOCKS, 64K
 UFSD033I   TRACE BUFFER: 256 ENTRIES, 4K
-UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=UFS1
-UFSD035I SSI ROUTER LOADED AT 00ACF188
+UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=UFS2
+UFSD035I SVC ROUTINE LOADED AT 00AB7188, 1568 BYTES
 UFSD045I SESSION TABLE: 64 SLOTS
 UFSD047I GLOBAL FILE TABLE: 256 SLOTS
 UFSD060I MOUNTED UFSD.ROOT ON / (ROOT)
 UFSD060I MOUNTED UFSD.SCRATCH ON /tmp (RW)
-UFSD060I MOUNTED HERC01.UFSHOME ON /u/herc01 (RW, OWNER=HERC01)
+UFSD060I MOUNTED HERC01.UFSHOME ON /u/herc01 (RW)
 UFSD040I 3 FILESYSTEM(S) MOUNTED
-UFSD001I UFSD 1.5.2 READY -- 3 DISKS, 78K CSA, 64 SESSIONS, 256 FILES
+UFSD167I SVC 238 TAKEN, ENTRY WAS 00017068 80000000, ROUTINE AT 00AB7188
+UFSD001I UFSD 2.0.0-DEV READY -- 3 DISKS, 79K CSA, 64 SESSIONS, 256 FILES
 ```
+
+The registration is the name `UFS2` (`UFSD034I`; releases before 2.0.0 say
+`UFS1`). `UFSD035I` names the SVC routine that UFSD loaded into common storage
+and its size. The SVC itself is taken last, when the filesystems are mounted:
+`UFSD167I` names the number, the entry that the slot held before, and the
+address of the routine. A stop puts the entry back and says so with `UFSD169I`.
 
 The two build stamps identify exactly what is running: `UFSD000I` gives the
 version and the commit it was built from, `UFSD005I` the libc370 it was linked
@@ -586,7 +652,12 @@ A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, or a
 stop that found clients still at work, the CSA is deliberately **retained**,
 so that a dump still has something to describe. The console shows `UFSD098W`
 for the stop with clients, and `UFSD098E` and then `UFSD097W` for a cancel or
-an abend.
+an abend. The SVC number is given back first, and a message says so: in
+`UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
+names no SVC when the abend came before the number was known, and for a
+stop with clients `UFSD169I` comes before `UFSD098W`. A start that finds the
+storage of a server that ended without giving the number back gives it back
+(`UFSD144I`).
 
 You do not normally have to do anything about it: `/S UFSD` reclaims the
 retained CSA and the stale SSCT before it registers. Just start it again.
@@ -678,8 +749,8 @@ not change between releases, and the SYSMOD removes its predecessor on its own
 — there is no inventory work for you to do first.
 
 **Skip step 4.** `UFSD.LINKLIB` and `UFSD.AUFSDLOD` are already there. The
-alloc job would fail on `DISP=(NEW,CATLG)` — harmlessly, but it has nothing to
-do.
+alloc job would end `COND CODE 0008` at `CHECK` and allocate nothing —
+harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
 deletes the ones it replaces — 2.0.0 is `TUFS200` and its `++VER` reads
@@ -690,22 +761,24 @@ become this release's. The removal in
 is for **removing** UFSD, not for replacing it — its dummy function would empty
 and its last step would scratch the datasets you are installing into.
 
-**Install `UFSD`, `UFSDSSIR` and `UFSDCLNP` together.** Since 1.5.1 the free
-request and buffer pools of the server are changed with a double-word
-compare-and-swap, and the anchor the server keeps in common storage is 152
-bytes long instead of 132 (anchor version 2). Release 1.5.2 leaves that
-layout as it is and changes the server only; the rule below stays all the same.
-The router `UFSDSSIR` and the
-cleanup utility `UFSDCLNP` use that layout, so all three modules must come from
-the same release; a router of 1.5.0 would work on a pool head word that the 1.5.1
-server no longer maintains. The request queue is also shared by a new rule: the
-router adds a request to one chain with a compare-and-swap, and the server takes
-the whole chain and keeps the requests in a list of its own. The anchor word that
-a 1.5.0 router uses as the tail of the queue is that list in 1.5.1, so a router
-and a server from different releases do not agree on where the queue ends. The
-install job cannot get this wrong, because one
+**Install `UFSD`, `UFSDSVC` and `UFSDCLNP` together.** The three modules use
+the same layout of the control blocks in common storage, so all three must come
+from the same release. The install job cannot get this wrong, because one
 SYSMOD carries all of them. It matters if you copy modules by hand or keep a
-second library with an older `UFSDCLNP` or `UFSDSSIR` in a `STEPLIB`.
+second library with an older `UFSDCLNP` in a `STEPLIB`.
+
+**The router is gone, and so is the old subsystem name.** Release 2.0.0 has no
+`UFSDSSIR`: the SYSMOD deletes it from `UFSD.LINKLIB`, and `UFSDSVC` takes its
+place. Clients no longer reach UFSD through the subsystem interface but through
+an SVC, and the subsystem entry, now `UFS2`, is only a name that a client looks
+up to find UFSD. A server of an earlier release that ended without freeing its
+storage left an entry `UFS1`. Neither the start nor `UFSDCLNP` of 2.0.0 looks
+for that name, so free it with the `UFSDCLNP` of the old release before you
+upgrade.
+
+**Every client is linked again.** A program that was linked with the `libufs`
+of an earlier release does not find UFSD of 2.0.0, and the other way round. See
+[Building clients](#12-building-clients).
 
 **Stop the server.** `/P UFSD` before the install job, `/S UFSD` after. A
 running STC holds its own copy of the load module in storage and would go on
@@ -723,13 +796,14 @@ backup entry in `SYS1.SMPSCDS` and never will, so the step reports success and
 *then* a 4:
 
 ```
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS152
-HMA2461    SYSMOD TUFS151 NOT FOUND ON SMPSCDS LIBRARY
+HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
+HMA2461    SYSMOD TUFS153 NOT FOUND ON SMPSCDS LIBRARY
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
 
-That is the expected result of a replacement. The install job ends `COND CODE
-0004`, and the accept job runs through it: its gate is the entry of the new FMID
+This is the `APPLY` over an accepted 1.5.3 that had been installed from its
+published package. That is the expected result of a replacement. The install job
+ends `COND CODE 0004`, and the accept job runs through it: its gate is the entry of the new FMID
 in the target zone, not the return code of the install job.
 
 **Check the members, not the condition codes.** The messages that prove the
@@ -740,11 +814,17 @@ HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
 HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
 ```
 
+From 1.5.3 to 2.0.0 the `APPLY` prints `HMA2240` for the four modules of 1.5.3
+(`UFSD`, `UFSDCLNP`, `UFSDSSIR` and `UFSFMT`) and `HMA2380` for the five of
+2.0.0 (`UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT` and `UFSFSCK`). `UFSDSSIR` has
+only the `HMA2240`, and `UFSDSVC` and `UFSFSCK` only the `HMA2380`.
+
 In an upgrade, the element reports that follow can show `NOT SEL` next to
-`TUFS151 DELETED`. That is normal; what shows that the upgrade happened is the
-pair `HMA2240` and `HMA2380` for each module, and the member list of
-`UFSD.LINKLIB` from step 5, which must show every module (five from release 2.0.0). A `NOT SEL` *in place of*
-`HMA2380` is the failure described next.
+`TUFS153 DELETED`. That is normal; what shows that the upgrade happened is the
+pair `HMA2240` and `HMA2380` for each module that the two releases share, and
+the member list of `UFSD.LINKLIB` from step 5, which must show the five modules
+of 2.0.0 and no `UFSDSSIR`. A `NOT SEL` *in place of* `HMA2380` is the failure
+described next.
 
 If SMP meets an element it does not own it prints `NOT SEL` instead, copies
 nothing, and still ends RC 00 with `HMA2270 ... SUCCESSFULLY COMPLETED` — an
@@ -764,8 +844,8 @@ yourself once the new server is up.
 **Only 1.3.0 deletes `TUFS120`.** A release deletes only the FMIDs of its
 `DELETE` list, so this release (`TUFS200`, `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`)
 leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
-module, copies nothing and ends `RC 00`: the trap described under section 5 of this guide.
-Release the inventory by hand first, in step 2.
+module that `TUFS120` owns, does not copy it and ends `RC 00`: the trap described under
+section 5 of this guide. Release the inventory by hand first, in step 2.
 
 1. `/P UFSD`.
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
@@ -852,24 +932,29 @@ UFSD      LASTUPD         = TUFS140  TYPE=ADD
           LMOD            = UFSD
 ```
 
-A plain install then does nothing, and says so only in a place that is easy to
-overlook. This is the `APPLY` step of the install job on such a system. It ends
-with return code 00, there is no `HMA2380` and no `HMA2240`, and every module
-reads `NOT SEL`:
+A plain install does not install the server, and says so only in a place that is
+easy to overlook. This is the `APPLY` step of the install job on such a system.
+It ends with return code 00. The modules that 1.4.0 has and 2.0.0 keeps (`UFSD`,
+`UFSDCLNP` and `UFSFMT`) read `NOT SEL`: there is no `HMA2240` and they are not
+copied. The two modules that 1.4.0 does not have, `UFSDSVC` and `UFSFSCK`, have no
+owner and are copied (`HMA2380`), so the library is not empty afterwards:
 
 ```
- APPLY S(TUFS152) DIS(WRITE) .
+ APPLY S(TUFS200) DIS(WRITE) .
 HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
-HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS152
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS152
+HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS200
+HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ELEM   ELEMENT   ELEM      CURRENT  CURRENT  MAC/SRC   DISTSRC   ASSEM    LOAD MOD  ---LMOD SYSLIB---  SYSMOD   SYSMOD
 TYPE   NAME      STATUS    FMID     RMID     SYSLIB    LIBRARY   NAMES                                 NAME     STATUS
-MOD    UFSD      NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDCLNP  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSDSSIR  NOT SEL                                                                               TUFS152  APPLIED
-MOD    UFSFMT    NOT SEL                                                                               TUFS152  APPLIED
+MOD    UFSD      NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSDCLNP  NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSDSVC   APPLIED   TUFS200  TUFS200                               UFSDSVC   LINKLIB            TUFS200  APPLIED
+MOD    UFSFMT    NOT SEL                                                                               TUFS200  APPLIED
+MOD    UFSFSCK   APPLIED   TUFS200  TUFS200                               UFSFSCK   LINKLIB            TUFS200  APPLIED
 ```
 
 The server that is started afterwards is still 1.4.0: `UFSD000I` names that
@@ -879,12 +964,18 @@ ordinary upgrades), or release the inventory by hand:
 1. `/P UFSD`.
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the routes above; do not run its step 2 or its step 5.
-   If you have already run the plain install once, as above, the fallback also
-   removes the entries that run left behind.
+   If you have already run the plain install once, as above, it has applied
+   `TUFS200` and entered `UFSDSVC` and `UFSFSCK` as its modules. That `UCLIN`
+   job names the FMIDs up to `TUFS152` and the modules of 1.5.x, and it does not
+   name `TUFS200`, `UFSDSVC` or `UFSFSCK`, so it leaves them in the zones. It
+   does not touch the `SMPPTS` either, where the received `TUFS200` stays: a
+   second install job then ends at `RECV` with return code 08 (`ALREADY
+   RECEIVED`), and the job header says that no step after it runs. A `REJECT`
+   of `TUFS200` would take it out of the `SMPPTS`; that was not run.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
 
-This route was run once, on a throwaway system that had 1.4.0 installed under
+With release 1.5.2 this route was run once, on a throwaway system that had 1.4.0 installed under
 SMP, after the plain install above had failed in the way shown. The fallback
 ended RC 08 for the ids that system never had (see uninstall.md), steps 3 and 5
 then ended RC 00 and copied the four modules (`HMA2380`, once per module and
@@ -895,8 +986,8 @@ library), and the server came up as 1.5.2.
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
 1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs only, so
-`TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` and ends
-`RC 00` with nothing copied.
+`TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` for the
+modules it owns and ends `RC 00` without installing the server.
 
 Either install 1.4.0 and 1.5.0 first and then this release (three
 ordinary upgrades), or release the inventory by hand:
@@ -985,12 +1076,15 @@ linkage convention are documented in the _UFSD User's Guide_ (ML05-0001),
 chapter 6, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002),
 chapter 5, "The Client Library libufs".
 
-Two of the fixes in 1.5.1 are in `libufs` itself, not in the server: paths of
-256 or more characters are refused, and `ufs_fread` no longer reports
-end-of-file too early (see `CHANGELOG.md`). A client picks them up only when it
-is rebuilt against the `libufs.a` of 1.5.1 or later; installing the server does
-not change a client that is already linked. Release 1.5.2 changes the server
-only, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
+**A client is linked again for release 2.0.0.** A program that was linked with
+the `libufs` of an earlier release looks for the subsystem `UFS1` and finds
+nothing, and a program linked with the `libufs` of 2.0.0 finds no `UFS2` in
+front of a server of an earlier release. In both cases the first call fails:
+`ufsnew()` returns `NULL` and nothing else happens. So stop the clients, stop
+UFSD, install the release, start UFSD, and start the clients that were linked
+again with the `libufs.a` of 2.0.0. A client needs no authority for this
+(see the _UFSD User's Guide_, chapter 2, "Installing UFSD", the section "After the
+Upgrade to 2.0.0: the SVC and the Clients").
 
 ---
 
@@ -1015,6 +1109,9 @@ only, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
 | `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, NO UFS1 MAGIC: BYTES 9564-9567=xxxxxxxx)` | The data set exists, but it is not a file system that UFSD mounts: its first block is not the boot block of format 1 (that gives `UFSD041E`), and the four bytes at 9564 are not the UFS1 magic `00011954` of format 2. It was not formatted with UFSFMT, or it is not the data set you meant — step 7. The message names what was found. Releases before 2.0.0 print `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)` and refuse a data set of format 2 the same way |
 | `UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx CHECK=xxxx, BYTES 9564-9567 UNREADABLE)` or `(BOOT BLOCK UNREADABLE)` | UFSD could not read the data set to the end of the word at byte 9564 (the data set is too short), or could not read block 0 at all. Check the allocation of the data set — step 7 |
 | `UFSD124E` | The superblock of the disk of format 2 is one that UFSD does not accept, or it could not be read. The data set was not formatted with UFSFMT, or it is damaged |
+| `UFSD168E SVC n NOT FREE (EP xxxxxxxx LOCK xx, UNUSED EP xxxxxxxx) -- NOT STARTING` | Something else holds the SVC number, 238 unless the member says otherwise. UFSD touches nothing and the step ends with RC 8. Name a free number with `SVC NUMBER()` in the member — step 6 |
+| `UFSD180E CANNOT ALLOCATE LOCK TABLE` | There is no storage for the table of the file locks, a small table that UFSD takes from the region of the step. The start ends with RC 8. Give the step a larger `REGION` |
+| A client program cannot reach UFSD after the upgrade, its `ufsnew()` returns `NULL` | The program was linked with the `libufs` of an earlier release (or UFSD is of an earlier release). Link it again — section 12 |
 | `S106` at start on a freshly installed library | The XMIT was uploaded in text mode. Re-upload in **binary** and re-run the install job |
 
 The meaning of every message, with the action to take, is in the _UFSD
