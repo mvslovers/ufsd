@@ -1345,6 +1345,26 @@ check_failures(void)
     CHECK_EQ(r.res.written, 0U, "and nothing was written");
     CHECK(said_text("UFSMIG111E", "/dir"), "and the message names it");
     s_fail = 0U;
+
+    /* A block pointer outside the volume, as a damaged disk has it (the
+    ** indirect block of a file written over by data): the plan, which reads no
+    ** data, does not see it; the copy stops, names the file and says that the
+    ** target is incomplete.  The source is only read. */
+    s_format(1024U, 4096U, 8U);
+    file = s_file(2U, "f", 0644U, 24U * 1024U, 5U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+    phys = get32(s_inode(file) + 0x34U + 64U);      /* its indirect block */
+    put32(s_rec(phys) + 4U, 4096U + 7U);            /* the second block of it */
+    t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.plan_rc, MIG_RC_OK, "the plan reads no data");
+    CHECK_EQ(r.copy_rc, MIG_RC_FAILED, "an indirect pointer outside the volume fails the copy");
+    CHECK(said_text("UFSMIG111E", "/f: A BLOCK POINTER IS OUTSIDE THE VOLUME"), "and the message names the file and the cause");
+    CHECK_EQ(said("UFSMIG152E"), 1U, "and that the target is incomplete");
+    put32(s_inode(file) + 0x34U + 64U, 4096U + 3U); /* the indirect block itself */
+    t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.copy_rc, MIG_RC_FAILED, "an indirect block outside the volume fails the copy");
+    CHECK(said_text("UFSMIG111E", "/f: A BLOCK POINTER IS OUTSIDE THE VOLUME"), "with the same cause");
     mig_ids_free(ids);
 
     /* An id that UFSD_DINODE cannot carry (more than eight digits) is refused
