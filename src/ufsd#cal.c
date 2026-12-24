@@ -6,6 +6,7 @@
 ** No writable static: UFSD and UFSDCLNP are AC(1) (constraint 7).
 */
 
+#include <stdint.h>
 #include "ufsd.h"
 #include "ufsdasv.h"
 #include <ibm/mvs/cvt.h>
@@ -32,6 +33,7 @@ ufsd_client_alive(const UFSREQ *req)
     asvt = (ASVT *)cvt->cvtasvt;
     if (!asvt || asvt->asvtmaxu == 0U) return 0;
     return ufsd_ascb_in_asvt((const unsigned *)&asvt->asvtenty[0],
-                             asvt->asvtmaxu, (unsigned)req->client_ascb);
+                             asvt->asvtmaxu,
+                             (unsigned)(uintptr_t)req->client_ascb);
 }
 
