@@ -122,13 +122,13 @@ LIMITS = {
     "start.flk.req":     4080,                 # the lock table, one allocation (C.6)
     "file.fd":           8,
     "file.client":       8256,                 # UFSFILE, as asked for
-    K_DISK:              768,
+    K_DISK:              256,                  # UFSD_DISK without the superblock copy
     K_DCB:               128,
     K_TABLE:             16,
     "mount.table.all":   64 * 16,              # 64 mounts in UFSD_STC (plan, C.7)
     "start.config.stack": 128,                 # UFSD_CONFIG: not the table of statements
     "start.config.table": 11904,               # 63 x 188 asked for, heap, start-up only
-    "mount.total.f2":    912 + 12288,          # format 2, one cached group (as one allocation)
+    "mount.total.f2":    400 + 12288,          # one cached group (as one allocation)
     "dir.client.per_entry": 112,               # "no growth", names apart
     K_ANCHOR:            192,
     # 304 of step B, +8 for the JES job id a session open carries (#228), +8
@@ -140,8 +140,7 @@ LIMITS = {
     K_SVC:               4096,                 # the SVC routine in CSA (C.8)
     K_BUFPOOL:           65664,
     K_TRACE:             4160,
-    "request.peak.max":  8 * 4160,             # eight block buffers
-    "request.peak.f2":   8 * 4160,             # the same, measured on a format 2 disk (write path)
+    "request.peak.f2":   8 * 4160,             # eight block buffers, the write path
     "bc.default.vm":     9 * 4096,             # 8 buffers: nine pages, one allocation
     "bc.max.vm":         65 * 4096,            # 64 buffers: 65 pages
     # Format 2: the fixed part of one mount, and the one cache of all mounts
@@ -149,7 +148,7 @@ LIMITS = {
     "f2.fixed.vm":       4096,
     "cgc.default.vm":    10 * 4096,            # 8 group buffers + indirect buffer
     "cgc.max.vm":        66 * 4096,            # 64 group buffers + indirect buffer
-    "f2.mounts64.vm":    64 * (4096 + 912) + 10 * 4096,   # nothing grows per mount
+    "f2.mounts64.vm":    64 * (4096 + 400) + 10 * 4096,   # nothing grows per mount
     "frame.max":         4096,                 # no stack frame above 4 KB
     "data.max":          4096,                 # no static data area above 4 KB
 }
@@ -457,107 +456,6 @@ void mb_report(const char *label)
 }
 """
 
-PROBE_C = r"""
-#include "ufsvol.h"
-#include <stdio.h>
-
-extern void mb_report(const char *);
-
-#define BIG   (4600U * 1024U)      /* past the single indirect range at 4 KB */
-
-static void
-battery(UFS *ufs, unsigned blksize)
-{
-    unsigned char *buf = (unsigned char *)malloc(4096U);
-    UFSFILE  *fp;
-    UFSDDESC *dd;
-    UFSDLIST  st;
-    UFSSTATFS sf;
-    char      tgt[64];
-    unsigned  off, n;
-
-    (void)blksize;
-    fill(buf, 4096U, 1, 1);
-    ufs_mkdir(ufs, "/w/a");
-    ufs_mkdir(ufs, "/w/b");
-
-    /* a file that reaches the double indirect block, written 4096 at a time */
-    fp = ufs_fopen(ufs, "/w/a/big", "w");
-    if (fp) {
-        for (off = 0; off < BIG; off += 4096U)
-            if (ufs_fwrite(buf, 1, 4096U, fp) < 4096U) break;
-        ufs_fclose(&fp);
-    }
-    fp = ufs_fopen(ufs, "/w/a/big", "r");
-    if (fp) {
-        while ((n = ufs_fread(buf, 1, 4096U, fp)) > 0) {}
-        ufs_fclose(&fp);
-    }
-    /* small writes and reads, below the request buffer */
-    fp = ufs_fopen(ufs, "/w/a/small", "w");
-    if (fp) {
-        ufs_fwrite(buf, 1, 100U, fp);
-        ufs_fclose(&fp);
-    }
-    fp = ufs_fopen(ufs, "/w/a/small", "r");
-    if (fp) {
-        ufs_fread(buf, 1, 100U, fp);
-        ufs_fclose(&fp);
-    }
-    ufs_stat(ufs, "/w/a/small", &st);
-    ufs_stat(ufs, "/w/a/big", &st);
-    dd = ufs_diropen(ufs, "/w/a", NULL);
-    if (dd) {
-        while (ufs_dirread(dd) != NULL) {}
-        ufs_dirclose(&dd);
-    }
-    ufs_link(ufs, "/w/a/small", "/w/a/hard");
-    ufs_symlink(ufs, "/w/a/small", "/w/a/soft");
-    ufs_readlink(ufs, "/w/a/soft", tgt, sizeof tgt);
-    ufs_lstat(ufs, "/w/a/soft", &st);
-    ufs_stat(ufs, "/w/a/soft", &st);
-    ufs_utime(ufs, "/w/a/small", NULL, NULL);
-    ufs_statfs(ufs, "/w", &sf);
-    ufs_chgdir(ufs, "/w/a");
-    ufs_chgdir(ufs, "/");
-    ufs_rename(ufs, "/w/a/small", "/w/b/small");
-    ufs_rename(ufs, "/w/a", "/w/c");
-    ufs_remove(ufs, "/w/b/small");
-    ufs_remove(ufs, "/w/c/hard");
-    ufs_remove(ufs, "/w/c/soft");
-    ufs_remove(ufs, "/w/c/big");
-    ufs_rmdir(ufs, "/w/b");
-    ufs_rmdir(ufs, "/w/c");
-    free(buf);
-}
-
-int
-main(void)
-{
-    UFS *ufs;
-
-    /* chain != 0: the V7 free chain UFSFMT writes; 0: every refill is a scan */
-    format(4096U, 8192U, 1, 50.0);
-    ufs = ufsnew();
-    if (!ufs || ufs_mkdir(ufs, "/w") != UFSD_RC_OK) return 2;
-    battery(ufs, 4096U);
-    ufsfree(&ufs);
-    mb_report("chain");
-
-    /* no chain: the first allocation that finds the cache empty scans the
-    ** volume for free blocks (UFSD070I) */
-    format(4096U, 8192U, 0, 50.0);
-    ufs = ufsnew();
-    if (!ufs || ufs_mkdir(ufs, "/w") != UFSD_RC_OK) return 2;
-    battery(ufs, 4096U);
-    ufsfree(&ufs);
-    mb_report("scan");
-    printf("SCANS %u\n", g_scans);
-    return 0;
-}
-"""
-
-
 PROBE2_C = r"""
 /* The same for a format 2 disk: the image of TSTUFSW2 (4 KB blocks, 1 KB
 ** fragments, 8 MB) mounted read/write with the real allocator, block buffer
@@ -620,7 +518,6 @@ main(void)
     char path[80], tgt[64];
     unsigned off, i;
 
-    (void)rig_superblock;
     if (!load("ufs1-wtest.img.gz")) return 2;
     memset(&g_disk, 0, sizeof g_disk);
     g_disk.blksize = BSZ; g_disk.flags = UFSD_DISK_OPEN; g_disk.format = (unsigned char)UFSD_FMT_2;
@@ -699,33 +596,22 @@ main(void)
 
 def peaks(tmp):
     """Heap high-water mark per request code, from a host build of the real
-    file layer (the sources of test TSTUFSBA) over a RAM volume."""
+    file layer over a RAM image (the sources of test TSTUFSW2)."""
     import tomllib
     with open(os.path.join(ROOT, "mbt.toml"), "rb") as f:
-        srcs = tomllib.load(f)["test"]["TSTUFSBA"]["sources"]
-    srcs = [s for s in srcs if not s.startswith("test/")]
-    probe = os.path.join(tmp, "mbprobe.c")
+        srcs = tomllib.load(f)["test"]["TSTUFSW2"]["sources"]
+    srcs = [x for x in srcs if not x.startswith("test/")]
     shim = os.path.join(tmp, "mbshim.c")
-    open(probe, "w").write(PROBE_C)
     open(shim, "w").write(SHIM_C)
-    exe = os.path.join(tmp, "mbprobe")
+    probe = os.path.join(tmp, "mbprobe2.c")
+    open(probe, "w").write(PROBE2_C)
+    exe = os.path.join(tmp, "mbprobe2")
     wraps = ["-Wl,--wrap=%s" % n for n in
              ("malloc", "calloc", "realloc", "free", "ufsd_fil_dispatch")]
     run(["gcc", "-std=gnu99", "-O1", "-w"] + INCLUDES +
         ["-Dasm(x)=", "-I", "test/host/include", "-I", "test/host",
          probe, shim] + srcs + wraps + ["-o", exe])
     out = run([exe])
-    # format 2: the real write path of ufsd#u1*.c over an image (TSTUFSW2)
-    with open(os.path.join(ROOT, "mbt.toml"), "rb") as f:
-        srcs2 = tomllib.load(f)["test"]["TSTUFSW2"]["sources"]
-    srcs2 = [x for x in srcs2 if not x.startswith("test/")]
-    probe2 = os.path.join(tmp, "mbprobe2.c")
-    open(probe2, "w").write(PROBE2_C)
-    exe2 = os.path.join(tmp, "mbprobe2")
-    run(["gcc", "-std=gnu99", "-O1", "-w"] + INCLUDES +
-        ["-Dasm(x)=", "-I", "test/host/include", "-I", "test/host",
-         probe2, shim] + srcs2 + wraps + ["-o", exe2])
-    out += run([exe2])
     names = {}
     for m in re.finditer(r"#define\s+UFSREQ_(\w+)\s+0x([0-9A-Fa-f]+)U",
                          open(os.path.join(ROOT, "include", H_UFSD)).read()):
@@ -736,9 +622,7 @@ def peaks(tmp):
         if m:
             code = int(m.group(2), 16)
             nm = names.get(code, "0x%02X" % code)
-            if m.group(1) == "scan":
-                nm += "+scan"
-            elif m.group(1) == "f2":
+            if m.group(1) == "f2":
                 nm += "+f2"
             res[nm] = {"calls": int(m.group(3)), "peak": int(m.group(4)),
                        "allocs": int(m.group(5)), "pages": int(m.group(6))}
@@ -797,13 +681,13 @@ def figures(mod, sz):
     for tag, n in (("default", CG_DEFBUF), ("max", CG_MAXBUF), ("min", 1)):
         f["cgc.%s.req" % tag], f["cgc.%s.vm" % tag] = cg_cache(n, sz)
 
-    # One mounted filesystem, format 1
+    # One mounted filesystem: the handle, the DCB and its place in the table
     f[K_DISK] = heap(sz["UFSD_DISK"])
     f[K_DCB] = heap(sz["DCB"])
     f[K_TABLE] = 4 + sz["UFSD_MOUNTPT"]          # disks[] + mountpt[]
     f[K_MTOTAL] = f[K_DISK] + f[K_DCB] + f[K_TABLE]
-    # format 2 (read only, step B): the geometry of the superblock, one
-    # allocation, on top of the above.  No cylinder group data is held.
+    # The geometry of the superblock, one allocation, on top of the above.  No
+    # cylinder group data is held.
     f["mount.f2"] = heap(sz["UFSD_F2"])
     f["mount.total.f2"] = f[K_MTOTAL] + f["mount.f2"]
     f["f2.mounts64.vm"] = 64 * (f["f2.fixed.vm"] + f[K_MTOTAL]) + f["cgc.default.vm"]
@@ -873,22 +757,22 @@ def profile(f, mounts=6, sessions=8):
     now = {
         "UFSD load module": f[K_UFSD],
         "session and file tables": f["start.sessions.vm"] + f["start.gft.vm"],
-        "%d mounts (format 1)" % mounts: mounts * f[K_MTOTAL],
+        "%d mounts" % mounts: mounts * f[K_MTOTAL],
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (6 block buffers)": 6 * vsize(4096),
-        "block buffer, shared (format 2 only)": 0,
-        "group cache, shared (format 2 only)": 0,
+        "block buffer, shared (read/write mounts)": 0,
+        "group cache, shared (read/write mounts)": 0,
     }
     lim = {
         "UFSD load module": LIMITS[K_UFSD],
         "session and file tables": vsize(64 * 628) + vsize(256 * 40)
                                    + vsize(4080) + vsize(36856),
-        "%d mounts (format 2, fixed part)" % mounts:
+        "%d mounts (fixed part)" % mounts:
             mounts * (f["f2.fixed.vm"] + f[K_MTOTAL]),
         "%d sessions" % sessions: sessions * f[K_UFS],
         "one write request in flight (8 block buffers)": 8 * vsize(4096),
-        "block buffer, shared (format 2 only)": f["bc.default.vm"],
-        "group cache, shared (format 2 only)": f["cgc.default.vm"],
+        "block buffer, shared (read/write mounts)": f["bc.default.vm"],
+        "group cache, shared (read/write mounts)": f["cgc.default.vm"],
     }
     return now, lim
 
@@ -935,7 +819,7 @@ def report(mod, sz, f, frames, data, sites):
         p("  %6d%s         %7d       %7d" % (n, "*" if n == CG_DEFBUF else " ", req, vm))
     p("  * the default")
     p("")
-    p("== Format 2 mounts, fixed part + format 1 part + the one cache (address space) ==")
+    p("== Mounts: fixed part + the mount's own part + the one cache (address space) ==")
     p("  mounts   shared cache   (one cache of 2 groups per mount, before 2026-12-22)")
     for m in (1, 6, 16, 64):
         shared = m * (f["f2.fixed.vm"] + f[K_MTOTAL]) + f["cgc.default.vm"]
@@ -944,12 +828,6 @@ def report(mod, sz, f, frames, data, sites):
         old = m * (vsize(F2_STATE + 4096 + 1024 + 2 * (3072 + 12))
                    + f[K_MTOTAL])
         p("  %6d   %12d   %12d" % (m, shared, old))
-    p("")
-    p("== Free block scan bitmap on format 1 (calloc, one bit per block) ==")
-    for name, blocks in (("3350, 260 MB", 16650 * 4), ("3380, 518 MB", 13275 * 10),
-                         ("3390 limit, 1535 MB", 32767 * 12)):
-        p("  %-22s %7d blocks: %6d bytes, address space %6d"
-          % (name, blocks, heap(-(-blocks // 8)), vsize(-(-blocks // 8))))
     p("")
     now, lim = profile(f)
     p("== Profile: 6 mounts, 8 sessions, one write in flight (address space) ==")
@@ -1081,8 +959,6 @@ def measure(tmp, with_peaks):
     f["data.max"] = data[0][0] if data else 0
     pk = peaks(tmp) if with_peaks else {}
     if pk:
-        f["request.peak.max"] = max(v["peak"] for k, v in pk.items()
-                                    if "+scan" not in k)
         f2 = [v["peak"] for k, v in pk.items() if k.endswith("+f2")]
         if f2:
             f["request.peak.f2"] = max(f2)
@@ -1093,8 +969,7 @@ def measure(tmp, with_peaks):
 def print_peaks(pk):
     print("")
     print("== Server heap peak per request (host build, real file layer) ==")
-    print("  asked for = heap(); pages = address space (vsize()); "
-          "+scan: the volume had no free chain")
+    print("  asked for = heap(); pages = address space (vsize())")
     for name, v in sorted(pk.items(), key=lambda kv: -kv[1]["peak"]):
         if v["peak"] > 4160 or name in ("FOPEN", "MKDIR", "STAT") or name.endswith("+f2"):
             print("  %-12s calls %5d  asked %6d in %d allocation(s), pages %6d"
