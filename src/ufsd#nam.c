@@ -1,9 +1,10 @@
 /* UFSD#NAM.C - Names and links
 **
 ** #213: RENAME, LINK, UTIME and STATFS, and the open count that lets a file
-** outlive its last name.
+** outlive its last name.  #289: CHMOD and CHOWN, and the permissions the
+** other requests need (ufsd#prm.c decides, ufsdprm.h has the rules).
 **
-** ufsd_nam_dispatch   RENAME, LINK, UTIME, STATFS
+** ufsd_nam_dispatch   RENAME, LINK, UTIME, STATFS, CHMOD, CHOWN
 ** ufsd_nam_open_count open files of an inode (counted in the global file table)
 ** ufsd_nam_unlink     one name less for an inode whose entry is already gone
 ** ufsd_nam_close      release a file table entry; the last close of an inode
@@ -241,7 +242,7 @@ do_utime(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
 
     /* A link in the last component is followed: the times of what it
     ** points at change. */
-    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
     if (rc != UFSD_RC_OK) return rc;
     if (r.ino == 0) return UFSD_RC_NOFILE;
     disk = r.disk;
@@ -251,6 +252,13 @@ do_utime(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
     if (rc != UFSD_RC_OK) return rc;
 
     if (ufsd_fs_ino_read(disk, ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+
+    /* Times that are given: the owner or uid 0.  The current time: also
+    ** anyone who may write the file. */
+    rc = ufsd_prm_owner(sess, &dino);
+    if (rc != UFSD_RC_OK && (flags & (UFSD_UTIME_ATIME | UFSD_UTIME_MTIME)) == 0U)
+        rc = ufsd_prm_check(sess, &dino, UFSD_PRM_W);
+    if (rc != UFSD_RC_OK) return rc;
 
     mtime64(&now);
     if (flags & UFSD_UTIME_ATIME) memcpy(&dino.atime, req->data + 4, 8);
@@ -286,7 +294,7 @@ do_statfs(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     path = req_str(req, 0U, &len);
     if (path == NULL || len == 0) return UFSD_RC_INVALID;
 
-    rc = ufsd_resolve(stc, ufs, path, 0U, &r);
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
     if (rc != UFSD_RC_OK) return rc;
     if (r.ino == 0) return UFSD_RC_NOFILE;
     disk = r.disk;
@@ -363,7 +371,7 @@ pair_resolve(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     rc = req_two_paths(req, &opath, &npath);
     if (rc != UFSD_RC_OK) return rc;
 
-    rc = ufsd_resolve(stc, ufs, opath, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, opath, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     if (r.ino == 0) return UFSD_RC_NOFILE;
     p->odisk = r.disk;
@@ -372,7 +380,7 @@ pair_resolve(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req,
     p->opar  = r.parent_ino;
     memcpy(p->oname, r.name, sizeof p->oname);
 
-    rc = ufsd_resolve(stc, ufs, npath, UFSD_RES_NOFOLLOW, &r);
+    rc = ufsd_resolve(stc, ufs, sess, npath, UFSD_RES_NOFOLLOW, &r);
     if (rc != UFSD_RC_OK) return rc;
     p->ndisk = r.disk;
     p->ndidx = r.didx;
@@ -402,6 +410,7 @@ do_link(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
 {
     NAM_PAIR    p;
     UFSD_DINODE dino;
+    UFSD_DINODE pdino;
     int         rc;
 
     rc = pair_resolve(stc, sess, req, &p);
@@ -414,6 +423,11 @@ do_link(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
 
     if (ufsd_fs_ino_read(p.odisk, p.oino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if (is_dir(&dino)) return UFSD_RC_PERM;
+
+    /* The new name goes into a directory the session may change; the file
+    ** itself keeps its owner and mode and needs nothing of the session. */
+    rc = ufsd_parent_check(p.odisk, sess, p.npar, NULL, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
     if (dino.nlink >= NAM_NLINK_MAX) return UFSD_RC_MLINK;
 
     dino.nlink++;
@@ -537,6 +551,27 @@ rename_check_target(const UFSD_STC *stc, NAM_REN *r)
            ? UFSD_RC_OK : UFSD_RC_NOTEMPTY;
 }
 
+/* The name leaves its directory and enters the other: write and search on
+** both, the sticky rule of each for the inode that goes (the moving name out
+** of the old one, a name that is replaced out of the new one); a directory
+** that changes its parent is written too (its "..").  Last, so that the
+** answers about names (NOTDIR, NOTEMPTY, ...) stay what they were. */
+static int
+rename_check_perm(const UFSD_SESSION *sess, const NAM_REN *r)
+{
+    UFSD_DINODE pdino;
+    int         rc;
+
+    rc = ufsd_parent_check(r->p.odisk, sess, r->p.opar, &r->odino, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
+    rc = ufsd_parent_check(r->p.odisk, sess, r->p.npar,
+                           r->p.nino != 0 ? &r->ndino : NULL, &pdino);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r->odir && r->p.opar != r->p.npar)
+        return ufsd_prm_check(sess, &r->odino, UFSD_PRM_W);
+    return UFSD_RC_OK;
+}
+
 static int
 rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
 {
@@ -558,7 +593,9 @@ rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
 
     rc = rename_check_source(stc, r);
     if (rc != UFSD_RC_OK) return rc;
-    return rename_check_target(stc, r);
+    rc = rename_check_target(stc, r);
+    if (rc != UFSD_RC_OK) return rc;
+    return rename_check_perm(sess, r);
 }
 
 /* Step 1: a count never lower than the number of names. */
@@ -692,6 +729,88 @@ do_rename(UFSD_ANCHOR *anchor, UFSD_STC *stc, UFSD_SESSION *sess,
 }
 
 /* ============================================================
+** do_chmod, do_chown
+**
+** Request:  CHMOD [0..3] permission bits, [4..] path
+**           CHOWN [0..3] uid, [4..7] gid (UFSD_PRM_NOID leaves one alone),
+**                 [8..] path
+** A link in the last component is followed.  The mount's write rules first
+** (ROFS, EACCES of OWNER()), then the rules of ufsd#prm.c: CHMOD is for the
+** owner and uid 0, CHOWN for uid 0, and for the owner who gives the file to
+** a group it is in (EPERM otherwise).  The change time of the inode is set.
+** ============================================================ */
+static int
+do_chmod(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
+{
+    UFSD_UFS     *ufs;
+    UFSD_RESOLVED r;
+    UFSD_DINODE   dino;
+    const char   *path;
+    unsigned      len;
+    unsigned      perm;
+    int           rc;
+
+    ufs = (UFSD_UFS *)sess->ufs;
+    if (!ufs) return UFSD_RC_BADSESS;
+
+    path = req_str(req, 4U, &len);
+    if (path == NULL || len == 0) return UFSD_RC_INVALID;
+    memcpy(&perm, req->data, sizeof perm);
+    if (perm > UFSD_PRM_BITS) return UFSD_RC_INVALID;
+
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r.ino == 0) return UFSD_RC_NOFILE;
+
+    rc = ufsd_check_write(r.disk, sess);
+    if (rc != UFSD_RC_OK) return rc;
+
+    if (ufsd_fs_ino_read(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    rc = ufsd_prm_chmod(sess, &dino, perm);
+    if (rc != UFSD_RC_OK) return rc;
+
+    mtime64(&dino.ctime.v2);
+    if (ufsd_fs_ino_write(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    return ufsd_fs_sync(r.disk);
+}
+
+static int
+do_chown(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
+{
+    UFSD_UFS     *ufs;
+    UFSD_RESOLVED r;
+    UFSD_DINODE   dino;
+    const char   *path;
+    unsigned      len;
+    unsigned      uid;
+    unsigned      gid;
+    int           rc;
+
+    ufs = (UFSD_UFS *)sess->ufs;
+    if (!ufs) return UFSD_RC_BADSESS;
+
+    path = req_str(req, 8U, &len);
+    if (path == NULL || len == 0) return UFSD_RC_INVALID;
+    memcpy(&uid, req->data, sizeof uid);
+    memcpy(&gid, req->data + 4, sizeof gid);
+
+    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
+    if (rc != UFSD_RC_OK) return rc;
+    if (r.ino == 0) return UFSD_RC_NOFILE;
+
+    rc = ufsd_check_write(r.disk, sess);
+    if (rc != UFSD_RC_OK) return rc;
+
+    if (ufsd_fs_ino_read(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    rc = ufsd_prm_chown(sess, &dino, uid, gid);
+    if (rc != UFSD_RC_OK) return rc;
+
+    mtime64(&dino.ctime.v2);
+    if (ufsd_fs_ino_write(r.disk, r.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    return ufsd_fs_sync(r.disk);
+}
+
+/* ============================================================
 ** ufsd_nam_dispatch
 ** ============================================================ */
 int
@@ -712,6 +831,12 @@ ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc, UFSD_SESSION *sess,
 
     case UFSREQ_STATFS:
         return do_statfs(stc, sess, req, resp_data, resp_data_len);
+
+    case UFSREQ_CHMOD:
+        return do_chmod(stc, sess, req);
+
+    case UFSREQ_CHOWN:
+        return do_chown(stc, sess, req);
 
     default:
         return UFSD_RC_NOTIMPL;

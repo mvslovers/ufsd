@@ -53,7 +53,7 @@ idr_open(void *ctx, int which)
     int           rc;
 
     idr_close(r);
-    rc = ufsd_resolve(r->stc, &r->ufs, which ? "/etc/group" : "/etc/passwd",
+    rc = ufsd_resolve(r->stc, &r->ufs, NULL, which ? "/etc/group" : "/etc/passwd",
                       0U, &res);
     if (rc != UFSD_RC_OK || res.ino == 0U) return UFSD_RC_NOFILE;
     r->disk = res.disk;
