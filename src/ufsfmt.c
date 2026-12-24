@@ -198,7 +198,7 @@ static const char *help_text[] = {
 "Formats a BDAM dataset as a UFS370 filesystem with an empty root",
 "directory, ready to be mounted by the UFSD started task.  Format 2",
 "(4.4BSD UFS1) is written unless FORMAT 1 is given; UFSD 2.0.0 mounts",
-"format 2 only, and UFSCONV converts a format 1 disk.",
+"format 2 only, and UFSMIGR converts a format 1 disk.",
 " ",
 "Control statements are read from SYSIN.  PARM= is not supported.",
 "Each keyword may appear at most once; a repeated keyword is an",
@@ -410,7 +410,7 @@ main(int argc, char **argv)
             p.blksize, p.fragsize, p.groupsize);
     else
         msg("UFSFMT18I Format 1 (V7), as FORMAT 1 asked; UFSD 2.0.0 does not "
-            "mount it, UFSCONV converts it to format 2\n");
+            "mount it, UFSMIGR converts it to format 2\n");
 
     if (p.verbose) {
         if (p.format == 2U)

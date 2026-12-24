@@ -213,7 +213,7 @@ open_disk(const char *ddname)
     if (fmt == (int)UFSD_FMT_1) {
         /* The V7 layout of UFSD 1.x: read by the conversion program, never
         ** mounted, never written. */
-        wtof("UFSD041E %s: FORMAT 1 DISK, CONVERT IT WITH UFSCONV",
+        wtof("UFSD041E %s: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR",
              disk->ddname);
         close_disk(disk);
         return NULL;
