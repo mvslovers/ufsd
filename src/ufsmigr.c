@@ -334,81 +334,52 @@ rec_read(void *arg, unsigned rec, void *buf)
 /* ============================================================
 ** The data sets of names: Unix text, one line a record
 ** ============================================================ */
-static void
-bad_line(void *arg, unsigned lineno)
-{
-    err("UFSMIG027E LINE %u OF DD %s IS NOT AN ENTRY\n", lineno, (const char *)arg);
-}
-
-/* The buffer *text of *cap bytes holds at least `need`: 0, or -1 for no
-** storage (then *text is as it was). */
-static int
-text_room(char **text, unsigned *cap, unsigned need)
-{
-    unsigned ncap = *cap;
-    char    *q;
-
-    if (need <= ncap) return 0;
-    while (ncap < need) ncap *= 2U;
-    q = (char *)realloc(*text, ncap);
-    if (!q) return -1;
-    *text = q;
-    *cap  = ncap;
-    return 0;
-}
-
-/* The whole of a data set of text, in storage; NULL for no storage. */
-static char *
-read_text(FILE *fp, unsigned *len)
-{
-    char     line[512];
-    unsigned cap = 4096U;
-    unsigned used = 0U;
-    char    *text = (char *)malloc(cap);
-
-    while (text && fgets(line, (int)sizeof line, fp)) {
-        unsigned n = (unsigned)strlen(line);
-
-        if (text_room(&text, &cap, used + n) != 0) {
-            free(text);
-            text = NULL;
-            break;
-        }
-        memcpy(text + used, line, n);
-        used += n;
-    }
-    *len = used;
-    return text;
-}
-
-/* 0 when read (or not there), else the return code of the step. */
+/* 0 when read (or not there), else the return code of the step.  One line a
+** record; a record is read whole up to 1,023 characters, a longer one is cut
+** (what stands in the first four fields is all that is looked at). */
 static int
 names_dd(MIG_IDS *ids, const char *dd, int kind)
 {
     char     path[16];
-    char    *text;
-    unsigned len;
+    char     line[1024];
+    unsigned lineno = 0U;
+    unsigned nbad = 0U;
+    int      cut = 0;
     FILE    *fp;
-    int      nbad;
 
     snprintf(path, sizeof path, "DD:%s", dd);
     fp = fopen(path, "r");
     if (!fp) return 0;
-    text = read_text(fp, &len);
-    if (!text || ferror(fp)) {
-        err("UFSMIG028E DD %s CANNOT BE READ, OR NO STORAGE FOR IT\n", dd);
-        free(text);
+    while (fgets(line, (int)sizeof line, fp)) {
+        unsigned n = (unsigned)strlen(line);
+        int      end = n > 0U && line[n - 1U] == '\n';
+
+        if (cut) {                      /* the rest of a record already used */
+            cut = !end;
+            continue;
+        }
+        cut = !end && n == sizeof line - 1U;
+        lineno++;
+        switch (mig_ids_line(ids, kind, line, end ? n - 1U : n)) {
+        case MIGI_OK:
+            break;
+        case MIGI_BAD:
+            err("UFSMIG027E LINE %u OF DD %s IS NOT AN ENTRY\n", lineno, dd);
+            nbad++;
+            break;
+        default:
+            err("UFSMIG028E NO STORAGE FOR DD %s\n", dd);
+            fclose(fp);
+            return 12;
+        }
+    }
+    if (ferror(fp)) {
+        err("UFSMIG028E DD %s CANNOT BE READ\n", dd);
         fclose(fp);
         return 12;
     }
     fclose(fp);
-    nbad = mig_ids_text(ids, kind, text, len, bad_line, path + 3);   /* the DD name */
-    free(text);
-    if (nbad < 0) {
-        err("UFSMIG028E NO STORAGE FOR DD %s\n", dd);
-        return 12;
-    }
-    return nbad > 0 ? 8 : 0;
+    return nbad > 0U ? 8 : 0;
 }
 
 /* ============================================================

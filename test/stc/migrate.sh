@@ -277,6 +277,15 @@ check "it says so" 1 "$(sysprint c8 | grep -a -c 'UFSMIG025E TARGET IS A DISK OF
 getds "$old" "$tmp/old.after2.img"
 check "the source is still byte for byte what it was" "$oldsha" "$(sha "$tmp/old.after2.img")"
 
+echo "== 7b. a line of PASSWD that is not an entry"
+cp "$tmp/passwd" "$tmp/passwd.ok"
+echo "broken line" >> "$tmp/passwd"
+migr c9 "CHECK" names
+sysprint c9 | sed 's/^/   /'
+check "a bad line: return code" 0008 "$(cc c9)"
+check "it names the data set and the line" 1 "$(sysprint c9 | grep -a -c 'UFSMIG027E LINE 5 OF DD PASSWD IS NOT AN ENTRY')"
+mv "$tmp/passwd.ok" "$tmp/passwd"
+
 if [[ -n "${QUICK:-}" ]]; then   # QUICK=1: stages 1 to 7 only (the rest takes about ten minutes)
     echo
     if [ "$fail" = 0 ]; then echo "migrate.sh (quick): all checks passed"; else echo "migrate.sh (quick): A CHECK FAILED"; fi
