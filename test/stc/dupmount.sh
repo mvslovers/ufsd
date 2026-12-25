@@ -15,8 +15,8 @@
 #     4. /DUPA still writes and reads
 #     5. UNMOUNT, /DUPA read-only                      mounted
 #     6. /DUPB read/write                              refused
-#     7. /DUPB read/write by the alias                 refused
-#     8. a batch job still reads the data set (DISP=SHR)
+#     7. a batch job still reads the data set (DISP=SHR)
+#     8. /DUPB read/write by the alias                 refused
 #     9. /DUPB read-only                               mounted
 #    10. the root data set read-only                   refused
 #    11. both unmounted, read/write again              mounted
@@ -24,7 +24,11 @@
 #    12. four MOUNT statements: the first stays, the three after it are
 #        refused and UFSD comes up
 #
-# A server built without the check fails steps 1-3, 6, 7, 10 and 12.  Run both
+# Step 7 comes before step 8 on purpose.  A read/write request by the alias is
+# refused only after its DISP=OLD allocation, and the data set then stays
+# exclusive to UFSD until /DUPA is unmounted.
+#
+# A server built without the check fails steps 1-3, 6-8, 10 and 12.  Run both
 # builds and keep the output.
 #
 # Throwaway container only.  The environment is the one `mvsce-target up` /
@@ -216,13 +220,9 @@ cat > "$tmp/read.jcl" <<EOF
 //DISKFILE DD  DSN=$dsn,DISP=SHR
 //
 EOF
+# The catalog drops the alias together with the data set.
 cat > "$tmp/delete.jcl" <<EOF
 //UFSDPDEL JOB (ACCT),'DUPMOUNT',CLASS=A,MSGCLASS=H
-//DEL      EXEC PGM=IDCAMS
-//SYSPRINT DD  SYSOUT=*
-//SYSIN    DD  *
-  DELETE $alias ALIAS
-/*
 //DISK     EXEC PGM=IEFBR14
 //DISKFILE DD  DSN=$dsn,DISP=(OLD,DELETE)
 //
@@ -306,13 +306,14 @@ echo "== 5-9 existing mount read-only"
 unmount /DUPA
 mounted "/DUPA read-only after UNMOUNT" "$dsn" /DUPA ""
 refused "second mount read/write"            "$dsn"   ",MODE=RW" "$dsn" /DUPA
-refused "second mount read/write, by alias"  "$alias" ",MODE=RW" "$dsn" /DUPA
 run_job read "$tmp/read.jcl" >/dev/null
 check "a batch job allocates the data set DISP=SHR" yes \
     "$(job_ok read && echo yes || echo "no: $(cat "$tmp/read.job")")"
+refused "second mount read/write, by alias"  "$alias" ",MODE=RW" "$dsn" /DUPA
 mounted "second mount read-only" "$dsn" /DUPB ""
 
 echo "== 10 the root data set"
+unmount /DUPB
 refused "root data set read-only" "$root" "" "$root" /
 
 echo "== 11 read/write again after UNMOUNT"
