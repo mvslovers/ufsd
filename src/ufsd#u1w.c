@@ -848,6 +848,19 @@ f2_write_cs(UFSD_DISK *disk)
     return UFSD_RC_OK;
 }
 
+/* fs_fmod and fs_clean alone */
+static int
+f2_write_flags(UFSD_DISK *disk)
+{
+    unsigned char fl[2];
+
+    fl[0] = 0U;                                 /* fs_fmod */
+    fl[1] = (unsigned char)disk->f2->clean;     /* fs_clean */
+    return ufsd_bc_update(disk, F2_SB_AT / F2_BSZ,
+                          F2_SB_AT % F2_BSZ + SB_FMOD, fl, 2U, 0)
+           == UFSD_RC_OK ? UFSD_RC_OK : UFSD_RC_IO;
+}
+
 static int
 f2_write_sb(UFSD_DISK *disk)
 {
@@ -855,7 +868,6 @@ f2_write_sb(UFSD_DISK *disk)
     unsigned       rec = F2_SB_AT / F2_BSZ;
     unsigned       off = F2_SB_AT % F2_BSZ;
     unsigned char  t[32];
-    unsigned char  fl[2];
 
     f2_put32(t,       f->ndir);
     f2_put32(t + 4U,  f->nbfree);
@@ -873,10 +885,7 @@ f2_write_sb(UFSD_DISK *disk)
             != UFSD_RC_OK)
             return UFSD_RC_IO;
     }
-    fl[0] = 0U;                         /* fs_fmod */
-    fl[1] = (unsigned char)f->clean;    /* fs_clean */
-    return ufsd_bc_update(disk, rec, off + SB_FMOD, fl, 2U, 0) == UFSD_RC_OK
-           ? UFSD_RC_OK : UFSD_RC_IO;
+    return f2_write_flags(disk);
 }
 
 /* ============================================================
@@ -929,9 +938,11 @@ ufsd_f2_close(UFSD_DISK *disk)
         return UFSD_RC_OK;
 
     /* The mark is taken back, also in the block buffer: ufsd_bc_detach
-    ** writes what is still changed there once more. */
+    ** writes what is still changed there once more.  Only the mark is
+    ** written: the counters are on the disk, and an error on them must not
+    ** keep it from being taken back. */
     f->clean = 0U;
-    (void)f2_write_sb(disk);
+    (void)f2_write_flags(disk);
     return UFSD_RC_IO;
 }
 

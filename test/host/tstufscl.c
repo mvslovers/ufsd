@@ -450,6 +450,14 @@ test_mark(int buffered)
     fail(tear_mark, SB_REC, 1U);
     not_clean("the clean mark reaches the disk, the write fails");
     CHECK_EQ(g_hits, 1U, "it was tried once");
+
+    /* The next write that still carries the mark fails too: taking it back
+    ** must not depend on another part of the superblock being written
+    ** first.  With the block buffer no such write is left. */
+    start(buffered);
+    fail(tear_mark, SB_REC, 2U);
+    not_clean("the clean mark reaches the disk, two writes of it fail");
+    CHECK_EQ(g_hits, 1U, "nothing writes the mark again");
 }
 
 int
