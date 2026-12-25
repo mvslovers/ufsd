@@ -168,8 +168,9 @@ the first stage that fails. Up to the end of the fifth stage it writes nothing.
   file, link and symbolic link, in the order of the source's directories. The
   write goes through the format 2 layer of the server. At the end the program
   writes the cylinder groups and the superblock and compares what it made with
-  what it counted in stage 5 (#cmd("UFSMIG153E")). Then it closes the disk: the
-  superblock is written once more and says that the disk is clean. The program
+  what it counted in stage 5 (#cmd("UFSMIG153E")). Then it closes the disk: when
+  every write of the close goes through, the superblock says that the disk is
+  clean. The program
   reports with #cmd("UFSMIG160I") to #cmd("UFSMIG162I").
 
 The target is mounted read only until the copy begins, so a refusal in the stages 1

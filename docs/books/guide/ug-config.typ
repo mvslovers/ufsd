@@ -620,11 +620,13 @@ is unmounted. With 8 buffers it is 36,864 bytes, with 64 buffers 266,240 bytes
 If you write a number above 64, UFSD says #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
 start.
 
-When UFSD unmounts a file system or stops, it writes what the buffers still
-hold for that file system, after the superblock. If that fails, the console
-shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The unmount
-or the stop goes on, and the changes that were not written are lost. Check the
-file system before you use it again (@ug-recover).
+When UFSD unmounts a file system or stops, it writes what the buffers hold for
+that file system before it marks the disk clean. If a write of this close
+fails, the console shows #cmd("UFSD130W"), the disk is not marked clean, and
+UFSD tries once more to write what the buffers still hold. If that fails, too,
+the console shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
+unmount or the stop goes on, and the changes that were not written are lost.
+Check the file system before you use it again (@ug-recover).
 
 == Setting the Number of Group Buffers <ug-config-cgbuf>
 
@@ -665,10 +667,14 @@ If you write a number above 64, UFSD says #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE
 start.
 
 When UFSD unmounts a file system or stops, it writes the group blocks that the
-buffers still hold for that file system, after the block buffers. If that
-fails, the console shows #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The
-unmount or the stop goes on, and the changes that were not written are lost.
-Check the file system before you use it again (@ug-recover).
+buffers hold for that file system before it marks the disk clean. If a write of
+this close fails, the console shows #cmd("UFSD130W"), the disk is not marked
+clean, and UFSD tries once more to write what the buffers still hold. If a
+group block cannot be written then either, or one was dropped unwritten
+earlier, the console shows
+#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The unmount or the
+stop goes on, and the changes that were not written are lost. Check the file
+system before you use it again (@ug-recover).
 
 == When the Member Cannot Be Used <ug-config-failure>
 

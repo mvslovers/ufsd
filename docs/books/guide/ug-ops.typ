@@ -107,14 +107,23 @@ still inside its SVC routine, and gives the SVC back, which it says with
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
 The line #cmd("UFSD131I") appears once for each file system that is written back.
-The stop also writes what the buffers hold, and the superblock says that the
-disk is clean (@ug-disks-f2-clean). A stop is therefore a proper end for a disk,
-with or without an unmount before it. If a
-superblock cannot be written, there is #cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in its place. Treat that as a damaged file system and
-check it before the next start. From release 2.0.0, a failure to write what the
-block buffers still hold gives #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")
-after that line, with the same advice. In the same way, a failure to write what
-the group buffers still hold gives #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...").
+The stop also writes what the buffers hold, and only then marks the disk clean,
+if it was clean at the mount (@ug-disks-f2-clean). A stop is therefore a proper
+end for a disk, with or without an unmount before it.
+
+If one of these writes fails, there is
+#cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in the place of
+#cmd("UFSD131I"). The text names the superblock, but the failed write can also
+be that of a group block, of the group summaries or of a block that the block
+buffer held. From release 2.0.0, UFSD does not mark such a disk clean. Treat it
+as a damaged file system, and check it with #cmd("UFSFSCK") before the next
+start (@ug-recover-f2).
+
+After #cmd("UFSD130W"), UFSD tries once more to write what the buffers still
+hold. When that fails for the block buffers,
+#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...") follows. When it
+fails for the group buffers, or a group block was dropped unwritten earlier,
+#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...") follows.
 
 A clean stop frees all common storage. If clients were still at work when the
 time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with
@@ -321,8 +330,12 @@ superblock back, closes the data set and frees it. The answer is
 
 #screen(raw(read("../ex/ug-ops/unmount.txt")))
 
-Before the #cmd("UFSD131I") UFSD has written what the buffers hold, and the
-superblock that it writes says that the disk is clean (@ug-disks-f2-clean).
+Before the #cmd("UFSD131I") UFSD has written what the buffers hold, and last
+the mark that says the disk is clean, if the disk was clean at the mount
+(@ug-disks-f2-clean). When one of these writes fails, there is
+#cmd("UFSD130W") in the place of #cmd("UFSD131I") (@ug-ops-stop). The data set
+is closed and freed all the same, but the disk is not marked clean: check it
+with #cmd("UFSFSCK") before you mount it again (@ug-recover-f2).
 The example is the disk of @ug-disks-report:
 
 #screen(raw(read("../ex/ug-ops/unmount-f2.txt")))
