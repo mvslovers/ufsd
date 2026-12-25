@@ -782,6 +782,18 @@ that reported it named the wrong error.) The output is the run of the program
 #cmd("ufspit.c") of the examples of this book. The other lines are explained in
 @ug-libufs-stdio.
 
+=== When UFSD Ends During a Call <ug-libufs-gone>
+
+#idx("UFSD_RC_CORRUPT")
+A call that waits for its answer when UFSD stops, is cancelled or abends fails
+with #cmd("UFSD_RC_CORRUPT") (8). The program gets it as the table above shows.
+The code does not say that nothing happened: UFSD may have carried out the
+request, in whole or in part. A file may have been created, or data written.
+Look before you repeat such a request. The session ended with the server.
+Release it with #cmd("ufsfree"), and get a new one with #cmd("ufsnew") after
+UFSD has been started again. What an operator sees, and the cases in which a
+call waits until the next start, are in @ug-recover-ends.
+
 === When ufsnew Returns NULL <ug-libufs-newnull>
 
 #cmd("ufsnew") returns no return code. #cmd("errno") shows the two common causes, if the program set

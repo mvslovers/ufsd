@@ -44,7 +44,9 @@ know the session) and #cmd("UFSD_RC_INVALID") (the request block has no valid
 eye catcher, or its length or the address of its buffer is not valid). The
 entries below name the codes that belong to the function and do not repeat
 these four. They arrive the same way as the codes of the entry: as the return
-value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror").
+value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror"). A call that waits for
+its answer when UFSD ends returns #cmd("UFSD_RC_CORRUPT"), and its request may
+have been carried out (@ref-stc-abend).
 
 #idx("session", "binding")
 From release 2.0.0, a session belongs to the job that opened it, in the address

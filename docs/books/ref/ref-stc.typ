@@ -18,7 +18,7 @@ The install job puts six load modules into #cmd("UFSD.LINKLIB"):
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSVC")], [0], [The SVC routine, 2,416 bytes of assembler, loaded
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 2,448 bytes of assembler, loaded
       as type 3 into the common storage (CSA) with no C runtime. It is not a job
       step. UFSD loads it at the start, points an SVC at it, and frees it at the
       end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
@@ -403,6 +403,14 @@ that client's task with an abend. It frees no storage, because another address
 space may be running inside the SVC routine or using the pools. The dump of the abend is taken after the routine. The next
 start, or #cmd("UFSDCLNP"), frees what is left. The task has no #cmd("UFSD099I")
 on this path.
+
+The call of a client that is told that UFSD is gone returns
+#cmd("UFSD_RC_CORRUPT"). That also holds for a client whose answer UFSD had ready
+but had not yet posted, so no job stays waiting for it. A request that UFSD was
+working on, or had answered, may have been carried out, in whole or in part.
+When the routine did not run, or ended with #cmd("UFSD096E") or
+#cmd("UFSD097E"), the clients wait until the reclaim of the next start or of
+#cmd("UFSDCLNP") tells them.
 
 During the termination of an abended task only the first and the last message
 reach the console reliably. The last message is therefore the one that tells
