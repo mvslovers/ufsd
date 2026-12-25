@@ -85,6 +85,11 @@ lists carry the mark and `UFSD158I` does not appear again.
   set of up to 983,295 blocks still gives 240 groups, because a last group that
   is too small is dropped, and 983,296 blocks are refused. With `GROUPSIZE 1` the
   limit is about 240 MB. The limit of UFSD is unchanged.
+- **A disk is marked clean only when every write went through** (ufsd#370). At
+  `UNMOUNT` and at the stop of the server, the clean mark of a disk mounted
+  read/write is written last and on its own, after everything else is on the
+  disk. When a write fails, `UFSD130W` is issued and the disk stays not clean:
+  check it with `UFSFSCK`.
 - **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
   layout of every release before 2.0.0, is refused when it is mounted, as the
   root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH

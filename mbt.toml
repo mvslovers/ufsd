@@ -208,6 +208,18 @@ sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSCL -- the clean mark of a format 2 disk when a write fails at close (#370):
+# a group block, a group lost earlier, the summaries, a record in the block buffer
+# and the mark itself, over the RAM volume of ufsvol.h; the superblock is read from
+# the image after the detach. Host-only (mvs = false).
+[test.TSTUFSCL]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufscl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSBA — no block is handed out twice (#169). libufs writes files through
 # the real file, directory and format 2 allocator layers (src/ufsd#fil.c, #dir.c,
 # #u1*.c) over a RAM volume formatted by ufsfmt_f2_write(); only

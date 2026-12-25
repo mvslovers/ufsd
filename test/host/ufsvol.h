@@ -43,6 +43,9 @@ static unsigned       g_reads;          /* ufsd_blk_read calls               */
 static unsigned       g_writes;         /* ufsd_blk_write calls              */
 static unsigned       g_fail_rrec;      /* ufsd_blk_read fails here, 0 never */
 static unsigned       g_fail_wrec;      /* ufsd_blk_write fails here, 0 never */
+/* asked about every write when set: non-zero fails it */
+static int          (*g_wfail)(unsigned sector, const void *buf);
+static unsigned       g_cg_max;         /* groups cached at mount, 0 = 4     */
 
 #include "ufsf2chk.h"
 
@@ -68,6 +71,7 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
     g_writes++;
     if (sector >= g_nrec || (g_fail_wrec != 0U && sector == g_fail_wrec))
         return UFSD_RC_IO;
+    if (g_wfail && g_wfail(sector, buf)) return UFSD_RC_IO;
     memcpy(g_img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
 }
@@ -104,7 +108,7 @@ mount_vol(void)
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk;
     g_stc.bc_max   = 8U;
-    g_stc.cg_max   = 4U;
+    g_stc.cg_max   = g_cg_max ? g_cg_max : 4U;
     g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
     if (ufsd_fs_attach(&g_stc, &g_disk) != UFSD_RC_OK) return 0;
 
@@ -132,6 +136,7 @@ format(unsigned nrec)
     g_img  = (unsigned char *)calloc(nrec, BSZ);
     g_nrec = nrec;
     g_fail_rrec = g_fail_wrec = 0U;
+    g_wfail     = NULL;
 
     rc = rig_format2(g_img, nrec, BSZ, 8192U);
     CHECK_EQ(rc, 0, "the test volume is formatted");
