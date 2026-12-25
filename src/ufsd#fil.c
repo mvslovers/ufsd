@@ -382,14 +382,16 @@ inode_release(UFSD_DISK *disk, unsigned ino)
 ** file_release
 **
 ** Give back the blocks and the inode of a regular file that has no name
-** any more, and persist the superblock.  No handle may be open on it.
+** any more.  No handle may be open on it.  With 'persist' the superblock
+** is written; MODIFY REBUILD passes 0, because its scan writes the
+** superblock and only when it could read everything.
 **
 ** When the indirect block cannot be read the inode stays, without a name
 ** and without the direct blocks freed so far, so that a later release does
 ** not free those a second time.  MODIFY REBUILD tries again.
 ** ============================================================ */
 static int
-file_release(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino)
+file_release(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, int persist)
 {
     int rc;
 
@@ -398,14 +400,14 @@ file_release(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino)
         dino->nlink = 0;
         /* already failing: keep rc */
         (void)ufsd_ino_write(disk, ino, dino);
-        (void)ufsd_sb_write(disk);
+        if (persist) (void)ufsd_sb_write(disk);
         return rc;
     }
 
     rc = inode_release(disk, ino);
     if (rc != UFSD_RC_OK) return rc;
 
-    return ufsd_sb_write(disk);
+    return persist ? ufsd_sb_write(disk) : UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -459,7 +461,7 @@ handle_detach(UFSD_ANCHOR *anchor, UFSD_GFILE *gfile)
     if (dino.nlink != 0 || (dino.mode & UFSD_IFMT) != UFSD_IFREG)
         return UFSD_RC_OK;
 
-    return file_release(disk, gfile->ino, &dino);
+    return file_release(disk, gfile->ino, &dino, 1);
 }
 
 /* ============================================================
@@ -581,10 +583,6 @@ unmark_directory(UFSD_DISK *disk, const UFSD_DINODE *dir,
     return rc;
 }
 
-/* Release every regular file with nlink 0 that no directory names and no
-** handle has open.  The directories are read as well because nlink alone is
-** no proof: a named file must never be released.  When an inode or a
-** directory cannot be read, nothing is released. */
 /* Mark in 'unnamed' every regular file with nlink 0, one read per block of
 ** the inode list.  *found is their number. */
 static int
@@ -618,6 +616,10 @@ mark_unnamed(UFSD_DISK *disk, unsigned char *unnamed, unsigned max_ino,
     return rc;
 }
 
+/* Release every regular file with nlink 0 that no directory names and no
+** handle has open.  The directories are read as well because nlink alone is
+** no proof: a named file must never be released.  When an inode or a
+** directory cannot be read, nothing is released. */
 static int
 release_unnamed(UFSD_ANCHOR *anchor, unsigned disk_idx, UFSD_DISK *disk)
 {
@@ -647,7 +649,7 @@ release_unnamed(UFSD_ANCHOR *anchor, unsigned disk_idx, UFSD_DISK *disk)
         if (open_handles(anchor, (int)disk_idx, ino, 0U) > 0) continue;
         rc = ufsd_ino_read(disk, ino, &dino);
         if (rc == UFSD_RC_OK)
-            rc = file_release(disk, ino, &dino);
+            rc = file_release(disk, ino, &dino, 0);
     }
 
     free(unnamed);
@@ -1042,7 +1044,7 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     ** stays attributed to the inode until a MODIFY REBUILD runs. */
     if (dino.nlink == 0
         && open_handles(anchor, didx, file_ino, UFSD_GF_REMOVED) == 0)
-        return file_release(disk, file_ino, &dino);
+        return file_release(disk, file_ino, &dino, 1);
 
     /* Another name is left, or the file is open: only the count changes. */
     rc = ufsd_ino_write(disk, file_ino, &dino);

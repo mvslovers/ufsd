@@ -69,10 +69,15 @@ image_of(const UFSD_DISK *disk)
     return g_img;
 }
 
+/* One sector whose reads or writes fail; 0: none (block 0 is never used). */
+static unsigned g_bad_read;
+static unsigned g_bad_write;
+
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     if (sector >= g_nblk) return UFSD_RC_IO;
+    if (g_bad_read != 0 && sector == g_bad_read) return UFSD_RC_IO;
     memcpy(buf, image_of(disk) + (size_t)sector * g_blk, g_blk);
     return UFSD_RC_OK;
 }
@@ -81,6 +86,7 @@ int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     if (sector >= g_nblk) return UFSD_RC_IO;
+    if (g_bad_write != 0 && sector == g_bad_write) return UFSD_RC_IO;
     memcpy(image_of(disk) + (size_t)sector * g_blk, buf, g_blk);
     return UFSD_RC_OK;
 }
@@ -1633,6 +1639,91 @@ test_release_fails(void)
     ufsfree(&r.ufs);
 }
 
+/* No block of a file or directory that has a name is recorded as free.  A
+** file without one is never read again, so what it lists does not count. */
+static void
+check_no_named_block_free(const char *label)
+{
+    unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
+    unsigned       nino = (g_disk.sb.datablock_start - g_disk.sb.ilist_sector)
+                          * g_disk.sb.inodes_per_block;
+    unsigned       ino, i, b;
+    unsigned       bad = 0;
+    UFSD_DINODE    d;
+
+    for (ino = 2; ino <= nino; ino++) {
+        if (ufsd_ino_read(&g_disk, ino, &d) != UFSD_RC_OK) continue;
+        if (d.mode != 0 && d.nlink != 0) count_refs(refs, &d);
+    }
+    for (i = 0; i < g_disk.sb.nfreeblock; i++) {
+        b = g_disk.sb.freeblock[i];
+        if (b < g_nblk && refs[b]) bad++;
+    }
+    CHECK_EQ(bad, 0, label);
+    free(refs);
+}
+
+/* The inode cannot be cleared at the last close, so it still lists blocks
+** that the next file gets.  A REBUILD whose scan fails after a restart must
+** not record them as free on the volume. */
+static void
+test_rebuild_scan_fails(void)
+{
+    unsigned char sb_was[512];
+    UFSD_DINODE   d;
+    UFSDLIST      st;
+    unsigned      ind, n, done;
+    RM            r;
+    int           fd, ofd, nfd;
+
+    fd = victim(&r, "scan fails", 20U * 512U);
+    if (fd < 0) return;
+    ofd = srv_open_as(r.b, "/w/other", UFSD_OPEN_WRITE);
+    for (done = 0; done < 20U * 512U; done += n)
+        if (srv_write_as(r.b, ofd, g_data + done, 4096U, &n) != UFSD_RC_OK
+            || n == 0)
+            break;
+    srv_close_as(r.b, ofd);
+    CHECK_EQ(ufs_stat(r.ufs, "/w/other", &st), UFSD_RC_OK, "scan fails: stat");
+    ufsd_ino_read(&g_disk, st.inode_number, &d);
+    ind = d.addr[16];
+    CHECK(ind != 0, "scan fails: the other file has an indirect block");
+
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "scan fails: remove");
+    g_bad_write = g_disk.sb.ilist_sector
+                  + (r.ino - 1U) / g_disk.sb.inodes_per_block;
+    CHECK_EQ(srv_close_as(r.a, fd), UFSD_RC_IO, "scan fails: close");
+    g_bad_write = 0;
+    check_kept(&r, "scan fails");
+
+    nfd = srv_open_as(r.b, "/w/after", UFSD_OPEN_WRITE);
+    CHECK_EQ(srv_write_as(r.b, nfd, g_data + 4096, 4096U, &n), UFSD_RC_OK,
+             "scan fails: a new file");
+    srv_close_as(r.b, nfd);
+
+    memset(g_gfiles, 0, sizeof g_gfiles);       /* the restart */
+    memset(g_table, 0, sizeof g_table);
+    memcpy(&g_disk.sb, sector(1U), sizeof g_disk.sb);
+    check_no_named_block_free("scan fails, restarted");
+    memcpy(sb_was, sector(1U), sizeof sb_was);
+
+    g_bad_read = ind;
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_IO,
+             "scan fails: REBUILD says so");
+    g_bad_read = 0;
+    CHECK_EQ(memcmp(sector(1U), sb_was, sizeof sb_was), 0,
+             "scan fails: the superblock on the volume is unchanged");
+
+    memcpy(&g_disk.sb, sector(1U), sizeof g_disk.sb);   /* and another */
+    check_no_named_block_free("scan fails, restarted again");
+
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK,
+             "scan fails: a later REBUILD");
+    check_sound("scan fails, after a later REBUILD");
+    ufsfree(&r.ufs);
+}
+
 /* Three volumes; disks[] loses the middle one while files are open on it and
 ** on the one above. */
 static void
@@ -1728,6 +1819,7 @@ test_removed_while_open(void)
     test_rebuild_with_open_file();
     test_rebuild_keeps_named_files();
     test_release_fails();
+    test_rebuild_scan_fails();
     test_disk_table_shrinks();
 }
 
