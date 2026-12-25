@@ -110,6 +110,7 @@ int  ufsd_sb_alloc_inode(UFSD_DISK *d, unsigned *i)
 void ufsd_sb_free_block(UFSD_DISK *d, unsigned s) { (void)d; (void)s; }
 void ufsd_sb_free_inode(UFSD_DISK *d, unsigned i) { (void)d; (void)i; }
 int  ufsd_sb_write(UFSD_DISK *d) { (void)d; return UFSD_RC_OK; }
+int  ufsd_sb_rebuild_free(UFSD_DISK *d) { (void)d; return UFSD_RC_OK; }
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
 void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }

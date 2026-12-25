@@ -324,8 +324,9 @@ cmd_trace(UFSD_STC *ufsd, const char *args)
 /* ============================================================
 ** cmd_rebuild
 **
-** Scan all inodes on all mounted disks and rebuild the free
-** block cache.  Recovers from a broken V7 chain.
+** Scan all inodes on all mounted disks: release removed files that
+** were left behind, and rebuild the free block and inode caches.
+** Recovers from a broken V7 chain.
 ** ============================================================ */
 static void
 cmd_rebuild(UFSD_STC *ufsd)
@@ -346,7 +347,7 @@ cmd_rebuild(UFSD_STC *ufsd)
             continue;
         }
         wtof("UFSD073I REBUILD: SCANNING %.8s ...", d->ddname);
-        rc = ufsd_sb_rebuild_free(d);
+        rc = ufsd_fil_rebuild(ufsd->anchor, i);
         if (rc == UFSD_RC_OK)
             wtof("UFSD074I REBUILD: %.8s DONE, FREEBLK=%u FREEINODE=%u",
                  d->ddname, d->sb.nfreeblock, d->sb.nfreeinode);

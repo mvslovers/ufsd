@@ -246,7 +246,13 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
         __prob(savekey, NULL);
     }
 
-    /* Step 3: close disk datasets (STC-local, superblock writeback). */
+    /* Step 3: close disk datasets (STC-local, superblock writeback).
+    ** Open files end first, while the disks are still open, so that a file
+    ** removed while open is released now.  The door is closed by then, so
+    ** an abend in this I/O leaves no caller waiting.  Not under RTM: MODIFY
+    ** REBUILD releases such a file later. */
+    if (anchor && mode != UFSD_SHUT_ABEND)
+        ufsd_fil_close_all(anchor);
     ufsd_ufs_term(ufsd);
 
     if (!anchor)

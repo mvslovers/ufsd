@@ -22,6 +22,7 @@
 ** ufsd_sess_close  - validate token, release slot
 ** ufsd_sess_list   - WTO for each active session (SESSIONS cmd)
 ** ufsd_sess_find   - validate token, return UFSD_SESSION * or NULL
+** ufsd_sess_cleanup/_reap - end the sessions of address spaces that are gone
 */
 
 #include "ufsd.h"
@@ -39,6 +40,31 @@
 ** storage then abends S0C4 (#64).  UFSD_STC is a main() local, hence key 8.
 ** Accessed only from the STC (problem state, single-threaded in Phase 1);
 ** it is not in CSA, so no key-0 window is needed. */
+
+/* Close the open files of a session, free its UFS handle and the slot.
+** A file that was removed while open is released by its last close; if that
+** fails it stays on disk without a name until MODIFY REBUILD, and the
+** session ends all the same. */
+static void
+sess_end(UFSD_ANCHOR *anchor, UFSD_SESSION *sess)
+{
+    int j;
+
+    for (j = 0; j < UFSD_MAX_FD; j++) {
+        if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
+            (void)ufsd_fil_close(anchor, sess->fd_table[j].gfile_idx);
+            sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
+            sess->fd_table[j].flags     = 0;
+        }
+    }
+
+    if (sess->ufs) {
+        free(sess->ufs);
+        sess->ufs = NULL;
+    }
+    sess->flags = 0;
+    sess->token = 0;
+}
 
 /* ============================================================
 ** ufsd_sess_init
@@ -256,29 +282,13 @@ int
 ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
 {
     UFSD_SESSION *sess;
-    int           j;
 
     if (!anchor || !req) return UFSD_RC_CORRUPT;
 
     sess = ufsd_sess_find(anchor, req->session_token);
     if (!sess) return UFSD_RC_BADSESS;
 
-    /* Release any still-open file descriptors */
-    for (j = 0; j < UFSD_MAX_FD; j++) {
-        if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
-            ufsd_gft_release(anchor, sess->fd_table[j].gfile_idx);
-            sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
-            sess->fd_table[j].flags     = 0;
-        }
-    }
-
-    /* Free per-session UFS handle */
-    if (sess->ufs) {
-        free(sess->ufs);
-        sess->ufs = NULL;
-    }
-    sess->flags = 0;
-    sess->token = 0;
+    sess_end(anchor, sess);
 
     return UFSD_RC_OK;
 }
@@ -379,20 +389,26 @@ ufsd_sess_list(UFSD_ANCHOR *anchor)
 unsigned
 ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
 {
-    CVT          *cvt;
-    ASVT         *asvt;
-    unsigned      i;
-    unsigned      cleaned;
-    unsigned      asid;
-    unsigned      asvte;
-    UFSD_SESSION *sess;
-    int           j;
-
-    if (!anchor || !anchor->sessions) return 0;
+    CVT  *cvt;
+    ASVT *asvt;
 
     cvt  = *(CVT **)16;
     asvt = (ASVT *)cvt->cvtasvt;
     if (!asvt) return 0;
+
+    return ufsd_sess_reap(anchor, (const unsigned *)&asvt->asvtenty[0],
+                          asvt->asvtmaxu);
+}
+
+unsigned
+ufsd_sess_reap(UFSD_ANCHOR *anchor, const unsigned *asvt, unsigned maxasid)
+{
+    unsigned      i;
+    unsigned      cleaned;
+    unsigned      asid;
+    UFSD_SESSION *sess;
+
+    if (!anchor || !anchor->sessions) return 0;
 
     cleaned = 0;
 
@@ -402,32 +418,10 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
 
         asid = sess->client_asid;
 
-        /* Validate ASID range */
-        if (asid == 0 || asid > asvt->asvtmaxu)
-            goto stale;
-
-        /* Check ASVT entry: high bit set = ASID available (not assigned) */
-        asvte = *(unsigned *)&asvt->asvtenty[asid - 1];
-        if (asvte & 0x80000000U)
-            goto stale;
-
-        continue;  /* address space still active */
-
-    stale:
-        /* Release open file descriptors */
-        for (j = 0; j < UFSD_MAX_FD; j++) {
-            if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
-                ufsd_gft_release(anchor, sess->fd_table[j].gfile_idx);
-                sess->fd_table[j].gfile_idx = UFSD_FD_UNUSED;
-                sess->fd_table[j].flags     = 0;
-            }
-        }
-
-        /* Free per-session UFS handle */
-        if (sess->ufs) {
-            free(sess->ufs);
-            sess->ufs = NULL;
-        }
+        /* Still assigned (high bit off: ASID not available)? */
+        if (asid != 0 && asid <= maxasid
+            && !(asvt[asid - 1] & 0x80000000U))
+            continue;
 
         wtof("UFSD052I CLEANUP: SESSION #%u TOKEN=%08X ASID=%04X"
              " (%.8s) RELEASED",
@@ -436,8 +430,7 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
 
         ufsd_trace(anchor, UFSD_T_SESS_ABEND, sess->token, 0);
 
-        sess->flags = 0;
-        sess->token = 0;
+        sess_end(anchor, sess);
         cleaned++;
     }
 
