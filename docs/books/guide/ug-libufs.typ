@@ -806,10 +806,15 @@ Their handles are still in the program. Release them in this order:
 A program with more than one session does the first two steps for all of them
 before it opens the first new one.
 
-#note[*A defect* (ufsd\#467): after a restart of UFSD, a new session can have the
-same token as a session from before. A handle of the old session that is used or
-closed after #cmd("ufsnew") can then reach a file of the new session, and write
-its old buffer into it. Keep the order above.]
+#idx("UFSD_RC_BADSESS", "after a restart of UFSD")
+The server that was started again refuses a request that still carries the old
+session with #cmd("UFSD_RC_BADSESS") (16), also when the program has its new
+session by then. UFSD tells the two sessions apart by their tokens, and at every
+start it takes part of the token from the clock. The same token again is
+therefore unlikely, but not impossible: that part has 16 bits. If
+the new session does get the token of the old one, a handle of the old session
+that is used or closed after #cmd("ufsnew") can reach a file of the new session,
+and write its old buffer into it. So keep the order above.
 
 === When ufsnew Returns NULL <ug-libufs-newnull>
 

@@ -64,6 +64,15 @@ UFSD counts the requests that it refuses with #cmd("UFSD_RC_BADSESS") for each
 address space, an unknown token included, and writes the trace entry 00F3
 (@ref-cmd-trace) at the fifth refusal and each time the number has doubled.
 
+#idx("session", "after a restart of UFSD")
+A session ends when UFSD ends. After the next start, a request that still carries
+its token gets #cmd("UFSD_RC_BADSESS"), as for a token that UFSD does not know.
+The one exception is a new session that the same job has opened since and that
+happens to have the same token. UFSD takes part of the token from the clock at
+every start (@ref-cmd-sessions), so this is unlikely, but not impossible. A
+program therefore releases the handles of an old session before it opens a new
+one (_UFSD User's Guide_, "When UFSD Ends During a Call").
+
 The library returns a failure in one of the following ways. The entry of each
 function says which one it uses.
 
