@@ -645,6 +645,8 @@ UNCOUNT  LA    R1,ANCINFL(,R2)
          BAL   R10,UNLOCK
          B     OUTE
 DOWN     LA    R11,RCDOWN
+* The return code of ESTAE 0 is not looked at: the call is over, the
+* caller gets its result, and there is nothing here to repair.
 OUTE     ESTAE 0
 OUT      BAL   R15,GETRBX
          L     R14,RBXRET(,R13)
@@ -705,19 +707,33 @@ EXSTATE  L     R3,REQSTATE(,R7)
          BE    EXDONE
          C     R3,=A(SPARKED)
          BE    EXPARKED
-* STOP: the server is going and was told the block is not coming back
+* STOP: the server is going and posts this caller. With that POST here
+* the count comes down. Still on its way: a stop that saw the count
+* gone would free the CSA under the POST, so the block becomes
+* ORPHANED, keeps its count, and ufsd_svc_wake takes it off when the
+* ECB says posted. The server is not posted: it is going.
          BAL   R15,QUIET
-         B     EXCNT
+         TM    REQECB(R7),X'40'
+         BO    EXCNT
+         LA    R3,SSTOP
+         LA    R4,SORPHAN
+         CS    R3,R4,REQSTATE(R7)
+         BNE   EXSTATE
+         B     EXCLEAR
 * PARKED: queued, in service or waiting for a lock. The server gives
 * block, buffer and count back when it next has the block in its hands;
 * it is not posting anybody for it.
+* From a handover on, the count of the block is the server's, and the
+* exit still reads the anchor and posts the server. It counts itself in
+* before the CS, so that no stop frees the CSA under it.
 EXPARKED BAL   R15,QUIET
+         LA    R1,ANCINFL(,R2)
+         BAL   R15,UINC
          LA    R3,SPARKED
          LA    R4,SABAND
          CS    R3,R4,REQSTATE(R7)
-         BNE   EXSTATE               answered or stopped meanwhile
-         LA    R8,1
-         B     EXCLEAR
+         BNE   EXLOST                answered or stopped meanwhile
+         B     EXGIVEN
 * DONE: answered. If the POST has arrived nobody will touch the block
 * again and it goes back here. If it is still on its way, giving the
 * block back now would let it post the next owner's ECB: the server
@@ -725,12 +741,18 @@ EXPARKED BAL   R15,QUIET
 EXDONE   BAL   R15,QUIET
          TM    REQECB(R7),X'40'
          BO    EXFREE
+         LA    R1,ANCINFL(,R2)
+         BAL   R15,UINC
          LA    R3,SDONE
          LA    R4,SORPHAN
          CS    R3,R4,REQSTATE(R7)
-         BNE   EXSTATE
-         LA    R8,1
+         BNE   EXLOST
+EXGIVEN  LA    R8,1                  counted in: post, then count out
          B     EXCLEAR
+* The CS lost: the exit's own count off again, and look once more.
+EXLOST   LA    R1,ANCINFL(,R2)
+         BAL   R15,UDEC
+         B     EXSTATE
 EXFREE   LR    R9,R13                the pushes clobber R13
          L     R4,REQBUF(,R7)
          LTR   R4,R4
@@ -758,7 +780,7 @@ EXCLEAR  SLR   R3,R3
          LTR   R8,R8
          BZ    EXRET
          TM    ANCFLAG(R2),X'80'
-         BNO   EXRET
+         BNO   EXCNTOUT
          ST    R2,XR2(,R13)
          ST    R6,XR6(,R13)
          LR    R9,R13
@@ -775,6 +797,9 @@ EXPOSTED DS    0H
          L     R2,XR2(,R9)
          L     R6,XR6(,R9)
          LR    R13,R9
+* The exit has finished with the anchor.
+EXCNTOUT LA    R1,ANCINFL(,R2)
+         BAL   R15,UDEC
 EXRET    L     R14,XR14(,R13)
          L     R4,XSAVE(,R13)
          LTR   R4,R4

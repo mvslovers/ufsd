@@ -18,6 +18,7 @@
 #include "ufsd.h"
 #include <string.h>
 #include <mvs/apf.h>
+#include <mvs/ecb.h>
 #include <mvs/xmem.h>
 #include <ibm/mvs/ihascvt.h>
 #include <s370/atomic.h>
@@ -137,6 +138,12 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
 ** down here.  The block does not go back to the pool: it may still be on
 ** the queue, and the pools go with the CSA.
 **
+** An ORPHANED block is one whose POST may still be on its way: its count
+** stays until the ECB says posted, or the address space is gone and the
+** POST with it.  A drain that saw it counted down would free the CSA under
+** that POST.  The drain polls, so the block is picked up as soon as the
+** POST lands; if it never does, the drain times out and the CSA is kept.
+**
 ** Returns the number of callers told, i.e. the PARKED blocks moved.
 ** ============================================================ */
 unsigned
@@ -155,6 +162,10 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
 
     for (i = 0; i < n; i++, req++) {
         have = req->state;
+        if (have == UFSREQ_S_ORPHANED
+            && !(*(volatile unsigned *)&req->ecb & ECB_POSTED_BIT)
+            && ufsd_client_alive(req))
+            continue;                   /* its POST is on the way */
         if (have == UFSREQ_S_ABANDONED || have == UFSREQ_S_ORPHANED) {
             if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) == 0)
                 __udec(&anchor->inflight);

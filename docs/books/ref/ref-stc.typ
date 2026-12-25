@@ -18,7 +18,7 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSVC")], [0], [The SVC routine, 2,360 bytes of assembler, loaded
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 2,416 bytes of assembler, loaded
       as type 3 into the common storage (CSA) with no C runtime. It is not a job
       step. UFSD loads it at the start, points an SVC at it, and frees it at the
       end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
@@ -64,14 +64,18 @@ be registered. A second start is refused (@ref-stc-start).
 The SVC routine answers a call without bothering UFSD in these cases, and the
 client's call returns the code as its result: #cmd("UFSD_RC_CORRUPT") when
 there is no server or it is going away, #cmd("UFSD_RC_NOREQ") when all 32
-request blocks are in use or MVS has no storage for the recovery of the call, and #cmd("UFSD_RC_INVALID") when the eye catcher,
-a length or a range is wrong. Releases before 2.0.0 reached UFSD through the
-subsystem interface of MVS (#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and
-needed an authorised caller. A task that is cancelled, detached or abends while
-its call is in the SVC routine leaves no request block, buffer or count behind:
-the routine's recovery gives them back, or hands them to the server, which does
-so when it has finished with the request. A program of such a release does not find #cmd("UFS2")
-(section "Linking Again After an Upgrade" of the _UFSD User's Guide_).
+request blocks are in use or MVS has no storage for the recovery of the call,
+and #cmd("UFSD_RC_INVALID") when the eye catcher, a length or a range is wrong.
+
+A task that is cancelled, detached or abends while its call is in the SVC
+routine leaves no request block, buffer or count behind: the routine's recovery
+gives them back, or hands them to the server, which does so when it has finished
+with the request.
+
+Releases before 2.0.0 reached UFSD through the subsystem interface of MVS
+(#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and needed an authorised caller.
+A program of such a release does not find #cmd("UFS2") (section "Linking Again
+After an Upgrade" of the _UFSD User's Guide_).
 
 == Authority <ref-stc-auth>
 

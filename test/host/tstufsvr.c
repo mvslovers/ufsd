@@ -22,6 +22,7 @@
 
 #include "ufsd.h"
 #include <ibm/mvs/ihascvt.h>
+#include <mvs/ecb.h>
 
 
 /* ---- stand-ins -------------------------------------------------- */
@@ -187,17 +188,48 @@ test_wake_abandoned(void)
     g_anchor.inflight = 3U;
     g_reqs[0].state = UFSREQ_S_ABANDONED;
     g_reqs[1].state = UFSREQ_S_ORPHANED;
+    g_reqs[1].ecb   = ECB_POSTED_BIT;  /* the answer's POST has arrived */
     g_reqs[2].state = UFSREQ_S_PARKED;
 
     CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 1, "gone: one caller told");
     CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "gone: abandoned -> STOP");
-    CHECK_EQ((int)g_reqs[1].state, (int)UFSREQ_S_STOP, "gone: orphaned -> STOP");
+    CHECK_EQ((int)g_reqs[1].state, (int)UFSREQ_S_STOP, "gone: orphaned and posted -> STOP");
     CHECK_EQ((int)g_anchor.inflight, 1, "gone: their counts come off, not the waiter's");
     CHECK_EQ((int)g_posts, 1, "gone: only the waiter is posted");
     CHECK(g_posted[0] == (void *)&g_reqs[2].ecb, "gone: and it is the waiter");
 
     CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "gone: a second call");
     CHECK_EQ((int)g_anchor.inflight, 1, "gone: does not count them again");
+}
+
+/* ORPHANED with the POST still on its way: the drain must go on waiting, or
+** the CSA is freed under that POST. */
+static void
+test_wake_orphan_in_flight(void)
+{
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state = UFSREQ_S_ORPHANED;
+
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_ORPHANED,
+             "orphan in flight: left as it is");
+    CHECK_EQ((int)g_anchor.inflight, 1, "orphan in flight: still counted");
+
+    g_reqs[0].ecb = ECB_POSTED_BIT;    /* the POST has landed */
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "orphan posted: -> STOP");
+    CHECK_EQ((int)g_anchor.inflight, 0, "orphan posted: the count comes off");
+
+    /* the address space ended, and the POST with it */
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state = UFSREQ_S_ORPHANED;
+    g_alive[0] = 0;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "orphan, space gone: -> STOP");
+    CHECK_EQ((int)g_anchor.inflight, 0, "orphan, space gone: the count comes off");
+    CHECK_EQ((int)g_posts, 0, "orphan, space gone: nobody posted");
 }
 
 static void
@@ -222,6 +254,7 @@ main(void)
     test_restore();
     test_wake();
     test_wake_abandoned();
+    test_wake_orphan_in_flight();
     test_close();
     return mbt_test_summary("TSTUFSVR");
 }

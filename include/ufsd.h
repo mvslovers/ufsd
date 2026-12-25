@@ -452,7 +452,8 @@ struct ufsd_anchor {
 ** it has the block in its hands again and posts nobody), or DONE to
 ** ORPHANED when the answer's POST has not arrived yet (the server
 ** releases it once the ECB says posted).  Both keep their in-flight
-** count until then.
+** count until then.  A STOP whose POST has not arrived becomes ORPHANED
+** the same way, and the stop counts it down once it has (ufsd_svc_wake).
 ** ============================================================ */
 
 #define UFSREQ_S_FREE       0U   /* in the pool, or claimed and not queued  */
@@ -460,7 +461,7 @@ struct ufsd_anchor {
 #define UFSREQ_S_DONE       2U   /* answered, caller to collect             */
 #define UFSREQ_S_STOP       3U   /* server going away, caller told so       */
 #define UFSREQ_S_ABANDONED  4U   /* caller gone, the server releases it     */
-#define UFSREQ_S_ORPHANED   5U   /* answered, caller gone, POST on its way  */
+#define UFSREQ_S_ORPHANED   5U   /* caller gone, POST still on its way      */
 
 /* Function codes */
 #define UFSREQ_MIN          0x0001U
