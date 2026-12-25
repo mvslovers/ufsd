@@ -678,7 +678,9 @@ all 28 files. The size and the CRC-32 of each were those that FTP had given
 under 1.5.2. The tree has one directory more, #cmd("/www/etc"), with the files
 #cmd("passwd") and #cmd("group") that #cmd("UFSFMT") wrote. UFSD does not use
 these two: it reads the files of the root, or of a file system mounted at
-#cmd("/etc") (@ug-config-idfiles).
+#cmd("/etc") (@ug-config-idfiles). #cmd("/www/etc/passwd") and
+#cmd("/www/etc/group") lie under the document root of the web server. They
+contain names and numbers, but no passwords.
 
 === The Way Back to 1.5.2 <ug-upgrade-tk5-back>
 
@@ -775,9 +777,9 @@ releases, and not with #cmd("mbt deps").
 
 @ug-upgrade-tk5 comes from a run of its own, on a throwaway TK5 Update 6
 system as it is delivered, with the minimal configuration of TK5, and a package
-built from the source of the release (the FMID is #cmd("TUFS200")). The steps were run in the order of that section, the way back
-and the second try before the accept job. The full configuration of TK5 was
-not tried.
+built from the source of the release (the FMID is #cmd("TUFS200")). The steps
+were run in the order of that section, the way back and the second try before
+the accept job. The full configuration of TK5 was not tried.
 
 The statements about RAKF rules in step 5, in the way back and in the table of
 problems come from a separate run on TK5 Update 6, with release 1.5.3 and the release
