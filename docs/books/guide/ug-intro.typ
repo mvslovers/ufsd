@@ -51,8 +51,8 @@ At the start UFSD does the following:
   #cmd("UFSDSSIR"), into the common storage.
 + It opens the data sets that the configuration names and mounts them.
 
-A client program calls the router through the subsystem interface, the SVC
-34. The router puts the request on a queue in the common storage and wakes
+A client program calls the router through the subsystem interface, the
+SVC 34. The router puts the request on a queue in the common storage and wakes
 UFSD. UFSD takes the requests from the queue one at a time, does the work on
 the disk, and posts the client. The client stays in its own address space
 and runs under its own authority.

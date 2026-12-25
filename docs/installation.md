@@ -822,6 +822,14 @@ did the same. The upgrade does not repair such a file: write it again. Names tha
 were created below it are no longer found. Their inodes and blocks stay
 allocated.
 
+**A data set is mounted only once if one of the mounts writes.** Releases up to
+1.5.3 mounted a data set a second time on another path. Before the upgrade,
+check the configuration member: if it names a data set twice and one of the two
+is `MODE(RW)`, or names the root data set again, the second mount is gone after
+the next start (`UFSD184E`, then `UFSD123W`). The mounts are made in the order of
+the depth of their paths, then in the order of the member; the one made first
+stays. The upgrade does not repair a file system that two mounts have damaged.
+
 **Programs that use UFSD need no rebuild.** Release 1.5.4 changes the server only.
 The client library `libufs` and the layout of the requests are the same as in
 1.5.1 to 1.5.3. In a test for this release, the HTTPD 4.3.0 of the TK5 image with

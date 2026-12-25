@@ -62,8 +62,8 @@ must run authorised. There are two ways:
   )
 ]
 
-Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
-(STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
+#cmd("UFSD091E APF SETUP FAILED RC=n (STEPLIB NOT APF AUTHORIZED?)") ends a start
+that has neither, with return code 8. UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
 tested on neither route again. Releases 1.5.3 and 1.5.4 started on the RAKF route in the test

@@ -160,21 +160,32 @@ point in this command; the mount point of a configuration member is created
 at the start, if it is missing (@ref-cfg-mount). The mount is not saved:
 it is gone when UFSD stops.
 
-*UFSD does not check whether the data set is mounted already.* Only the path
-is compared, and a path that differs in any character is a different path. The
-command #cmd("F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW") on a system that
-has this data set on #cmd("/tmp") gives the answer #cmd("UFSD060I MOUNTED
-UFSD.SCRATCH ON /TMP (RW)"), because the console made the path upper case. The
-data set is then open twice for writing, with two copies of its superblock in
-storage, and each copy will be written back. Check #cmd("MOUNT LIST") before
-you mount, and never mount a read/write data set twice.
+#idx("mounting a data set twice")
+*A data set that is written is mounted once.* A data set that is mounted
+already is refused
+with #cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") if the existing mount
+or the new one is read/write\; #cmd("dsn") and #cmd("path") are those of the
+existing mount. Two read-only mounts of one data set are allowed. The root
+counts as read/write, although #cmd("MOUNT LIST") shows it as #cmd("RO"). A
+catalog alias of a data set counts as the data set. The same path a second time
+is refused with #cmd("UFSD067E").
+
+One limit: a read/write request by a catalog alias for a data set that is
+mounted read-only is refused only after UFSD has allocated the data set. The
+data set then stays exclusive to UFSD until the existing mount is unmounted,
+and a batch job that asks for it with #cmd("DISP=SHR") waits
+(#cmd("IEF099I")). If the path of that mount has lower case letters, no command
+can unmount it (@ref-cmd-umount), and the data set stays exclusive until UFSD
+stops.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
-in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
-DISK") comes first, and the mount is made all the same. The causes of failure are the
+in the file system above it,
+#cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is
+made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
+#cmd("UFSD184E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
 #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"), #cmd("UFSD062E") and
 #cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
@@ -191,10 +202,13 @@ root directory of the disk is mounted with the warning #cmd("UFSD125W").
 UFSD reads everything after the command word as the path, to a length of 127
 characters. It looks for #cmd("PATH=") in the text; if it is there, the path
 begins after it. Otherwise the whole text is the path. The path is upper case
-(@ref-cmd-read).
+(@ref-cmd-read) and is compared exactly with the path of each mount. The command
+therefore cannot unmount a file system whose path has lower case letters. Such a
+mount comes from the configuration member: change it there and restart UFSD.
 
-The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
-path"), the superblock of a file system that is not read only is written back
+The file system is unmounted in these steps:
+#cmd("UFSD064I UNMOUNTING dsn FROM path"), the superblock of a file system that is not
+read only is written back
 (#cmd("UFSD131I") or #cmd("UFSD130W")), and the data set is freed. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
@@ -269,10 +283,12 @@ UFSD073I REBUILD: SCANNING ddname ...
 UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n
 ```)
 
-A file system mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname
-(READ-ONLY)") and is not scanned. The root is the exception: #cmd("MOUNT LIST")
-shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets #cmd("UFSD075E ... FAILED
-RC=n") and the command goes on with the next file system. The scan messages
+A file system mounted read only gets
+#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)") and is not scanned. The root is
+the exception: #cmd("MOUNT LIST")
+shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets
+#cmd("UFSD075E ... FAILED RC=n") and the command goes on with the next file system. The
+scan messages
 #cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
 mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages
 is the name that UFSD allocated for the data set, not the data set name.

@@ -18,8 +18,9 @@ described in @ug-intro-how, and UFSD does the work.
 The programs in this chapter are real. They were built on a host with CC/370
 (cc370), LIBC/370 (libc370) 2.25.1 and MBT (mbt) 3, with the library of the
 release 1.5.0, and they ran as batch jobs on TK5 in a test system. The server
-there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0
-READY"). So the book covers the functions that were measured, not the server of
+there was the one of the TK5 image, whose banner is
+#cmd("UFSD001I UFSD 1.4.0 READY"). So the book covers the functions that were measured,
+not the server of
 release 1.5.4, and the library of release 1.5.4 (which is the library of
 release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
