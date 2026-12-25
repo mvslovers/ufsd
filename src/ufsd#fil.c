@@ -238,7 +238,7 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
 ** Remove an empty directory.
 ** ============================================================ */
 static int
-do_rmdir(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
+do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
     UFSD_UFS    *ufs;
