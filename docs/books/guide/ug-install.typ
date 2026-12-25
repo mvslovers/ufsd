@@ -541,6 +541,15 @@ no release 1.6.0 and no release 1.7.0: what was planned for them ships with
 2.0.0. An owner of #cmd("MOD(UFSD)") that is not in that list (1.4.0 and older)
 stays, and then SMP installs nothing.
 
+#idx("ufs_rmdir")
+*The upgrade does not repair a directory that an earlier release damaged.*
+Up to release 1.5.3, #cmd("ufs_rmdir") of a path that ends in #cmd(".")
+returns 0 for an empty directory: it frees the directory and leaves its name in
+the parent, and the next new directory can get the same place on disk, so that
+two names show one directory. On a file system with an empty root directory, a
+path such as #cmd("/.") or #cmd("/..") frees the root directory. Release 2.0.0
+refuses both endings.
+
 === After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
 
 #idx("upgrade", "SVC")

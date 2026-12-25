@@ -756,7 +756,10 @@ and #cmd("ufs_lstat") when the library refuses the call before it sends a
 request (a NULL argument, an empty path, a path of 256 characters or more).
 #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
 #cmd("ufs_symlink") and #cmd("ufs_readlink") store 20 (INVALID) for an empty path
-or a path of 256 characters or more. #cmd("ufs_rename"), #cmd("ufs_link"),
+or a path of 256 characters or more. Release 2.0.0 and later:
+#cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
+#cmd(".") or #cmd(".."), with or without a slash at its end, and removes
+nothing. Name the directory as its parent lists it. #cmd("ufs_rename"), #cmd("ufs_link"),
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case, also 20
 (INVALID) for a NULL or empty path and for paths that do not fit one request
 (@ug-libufs-limits), and -1 if the request did not reach UFSD\; only a NULL
