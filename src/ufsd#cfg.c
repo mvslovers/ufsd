@@ -1,6 +1,7 @@
 /* UFSD#CFG.C - Parmlib Configuration Parser
 **
-** AP-3a: Read and parse SYS1.PARMLIB(UFSDPRMx) via DD:UFSDPRM.
+** AP-3a: Read and parse SYS1.PARMLIB(UFSDPRMx) via DD:UFSDPRM.  The lines
+** come from ufsd#cfi.c (BSAM, ufsd#339).
 **
 ** Config syntax (comments delimited by slash-star, or a leading '#'):
 **   ROOT   DSN(SYS1.UFSD.ROOT) BLKSIZE(4096) BLKBUF(8) CGBUF(8)
@@ -14,7 +15,6 @@
 
 #include "ufsd.h"
 #include <string.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
 #include <mvs/wto.h>
@@ -184,10 +184,10 @@ cfg_room(UFSD_CONFIG *cfg)
 int
 ufsd_cfg_read(UFSD_CONFIG *cfg)
 {
-    FILE *fp;
+    UFSD_CFI *cfi;
     char  line[512];
     int   in_comment;
-    int   ioerr;
+    int   got;
     int   nostor = 0;
     int   cfgerr = 0;      /* a statement that cannot be used: refuse to start */
     char  val[256];
@@ -198,15 +198,15 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
     memset(cfg, 0, sizeof(*cfg));
     cfg->root_blksize = 4096;
 
-    fp = fopen("DD:UFSDPRM", "r");
-    if (!fp) {
+    cfi = ufsd_cfi_open("UFSDPRM");
+    if (!cfi) {
         wtof("UFSD100W CANNOT OPEN DD:UFSDPRM -- USING DEFAULTS");
         return 8;
     }
 
     in_comment = 0;
 
-    while (fgets(line, (int)sizeof(line), fp)) {
+    while ((got = ufsd_cfi_gets(cfi, line, sizeof(line))) > 0) {
         strip_trailing(line);
 
         /* Handle block comments */
@@ -322,24 +322,18 @@ ufsd_cfg_read(UFSD_CONFIG *cfg)
         wtof("UFSD104W PARMLIB: UNRECOGNIZED STATEMENT: %.40s", p);
     }
 
-    /* A read error is not end of file.  Since libc370 1.0.4 the DCBs
-    ** the stdio layer opens carry a SYNAD, so an uncorrectable I/O
-    ** error returns through fgets() as a NULL instead of ABEND S001 --
-    ** and the loop above then ends exactly as it does at EOF.  Every
-    ** statement past the failed block would be silently missing, which
-    ** for a MOUNT list means a server that comes up looking healthy
-    ** with filesystems absent.  A parmlib read in part is not a
-    ** parmlib: stop.  */
-    ioerr = ferror(fp);
-
-    fclose(fp);
+    /* A read error is not end of file.  Every statement past the failed
+    ** block would be silently missing, which for a MOUNT list means a
+    ** server that comes up looking healthy with filesystems absent.  A
+    ** parmlib read in part is not a parmlib: stop.  */
+    ufsd_cfi_close(cfi);
 
     if (nostor) {
         ufsd_cfg_free(cfg);
         return 8;
     }
 
-    if (ioerr) {
+    if (got < 0) {
         wtof("UFSD106E PARMLIB: READ ERROR -- CONFIGURATION INCOMPLETE");
         ufsd_cfg_free(cfg);
         return 8;

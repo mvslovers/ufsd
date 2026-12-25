@@ -35,7 +35,7 @@
 
 set -uo pipefail
 
-SCRIPTS="sesbind sesjob sesprune svcslot abandon flock identity perm mount64 f2read f2write f2fmt f2check refuse"
+SCRIPTS="sesbind sesjob sesprune svcslot abandon flock identity perm mount64 parmlib f2read f2write f2fmt f2check refuse"
 
 root=1; host=1; keep=""; only=()
 while [ $# -gt 0 ]; do

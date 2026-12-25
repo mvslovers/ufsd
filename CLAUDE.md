@@ -95,7 +95,9 @@ conversion libc370 does not do there (floating point, `%ll`, `%j`, `%L`, `%n`).
 `python3 tools/check-storage-layer.py` checks that the request files reach the
 disk only through `include/ufsdfs.h`.
 `python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
-the C structures it reads.
+the C structures it reads, and that the routine has nothing to relocate (the
+host test TSTUFSOB checks that in the object, so `mbt test` needs `mbt build
+--all` first).
 
 **libufs host tests:** `client/libufs.c` builds on the host unchanged; the test
 supplies its own `libufs_transport()` (find UFSD, issue the SVC: the only MVS
@@ -111,6 +113,7 @@ in `test/host/include/`.
 | UFSD | `src/ufsd.c` | STC main + main loop + ESTAE |
 | UFSD#CMD | `src/ufsd#cmd.c` | MODIFY command parser |
 | UFSD#CFG | `src/ufsd#cfg.c` | PARMLIB configuration parser |
+| UFSD#CFI | `src/ufsd#cfi.c` | Line source of the parser: `DD:UFSDPRM` with BSAM, lines as `fgets()` gave them (host-tested, TSTUFSCI) |
 | UFSD#CSA | `src/ufsd#csa.c` | CSA pools (request + trace) |
 | UFSD#BUF | `src/ufsd#buf.c` | CSA buffer pool alloc/free |
 | UFSD#POL | `src/ufsd#pol.c` | CDS pool pop/push on head + tag (portable, host-tested) |

@@ -157,6 +157,16 @@ lists carry the mark and `UFSD158I` does not appear again.
   same. `UFSFMT` and `UFSMIGR` are about 4,700 bytes longer, because they keep
   `printf` for their reports. Building UFSD from source now needs CC/370 1.6.5
   and LIBC/370 2.30.0 or later.
+- The load module `UFSD` is about 37,500 bytes shorter (ufsd#339): the server reads
+  `DD:UFSDPRM` with BSAM and loads the SVC routine `UFSDSVC` without the C
+  library's file functions. A member is read as before, lines longer than 511
+  characters included, and `UFSDSVC` still comes from `STEPLIB` only. Two
+  things are different. A concatenated `UFSDPRM` DD is now read to its end,
+  where only the first data set was read before; the data sets need the same
+  record format and length and the largest block size first, or the start ends
+  with `UFSD106E`. And a spanned record, one that a `VS` or `VBS` data set
+  splits into segments, is not read any more and ends the start with
+  `UFSD106E`.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
