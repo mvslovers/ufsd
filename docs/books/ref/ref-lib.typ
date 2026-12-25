@@ -521,7 +521,8 @@ UFSD, and UFSD resolves it name by name:
   file system is the one of the longest mount point that is a prefix of the
   path, by whole names; if there is none, it is the root file system. Any other
   path starts at the working directory of the session, on the file system that
-  holds it.
+  holds it. If that directory has been removed, the path gives 28 (NOFILE)
+  (@ref-lib-chgdir).
 + *The names.* Repeated slashes count as one. A name has at most 255 characters
   (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
@@ -606,6 +607,19 @@ Changes the working directory of the session. On success the library copies
 not exist, #cmd("UFSD_RC_NOTDIR") if it is not a directory,
 #cmd("UFSD_RC_IO") if the file system cannot be read.
 
+#idx("directory", "current, removed")
+Release 2.0.0 and later: the working directory can be removed, by
+#cmd("ufs_rmdir") or by a #cmd("ufs_rename") onto it while it is empty, by this
+session or by another one. After that, every request of the session with a
+relative path ends with #cmd("UFSD_RC_NOFILE") (28) and changes nothing. This
+holds also for #cmd(".") and #cmd(".."), so #cmd("ufs_chgdir(ufs, \"..\")")
+does not lead out. Absolute paths work. After a #cmd("ufs_chgdir") with an
+absolute path to a directory that exists, relative paths work again. The field
+#cmd("path") of #cmd("ufs_get_cwd") keeps its text. A working directory that is
+renamed or moved stays the working directory. Releases before 2.0.0 went on
+using the removed directory: once a new directory had taken its inode, relative
+paths started in the new one.
+
 === ufs_mkdir <ref-lib-mkdir>
 
 #idx("ufs_mkdir")
@@ -644,7 +658,8 @@ refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
 is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
-(@ref-lib-diropen).
+(@ref-lib-diropen). Nor does a session that has it as its working directory:
+that session loses it (@ref-lib-chgdir).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
@@ -907,6 +922,10 @@ names are on one file system. The directory of the new name has to exist.
     [A file, and the old name is a directory], [#cmd("UFSD_RC_NOTDIR").],
   )
 ]
+
+An empty directory that is replaced is removed, also when it is the working
+directory of a session (@ref-lib-chgdir). A working directory that only gets
+another name or another parent stays the working directory.
 
 A directory that moves to another parent gets its entry #cmd("..") rewritten,
 and the number of links of the new parent goes up by 1 and that of the old parent

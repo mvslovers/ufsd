@@ -553,7 +553,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       too large (more than 256 bytes of parameter or 4096 bytes of data), or a
       buffer reaches 16 MB or wraps.],
     [24], [0018], [NOTIMPL], [The function is not implemented.],
-    [28], [001C], [NOFILE], [The file or the path does not exist.],
+    [28], [001C], [NOFILE], [The file or the path does not exist. From release 2.0.0 also for a relative path after the working directory of the session has been removed (@ref-lib-chgdir).],
     [32], [0020], [EXIST], [The file or the directory exists already.],
     [36], [0024], [NOTDIR], [A part of the path is not a directory. From release 2.0.0 this holds for a file in the directory part of every path that a call takes, and #cmd("ufs_rmdir") on a symbolic link gives it, too.],
     [40], [0028], [ISDIR], [The name is a directory, and a file was expected.],
