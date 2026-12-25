@@ -137,6 +137,18 @@ ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
 }
 
 int
+ufsd_dir_make(UFSD_DISK *d, unsigned sector, unsigned self, unsigned parent,
+              UFSD_DINODE *dino)
+{
+    (void)d; (void)self; (void)parent;
+    memset(dino, 0, sizeof *dino);
+    dino->mode    = (unsigned short)(UFSD_IFDIR | 0755U);
+    dino->nlink   = 2;
+    dino->addr[0] = sector;
+    return UFSD_RC_OK;
+}
+
+int
 ufsd_dir_add(UFSD_DISK *d, unsigned parent, const char *name, unsigned ino)
 {
     (void)d; (void)parent;

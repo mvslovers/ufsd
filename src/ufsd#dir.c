@@ -8,6 +8,7 @@
 ** ufsd_dir_add    (UFSD@DAD)  add a name->inode entry to a directory
 ** ufsd_dir_remove (UFSD@DRM)  remove a name entry from a directory
 ** ufsd_path_lookup(UFSD@PLU)  resolve a path to an inode number
+** ufsd_dir_make   (UFSD@DMK)  first block and inode of a new directory
 ** ufsd_mkdir_p    (UFSD@MKP)  create the directories of a mount point
 **
 ** All functions return UFSD_RC_OK or a positive UFSD_RC_* on error.  The
@@ -359,6 +360,48 @@ ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
 }
 
 /* ============================================================
+** ufsd_dir_make
+**
+** Write "." and ".." into the block 'sector' and set *dino up as the new
+** directory 'self_ino' that has this one block.  The caller sets the times
+** and the owner and writes the inode.
+**
+** Returns UFSD_RC_OK, or UFSD_RC_IO when the block cannot be written.
+** ============================================================ */
+int
+ufsd_dir_make(UFSD_DISK *disk, unsigned sector, unsigned self_ino,
+              unsigned parent_ino, UFSD_DINODE *dino)
+{
+    UFSD_DIRENT *de;
+    char        *blk;
+    int          rc;
+
+    blk = (char *)calloc(1U, disk->blksize);
+    if (!blk) return UFSD_RC_IO;
+
+    de       = (UFSD_DIRENT *)blk;
+    de->ino  = self_ino;
+    memset(de->name, 0, sizeof(de->name));
+    memcpy(de->name, ".", 2);
+
+    de++;
+    de->ino  = parent_ino;
+    memset(de->name, 0, sizeof(de->name));
+    memcpy(de->name, "..", 3);
+
+    rc = ufsd_blk_write(disk, sector, blk);
+    free(blk);
+    if (rc != UFSD_RC_OK) return UFSD_RC_IO;
+
+    memset(dino, 0, sizeof(*dino));
+    dino->mode     = (unsigned short)(UFSD_IFDIR | 0755U);
+    dino->nlink    = 2;
+    dino->filesize = 2U * UFSD_DIRENT_SIZE;
+    dino->addr[0]  = sector;
+    return UFSD_RC_OK;
+}
+
+/* ============================================================
 ** ufsd_mkdir_p
 **
 ** Create all directories along a path on the given disk.
@@ -382,13 +425,11 @@ ufsd_mkdir_p(UFSD_DISK *disk, const char *path)
     int          n;
     int          rc;
     UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
-    char        *blk;
 
     if (!path || path[0] != '/') return UFSD_RC_INVALID;
 
-    cur_ino    = UFSD_ROOT_INO;
-    p          = path + 1;  /* skip leading '/' */
+    cur_ino = UFSD_ROOT_INO;
+    p       = path + 1;  /* skip leading '/' */
 
     while (*p) {
         /* Skip slashes */
@@ -443,36 +484,13 @@ ufsd_mkdir_p(UFSD_DISK *disk, const char *path)
             return UFSD_RC_NOSPACE;
         }
 
-        blk = (char *)calloc(1U, disk->blksize);
-        if (!blk) {
+        if (ufsd_dir_make(disk, new_blk, new_ino, cur_ino, &dino)
+            != UFSD_RC_OK) {
             ufsd_sb_free_block(disk, new_blk);
             ufsd_sb_free_inode(disk, new_ino);
             return UFSD_RC_IO;
         }
 
-        de       = (UFSD_DIRENT *)blk;
-        de->ino  = new_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, ".", 2);
-
-        de++;
-        de->ino  = cur_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, "..", 3);
-
-        rc = ufsd_blk_write(disk, new_blk, blk);
-        free(blk);
-        if (rc != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
-
-        memset(&dino, 0, sizeof(dino));
-        dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-        dino.nlink    = 2;
-        dino.filesize = 2U * UFSD_DIRENT_SIZE;
-        dino.addr[0]  = new_blk;
         {
             mtime64_t now;
             mtime64(&now);

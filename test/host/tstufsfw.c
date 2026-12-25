@@ -98,6 +98,9 @@ ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
 
 int  ufsd_dir_add(UFSD_DISK *d, unsigned i, const char *n, unsigned o)
 { (void)d; (void)i; (void)n; (void)o; return UFSD_RC_IO; }
+int  ufsd_dir_make(UFSD_DISK *d, unsigned s, unsigned i, unsigned p,
+                   UFSD_DINODE *n)
+{ (void)d; (void)s; (void)i; (void)p; (void)n; return UFSD_RC_IO; }
 int  ufsd_dir_remove(UFSD_DISK *d, unsigned i, const char *n)
 { (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 int  ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)

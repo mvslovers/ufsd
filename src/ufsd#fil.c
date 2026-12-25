@@ -762,11 +762,9 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
     const char  *path;
     const char  *mnt_path;
     char         dir_name[UFSD_NAME_MAX + 1];
-    char        *blk;
     unsigned     parent_ino;
     unsigned     existing_ino;
     unsigned     new_ino;
@@ -821,37 +819,13 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
         return UFSD_RC_NOSPACE;
     }
 
-    blk = (char *)calloc(1U, disk->blksize);
-    if (!blk) {
+    if (ufsd_dir_make(disk, new_blk, new_ino, parent_ino, &dino)
+        != UFSD_RC_OK) {
         ufsd_sb_free_block(disk, new_blk);
         ufsd_sb_free_inode(disk, new_ino);
         return UFSD_RC_IO;
     }
 
-    de       = (UFSD_DIRENT *)blk;
-    de->ino  = new_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, ".", 2);
-
-    de++;
-    de->ino  = parent_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, "..", 3);
-
-    rc = ufsd_blk_write(disk, new_blk, blk);
-    free(blk);
-
-    if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-
-    memset(&dino, 0, sizeof(dino));
-    dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    dino.nlink    = 2;
-    dino.filesize = 2U * UFSD_DIRENT_SIZE;
-    dino.addr[0]  = new_blk;
     ufsd_stamp(&dino);
     memcpy(dino.owner, sess->owner, 9);
     memcpy(dino.group, sess->group, 9);

@@ -87,7 +87,9 @@ void *cl_calloc(size_t n, size_t size);
 static int
 no_storage(void)
 {
-    if (g_fail_alloc == 0 || ++g_allocs != g_fail_alloc) return 0;
+    if (g_fail_alloc == 0) return 0;
+    g_allocs++;
+    if (g_allocs != g_fail_alloc) return 0;
     g_hits++;
     return 1;
 }
@@ -109,9 +111,12 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     if (sector >= g_nblk) return UFSD_RC_IO;
     if (g_bad_read != 0 && sector == g_bad_read) return UFSD_RC_IO;
-    if (g_fail_read != 0 && ++g_reads == g_fail_read) {
-        g_hits++;
-        return UFSD_RC_IO;
+    if (g_fail_read != 0) {
+        g_reads++;
+        if (g_reads == g_fail_read) {
+            g_hits++;
+            return UFSD_RC_IO;
+        }
     }
     memcpy(buf, image_of(disk) + (size_t)sector * g_blk, g_blk);
     return UFSD_RC_OK;
@@ -2018,20 +2023,38 @@ plant(unsigned blksize, TREE *t)
     return ufs;
 }
 
+/* Let the n-th read, or the n-th allocation, from here on fail. */
+static void
+arm(unsigned n, int alloc)
+{
+    g_reads      = 0U;
+    g_allocs     = 0U;
+    g_hits       = 0U;
+    g_fail_read  = alloc ? 0U : n;
+    g_fail_alloc = alloc ? n : 0U;
+}
+
+static void
+disarm(void)
+{
+    g_fail_read  = 0U;
+    g_fail_alloc = 0U;
+}
+
 /* How often `name` is in the directory, read from the volume itself. */
 static unsigned
 entries(unsigned dir_ino, const char *name)
 {
     UFSD_DINODE        d;
     const UFSD_DIRENT *de;
-    unsigned           i, j, n = 0;
+    unsigned           n = 0;
 
     if (ufsd_ino_read(&g_disk, dir_ino, &d) != UFSD_RC_OK) return 0;
     if ((d.mode & UFSD_IFMT) != UFSD_IFDIR) return 0;
-    for (i = 0; i < 16U; i++) {
+    for (unsigned i = 0; i < 16U; i++) {
         if (d.addr[i] == 0 || i * g_blk >= d.filesize) continue;
         de = (const UFSD_DIRENT *)sector(d.addr[i]);
-        for (j = 0; j < g_blk / sizeof *de; j++, de++)
+        for (unsigned j = 0; j < g_blk / sizeof *de; j++, de++)
             if (de->ino != 0 && strcmp(de->name, name) == 0) n++;
     }
     return n;
@@ -2117,11 +2140,9 @@ each_failure(const REQUEST *r, unsigned blksize, int alloc)
         memcpy(img_was, g_img, size);
         memcpy(&sb_was, &g_disk.sb, sizeof sb_was);
 
-        g_reads = g_allocs = g_hits = 0U;
-        g_fail_read  = alloc ? 0U : n;
-        g_fail_alloc = alloc ? n : 0U;
+        arm(n, alloc);
         rc = open_as(r->path, r->mode, r->func);
-        g_fail_read = g_fail_alloc = 0U;
+        disarm();
 
         if (g_hits == 0U) {         /* past the last one                    */
             free(img_was);
@@ -2138,13 +2159,12 @@ each_failure(const REQUEST *r, unsigned blksize, int alloc)
             t.twice++;
         if (entries(tree.w, "d") == 0U || entries(tree.d, "keep") == 0U)
             t.lost++;
-        if (r->gone == NULL || entries(tree.w, r->gone) != 0U) {
-            if (memcmp(g_img, img_was, size) != 0
+        if ((r->gone == NULL || entries(tree.w, r->gone) != 0U)
+            && (memcmp(g_img, img_was, size) != 0
                 || memcmp(&g_disk.sb, &sb_was, sizeof sb_was) != 0
                 || memcmp(g_gfiles, none, sizeof none) != 0
-                || strcmp(g_ufs.cwd, "/") != 0)
-                t.changed++;
-        }
+                || strcmp(g_ufs.cwd, "/") != 0))
+            t.changed++;
         free(img_was);
         ufsfree(&ufs);
     }
@@ -2181,6 +2201,7 @@ plant_many(unsigned blksize, unsigned from, unsigned to, UFSD_DINODE *dir)
     unsigned  i;
     int       ok;
 
+    memset(dir, 0, sizeof *dir);
     if (ufs == NULL) return NULL;
     ok = ufs_mkdir(ufs, "/w/m") == UFSD_RC_OK;
     for (i = 0; i < NMANY; i++)
@@ -2314,11 +2335,9 @@ mount_each_failure(const char *name, int (*call)(void), int complete,
         if (img_was == NULL) return;
         memcpy(img_was, g_img, size);
 
-        g_reads = g_allocs = g_hits = 0U;
-        g_fail_read  = alloc ? 0U : n;
-        g_fail_alloc = alloc ? n : 0U;
+        arm(n, alloc);
         rc = call();
-        g_fail_read = g_fail_alloc = 0U;
+        disarm();
 
         if (entries(tree.d, "new") != 0U) made = ino_of(ufs, "/w/d/new");
         if (entries(tree.w, "d") != 1U || entries(tree.d, "keep") != 1U
@@ -2338,12 +2357,13 @@ mount_each_failure(const char *name, int (*call)(void), int complete,
         if (complete) {
             if (rc != UFSD_RC_IO) t.answered++;
             if (memcmp(g_img, img_was, size) != 0) t.changed++;
-        } else if (rc == UFSD_RC_OK) {
+        } else if (rc == UFSD_RC_OK
+                   && (entries(tree.d, "new") != 1U || made == 0U
+                       || entries(made, "sub") != 1U)) {
             /* A failed read in the allocator is not one of the directory:
-            ** it takes the next group and the call still succeeds. */
-            if (entries(tree.d, "new") != 1U || made == 0U
-                || entries(made, "sub") != 1U)
-                t.answered++;
+            ** it takes the next group and the call may still succeed, but
+            ** then both directories are there. */
+            t.answered++;
         }
         free(img_was);
         ufsfree(&ufs);

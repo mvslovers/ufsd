@@ -774,6 +774,9 @@ int      ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
                           unsigned *out_parent_ino,
                           char *out_name,
                           unsigned *out_ino)                          asm("UFSD@PLU");
+int      ufsd_dir_make(UFSD_DISK *disk, unsigned sector,
+                       unsigned self_ino, unsigned parent_ino,
+                       UFSD_DINODE *dino)                             asm("UFSD@DMK");
 int      ufsd_mkdir_p(UFSD_DISK *disk, const char *path)              asm("UFSD@MKP");
 
 /* ufsd#gft.c (AP-1e) -- global file table */

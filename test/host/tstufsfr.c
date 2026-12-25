@@ -121,6 +121,9 @@ int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 int  ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
                       unsigned *pi, char *o, unsigned *ino)
 { (void)d; (void)s; (void)p; (void)pi; (void)o; *ino = 0; return UFSD_RC_OK; }
+int  ufsd_dir_make(UFSD_DISK *d, unsigned s, unsigned i, unsigned p,
+                   UFSD_DINODE *n)
+{ (void)d; (void)s; (void)i; (void)p; (void)n; return UFSD_RC_IO; }
 int  ufsd_sb_alloc_block(UFSD_DISK *d, unsigned *s)
 { (void)d; (void)s; return UFSD_RC_IO; }
 int  ufsd_sb_alloc_block_for(UFSD_DISK *d, const UFSD_DINODE *f, unsigned *s)
