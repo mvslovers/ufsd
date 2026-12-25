@@ -147,17 +147,24 @@ on a file system that was mounted before it. For each one UFSD:
 
 + creates the mount point directory on the file system above it, with all the
   directories on the way. If that fails, #cmd("UFSD122W") is issued and the
-  mount is tried all the same;
+  mount is tried all the same. A mount point below a regular file fails with
+  RC 36 and is not created (from release 1.5.4)\;
 + allocates the data set: #cmd("DISP=OLD") for #cmd("MODE(RW)") and
   #cmd("DISP=SHR") for #cmd("MODE(RO)"). UFSD names the DD
   #cmd("UFD00001"), #cmd("UFD00002") and so on;
 + opens the data set and checks the boot block and the superblock;
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
+A data set that two statements name is mounted twice only if both mounts are
+read-only. Otherwise the statement that is mounted second gives
+#cmd("UFSD184E") (@ref-cmd-mount)\; the order is the one given above and, for
+paths of the same depth, the order of the member. The data set of the root is
+never mounted a second time, because the root counts as read/write.
+
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded
 by the message that says why, and the start goes on with the next statement.
-Only a failure of the root ends the start (#cmd("UFSD061E CANNOT MOUNT ROOT
-FILESYSTEM -- SHUTTING DOWN")).
+Only a failure of the root ends the start
+(#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")).
 
 === Who May Write <ref-cfg-access>
 

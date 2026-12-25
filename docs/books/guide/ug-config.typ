@@ -106,6 +106,13 @@ that file system is the read-only root. The new directory belongs to the
 owner and group of the directory above it. If the directory cannot be created,
 UFSD says #cmd("UFSD122W") and tries the mount anyway.
 
+#idx("UFSD122W")
+A mount point cannot be below a regular file. UFSD does not create it, and the
+start says #cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=36)") and then
+#cmd("UFSD126W"). The file system is mounted all the same and is reached by its
+path. Releases up to 1.5.3 created the directory inside the file, without a
+message, and changed the file.
+
 File systems may be nested. UFSD sorts the statements by the depth of the
 path and mounts the shallow ones first, so the order in the member does not
 matter. In the example the path #cmd("/u/ibmuser") needs the directory
@@ -204,7 +211,7 @@ has caught somebody.
     characters, and UFSD goes on.],
   [The block size], [The statement #cmd("ROOT") accepts #cmd("BLKSIZE(n)"),
     with a suffix #cmd("K") or #cmd("M"). UFSD ignores the value in release
-    1.5.3. The block size of a file system is the one with which it was
+    1.5.4. The block size of a file system is the one with which it was
     formatted.],
 )
 

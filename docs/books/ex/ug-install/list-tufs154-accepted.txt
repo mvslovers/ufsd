@@ -1,0 +1,26 @@
+ LIST CDS  SYSMOD(TUFS154) .
+SMPCDS   SYSMOD ENTRIES
+  NAME
+TUFS154   TYPE            = FUNCTION
+          STATUS          = REC  APP  ACC
+          FMID            = TUFS154
+          JCLIN           = YES
+          DATE/TIME REC   = 26.359  13:41:53
+                    APP   = 26.359  13:42:42
+                    ACC   = 26.359  13:43:21
+          DELETE VER(001) = TUFS153   TUFS152   TUFS151   TUFS150
+          MOD             = UFSD      UFSDCLNP  UFSDSSIR  UFSFMT
+HMA2050    LIST PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
+ LIST ACDS SYSMOD(TUFS154) .
+SMPACDS  SYSMOD ENTRIES
+  NAME
+TUFS154   TYPE            = FUNCTION
+          STATUS          = REC  APP  ACC  RGN
+          FMID            = TUFS154
+          JCLIN           = YES
+          DATE/TIME REC   = 26.359  13:41:53
+                    APP   = 26.359  13:42:42
+                    ACC   = 26.359  13:43:21
+          DELETE VER(001) = TUFS153   TUFS152   TUFS151   TUFS150
+          MOD             = UFSD      UFSDCLNP  UFSDSSIR  UFSFMT
+HMA2050    LIST PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00

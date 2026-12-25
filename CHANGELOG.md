@@ -40,6 +40,39 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file or directory that an earlier release
   changed this way: write it again.
 
+- **A data set can no longer be mounted twice when one of the mounts writes
+  (#411).** Only the mount path was compared, so `MOUNT` could put a data set
+  that was already mounted under a second path. Two read/write mounts keep two
+  superblocks in storage and, from reading the code, can hand out the same free
+  block or inode; that damage has not been reproduced. Such a mount is now
+  refused with `UFSD184E MOUNT: dsn ALREADY MOUNTED ON path` if the existing or
+  the new mount is read/write, for the operator command and for the `MOUNT`
+  statements of the configuration member. A catalog alias of the data set
+  counts as the data set. The root file system counts as read/write, although
+  clients see it read-only. Two read-only mounts stay allowed, and the existing
+  mount keeps working.
+
+  Check the configuration member before the upgrade: if it names a data set
+  twice and one of the two is `MODE(RW)`, or names the root data set again, the
+  second mount is gone after the next start (`UFSD184E`, then `UFSD123W`).
+  Mounts are made in the order of the depth of their paths, then in the order
+  of the member; the one made first stays.
+
+  The upgrade does not repair a file system that two mounts have already
+  damaged.
+
+- **`rmdir` of a path that ends in `.` or `..` is refused (#401).**
+  `rmdir /dir/.` on an empty directory returned success: it freed the
+  directory but kept the name `dir`, and the next new directory could get the
+  same place on disk, so that two names showed one directory. `rmdir /.` on a
+  file system with an empty root directory freed the root directory itself.
+  A path that ends in `.` or `..`, with or without a trailing slash, now fails
+  with "invalid argument" (`libufs` code 20) and changes nothing. A path that
+  does not exist is still not found.
+
+  The upgrade does not repair a file system that an earlier release damaged
+  this way.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

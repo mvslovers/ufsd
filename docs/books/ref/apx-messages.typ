@@ -5,8 +5,8 @@
 #idx("messages", "list")
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
 the format utility UFSFMT can issue, in the order of the numbers. Each text is
-the one in the code of release 1.5.3. #cmd("UFSD158I") and
-#cmd("UFSD159W") are new in that release.
+the one in the code of release 1.5.4. #cmd("UFSD158I") and
+#cmd("UFSD159W") are new in release 1.5.3.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -111,11 +111,11 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD043E CANNOT OPEN ddname")], [The data set could not be opened with BDAM. The mount fails. The DD name is the one that UFSD allocated for the data set.],
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)")], [Block 0 of the data set is not the boot block of a UFS file system. The data set was not formatted with UFSFMT, or it is not the one you meant. The mount fails. The value is the type found in the block.],
     [#cmd("UFSD045E CANNOT ALLOCATE SESSION TABLE")], [No storage for the session table. Return code 8.],
-    [#cmd("UFSD045I SESSION TABLE: n SLOTS")], [The session table is ready. UFSD 1.5.3 has 64 slots.],
+    [#cmd("UFSD045I SESSION TABLE: n SLOTS")], [The session table is ready. UFSD 1.5.4 has 64 slots.],
     [#cmd("UFSD046E CANNOT ENTER SUPERVISOR STATE FOR SESSION INIT")], [Supervisor state could not be entered for the session table. Return code 8.],
     [#cmd("UFSD046I SESSION TABLE FREED")], [A stop freed the session table.],
     [#cmd("UFSD047E CANNOT ALLOCATE GLOBAL FILE TABLE")], [No storage for the table of open files. Return code 8.],
-    [#cmd("UFSD047I GLOBAL FILE TABLE: n SLOTS")], [The table of open files is ready. UFSD 1.5.3 has 256 slots.],
+    [#cmd("UFSD047I GLOBAL FILE TABLE: n SLOTS")], [The table of open files is ready. UFSD 1.5.4 has 256 slots.],
     [#cmd("UFSD048E CANNOT ENTER SUPERVISOR STATE FOR GFT INIT")], [Supervisor state could not be entered for the table of open files. Return code 8.],
     [#cmd("UFSD048I GLOBAL FILE TABLE FREED")], [A stop freed the table of open files.],
     [#cmd("UFSD049E ddname: NO STORAGE FOR BOOT BLOCK (n BYTES)")], [There was no storage to read block 0 of the file system. The mount fails.],
@@ -216,15 +216,15 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Mount and Unmount Problems (120 to 133) <apx-messages-mnterr>
+=== Mount and Unmount Problems (120 to 133, and 184) <apx-messages-mnterr>
 
-#tab(caption: [Messages 120 to 133])[
+#tab(caption: [Messages 120 to 133, and 184])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx)")], [The same, when there is no text for the code.],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (TEXT UNIT BUILD ERROR)")], [The request for the allocation could not be built, for example because the data set name is empty. The mount fails.],
-    [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above. The mount is tried all the same.],
+    [#cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=n)")], [UFSD could not create the directory of a mount point on the file system above. The mount is tried all the same. From release 1.5.4, the code 36 means that a part of the path is a regular file\; UFSD126W follows, and the file system is mounted all the same.],
     [#cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path")], [A mount statement of the member failed. The message before it says why. The start goes on without it.],
     [#cmd("UFSD124E SUPERBLOCK READ/VALIDATION FAILED FOR DSN=dsn")], [The superblock could not be read or is not valid (UFSD062E or UFSD063E before it). The data set is released and the mount fails.],
     [#cmd("UFSD125W dsn ROOT OWNER=owner, MOUNTED OWNER=owner")], [The disk was formatted for one user ID and mounted with OWNER() naming another. The mount goes on, and OWNER() of the mount decides who may write.],
@@ -232,7 +232,8 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=dsn")], [The superblock of a read/write file system could not be written at a stop or an unmount. Treat the file system as damaged and check it before you use it again.],
     [#cmd("UFSD131I SUPERBLOCK WRITTEN FOR DSN=dsn")], [The superblock was written back, at a stop or at an unmount.],
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
-    [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
+    [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it. The command is folded to upper case, so a mount point with lower case letters is not found (@ref-cmd-umount).],
+    [#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path")], [The data set is mounted already, on the path in the message, and the existing or the new mount is read/write. The new mount fails\; the existing one keeps working. A catalog alias counts as the data set. In the configuration member, UFSD123W follows and the start goes on. A read/write request by an alias for a data set that is mounted read-only leaves it allocated exclusively to UFSD until that mount is unmounted, or, if its path has lower case letters, until UFSD stops (@ref-cmd-mount).],
   )
 ]
 

@@ -108,8 +108,9 @@ unowned, and the report shows #cmd("(none)").
 
 A value that is not valid gets the error that belongs to its keyword
 (#cmd("UFSFMT01E") to #cmd("UFSFMT04E")). UFSFMT goes on reading, reports every
-error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT
-FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
+error it finds, ends the scan with
+#cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED") and returns 8. An unknown
+word is #cmd("UFSFMT11E"). A value
 keyword with nothing after it at the end of #cmd("SYSIN") is
 #cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E"). A
 missing #cmd("SYSIN") DD (not a #cmd("DUMMY") one) gives #cmd("UFSFMT14W") and
@@ -168,8 +169,9 @@ end of the extent is not reached after 1048575 blocks, the program stops
 with #cmd("UFSFMT24E"), which names 1048576 as the count. The count is a
 safeguard against a loop that never ends, not a limit of the file system. In
 practice it means that an extent of 1048576 blocks or more (4 GB at the block
-size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO
-BLOCKS COULD BE WRITTEN").
+size 4096) is refused and not cut. If not even the first block can be written, the
+message is
+#cmd("UFSFMT24E NO BLOCKS COULD BE WRITTEN").
 
 A data set that is too small is refused with #cmd("UFSFMT27E"). That is a
 data set of fewer than 8 blocks, or one in which the boot block, the
@@ -277,9 +279,9 @@ The complete list with the exact texts is in @apx-messages-fmt.
 #idx("report")
 At the end of a successful run the program prints the report and, last, the
 statement that mounts the new disk. The following run formatted a data set
-of 256 blocks. It was recorded with release 1.5.0. Releases 1.5.1, 1.5.2 and 1.5.3 print the
+of 256 blocks. It was recorded with release 1.5.0. Releases 1.5.1 to 1.5.4 print the
 same report with their own version in the first line. The report did not
-change between the four releases. Release 1.5.3 differs in one check of the
+change between these releases. Release 1.5.3 differs in one check of the
 statements: it refuses a #cmd("BLKSIZE") that is not a power of two.
 
 #screen(```
