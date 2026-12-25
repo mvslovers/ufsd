@@ -100,12 +100,13 @@ ufsd_f2_file_write(UFSD_DISK *d, unsigned ino, UFSD_DINODE *dino,
     return UFSD_RC_OK;
 }
 
-unsigned
-ufsd_f2_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
+int
+ufsd_f2_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name, unsigned *ino)
 {
     (void)d; (void)dir; (void)name;
     g_nlookup++;
-    return 0;
+    *ino = 0;                   /* every name is absent */
+    return UFSD_RC_OK;
 }
 
 int  ufsd_gft_alloc(UFSD_ANCHOR *a, unsigned *i)

@@ -974,10 +974,12 @@ void ufsd_bmap_reset(UFSD_BMWALK *w)                                 asm("UFSD@B
 void ufsd_bmap_end(UFSD_BMWALK *w)                                   asm("UFSD@BME");
 
 /* ufsd#dir.c (AP-1e) -- directory and path operations */
-unsigned ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
-                          const char *path,
-                          unsigned *out_parent_ino,
-                          char *out_name)                             asm("UFSD@PLU");
+int  ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
+                      const char *path,
+                      unsigned *out_parent_ino,
+                      char *out_name,
+                      unsigned *out_ino)                             asm("UFSD@PLU");
+int  ufsd_mkdir_p(UFSD_DISK *disk, const char *path)                 asm("UFSD@MKP");
 
 /* ufsd#gft.c (AP-1e) -- global file table */
 int  ufsd_gft_init(UFSD_ANCHOR *anchor)                              asm("UFSD@GTI");

@@ -470,8 +470,8 @@ dir_is_within(UFSD_DISK *disk, unsigned top, unsigned dir)
     for (i = 0; i < NAM_WALK_MAX; i++) {
         if (cur == top) return 1;
         if (cur == UFSD_ROOT_INO) return 0;
-        up = ufsd_fs_dir_lookup(disk, cur, "..");
-        if (up == 0) return -1;
+        if (ufsd_fs_dir_lookup(disk, cur, "..", &up) != UFSD_RC_OK || up == 0)
+            return -1;
         if (up == cur) return 0;
         cur = up;
     }

@@ -559,7 +559,7 @@ t_lookup(const char *path, UFSD_DISK *d)
         while (p[n] && p[n] != '/') n++;
         memcpy(part, p, n);
         part[n] = '\0';
-        ino = ufsd_fs_dir_lookup(d, ino, part);
+        if (ufsd_fs_dir_lookup(d, ino, part, &ino) != UFSD_RC_OK) return 0U;
         p += n;
         while (*p == '/') p++;
     }

@@ -165,8 +165,11 @@ int  ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)  asm("UFSD@U
 /* The data at fragment address frag, from its first byte on, in a buffer of
 ** disk->blksize bytes (what follows a tail of fragments is zero). */
 int  ufsd_f2_data_read(UFSD_DISK *disk, unsigned frag, void *buf)    asm("UFSD@U1R");
-unsigned ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
-                            const char *name)                        asm("UFSD@U1L");
+/* *ino is the entry's inode, 0 when the directory (or an inode that is none)
+** does not hold the name.  UFSD_RC_OK, or UFSD_RC_IO when the directory
+** cannot be read to its end; *ino is 0 then and says nothing. */
+int  ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
+                        const char *name, unsigned *ino)             asm("UFSD@U1L");
 int  ufsd_f2_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir,
                       unsigned *pos, UFSD_DIRITEM *out)              asm("UFSD@U1N");
 int  ufsd_f2_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
@@ -364,18 +367,21 @@ static inline unsigned
 ufsd_fs_link_max(const UFSD_DISK *d)    { return (unsigned)d->blksize - 1U; }
 
 /* Directories: look a name up, add and remove an entry, walk a path. */
-static inline unsigned
-ufsd_fs_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
-{ return ufsd_f2_dir_lookup(d, dir, name); }
+static inline int
+ufsd_fs_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name, unsigned *ino)
+{ return ufsd_f2_dir_lookup(d, dir, name, ino); }
 static inline int
 ufsd_fs_dir_add(UFSD_DISK *d, unsigned dir, const char *name, unsigned ino)
 { return ufsd_f2_dir_add(d, dir, name, ino); }
 static inline int
 ufsd_fs_dir_remove(UFSD_DISK *d, unsigned dir, const char *name)
 { return ufsd_f2_dir_remove(d, dir, name); }
-static inline unsigned
+static inline int
 ufsd_fs_path_lookup(UFSD_DISK *d, unsigned start, const char *path,
-                    unsigned *parent, char *name)
-{ return ufsd_path_lookup(d, start, path, parent, name); }
+                    unsigned *parent, char *name, unsigned *ino)
+{ return ufsd_path_lookup(d, start, path, parent, name, ino); }
+static inline int
+ufsd_fs_mkdir_p(UFSD_DISK *d, const char *path)
+{ return ufsd_mkdir_p(d, path); }
 
 #endif /* UFSDFS_H */

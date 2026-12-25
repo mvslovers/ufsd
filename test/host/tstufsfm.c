@@ -70,6 +70,7 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 }
 
 void wtof(const char *text, ...) { (void)text; }
+void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }      /* ufsd#dir.c */
 
 /* what ufsd#sym.c calls in ufsd#fil.c; the test resolves paths only */
 int  ufsd_req_string_ok(const UFSREQ *req, unsigned off) { (void)req; (void)off; return 0; }
@@ -412,12 +413,14 @@ etc_check(const UFSFMT_F2 *g)
     unsigned        ino, uid, gid, grp[UFSD_ID_MAXGRP], ng;
 
     (void)g;
-    ino = ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/passwd", NULL, NULL);
+    CHECK(ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/passwd", NULL, NULL,
+                              &ino) == UFSD_RC_OK, "/etc/passwd is looked up");
     CHECK(ino == 4U, "/etc/passwd is inode 4");
     CHECK(ufsd_fs_ino_read(&g_disk, ino, &di) == UFSD_RC_OK
           && (di.mode & UFSD_IFMT) == UFSD_IFREG
           && di.filesize == (unsigned)strlen(g_passwd), "a regular file of the size of the text");
-    ino = ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/group", NULL, NULL);
+    CHECK(ufsd_fs_path_lookup(&g_disk, UFSD_ROOT_INO, "/etc/group", NULL, NULL,
+                              &ino) == UFSD_RC_OK, "/etc/group is looked up");
     CHECK(ino == 5U, "/etc/group is inode 5");
 
     stc.disks[0] = &g_disk;
