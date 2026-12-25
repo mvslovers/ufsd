@@ -122,9 +122,11 @@ resolve_path_disk(UFSD_STC *stc, UFSD_UFS *ufs, const char *path,
 }
 
 /* Check whether a directory contains only "." and ".." entries.
-** Returns 1 (empty) or 0 (not empty / I/O error). */
+** *out_empty is 1 (empty) or 0.  Returns UFSD_RC_OK, or UFSD_RC_IO when
+** the directory cannot be read as far as it takes to say so: a block that
+** was not read may hold an entry (#432). */
 static int
-dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
+dir_is_empty(UFSD_DISK *disk, unsigned dir_ino, int *out_empty)
 {
     UFSD_DINODE  dino;
     UFSD_DIRENT *de;
@@ -135,20 +137,24 @@ dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
     unsigned     n_blocks;
     int          empty;
 
-    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
+    *out_empty = 0;
+    if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
 
     nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
     n_blocks = (dino.filesize + (unsigned)disk->blksize - 1U)
                / (unsigned)disk->blksize;
 
     buf = (char *)malloc(disk->blksize);
-    if (!buf) return 0;
+    if (!buf) return UFSD_RC_IO;
 
     empty = 1;
 
     for (i = 0; i < UFSD_NADDR_DIRECT && i < n_blocks && empty; i++) {
         if (dino.addr[i] == 0) continue;
-        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) continue;
+        if (ufsd_blk_read(disk, dino.addr[i], buf) != UFSD_RC_OK) {
+            free(buf);
+            return UFSD_RC_IO;
+        }
         de = (UFSD_DIRENT *)buf;
         for (j = 0; j < nde; j++, de++) {
             if (de->ino == 0) continue;
@@ -160,7 +166,8 @@ dir_is_empty(UFSD_DISK *disk, unsigned dir_ino)
     }
 
     free(buf);
-    return empty;
+    *out_empty = empty;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -755,11 +762,9 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
     const char  *path;
     const char  *mnt_path;
     char         dir_name[UFSD_NAME_MAX + 1];
-    char        *blk;
     unsigned     parent_ino;
     unsigned     existing_ino;
     unsigned     new_ino;
@@ -784,8 +789,9 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     parent_ino  = 0;
     dir_name[0] = '\0';
-    existing_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, &parent_ino, dir_name);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, &parent_ino, dir_name, &existing_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (existing_ino != 0) return UFSD_RC_EXIST;
     if (parent_ino == 0 || dir_name[0] == '\0') return UFSD_RC_NOFILE;
@@ -813,37 +819,13 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
         return UFSD_RC_NOSPACE;
     }
 
-    blk = (char *)calloc(1U, disk->blksize);
-    if (!blk) {
+    if (ufsd_dir_make(disk, new_blk, new_ino, parent_ino, &dino)
+        != UFSD_RC_OK) {
         ufsd_sb_free_block(disk, new_blk);
         ufsd_sb_free_inode(disk, new_ino);
         return UFSD_RC_IO;
     }
 
-    de       = (UFSD_DIRENT *)blk;
-    de->ino  = new_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, ".", 2);
-
-    de++;
-    de->ino  = parent_ino;
-    memset(de->name, 0, sizeof(de->name));
-    memcpy(de->name, "..", 3);
-
-    rc = ufsd_blk_write(disk, new_blk, blk);
-    free(blk);
-
-    if (rc != UFSD_RC_OK) {
-        ufsd_sb_free_block(disk, new_blk);
-        ufsd_sb_free_inode(disk, new_ino);
-        return UFSD_RC_IO;
-    }
-
-    memset(&dino, 0, sizeof(dino));
-    dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-    dino.nlink    = 2;
-    dino.filesize = 2U * UFSD_DIRENT_SIZE;
-    dino.addr[0]  = new_blk;
     ufsd_stamp(&dino);
     memcpy(dino.owner, sess->owner, 9);
     memcpy(dino.group, sess->group, 9);
@@ -882,6 +864,7 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     unsigned     parent_ino;
     unsigned     dir_ino;
     unsigned     start_ino;
+    int          empty;
     int          didx;
     int          rc;
     int          wrc;
@@ -901,8 +884,9 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     parent_ino  = 0;
     dir_name[0] = '\0';
-    dir_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, &parent_ino, dir_name);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, &parent_ino, dir_name, &dir_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (dir_ino == 0) return UFSD_RC_NOFILE;
     if (parent_ino == 0) return UFSD_RC_INVALID;  /* cannot remove root */
@@ -919,7 +903,9 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
-    if (!dir_is_empty(disk, dir_ino)) return UFSD_RC_NOTEMPTY;
+    rc = dir_is_empty(disk, dir_ino, &empty);
+    if (rc != UFSD_RC_OK) return rc;
+    if (!empty) return UFSD_RC_NOTEMPTY;
 
     rc = ufsd_dir_remove(disk, parent_ino, dir_name);
     if (rc != UFSD_RC_OK) return rc;
@@ -951,6 +937,7 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
     unsigned     start_ino;
     unsigned     pathlen;
     int          didx;
+    int          rc;
 
     (void)resp_data;
     (void)resp_data_len;
@@ -965,8 +952,9 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
     disk = resolve_path_disk(stc, ufs, path, &didx, &start_ino, &mnt_path);
     if (!disk) return UFSD_RC_IO;
 
-    dir_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, NULL, NULL);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, NULL, NULL, &dir_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (dir_ino == 0) return UFSD_RC_NOFILE;
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
@@ -1021,8 +1009,9 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     parent_ino   = 0;
     file_name[0] = '\0';
-    file_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, &parent_ino, file_name);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, &parent_ino, file_name, &file_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     if (file_ino == 0) return UFSD_RC_NOFILE;
     if (parent_ino == 0) return UFSD_RC_INVALID;
@@ -1096,11 +1085,11 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     parent_ino   = 0;
     file_name[0] = '\0';
-    file_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, &parent_ino, file_name);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, &parent_ino, file_name, &file_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     new_ino = 0;
-    rc      = UFSD_RC_OK;
 
     if (mode & UFSD_OPEN_WRITE) {
         if (file_ino != 0) {
@@ -1532,6 +1521,7 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned     fd;
     int          didx;
     int          j;
+    int          rc;
 
     ufs = (UFSD_UFS *)sess->ufs;
     if (!ufs) return UFSD_RC_BADSESS;
@@ -1543,8 +1533,9 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     disk = resolve_path_disk(stc, ufs, path, &didx, &start_ino, &mnt_path);
     if (!disk) return UFSD_RC_IO;
 
-    dir_ino = ufsd_path_lookup(disk, start_ino,
-        mnt_path, NULL, NULL);
+    rc = ufsd_path_lookup(disk, start_ino,
+        mnt_path, NULL, NULL, &dir_ino);
+    if (rc != UFSD_RC_OK) return rc;
     if (dir_ino == 0) return UFSD_RC_NOFILE;
 
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK)
@@ -1805,6 +1796,7 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     unsigned     start_ino;
     unsigned     ino;
     int          didx;
+    int          rc;
     mtime64_t    mt;
 
     ufs = (UFSD_UFS *)sess->ufs;
@@ -1817,7 +1809,8 @@ do_stat(UFSD_STC *stc, UFSD_SESSION *sess,
     disk = resolve_path_disk(stc, ufs, path, &didx, &start_ino, &mnt_path);
     if (!disk) return UFSD_RC_IO;
 
-    ino = ufsd_path_lookup(disk, start_ino, mnt_path, NULL, leaf_name);
+    rc = ufsd_path_lookup(disk, start_ino, mnt_path, NULL, leaf_name, &ino);
+    if (rc != UFSD_RC_OK) return rc;
     if (ino == 0) return UFSD_RC_NOFILE;
 
     if (ufsd_ino_read(disk, ino, &dino) != UFSD_RC_OK)

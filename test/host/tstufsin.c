@@ -121,9 +121,9 @@ name_find(const char *name)
     return -1;
 }
 
-unsigned
+int
 ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
-                 unsigned *pi, char *o)
+                 unsigned *pi, char *o, unsigned *ino)
 {
     const char *base = p[0] == '/' ? p + 1 : p;
     int         i;
@@ -132,7 +132,20 @@ ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
     *pi = UFSD_ROOT_INO;
     strcpy(o, base);
     i = name_find(base);
-    return i < 0 ? 0U : g_names[i].ino;
+    *ino = i < 0 ? 0U : g_names[i].ino;
+    return UFSD_RC_OK;
+}
+
+int
+ufsd_dir_make(UFSD_DISK *d, unsigned sector, unsigned self, unsigned parent,
+              UFSD_DINODE *dino)
+{
+    (void)d; (void)self; (void)parent;
+    memset(dino, 0, sizeof *dino);
+    dino->mode    = (unsigned short)(UFSD_IFDIR | 0755U);
+    dino->nlink   = 2;
+    dino->addr[0] = sector;
+    return UFSD_RC_OK;
 }
 
 int

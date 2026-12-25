@@ -73,11 +73,51 @@ image_of(const UFSD_DISK *disk)
 static unsigned g_bad_read;
 static unsigned g_bad_write;
 
+/* Which read, or which allocation of the server, fails: counted from 1,
+** 0 is none.  g_hits says that the run got that far. */
+static unsigned g_fail_read;
+static unsigned g_fail_alloc;
+static unsigned g_reads;
+static unsigned g_allocs;
+static unsigned g_hits;
+
+void *cl_malloc(size_t n);
+void *cl_calloc(size_t n, size_t size);
+
+static int
+no_storage(void)
+{
+    if (g_fail_alloc == 0) return 0;
+    g_allocs++;
+    if (g_allocs != g_fail_alloc) return 0;
+    g_hits++;
+    return 1;
+}
+
+void *
+cl_malloc(size_t n)
+{
+    return no_storage() ? NULL : malloc(n);
+}
+
+void *
+cl_calloc(size_t n, size_t size)
+{
+    return no_storage() ? NULL : calloc(n, size);
+}
+
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     if (sector >= g_nblk) return UFSD_RC_IO;
     if (g_bad_read != 0 && sector == g_bad_read) return UFSD_RC_IO;
+    if (g_fail_read != 0) {
+        g_reads++;
+        if (g_reads == g_fail_read) {
+            g_hits++;
+            return UFSD_RC_IO;
+        }
+    }
     memcpy(buf, image_of(disk) + (size_t)sector * g_blk, g_blk);
     return UFSD_RC_OK;
 }
@@ -1104,6 +1144,7 @@ refused_below(UFS *ufs, const char *file)
     char     path[48];
     char     msg[160];
     unsigned ino;
+    unsigned found = 1U;
 
     snprintf(msg, sizeof msg, "%s: stat", file);
     CHECK_EQ(ufs_stat(ufs, file, &st), UFSD_RC_OK, msg);
@@ -1133,7 +1174,8 @@ refused_below(UFS *ufs, const char *file)
 
     /* The directory layer itself. */
     snprintf(msg, sizeof msg, "%s: dir_lookup finds nothing", file);
-    CHECK_EQ(ufsd_dir_lookup(&g_disk, ino, "x"), 0, msg);
+    CHECK_EQ(ufsd_dir_lookup(&g_disk, ino, "x", &found), UFSD_RC_OK, msg);
+    CHECK_EQ(found, 0, msg);
     snprintf(msg, sizeof msg, "%s: dir_add refuses", file);
     CHECK_EQ(ufsd_dir_add(&g_disk, ino, "new", UFSD_ROOT_INO),
              UFSD_RC_NOTDIR, msg);
@@ -1937,11 +1979,448 @@ test_rmdir_dot(void)
     rmdir_by_name("/x/");
 }
 
+/* ============================================================
+** A directory that cannot be read (#416, #432)
+**
+** A lookup that could not read the directory, for a failed read or for want
+** of its work buffer, answered "no such entry", and a request that creates a
+** name added it a second time.  rmdir took a directory it could not read for
+** an empty one.  Each case runs one request on the tree below and fails one
+** read, or one allocation, per run.
+**
+**   /w/d/keep    a file in a directory
+**   /w/e         an empty directory
+**   /w/f         an empty file
+** ============================================================ */
+
+typedef struct tree {
+    unsigned w;                     /* inode of /w                          */
+    unsigned d;                     /* inode of /w/d                        */
+} TREE;
+
+static unsigned
+ino_of(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_stat(ufs, path, &st) == UFSD_RC_OK ? st.inode_number : 0U;
+}
+
+static UFS *
+plant(unsigned blksize, TREE *t)
+{
+    UFS *ufs = start(blksize, 1000U, 1);
+    int  ok;
+
+    if (ufs == NULL) return NULL;
+    ok = ufs_mkdir(ufs, "/w/d") == UFSD_RC_OK
+         && ufs_mkdir(ufs, "/w/e") == UFSD_RC_OK
+         && open_rc(ufs, "/w/d/keep", "w") == UFSD_RC_OK
+         && open_rc(ufs, "/w/f", "w") == UFSD_RC_OK;
+    if (!ok) CHECK(ok, "unreadable directory: the tree");
+    t->w = ino_of(ufs, "/w");
+    t->d = ino_of(ufs, "/w/d");
+    return ufs;
+}
+
+/* Let the n-th read, or the n-th allocation, from here on fail. */
+static void
+arm(unsigned n, int alloc)
+{
+    g_reads      = 0U;
+    g_allocs     = 0U;
+    g_hits       = 0U;
+    g_fail_read  = alloc ? 0U : n;
+    g_fail_alloc = alloc ? n : 0U;
+}
+
+static void
+disarm(void)
+{
+    g_fail_read  = 0U;
+    g_fail_alloc = 0U;
+}
+
+/* How often `name` is in the directory, read from the volume itself. */
+static unsigned
+entries(unsigned dir_ino, const char *name)
+{
+    UFSD_DINODE        d;
+    const UFSD_DIRENT *de;
+    unsigned           n = 0;
+
+    if (ufsd_ino_read(&g_disk, dir_ino, &d) != UFSD_RC_OK) return 0;
+    if ((d.mode & UFSD_IFMT) != UFSD_IFDIR) return 0;
+    for (unsigned i = 0; i < 16U; i++) {
+        if (d.addr[i] == 0 || i * g_blk >= d.filesize) continue;
+        de = (const UFSD_DIRENT *)sector(d.addr[i]);
+        for (unsigned j = 0; j < g_blk / sizeof *de; j++, de++)
+            if (de->ino != 0 && strcmp(de->name, name) == 0) n++;
+    }
+    return n;
+}
+
+/* The requests, straight to the server: libufs takes no part in a failure.
+** A handle an open returns is closed by the caller, with nothing failing. */
+static int
+open_as(const char *path, unsigned mode, unsigned func)
+{
+    char data[64];
+    char resp[UFSREQ_MAX_INLINE];
+
+    if (func != UFSREQ_FOPEN)
+        return srv_path(&g_sess, func, path);
+    memcpy(data, &mode, sizeof mode);
+    strcpy(data + 4, path);
+    return srv_call(&g_sess, UFSREQ_FOPEN, data,
+                    4U + (unsigned)strlen(path) + 1U, NULL, resp);
+}
+
+typedef struct request {
+    const char *name;
+    unsigned    func;
+    unsigned    mode;               /* of an open                           */
+    const char *path;
+    const char *gone;               /* leaf in /w the request removes       */
+    int         rc;                 /* when nothing fails                   */
+} REQUEST;
+
+static const REQUEST g_requests[] = {
+    { "mkdir /w/d",    UFSREQ_MKDIR,   0, "/w/d",    NULL, UFSD_RC_EXIST    },
+    { "mkdir /w/f",    UFSREQ_MKDIR,   0, "/w/f",    NULL, UFSD_RC_EXIST    },
+    { "open /w/f for writing",
+                       UFSREQ_FOPEN,   UFSD_OPEN_WRITE,
+                                          "/w/f",    NULL, UFSD_RC_OK       },
+    { "open /w/f for reading",
+                       UFSREQ_FOPEN,   UFSD_OPEN_READ,
+                                          "/w/f",    NULL, UFSD_RC_OK       },
+    { "stat /w/f",     UFSREQ_STAT,    0, "/w/f",    NULL, UFSD_RC_OK       },
+    { "stat /w/none",  UFSREQ_STAT,    0, "/w/none", NULL, UFSD_RC_NOFILE   },
+    { "chgdir /w/d",   UFSREQ_CHGDIR,  0, "/w/d",    NULL, UFSD_RC_OK       },
+    { "diropen /w/d",  UFSREQ_DIROPEN, 0, "/w/d",    NULL, UFSD_RC_OK       },
+    { "remove /w/f",   UFSREQ_REMOVE,  0, "/w/f",    "f",  UFSD_RC_OK       },
+    { "rmdir /w/d",    UFSREQ_RMDIR,   0, "/w/d",    "d",  UFSD_RC_NOTEMPTY },
+    { "rmdir /w/e",    UFSREQ_RMDIR,   0, "/w/e",    "e",  UFSD_RC_OK       },
+};
+
+typedef struct tally {
+    unsigned runs;
+    unsigned answered;              /* runs not answered with 52            */
+    unsigned twice;                 /* a name is in a directory twice       */
+    unsigned lost;                  /* /w/d or /w/d/keep is gone            */
+    unsigned changed;               /* volume or handles changed although
+                                    ** the name was not removed             */
+} TALLY;
+
+static void
+each_failure(const REQUEST *r, unsigned blksize, int alloc)
+{
+    TALLY t = { 0U, 0U, 0U, 0U, 0U };
+    char  how[100];
+    char  msg[160];
+
+    snprintf(how, sizeof how, "%s, %u, one failed %s", r->name, blksize,
+             alloc ? "allocation" : "read");
+    for (unsigned n = 1U; ; n++) {
+        static UFSD_GFILE  none[UFSD_MAX_GFILES];
+        TREE               tree;
+        UFS               *ufs = plant(blksize, &tree);
+        UFSD_SB            sb_was;
+        unsigned char     *img_was;
+        size_t             size;
+        int                rc;
+
+        if (ufs == NULL) {
+            CHECK(0, how);
+            return;
+        }
+        size    = (size_t)g_nblk * g_blk;
+        img_was = (unsigned char *)malloc(size);
+        if (img_was == NULL) return;
+        memcpy(img_was, g_img, size);
+        memcpy(&sb_was, &g_disk.sb, sizeof sb_was);
+
+        arm(n, alloc);
+        rc = open_as(r->path, r->mode, r->func);
+        disarm();
+
+        if (g_hits == 0U) {         /* past the last one                    */
+            free(img_was);
+            snprintf(msg, sizeof msg, "%s: rc when nothing fails", how);
+            CHECK_EQ(rc, r->rc, msg);
+            ufsfree(&ufs);
+            break;
+        }
+
+        t.runs++;
+        if (rc != UFSD_RC_IO) t.answered++;
+        if (entries(tree.w, "d") > 1U || entries(tree.w, "e") > 1U
+            || entries(tree.w, "f") > 1U || entries(tree.d, "keep") > 1U)
+            t.twice++;
+        if (entries(tree.w, "d") == 0U || entries(tree.d, "keep") == 0U)
+            t.lost++;
+        if ((r->gone == NULL || entries(tree.w, r->gone) != 0U)
+            && (memcmp(g_img, img_was, size) != 0
+                || memcmp(&g_disk.sb, &sb_was, sizeof sb_was) != 0
+                || memcmp(g_gfiles, none, sizeof none) != 0
+                || strcmp(g_ufs.cwd, "/") != 0))
+            t.changed++;
+        free(img_was);
+        ufsfree(&ufs);
+    }
+
+    snprintf(msg, sizeof msg, "%s: something failed", how);
+    CHECK(t.runs > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: runs not answered with 52", how);
+    CHECK_EQ(t.answered, 0, msg);
+    snprintf(msg, sizeof msg, "%s: runs with a name twice", how);
+    CHECK_EQ(t.twice, 0, msg);
+    snprintf(msg, sizeof msg, "%s: runs that lost /w/d or /w/d/keep", how);
+    CHECK_EQ(t.lost, 0, msg);
+    snprintf(msg, sizeof msg, "%s: runs that changed something", how);
+    CHECK_EQ(t.changed, 0, msg);
+}
+
+/* A directory of several blocks: /w/m with NMANY files, m00 first. */
+#define NMANY 70U
+
+static const char *
+many(unsigned i)
+{
+    static char path[16];
+
+    snprintf(path, sizeof path, "/w/m/m%02u", i);
+    return path;
+}
+
+/* Every file from `from` to `to` - 1 stays, the others are removed again. */
+static UFS *
+plant_many(unsigned blksize, unsigned from, unsigned to, UFSD_DINODE *dir)
+{
+    UFS      *ufs = start(blksize, 1000U, 1);
+    unsigned  i;
+    int       ok;
+
+    memset(dir, 0, sizeof *dir);
+    if (ufs == NULL) return NULL;
+    ok = ufs_mkdir(ufs, "/w/m") == UFSD_RC_OK;
+    for (i = 0; i < NMANY; i++)
+        ok = ok && open_rc(ufs, many(i), "w") == UFSD_RC_OK;
+    for (i = 0; i < NMANY; i++)
+        if (i < from || i >= to)
+            ok = ok && ufs_remove(ufs, many(i)) == UFSD_RC_OK;
+    ok = ok && ufsd_ino_read(&g_disk, ino_of(ufs, "/w/m"), dir) == UFSD_RC_OK
+         && dir->addr[1] != 0U;
+    CHECK(ok, "several blocks: the tree");
+    return ufs;
+}
+
+/* rmdir /w/m with the files [from, to) left in it and block `bad` of the
+** directory unreadable; bad < 0: every block can be read. */
+static void
+rmdir_many(unsigned blksize, unsigned from, unsigned to, int bad, int want,
+           const char *what)
+{
+    UFSD_DINODE  dir;
+    UFS         *ufs = plant_many(blksize, from, to, &dir);
+    char         msg[160];
+
+    if (ufs == NULL) return;
+    if (bad >= 0) g_bad_read = dir.addr[bad];
+    snprintf(msg, sizeof msg, "several blocks, %u: %s: rc", blksize, what);
+    CHECK_EQ(ufs_rmdir(ufs, "/w/m"), want, msg);
+    g_bad_read = 0;
+    snprintf(msg, sizeof msg, "several blocks, %u: %s: the name", blksize,
+             what);
+    CHECK_EQ(ino_of(ufs, "/w/m") != 0U, want != UFSD_RC_OK, msg);
+    ufsfree(&ufs);
+}
+
+/* The first block cannot be read: a name in a later block is still found,
+** nothing else counts as "not there". */
+static void
+names_behind_a_bad_block(unsigned blksize)
+{
+    UFSD_DINODE  dir;
+    UFS         *ufs = plant_many(blksize, 0U, NMANY, &dir);
+    UFSDLIST     st;
+    unsigned     w_m;
+    char         msg[160];
+
+    if (ufs == NULL) return;
+    w_m = ino_of(ufs, "/w/m");
+    g_bad_read = dir.addr[0];
+
+#define BEHIND(call, want)                                                  \
+    do {                                                                    \
+        snprintf(msg, sizeof msg, "bad first block, %u: " #call, blksize);  \
+        CHECK_EQ(call, want, msg);                                          \
+    } while (0)
+
+    BEHIND(ufs_stat(ufs, many(NMANY - 1U), &st), UFSD_RC_OK);
+    BEHIND(ufs_stat(ufs, many(0U), &st),         UFSD_RC_IO);
+    BEHIND(ufs_stat(ufs, "/w/m/none", &st),      UFSD_RC_IO);
+    BEHIND(open_rc(ufs, many(0U), "w"),          UFSD_RC_IO);
+    BEHIND(ufs_mkdir(ufs, many(0U)),             UFSD_RC_IO);
+    BEHIND(ufs_mkdir(ufs, "/w/m/new"),           UFSD_RC_IO);
+    BEHIND(ufs_remove(ufs, many(0U)),            UFSD_RC_IO);
+    BEHIND(ufs_remove(ufs, many(NMANY - 1U)),    UFSD_RC_OK);
+#undef BEHIND
+
+    /* The directory layer itself: remove reads the blocks a second time. */
+    snprintf(msg, sizeof msg, "bad first block, %u: dir_remove of a name "
+             "that is not in a readable block", blksize);
+    CHECK_EQ(ufsd_dir_remove(&g_disk, w_m, "m00"), UFSD_RC_IO, msg);
+
+    g_bad_read = 0;
+    snprintf(msg, sizeof msg, "bad first block, %u: m00 once", blksize);
+    CHECK_EQ(entries(w_m, "m00"), 1, msg);
+    snprintf(msg, sizeof msg, "bad first block, %u: no new name", blksize);
+    CHECK_EQ(entries(w_m, "new"), 0, msg);
+    ufsfree(&ufs);
+}
+
+/* The mount makes the directory of a mount point (UFSD122W on an error) and
+** then looks it up (UFSD126W).  No request runs these two. */
+static int
+mkdir_p_old(void)
+{
+    return ufsd_mkdir_p(&g_disk, "/w/d");
+}
+
+static int
+mkdir_p_new(void)
+{
+    return ufsd_mkdir_p(&g_disk, "/w/d/new/sub");
+}
+
+static int
+lookup_keep(void)
+{
+    unsigned ino = 1U;
+    int      rc  = ufsd_path_lookup(&g_disk, UFSD_ROOT_INO, "/w/d/keep",
+                                    NULL, NULL, &ino);
+
+    if (rc != UFSD_RC_OK) return ino == 0U ? rc : UFSD_RC_INVALID;
+    return ino != 0U ? UFSD_RC_OK : UFSD_RC_NOFILE;
+}
+
+/* `complete`: a run that fails must answer 52 and write nothing.  Without it
+** the call creates two directories, and a failure behind the first one leaves
+** that one; no name may be there twice. */
+static void
+mount_each_failure(const char *name, int (*call)(void), int complete,
+                   unsigned blksize, int alloc)
+{
+    TALLY t = { 0U, 0U, 0U, 0U, 0U };
+    char  how[100];
+    char  msg[160];
+
+    snprintf(how, sizeof how, "%s, %u, one failed %s", name, blksize,
+             alloc ? "allocation" : "read");
+    for (unsigned n = 1U; ; n++) {
+        TREE           tree;
+        UFS           *ufs = plant(blksize, &tree);
+        unsigned char *img_was;
+        size_t         size;
+        unsigned       made = 0U;
+        int            rc;
+
+        if (ufs == NULL) {
+            CHECK(0, how);
+            return;
+        }
+        size    = (size_t)g_nblk * g_blk;
+        img_was = (unsigned char *)malloc(size);
+        if (img_was == NULL) return;
+        memcpy(img_was, g_img, size);
+
+        arm(n, alloc);
+        rc = call();
+        disarm();
+
+        if (entries(tree.d, "new") != 0U) made = ino_of(ufs, "/w/d/new");
+        if (entries(tree.w, "d") != 1U || entries(tree.d, "keep") != 1U
+            || entries(tree.d, "new") > 1U
+            || (made != 0U && entries(made, "sub") > 1U))
+            t.twice++;
+
+        if (g_hits == 0U) {         /* past the last one                    */
+            free(img_was);
+            snprintf(msg, sizeof msg, "%s: rc when nothing fails", how);
+            CHECK_EQ(rc, UFSD_RC_OK, msg);
+            ufsfree(&ufs);
+            break;
+        }
+
+        t.runs++;
+        if (complete) {
+            if (rc != UFSD_RC_IO) t.answered++;
+            if (memcmp(g_img, img_was, size) != 0) t.changed++;
+        } else if (rc == UFSD_RC_OK
+                   && (entries(tree.d, "new") != 1U || made == 0U
+                       || entries(made, "sub") != 1U)) {
+            /* A failed read in the allocator is not one of the directory:
+            ** it takes the next group and the call may still succeed, but
+            ** then both directories are there. */
+            t.answered++;
+        }
+        free(img_was);
+        ufsfree(&ufs);
+    }
+
+    snprintf(msg, sizeof msg, "%s: something failed", how);
+    CHECK(t.runs > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: runs answered wrongly", how);
+    CHECK_EQ(t.answered, 0, msg);
+    snprintf(msg, sizeof msg, "%s: runs with a name twice or gone", how);
+    CHECK_EQ(t.twice, 0, msg);
+    snprintf(msg, sizeof msg, "%s: runs that changed something", how);
+    CHECK_EQ(t.changed, 0, msg);
+}
+
+static void
+test_unreadable_directory(void)
+{
+    static const unsigned sizes[] = { 512U, 4096U };
+
+    for (unsigned s = 0; s < 2U; s++) {
+        unsigned bs = sizes[s];
+
+        for (unsigned i = 0;
+             i < sizeof g_requests / sizeof g_requests[0]; i++) {
+            each_failure(&g_requests[i], bs, 0);
+            each_failure(&g_requests[i], bs, 1);
+        }
+
+        for (int alloc = 0; alloc <= 1; alloc++) {
+            mount_each_failure("mkdir_p /w/d", mkdir_p_old, 1, bs, alloc);
+            mount_each_failure("mkdir_p /w/d/new/sub", mkdir_p_new, 0, bs,
+                               alloc);
+            mount_each_failure("path lookup of /w/d/keep", lookup_keep, 1, bs,
+                               alloc);
+        }
+
+        names_behind_a_bad_block(bs);
+
+        /* The last file is in a later block than the first one. */
+        rmdir_many(bs, 0U, 0U, -1, UFSD_RC_OK, "emptied");
+        rmdir_many(bs, 0U, 0U, 1, UFSD_RC_IO, "emptied, bad block");
+        rmdir_many(bs, NMANY - 1U, NMANY, -1, UFSD_RC_NOTEMPTY,
+                   "a file in the last block");
+        rmdir_many(bs, NMANY - 1U, NMANY, 0, UFSD_RC_IO,
+                   "a file behind a bad block");
+        rmdir_many(bs, 0U, 1U, 1, UFSD_RC_NOTEMPTY,
+                   "a file in front of a bad block");
+    }
+}
+
 int
 main(void)
 {
     printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
-           "rmdir of \".\" (#401), removed while open (#398)\n");
+           "rmdir of \".\" (#401), removed while open (#398),\n"
+           "          unreadable directories (#416, #432)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -1952,5 +2431,6 @@ main(void)
     test_names_in_directories();
     test_removed_while_open();
     test_rmdir_dot();
+    test_unreadable_directory();
     return mbt_test_summary("TSTUFSBA");
 }

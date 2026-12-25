@@ -74,6 +74,29 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file system that an earlier release damaged
   this way.
 
+- **A directory that cannot be read is no longer taken for one without the
+  name (#416).** When a directory block could not be read because of an I/O
+  error, or the server got no storage for its work buffer, a name that was
+  there was answered as not found. `mkdir` and opening a file for writing could
+  then create the name a second time and report success; other requests
+  answered "no such file". A request whose path cannot be looked up now fails
+  with "I/O error" (`libufs` code 52) and creates nothing. A name that is found
+  in a block that can be read is used as before. The directories of the mount
+  points follow the same rule: the start reports `UFSD122W ... (RC=52)`, and a
+  mount whose mount point cannot be looked up reports `UFSD126W MOUNT POINT
+  path CANNOT BE READ ON PARENT DISK`.
+
+  The upgrade does not repair a directory that already holds a name twice.
+
+- **`rmdir` no longer removes a directory that it cannot read (#432).** The
+  check for an empty directory skipped a block that could not be read. If the
+  other blocks showed no entry, the directory was removed, `rmdir` reported
+  success, and what it contained could no longer be reached. Now `rmdir` fails
+  with code 52 and changes nothing. A directory with an entry in front of the
+  unreadable block is still "not empty" (code 60).
+
+  The upgrade does not bring back entries that were lost this way.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

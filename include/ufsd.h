@@ -763,16 +763,21 @@ int  ufsd_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)           as
 int  ufsd_ino_write(UFSD_DISK *disk, unsigned ino, const UFSD_DINODE *in)     asm("UFSD@INW");
 
 /* ufsd#dir.c (AP-1e) -- directory and path operations */
-unsigned ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
-                         const char *name)                            asm("UFSD@DLU");
+int      ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
+                         const char *name, unsigned *out_ino)         asm("UFSD@DLU");
 int      ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
                       const char *name, unsigned ino)                 asm("UFSD@DAD");
 int      ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino,
                          const char *name)                            asm("UFSD@DRM");
-unsigned ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
+int      ufsd_path_lookup(UFSD_DISK *disk, unsigned start_ino,
                           const char *path,
                           unsigned *out_parent_ino,
-                          char *out_name)                             asm("UFSD@PLU");
+                          char *out_name,
+                          unsigned *out_ino)                          asm("UFSD@PLU");
+int      ufsd_dir_make(UFSD_DISK *disk, unsigned sector,
+                       unsigned self_ino, unsigned parent_ino,
+                       UFSD_DINODE *dino)                             asm("UFSD@DMK");
+int      ufsd_mkdir_p(UFSD_DISK *disk, const char *path)              asm("UFSD@MKP");
 
 /* ufsd#gft.c (AP-1e) -- global file table */
 int  ufsd_gft_init(UFSD_ANCHOR *anchor)                              asm("UFSD@GTI");
