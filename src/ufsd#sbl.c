@@ -560,7 +560,7 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
     vol = disk->sb.volume_size;
     if (vol == 0) return UFSD_RC_NOSPACE;
 
-    bitmap_bytes = (vol + 7U) / 8U;
+    bitmap_bytes = vol / 8U + (vol % 8U != 0U);
     used = (unsigned char *)calloc(1U, bitmap_bytes);
     if (!used) return UFSD_RC_IO;
 
