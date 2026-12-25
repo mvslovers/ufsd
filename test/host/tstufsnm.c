@@ -36,6 +36,12 @@
 ** owner is gone (src/ufsd#ses.c, which the test includes), and UFSFSCK
 ** (src/ufsfsckf.c) checks the image.
 **
+** A session whose current directory is removed (#399) is checked with three
+** sessions of one table: every request with a relative path is refused once
+** the inode number is another directory, and a directory that is only renamed
+** stays the current one.  rmdir and a rename over a directory are then run
+** with a failing block write, for every write of the request.
+**
 ** The images and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -76,6 +82,7 @@ static VOL       g_vol[2];
 static UFSD_DISK g_disk[2];
 static unsigned  g_writes;              /* block writes since arm_crash()    */
 static unsigned  g_fail_at;             /* this write and every later one fail */
+static int       g_fail_once;           /* ... or this write alone             */
 
 /* The image the checker of ufsf2chk.h looks at: set to a volume by
 ** check_clean(). */
@@ -122,7 +129,9 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 
     if (v == NULL || sector >= v->nrec) return UFSD_RC_IO;
     g_writes++;
-    if (g_fail_at != 0U && g_writes >= g_fail_at) return UFSD_RC_IO;
+    if (g_fail_at != 0U
+        && (g_writes == g_fail_at || (!g_fail_once && g_writes > g_fail_at)))
+        return UFSD_RC_IO;
     memcpy(v->img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
 }
@@ -1270,12 +1279,12 @@ dh_request(unsigned func, const void *data, unsigned len, char *resp,
 
     memcpy(req->eye, "UFSREQ__", 8);
     req->func          = func;
-    req->session_token = g_sess.token;
+    req->session_token = g_rig_sess->token;
     req->data_len      = len;
     memcpy(req->data, data, len);
     memset(resp, 0, UFSREQ_MAX_INLINE);
     *rlen = 0;
-    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, rlen);
+    rc = ufsd_fil_dispatch(&g_anchor, g_rig_sess, req, resp, rlen);
     free(req);
     return rc;
 }
@@ -2074,6 +2083,487 @@ test_rmdir_dot(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** A current directory that is removed (#399)
+** ============================================================ */
+
+/* Three sessions of one session table, as the server has them: the one that
+** stands in the directory, a second one, and one elsewhere. */
+#define CW_A 0
+#define CW_B 1
+#define CW_C 2
+
+static UFSD_SESSION g_tab[3];
+static UFSD_UFS     g_tabufs[3];
+
+/* The requests from here on come from session i. */
+static void
+cw_use(int i)
+{
+    g_rig_sess = &g_tab[i];
+}
+
+/* A root filesystem of one cylinder group, so that the inode freed last is the
+** next one taken, with `bufs` block buffers, /t, and three sessions at the
+** root; with `mount`, the second filesystem on /m. */
+static UFS *
+cw_start(int mount, unsigned bufs)
+{
+    UFS *ufs;
+    int  i;
+
+    arm_crash(1);
+    stop_server();
+    format_vol(0, NSMALL, "/");
+    reset_server();
+    g_stc.bc_max = bufs;
+    if (!mount_vol(0)) return NULL;
+    ufs = ufsnew();
+    if (ufs == NULL) return NULL;
+    if (ufs_mkdir(ufs, "/t") != UFSD_RC_OK || (mount && !mount_second(ufs))) {
+        ufsfree(&ufs);
+        return NULL;
+    }
+    for (i = 0; i < 3; i++) {
+        g_tabufs[i]  = g_ufs;
+        g_tab[i]     = g_sess;
+        g_tab[i].ufs = &g_tabufs[i];
+    }
+    g_anchor.sessions     = g_tab;
+    g_anchor.max_sessions = 3U;
+    cw_use(CW_A);
+    return ufs;
+}
+
+/* The entries of a directory other than "." and "..", or -1 when it cannot be
+** opened; *found says whether `name` is one of them. */
+static int
+cw_list(UFS *ufs, const char *path, const char *name, int *found)
+{
+    UFSDDESC *d = ufs_diropen(ufs, path, NULL);
+    UFSDLIST *e;
+    int       n = 0;
+
+    if (found) *found = 0;
+    if (d == NULL) return -1;
+    while ((e = ufs_dirread(d)) != NULL) {
+        if (strcmp(e->name, ".") == 0 || strcmp(e->name, "..") == 0) continue;
+        if (found && name && strcmp(e->name, name) == 0) *found = 1;
+        n++;
+    }
+    ufs_dirclose(&d);
+    return n;
+}
+
+#define CW_REFUSED(call, what) \
+    do { \
+        snprintf(msg, sizeof msg, "%s: %s", tag, what); \
+        CHECK_EQ((call), UFSD_RC_NOFILE, msg); \
+    } while (0)
+
+#define CW_NO_OPEN(open, what) \
+    do { \
+        snprintf(msg, sizeof msg, "%s: %s", tag, what); \
+        CHECK((open) == NULL && ufs_last_rc(ufs) == UFSD_RC_NOFILE, msg); \
+    } while (0)
+
+/* Every request with a relative path, from a session whose current directory
+** is gone.  /t/n holds the file f and the directory sub. */
+static void
+cw_all_refused(UFS *ufs, const char *tag)
+{
+    UFSDLIST  st;
+    UFSSTATFS sf;
+    mtime64_t at = nm_stamp2(1);
+    char      buf[32];
+    char      msg[200];
+
+    CW_NO_OPEN(ufs_fopen(ufs, "f", "r"), "read a file");
+    CW_NO_OPEN(ufs_fopen(ufs, "f", "w"), "open a file for writing");
+    CW_NO_OPEN(ufs_fopen(ufs, "new", "w"), "create a file");
+    CW_REFUSED(ufs_mkdir(ufs, "q"), "mkdir");
+    CW_REFUSED(ufs_remove(ufs, "f"), "remove");
+    CW_REFUSED(ufs_rmdir(ufs, "sub"), "rmdir");
+    CW_REFUSED(ufs_rename(ufs, "f", "/t/x"), "rename, old name relative");
+    CW_REFUSED(ufs_rename(ufs, "/t/n/f", "y"), "rename, new name relative");
+    CW_REFUSED(ufs_link(ufs, "f", "/t/x"), "link, old name relative");
+    CW_REFUSED(ufs_link(ufs, "/t/n/f", "y"), "link, new name relative");
+    CW_REFUSED(ufs_symlink(ufs, "/t", "l"), "symlink");
+    CW_REFUSED(ufs_readlink(ufs, "f", buf, sizeof buf), "readlink");
+    CW_REFUSED(ufs_stat(ufs, "f", &st), "stat");
+    CW_REFUSED(ufs_lstat(ufs, "f", &st), "lstat");
+    CW_REFUSED(ufs_chmod(ufs, "f", 0600U), "chmod");
+    CW_REFUSED(ufs_chown(ufs, "f", 7U, 7U), "chown");
+    CW_REFUSED(ufs_utime(ufs, "f", &at, &at), "utime");
+    CW_REFUSED(ufs_statfs(ufs, ".", &sf), "statfs");
+    CW_NO_OPEN(ufs_diropen(ufs, ".", NULL), "opendir .");
+    CW_NO_OPEN(ufs_diropen(ufs, "sub", NULL), "opendir of a subdirectory");
+    CW_REFUSED(ufs_chgdir(ufs, "sub"), "chdir");
+    CW_REFUSED(ufs_chgdir(ufs, "."), "chdir .");
+    CW_REFUSED(ufs_chgdir(ufs, ".."), "chdir ..");
+    CW_REFUSED(ufs_chgdir(ufs, "../n"), "chdir ../n");
+    CW_REFUSED(ufs_mkdir(ufs, "../n/up"), "mkdir ../n/up");
+    CW_NO_OPEN(ufs_fopen(ufs, "../n/f", "r"), "read ../n/f");
+}
+
+/* A stands in /t/a.  `who` takes the directory away, by rmdir or by renaming
+** the directory /t/e over it; the inode it had is then taken again, by a
+** directory. */
+static void
+cw_case_removed(int by_rename, int who, const char *tag)
+{
+    UFS      *ufs = cw_start(0, 8U);
+    UFSDLIST  st;
+    unsigned  ino, fino, subino, blocks, inodes;
+    char      msg[200];
+    int       rc;
+
+    CHECK(ufs != NULL, tag);
+    if (!ufs) return;
+    ufs_mkdir(ufs, "/t/a");
+    ufs_mkdir(ufs, "/t/c");
+    if (by_rename) ufs_mkdir(ufs, "/t/e");
+    CHECK_EQ(ufs_chgdir(ufs, "/t/a"), UFSD_RC_OK, tag);
+    cw_use(CW_C);
+    CHECK_EQ(ufs_chgdir(ufs, "/t/c"), UFSD_RC_OK, tag);
+    ino = nm_ino_of(ufs, "/t/a");
+
+    cw_use(who);
+    if (by_rename)
+        rc = ufs_rename(ufs, "/t/e", who == CW_A ? "../a" : "/t/a");
+    else
+        rc = ufs_rmdir(ufs, who == CW_A ? "../a" : "/t/a");
+    snprintf(msg, sizeof msg, "%s: the directory is taken away", tag);
+    CHECK_EQ(rc, UFSD_RC_OK, msg);
+
+    /* the inode is free */
+    cw_use(CW_A);
+    CW_REFUSED(ufs_mkdir(ufs, "q"), "mkdir while the inode is free");
+
+    cw_use(CW_B);
+    CHECK_EQ(ufs_mkdir(ufs, "/t/n"), UFSD_RC_OK, tag);
+    snprintf(msg, sizeof msg, "%s: the same inode number is a directory again", tag);
+    CHECK_EQ(nm_ino_of(ufs, "/t/n"), ino, msg);
+    CHECK(nm_put_file(ufs, "/t/n/f", 100U, 1), tag);
+    CHECK_EQ(ufs_mkdir(ufs, "/t/n/sub"), UFSD_RC_OK, tag);
+    fino   = nm_ino_of(ufs, "/t/n/f");
+    subino = nm_ino_of(ufs, "/t/n/sub");
+    blocks = free_blocks(0);
+    inodes = g_disk[0].f2->nifree;
+
+    cw_use(CW_A);
+    cw_all_refused(ufs, tag);
+
+    cw_use(CW_B);
+    snprintf(msg, sizeof msg, "%s: the new directory holds f and sub, nothing else", tag);
+    CHECK_EQ(cw_list(ufs, "/t/n", NULL, NULL), 2, msg);
+    snprintf(msg, sizeof msg, "%s: f is the file it was", tag);
+    CHECK(nm_ino_of(ufs, "/t/n/f") == fino && nm_file_is(ufs, "/t/n/f", 100U, 1), msg);
+    snprintf(msg, sizeof msg, "%s: sub is the directory it was", tag);
+    CHECK_EQ(nm_ino_of(ufs, "/t/n/sub"), subino, msg);
+    snprintf(msg, sizeof msg, "%s: nothing taken, nothing freed", tag);
+    CHECK(free_blocks(0) == blocks && g_disk[0].f2->nifree == inodes, msg);
+    snprintf(msg, sizeof msg, "%s: nothing was made outside", tag);
+    CHECK(!nm_exists(ufs, "/t/x"), msg);
+
+    /* absolute paths work, and they do not bring the current directory back */
+    cw_use(CW_A);
+    snprintf(msg, sizeof msg, "%s: absolute paths work", tag);
+    CHECK(ufs_stat(ufs, "/t/n/f", &st) == UFSD_RC_OK
+          && ufs_mkdir(ufs, "/t/abs") == UFSD_RC_OK
+          && ufs_rmdir(ufs, "/t/abs") == UFSD_RC_OK, msg);
+    CW_REFUSED(ufs_mkdir(ufs, "q"), "relative paths are still refused");
+    CW_REFUSED(ufs_chgdir(ufs, "/t/nodir"), "a chdir that fails");
+    CW_REFUSED(ufs_mkdir(ufs, "q"), "and leaves them refused");
+
+    /* a chdir to a directory that is there */
+    snprintf(msg, sizeof msg, "%s: chdir /t, then relative paths work", tag);
+    CHECK(ufs_chgdir(ufs, "/t") == UFSD_RC_OK
+          && ufs_mkdir(ufs, "q") == UFSD_RC_OK
+          && nm_exists(ufs, "/t/q")
+          && ufs_chgdir(ufs, "n") == UFSD_RC_OK
+          && nm_file_is(ufs, "f", 100U, 1), msg);
+
+    /* a session elsewhere noticed nothing */
+    cw_use(CW_C);
+    snprintf(msg, sizeof msg, "%s: the session in /t/c goes on there", tag);
+    CHECK(ufs_mkdir(ufs, "cc") == UFSD_RC_OK && nm_exists(ufs, "/t/c/cc"), msg);
+
+    check_clean(0, tag);
+    ufsfree(&ufs);
+}
+
+/* What must not lose the current directory: a rename of it, and a request
+** that is refused. */
+static void
+cw_case_kept(void)
+{
+    UFS *ufs = cw_start(0, 8U);
+
+    CHECK(ufs != NULL, "cwd kept: session");
+    if (!ufs) return;
+    ufs_mkdir(ufs, "/t/a");
+    ufs_mkdir(ufs, "/t/e");
+    ufs_mkdir(ufs, "/u");
+    CHECK_EQ(ufs_chgdir(ufs, "/t/a"), UFSD_RC_OK, "cwd kept: chdir");
+
+    cw_use(CW_B);
+    CHECK_EQ(ufs_rename(ufs, "/t/a", "/t/z"), UFSD_RC_OK, "cwd kept: renamed");
+    cw_use(CW_A);
+    CHECK(ufs_mkdir(ufs, "q") == UFSD_RC_OK && nm_exists(ufs, "/t/z/q"),
+          "cwd kept: a renamed current directory is still the current one");
+
+    cw_use(CW_B);
+    CHECK_EQ(ufs_rename(ufs, "/t/z", "/u/z"), UFSD_RC_OK, "cwd kept: moved");
+    cw_use(CW_A);
+    CHECK(ufs_mkdir(ufs, "r") == UFSD_RC_OK && nm_exists(ufs, "/u/z/r"),
+          "cwd kept: a moved current directory is still the current one");
+    CHECK(ufs_chgdir(ufs, "..") == UFSD_RC_OK
+          && ufs_mkdir(ufs, "s") == UFSD_RC_OK && nm_exists(ufs, "/u/s"),
+          "cwd kept: and .. is its new parent");
+
+    CHECK_EQ(ufs_chgdir(ufs, "/u/z"), UFSD_RC_OK, "cwd kept: back in it");
+    cw_use(CW_B);
+    CHECK_EQ(ufs_rmdir(ufs, "/u/z"), UFSD_RC_NOTEMPTY, "cwd kept: rmdir refused");
+    CHECK_EQ(ufs_rename(ufs, "/t/e", "/u/z"), UFSD_RC_NOTEMPTY,
+             "cwd kept: rename over it refused");
+    cw_use(CW_A);
+    CHECK(ufs_mkdir(ufs, "v") == UFSD_RC_OK && nm_exists(ufs, "/u/z/v"),
+          "cwd kept: after the refusals too");
+    check_clean(0, "cwd kept");
+    ufsfree(&ufs);
+}
+
+/* The same inode number on two filesystems: only the directory that is removed
+** is lost. */
+static void
+cw_case_other_disk(void)
+{
+    UFS     *ufs = cw_start(1, 8U);
+    unsigned ino, other = 0U;
+    char     path[32];
+    int      i;
+
+    CHECK(ufs != NULL, "cwd two disks: session and /m");
+    if (!ufs) return;
+    ufs_mkdir(ufs, "/t/a");
+    ino = nm_ino_of(ufs, "/t/a");
+    for (i = 0; i < 16 && other != ino; i++) {
+        snprintf(path, sizeof path, "/m/d%d", i);
+        CHECK_EQ(ufs_mkdir(ufs, path), UFSD_RC_OK, "cwd two disks: mkdir on /m");
+        other = nm_ino_of(ufs, path);
+    }
+    CHECK_EQ(other, ino, "cwd two disks: the same inode number on both");
+
+    CHECK_EQ(ufs_chgdir(ufs, "/t/a"), UFSD_RC_OK, "cwd two disks: A in /t/a");
+    cw_use(CW_C);
+    CHECK_EQ(ufs_chgdir(ufs, path), UFSD_RC_OK, "cwd two disks: C on /m");
+
+    cw_use(CW_B);
+    CHECK_EQ(ufs_rmdir(ufs, "/t/a"), UFSD_RC_OK, "cwd two disks: rmdir /t/a");
+    cw_use(CW_C);
+    CHECK_EQ(ufs_mkdir(ufs, "q"), UFSD_RC_OK,
+             "cwd two disks: the session on /m keeps its directory");
+    cw_use(CW_A);
+    CHECK_EQ(ufs_mkdir(ufs, "q"), UFSD_RC_NOFILE, "cwd two disks: A's is gone");
+    check_clean(0, "cwd two disks");
+    check_clean(1, "cwd two disks: /m");
+    ufsfree(&ufs);
+}
+
+/* ============================================================
+** The same, with a block write that fails (#397, #399)
+**
+** rmdir or a rename over a directory, with the nth block write failing, alone
+** or together with all the later ones, for every n until the request gets
+** through without reaching it.  A second session then makes new objects,
+** which take what was given back.  Neither an open handle on the old
+** directory nor a current directory on it may show or change any of them, and
+** once a block or an inode has been given back the current directory is gone.
+**
+** An inode reaches the disk when the block buffer gives its block up.  With
+** `far`, the inodes of /t and /t/a are in different blocks, so that with one
+** buffer the release of the inode can fail after the blocks of the directory
+** are free: what is left on the volume is a directory that still reads.
+** ============================================================ */
+#define CF_RMDIR      0
+#define CF_REN_SAME   1
+#define CF_REN_OTHER  2
+
+static unsigned g_cf_reused[2];         /* runs that reused the inode: dir, file */
+static unsigned g_cf_partial;           /* failed runs that gave something back  */
+static unsigned g_cf_blocks_only;       /* ... the blocks but not the inode      */
+
+/* One run; returns whether the failing write was reached. */
+static int
+cf_run(int kind, int once, int as_file, int far, unsigned bufs, unsigned n)
+{
+    UFS          *ufs = cw_start(0, bufs);
+    unsigned char entries[512];
+    unsigned      ino, blocks, inodes;
+    char          tag[160];
+    char          msg[240];
+    char          path[32];
+    int           handle, fired, gave_back, reused, found, i, rc;
+
+    snprintf(tag, sizeof tag, "write %u fails%s: %s, %s, %u buffer(s)%s", n,
+             once ? "" : " and all later ones",
+             kind == CF_RMDIR ? "rmdir" : kind == CF_REN_SAME
+                 ? "rename, one parent" : "rename, two parents",
+             as_file ? "a file next" : "a directory next", bufs,
+             far ? ", inode far from its parent's" : "");
+    if (ufs == NULL) {
+        CHECK(0, tag);
+        return 0;
+    }
+    ufs_mkdir(ufs, "/u");
+    for (i = 0; far && i < 40; i++) {   /* a block holds 32 inodes */
+        UFSFILE *fp;
+
+        snprintf(path, sizeof path, "/u/p%d", i);
+        fp = ufs_fopen(ufs, path, "w");
+        if (fp != NULL) ufs_fclose(&fp);
+    }
+    ufs_mkdir(ufs, "/t/a");
+    if (kind == CF_REN_SAME) ufs_mkdir(ufs, "/t/e");
+    if (kind == CF_REN_OTHER) ufs_mkdir(ufs, "/u/e");
+    ufs_chgdir(ufs, "/t/a");
+    handle = dh_open(".");
+    ino    = nm_ino_of(ufs, "/t/a");
+    blocks = free_blocks(0);
+    inodes = g_disk[0].f2->nifree;
+
+    cw_use(CW_B);
+    g_fail_once = once;
+    arm_crash(n);
+    if (kind == CF_RMDIR)
+        rc = ufs_rmdir(ufs, "/t/a");
+    else
+        rc = ufs_rename(ufs, kind == CF_REN_SAME ? "/t/e" : "/u/e", "/t/a");
+    fired       = g_writes >= n;
+    g_fail_at   = 0;
+    g_fail_once = 0;
+    if (!fired) {
+        snprintf(msg, sizeof msg, "%s: a run nothing fails in succeeds", tag);
+        CHECK_EQ(rc, UFSD_RC_OK, msg);
+    }
+
+    gave_back = free_blocks(0) > blocks || g_disk[0].f2->nifree > inodes;
+    if (gave_back) {
+        if (fired) g_cf_partial++;
+        if (fired && g_disk[0].f2->nifree == inodes) g_cf_blocks_only++;
+        snprintf(msg, sizeof msg,
+                 "%s: the current directory is gone before anything is given back",
+                 tag);
+        CHECK_EQ(g_tabufs[CW_A].cwd_ino, 0U, msg);
+    }
+
+    /* what takes the inode and the blocks next */
+    reused = 0;
+    dh_entry_bytes(entries);
+    for (i = 1; i <= 2; i++) {
+        snprintf(path, sizeof path, "/t/n%d", i);
+        if (as_file) {
+            UFSFILE *fp = ufs_fopen(ufs, path, "w");
+
+            if (fp != NULL) {
+                (void)ufs_fwrite(entries, 1U, sizeof entries, fp);
+                ufs_fclose(&fp);
+            }
+        } else if (ufs_mkdir(ufs, path) == UFSD_RC_OK) {
+            snprintf(path, sizeof path, "/t/n%d/x", i);
+            (void)ufs_mkdir(ufs, path);
+        }
+        snprintf(path, sizeof path, "/t/n%d", i);
+        if (nm_ino_of(ufs, path) == ino) reused = 1;
+        if (!as_file) {
+            snprintf(path, sizeof path, "/t/n%d/x", i);
+            if (nm_ino_of(ufs, path) == ino) reused = 1;
+        }
+    }
+    if (reused) g_cf_reused[as_file]++;
+
+    /* the old handle: nothing of the new objects, which only hold "x" */
+    cw_use(CW_A);
+    {
+        char     resp[UFSREQ_MAX_INLINE];
+        unsigned rlen;
+
+        found = 0;
+        for (i = 0; i < 64 && handle >= 0; i++) {
+            if (dh_fd_request(UFSREQ_DIRREAD, handle, 0, 4U, resp, &rlen)
+                    != UFSD_RC_OK
+                || rlen < UFSD_DIRREAD_RLEN || *(unsigned *)resp == 0U) break;
+            if (strcmp(resp + 12, "x") == 0) found = 1;
+        }
+        snprintf(msg, sizeof msg, "%s: the old handle shows nothing new", tag);
+        CHECK(handle >= 0 && !found, msg);
+    }
+
+    /* the old current directory: the same */
+    (void)cw_list(ufs, ".", "x", &found);
+    snprintf(msg, sizeof msg, "%s: the current directory shows nothing new", tag);
+    CHECK(!found, msg);
+    rc = ufs_mkdir(ufs, "q");
+    if (reused || gave_back) {
+        snprintf(msg, sizeof msg, "%s: mkdir in the current directory", tag);
+        CHECK_EQ(rc, UFSD_RC_NOFILE, msg);
+    }
+
+    cw_use(CW_B);
+    found = 0;
+    for (i = 1; i <= 2; i++) {
+        snprintf(path, sizeof path, "/t/n%d/q", i);
+        if (nm_exists(ufs, path)) found = 1;
+        snprintf(path, sizeof path, "/t/n%d/x/q", i);
+        if (nm_exists(ufs, path)) found = 1;
+    }
+    snprintf(msg, sizeof msg, "%s: and changes nothing new", tag);
+    CHECK(!found, msg);
+
+    ufsfree(&ufs);
+    return fired;
+}
+
+static void
+test_cwd_write_errors(void)
+{
+    unsigned bufs, n;
+    int      kind, once, as_file, far;
+
+    printf("\n--- a removed directory and a failing block write ---\n");
+    g_cf_reused[0] = g_cf_reused[1] = g_cf_partial = g_cf_blocks_only = 0U;
+    for (bufs = 1U; bufs <= 8U; bufs += 7U)
+        for (kind = CF_RMDIR; kind <= CF_REN_OTHER; kind++)
+            for (once = 0; once <= 1; once++)
+                for (as_file = 0; as_file <= 1; as_file++)
+                    for (far = 0; far <= 1; far++) {
+                        for (n = 1U; n < 100U; n++)
+                            if (!cf_run(kind, once, as_file, far, bufs, n))
+                                break;
+                        CHECK(n > 1U && n < 100U,
+                              "write errors: the request writes, and gets through");
+                    }
+    CHECK(g_cf_reused[0] > 0U, "write errors: a directory took the inode again");
+    CHECK(g_cf_reused[1] > 0U, "write errors: a file took the inode again");
+    CHECK(g_cf_partial > 0U,
+          "write errors: some failed request gave something back");
+    CHECK(g_cf_blocks_only > 0U,
+          "write errors: some failed request gave the blocks back, not the inode");
+}
+
+static void
+test_removed_cwd(void)
+{
+    printf("\n--- a current directory that is removed (#399) ---\n");
+    cw_case_removed(0, CW_B, "cwd, rmdir by another session");
+    cw_case_removed(0, CW_A, "cwd, rmdir by the session itself");
+    cw_case_removed(1, CW_B, "cwd, renamed over by another session");
+    cw_case_removed(1, CW_A, "cwd, renamed over by the session itself");
+    cw_case_kept();
+    cw_case_other_disk();
+}
+
 int
 main(void)
 {
@@ -2089,5 +2579,7 @@ main(void)
     test_removed_directory();
     test_missing_parent();
     test_rmdir_dot();
+    test_removed_cwd();
+    test_cwd_write_errors();
     return mbt_test_summary("TSTUFSNM");
 }
