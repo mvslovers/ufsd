@@ -18,7 +18,7 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,568 bytes of assembler, loaded
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,776 bytes of assembler, loaded
       as type 3 into the common storage (CSA) with no C runtime. It is not a job
       step. UFSD loads it at the start, points an SVC at it, and frees it at the
       end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
