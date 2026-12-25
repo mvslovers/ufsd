@@ -70,11 +70,13 @@ ufsd_sb_read(UFSD_DISK *disk)
     if (rc != UFSD_RC_OK)
         return rc;
 
-    /* Validate superblock fields against corruption */
+    /* Validate superblock fields against corruption.  inodes_per_block
+    ** follows from the block size: blksize / UFSD_INODE_SIZE (#486). */
     if (disk->sb.volume_size == 0
         || disk->sb.datablock_start < 2
         || disk->sb.datablock_start >= disk->sb.volume_size
-        || disk->sb.inodes_per_block == 0
+        || disk->sb.inodes_per_block
+           != (unsigned)disk->blksize / UFSD_INODE_SIZE
         || disk->sb.blksize_shift == 0
         || (1U << disk->sb.blksize_shift) != (unsigned)disk->blksize
         || disk->sb.nfreeblock > UFSD_SB_MAX_FREEBLOCK

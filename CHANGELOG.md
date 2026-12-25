@@ -113,6 +113,13 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file that was overwritten this way: write it
   again.
 
+- **A disk with a damaged inode count in its superblock is not mounted
+  (#486).** The superblock names the number of inodes per block, which follows
+  from the block size. A mount accepted any value but 0. Now any other value
+  than the block size divided by 128 fails the mount with `UFSD062E` and
+  `UFSD124E`. Disks formatted by UFSFMT or `ufsd-utils` have that value and
+  mount as before.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control
