@@ -665,7 +665,8 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
     [#cmd("TUFS120")], [From 1.2.x. Read the part for 1.2.x below.],
     [not found], [A new installation, or a system that never had UFSD under
       SMP. For the second case read the part for the system without SMP
-      below. Then run the allocation job and the install job.],
+      below. Then run the allocation job and the install job. TK5 Update 6 is
+      such a system: read @ug-upgrade-tk5.],
   )
 ]
 

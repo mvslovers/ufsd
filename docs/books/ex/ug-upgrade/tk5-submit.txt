@@ -1,0 +1,4 @@
+200 SITE command was accepted
+125 Sending Job to JES internal reader FIXrecfm 80
+250-It is known to JES as JOBnnnnn
+250 Transfer completed successfully.
