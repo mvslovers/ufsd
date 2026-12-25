@@ -17,7 +17,7 @@
 ** ufsd_f2_run_write       bytes into a run of fragments       (UFSD@U1H)
 ** ufsd_f2_data_write      a whole block                       (UFSD@U1D)
 ** ufsd_f2_sync            counters, summaries, records        (UFSD@U1G)
-** ufsd_f2_close           sync, and mark the mount clean      (UFSD@U10)
+** ufsd_f2_close           sync, then mark the mount clean     (UFSD@U10)
 ** ufsd_f2_abort           the abend path: never clean         (UFSD@U18)
 ** ufsd_f2_attach          the storage a read/write mount needs (UFSD@U11)
 **
@@ -905,17 +905,30 @@ ufsd_f2_sync(UFSD_DISK *disk)
 }
 
 /* The mount is closed cleanly: the superblock says so if it did when the
-** mount began. */
+** mount began, and only when everything else is on the disk.  The mark has a
+** write of its own after a sync that went through: the block buffer writes
+** slot by slot and goes on after an error, so a mark that went with the rest
+** could reach the disk while another record did not. */
 int
 ufsd_f2_close(UFSD_DISK *disk)
 {
     UFSD_F2 *f = disk->f2;
+    int      rc;
 
-    if (f && !(disk->flags & UFSD_DISK_RDONLY) && f->wasclean && !f->clean) {
-        f->clean = 1U;
-        f->dirty = 1U;
-    }
-    return ufsd_f2_sync(disk);
+    rc = ufsd_f2_sync(disk);
+    if (rc != UFSD_RC_OK) return rc;
+    if (!f || (disk->flags & UFSD_DISK_RDONLY) || !f->wasclean || f->clean)
+        return UFSD_RC_OK;
+
+    f->clean = 1U;
+    if (f2_write_sb(disk) == UFSD_RC_OK && ufsd_bc_flush(disk) == UFSD_RC_OK)
+        return UFSD_RC_OK;
+
+    /* The mark is taken back, also in the block buffer: ufsd_bc_detach
+    ** writes what is still changed there once more. */
+    f->clean = 0U;
+    (void)f2_write_sb(disk);
+    return UFSD_RC_IO;
 }
 
 /* The abend path (the ESTAE routine, or a failure to enter supervisor state):
