@@ -325,8 +325,9 @@ wait for the clients, give the SVC back, free the storage.
       cannot, #cmd("UFSD170W") says so and keeps the common storage; the next
       step is #cmd("UFSD099I").],
     [#cmd("UFSD098W")], [Only if clients were still in the SVC routine after about
-      10 seconds. The common storage is kept, and the next step is
-      #cmd("UFSD099I").],
+      10 seconds, or an answer on its way to a client that had been cancelled,
+      detached or abended had not arrived by then. The common storage is kept,
+      and the next step is #cmd("UFSD099I").],
     [#cmd("UFSD095I")], [The subsystem entry is deregistered.],
     [#cmd("UFSD036I")], [The SVC routine is unloaded.],
     [#cmd("UFSD048I")], [The table of open files is freed.],

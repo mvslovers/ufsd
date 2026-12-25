@@ -103,7 +103,9 @@ are not kept apart.
 The pools in the common storage are fixed. If all 32 request blocks are in
 use, a client gets the return code 4 and has to try again. The same code
 answers a request for which a session, an open file or a file descriptor is
-needed and the table is full.
+needed and the table is full. From release 2.0.0, it also answers a call for
+which MVS cannot set up the recovery that gives the request block back if the
+caller ends\; such a call does nothing.
 
 === The Size of a File <ref-lim-file>
 
@@ -537,7 +539,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [Decimal], [Hex], [Name], [Meaning],
     [0], [0000], [OK], [The request succeeded.],
     [4], [0004], [NOREQ], [No free request block, session slot, open file slot or
-      file descriptor. Try again later.],
+      file descriptor, or MVS cannot set up the recovery of the call (from
+      release 2.0.0). Try again later.],
     [8], [0008], [CORRUPT], [The request block is damaged (the eye catcher is wrong,
       #cmd("UFSD150E")), or UFSD is not there or is going away (the SVC routine
       gives it to the client, @ref-stc-subsys).],
