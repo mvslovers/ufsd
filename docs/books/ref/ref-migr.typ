@@ -96,11 +96,12 @@ not begin in column 1, where slash-star ends an in-stream data set.
     [#cmd("NOBODY")], [A name that has no entry becomes 65534, as uid for an owner and
       as gid for a group, and the run goes on (@ref-migr-names). Each such name is
       reported with #cmd("UFSMIG123I").],
-    [#cmd("QUIET")], [No informational messages (@ref-migr-streams).],
+    [#cmd("QUIET")], [No informational messages (@ref-migr-streams). The summary of a
+      conversion, #cmd("UFSMIG160I") to #cmd("UFSMIG162I"), still comes.],
     [#cmd("VERBOSE")], [A message, #cmd("UFSMIG151I"), for each directory made, and
       #cmd("UFSMIG099I") at the end.],
     [#cmd("HELP")], [Print the help text and end with return code 4. Nothing else is
-      done.],
+      done. A statement error comes first (@ref-migr-help).],
   )
 ]
 
@@ -121,7 +122,9 @@ When #cmd("HELP") is given, UFSMIGR prints a short description, a table of the
 keywords and the DD statements, and an example job, and ends with return code 4.
 It writes nothing to either data set. The text goes to #cmd("SYSPRINT") and is
 not suppressed by #cmd("QUIET"). The banner comes first, unless #cmd("QUIET") is
-given.
+given. A statement error counts before #cmd("HELP"): #cmd("HELP BOGUS") ends
+with #cmd("UFSMIG011E"), #cmd("UFSMIG015E") and return code 8, and the help text
+is not printed.
 
 #screen(raw(read("../ex/ref-migr/help.txt")))
 
@@ -444,7 +447,8 @@ run again; the target does not need a new #cmd("UFSFMT").
 
 *Return code 12 from the copy needs a new #cmd("UFSFMT").* A copy that failed
 says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT
-AGAIN"), and so does a copy whose counts differ from the plan's
+AGAIN"), also when only the last write fails, that of the superblock that marks
+the disk clean. So does a copy whose counts differ from the plan's
 (#cmd("UFSMIG153E")). The target was written to, and it is not a disk to use. A block of a file that
 cannot be read, or a block pointer of a file outside the volume, ends the copy this
 way (#cmd("UFSMIG111E") with the path of the file), because #cmd("CHECK") does not

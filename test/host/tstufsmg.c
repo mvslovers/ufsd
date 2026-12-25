@@ -46,6 +46,7 @@
 static unsigned char *g_img;    /* the target */
 static unsigned       g_nrec;
 static unsigned       g_writes;
+static unsigned       g_wfail;      /* every write of the target fails     */
 
 #include "ufsf2chk.h"
 
@@ -65,7 +66,7 @@ int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
-    if (sector >= g_nrec) return UFSD_RC_IO;
+    if (sector >= g_nrec || g_wfail != 0U) return UFSD_RC_IO;
     g_writes++;
     memcpy(g_img + (size_t)sector * BSZ, buf, BSZ);
     return UFSD_RC_OK;
@@ -440,7 +441,8 @@ t_unmount(int rw)
 ** The report
 ** ============================================================ */
 #define MAXLINES 400
-static char     g_line[MAXLINES][256];
+#define LINELEN  512
+static char     g_line[MAXLINES][LINELEN];
 static unsigned g_nline;
 
 static void
@@ -448,8 +450,8 @@ say(void *arg, const char *line)
 {
     (void)arg;
     if (g_nline < MAXLINES) {
-        strncpy(g_line[g_nline], line, 255U);
-        g_line[g_nline][255] = '\0';
+        strncpy(g_line[g_nline], line, LINELEN - 1U);
+        g_line[g_nline][LINELEN - 1U] = '\0';
         g_nline++;
     }
 }
@@ -1389,6 +1391,100 @@ check_failures(void)
     }
 }
 
+/* A chain of n directories below the root, names of one character. */
+static void
+s_chain(unsigned n)
+{
+    TV       t = V1(1100000000U, 0U);
+    unsigned d = 2U;
+    unsigned i;
+
+    s_format(512U, 16384U, 64U);
+    for (i = 0U; i < n; i++)
+        d = s_dir(d, "d", 0755U, "IBMUSER", "STAFF", t);
+    t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+}
+
+/* 127 directories one inside the other convert, the 128th is refused, and the
+** message says so although its path is longer than 255 characters. */
+static void
+check_depth(void)
+{
+    RUN_RES  r;
+    MIG_IDS *ids = ids_all();
+
+    s_chain(127U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.copy_rc, MIG_RC_OK, "127 directories below the root convert");
+    CHECK_EQ(r.res.dirs, 127U, "all of them");
+    s_chain(128U);
+    CHECK(convert(ids, 0U, &r), "the run");
+    CHECK_EQ(r.plan_rc, MIG_RC_FAILED, "the 128th is refused");
+    CHECK_EQ(r.res.written, 0U, "and nothing was written");
+    CHECK(said_text("UFSMIG111E", ": DIRECTORIES ARE NESTED MORE THAN 127 DEEP"),
+          "and the message names the levels below the root");
+    mig_ids_free(ids);
+}
+
+static void
+check_statements(void)
+{
+    CHECK_EQ(mig_statements(0, 0), MIG_RC_OK, "good statements go on");
+    CHECK_EQ(mig_statements(0, 1), MIG_RC_WARN, "HELP ends with 4");
+    CHECK_EQ(mig_statements(8, 0), MIG_RC_REFUSED, "a statement error ends with 8");
+    CHECK_EQ(mig_statements(8, 1), MIG_RC_REFUSED, "also when HELP is given");
+}
+
+/* The close of the copy writes the superblock with the clean mark: a write that
+** fails there is the failure of the step. */
+static void
+check_close(void)
+{
+    MIG_IDS *ids = ids_all();
+    TV       t = V1(1100000000U, 0U);
+    unsigned fail;
+
+    s_format(1024U, 4096U, 8U);
+    s_file(2U, "f", 0644U, 3000U, 5U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+
+    for (fail = 0U; fail <= 1U; fail++) {
+        MIG_SRC *src;
+        MIG_CTX *c;
+        MIG_RES  res;
+        int      rc;
+
+        t_format(TNREC, 8192U, 1, "", "", 0U, 0U);
+        g_nline = 0U;
+        memset(&res, 0, sizeof res);
+        CHECK_EQ(migs_open(&src, s_read, NULL, s_bs), MIGS_OK, "the source opens");
+        c = mig_new(src, ids, 0U, say, NULL, &res);
+        CHECK(t_mount(0), "mounts read-only");
+        CHECK_EQ(mig_plan(c, &g_disk), MIG_RC_OK, "the plan");
+        t_unmount(0);
+        CHECK(t_mount(1), "mounts read/write");
+        rc = mig_copy(c, &g_disk);
+        CHECK_EQ(rc, MIG_RC_OK, "the copy");
+
+        g_wfail = fail;
+        rc = mig_close(c, &g_disk, rc);
+        g_wfail = 0U;
+        CHECK_EQ(rc, fail ? MIG_RC_FAILED : MIG_RC_OK,
+                 fail ? "a close that cannot write fails the step" : "a close that writes");
+        CHECK_EQ(said("UFSMIG152E"), fail, "UFSMIG152E says the target is incomplete");
+        (void)ufsd_bc_detach(&g_stc, &g_disk);
+        (void)ufsd_cg_detach(&g_stc, &g_disk);
+        ufsd_f2_umount(&g_disk);
+
+        CHECK(t_mount(0), "mounts again");
+        CHECK_EQ((unsigned)g_disk.f2->clean, fail ? 0U : 1U,
+                 fail ? "the target is not clean" : "the target is clean");
+        t_unmount(0);
+        mig_free(c);
+        migs_close(src);
+    }
+    mig_ids_free(ids);
+}
+
 int
 main(void)
 {
@@ -1406,6 +1502,9 @@ main(void)
     check_skipped();
     check_wide_and_deep();
     check_failures();
+    check_depth();
+    check_statements();
+    check_close();
     free(g_img);
     free(s_img);
     return mbt_test_summary("TSTUFSMG");

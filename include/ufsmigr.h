@@ -202,4 +202,14 @@ void     mig_free(MIG_CTX *c)  asm("MIGC@FRE");
 int      mig_plan(MIG_CTX *c, UFSD_DISK *t)  asm("MIGC@PLN");
 int      mig_copy(MIG_CTX *c, UFSD_DISK *t)  asm("MIGC@CPY");
 
+/* The mount of the copy ends; rc is what mig_copy returned.  A copy that went
+** through is closed cleanly, any other leaves the file system not clean.
+** Returns rc, or MIG_RC_FAILED with UFSMIG152E when the close cannot write. */
+int      mig_close(MIG_CTX *c, UFSD_DISK *t, int rc)  asm("MIGC@CLS");
+
+/* What the control statements mean for the step, before a disk is touched:
+** MIG_RC_REFUSED for a statement error (also with HELP), MIG_RC_WARN for
+** HELP, else MIG_RC_OK.  stmt_rc is the result of reading SYSIN. */
+int      mig_statements(int stmt_rc, int help)  asm("MIGC@STM");
+
 #endif /* UFSMIGR_H */

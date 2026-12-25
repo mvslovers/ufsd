@@ -783,6 +783,22 @@ test_failures(void)
     g_img = NULL;
 }
 
+/* The help text of the job step, and a SYSIN that is not there: libc370 gives
+** stdin a NULLFILE, so there is no message for it to issue. */
+static void
+job_step_text_suite(void)
+{
+    static char src[131072];
+    FILE       *f = fopen("src/ufsfmt.c", "r");
+    size_t      n = f ? fread(src, 1U, sizeof src - 1U, f) : 0U;
+
+    if (f) fclose(f);
+    src[n] = '\0';
+    CHECK(n > 0U && n < sizeof src - 1U, "the source of the job step is read");
+    CHECK(strstr(src, "UFSFMT14W") == NULL, "a job without SYSIN issues no warning (none is coded)");
+    CHECK(strstr(src, "MIKEG1") == NULL, "the example job names no personal data set");
+}
+
 int
 main(void)
 {
@@ -821,5 +837,6 @@ main(void)
     for (unsigned i = 0; i < sizeof vols / sizeof vols[0]; i++)
         volume(&vols[i]);
     test_failures();
+    job_step_text_suite();
     return mbt_test_summary("TSTUFSFM");
 }

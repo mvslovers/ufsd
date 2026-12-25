@@ -45,6 +45,10 @@
 #define MIG_ETC_MAX     (1U << 20)  /* the largest passwd or group we read  */
 #define MIG_ID_MAX      99999999U   /* what UFSD_DINODE.owner holds as text */
 #define MIG_LIST_MAX    10U         /* names a refusal lists                */
+#define MIG_PATH_MAX    256U        /* a path as a message shows it         */
+#define MIG_LINE_MAX    (MIG_PATH_MAX + 128U)   /* a path and the text      */
+#define MIG_INCOMPLETE  \
+    "UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN"
 
 typedef struct mig_name MIG_NAME;
 struct mig_name {
@@ -99,7 +103,7 @@ struct mig_ctx {
 static void
 msg(MIG_CTX *c, const char *fmt, ...)
 {
-    char    line[256];
+    char    line[MIG_LINE_MAX];
     va_list ap;
 
     va_start(ap, fmt);
@@ -668,7 +672,7 @@ entry_dir(MIG_CTX *c, int copy, unsigned depth, const MIG_FRAME *f,
 
     if (depth >= MIG_MAXDEPTH) {
         msg(c, "UFSMIG111E %s: DIRECTORIES ARE NESTED MORE THAN %u DEEP",
-            e->path, MIG_MAXDEPTH);
+            e->path, MIG_MAXDEPTH - 1U);    /* below the root */
         return MIG_RC_FAILED;
     }
     n->ino = e->mi;
@@ -1122,7 +1126,7 @@ mig_copy(MIG_CTX *c, UFSD_DISK *t)
     if (rc == MIG_RC_OK)
         rc = ufsd_fs_sync(t) == UFSD_RC_OK ? MIG_RC_OK : MIG_RC_FAILED;
     if (rc != MIG_RC_OK) {
-        msg(c, "UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN");
+        msg(c, MIG_INCOMPLETE);
         return MIG_RC_FAILED;
     }
     if (c->res->dirs != dirs || c->res->files != files
@@ -1135,4 +1139,29 @@ mig_copy(MIG_CTX *c, UFSD_DISK *t)
     }
     return (c->res->skipped != 0U || c->res->clamped != 0U) ? MIG_RC_WARN
                                                             : MIG_RC_OK;
+}
+
+/* ============================================================
+** The step around the conversion
+** ============================================================ */
+int
+mig_statements(int stmt_rc, int help)
+{
+    if (stmt_rc) return MIG_RC_REFUSED;
+    return help ? MIG_RC_WARN : MIG_RC_OK;
+}
+
+int
+mig_close(MIG_CTX *c, UFSD_DISK *t, int rc)
+{
+    if (rc != MIG_RC_OK && rc != MIG_RC_WARN) {
+        (void)ufsd_fs_abort(t, 1);
+        return rc;
+    }
+    if (ufsd_fs_close(t) == UFSD_RC_OK) return rc;
+    /* The superblock that failed is still in the block buffer: drop it, or the
+    ** detach writes it again and the disk could end up marked clean. */
+    (void)ufsd_fs_abort(t, 1);
+    msg(c, MIG_INCOMPLETE);
+    return MIG_RC_FAILED;
 }

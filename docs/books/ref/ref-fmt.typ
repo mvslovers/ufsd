@@ -149,9 +149,9 @@ A value that is not valid gets the error that belongs to its keyword
 error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT
 FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
 keyword with nothing after it at the end of #cmd("SYSIN") is
-#cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E"). A
-missing #cmd("SYSIN") DD (not a #cmd("DUMMY") one) gives #cmd("UFSFMT14W") and
-the defaults.
+#cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E").
+Without a #cmd("SYSIN") DD, as with a #cmd("DUMMY") one, the defaults apply and
+no message says so.
 
 === Format 1 and Format 2 <ref-fmt-formats>
 

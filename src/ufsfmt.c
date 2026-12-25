@@ -71,7 +71,7 @@
 **   11E unknown keyword              52I data blocks formatted
 **   12E duplicate keyword            59I format phase rc
 **   13E missing value                60I root phase start
-**   14W no SYSIN, defaults apply     61E inode block read failed
+**                                    61E inode block read failed
 **   15E parameter errors             62E root inode write failed
 **   16I effective parameters         63E root directory write failed
 **   19I parse rc                     65I root inode/block
@@ -264,7 +264,7 @@ static const char *help_text[] = {
 "Example",
 "//FORMAT   EXEC PGM=UFSFMT",
 "//STEPLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB",
-"//DISKFILE DD  DISP=OLD,DSN=MIKEG1.UFSHOME",
+"//DISKFILE DD  DISP=OLD,DSN=IBMUSER.UFSHOME",
 "//SYSPRINT DD  SYSOUT=*",
 "//SYSTERM  DD  SYSOUT=*",
 "//SYSIN    DD  *",
@@ -858,10 +858,9 @@ parse_sysin(UFSFMT_PARMS *p)
     in_comment = 0;
     rc         = 0;
 
-    if (!stdin) {
-        err("UFSFMT14W NO SYSIN -- ALL DEFAULTS APPLY\n");
-        return 0;
-    }
+    /* No SYSIN DD: libc370 gives stdin a NULLFILE, so the loop below reads
+    ** end of file and the defaults apply. */
+    if (!stdin) return 0;
 
     while (fgets(line, (int)sizeof(line), stdin)) {
         char *nl = strchr(line, '\n');

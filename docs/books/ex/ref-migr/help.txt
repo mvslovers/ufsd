@@ -22,7 +22,7 @@ Keyword  Meaning
 CHECK    Do everything but the copy: report what would be converted and
          which names have no entry, change nothing (TARGET may be DISP=SHR)
 NOBODY   A name without an entry becomes uid and gid 65534
-QUIET    No informational messages
+QUIET    No informational messages; UFSMIG160I to 162I still come
 VERBOSE  A message for each directory
 HELP     Print this text
  
