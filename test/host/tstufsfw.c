@@ -162,10 +162,12 @@ setup(void)
     g_sess.fd_table[0].gfile_idx = 0;
 
     g_nblkwrite = g_ninowrite = g_nlookup = g_nalloc = 0;
-    g_filesize_written = g_nsync = 0;
+    g_filesize_written = 0;
+    g_nsync = 0;
     g_maxblkwrite = 8U;
     g_blkfail_rc  = UFSD_RC_IO;
-    g_inowrite_rc = g_sync_rc = UFSD_RC_OK;
+    g_inowrite_rc = UFSD_RC_OK;
+    g_sync_rc     = UFSD_RC_OK;
 }
 
 typedef struct result {
