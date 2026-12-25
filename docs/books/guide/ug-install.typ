@@ -538,10 +538,13 @@ and nothing is accepted or scratched. Run the install job again first. A
 target zone, so a #cmd("RESTORE") after that second install is refused as in an
 upgrade (@ug-remove-why).
 
-*A second run of the accept job* ends with #cmd("JCL ERROR"). The first run
-scratched the staging library, and the #cmd("ACCEPT") step names it:
-#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND"). No step
-runs, not even #cmd("GUARD"), and the second run changes nothing.
+*A second run of the accept job* ends at the step #cmd("ACCEPT") with
+#cmd("JCL ERROR"). #cmd("GUARD") runs first and ends with RC 0, because the
+function is still in the target zone. The first run scratched the staging
+library, and the #cmd("ACCEPT") step names it:
+#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND").
+#cmd("ACCEPT") and #cmd("CLEANUP") do not run, and #cmd("GUARD") only lists, so
+the second run changes nothing.
 
 Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the six members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the

@@ -426,10 +426,12 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=AUFSDLOD
            - SYSMOD=<fmid> - RETURN CODE=00          (and one per module)
 ```
 
-**Submitting the accept job a second time** ends it with `JCL ERROR`: the first
-run scratched the staging library, and the `ACCEPT` step names it
-(`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`). No step runs,
-not even `GUARD`, so the second run changes nothing.
+**Submitting the accept job a second time** ends it with `JCL ERROR` at the step
+`ACCEPT`. `GUARD` runs first and ends RC 00, because the function is still in the
+target zone. The first run scratched the staging library, and the `ACCEPT` step
+names it (`IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND`).
+`ACCEPT` and `CLEANUP` do not run, and `GUARD` only lists, so the second run
+changes nothing.
 
 After the accept job, check three more things: `UFSD.AUFSDLOD` lists the six
 members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
