@@ -206,6 +206,13 @@ descriptor (`TSTUFSSO` with `LEFT` and `STOLEN`), and every request must be
 answered `UFSD_RC_BADSESS` (16) and change nothing in the session. Throwaway
 container only, run as `sesbind.sh`.
 
+**Test on the started task: `test/stc/dupmount.sh`.** A data set that is written
+is mounted once (#409). `TSTUFSMP` covers the rule
+(`ufsd_mount_dsn_conflict()`) on the host; `dupmount.sh` starts UFSD with a
+configuration member of its own and four small disks, tries the second mounts from
+that member and by `F UFSD,MOUNT`, and then writes and reads through the mount
+that was there first. Throwaway container only, run as `sesbind.sh`.
+
 After several deploys the DEV library's directory is full and `mbt deploy`
 says so without failing: add `--reallocate`, and check the commit in the
 `UFSD000I` line the script prints.
