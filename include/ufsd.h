@@ -1081,6 +1081,15 @@ int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@N
 void ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx,
                        unsigned ino)                                  asm("UFSD@NMG");
 
+/* "." or "..": an entry inside a directory, not a name that RENAME or RMDIR
+** may take away. */
+static inline int
+ufsd_is_dot(const char *name)
+{
+    return name[0] == '.'
+           && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'));
+}
+
 /* The storage layer interface: everything above the disk goes through it. */
 #include "ufsdbc.h"
 #include "ufsdcg.h"

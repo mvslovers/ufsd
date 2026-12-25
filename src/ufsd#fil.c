@@ -274,6 +274,10 @@ do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     if (dir_ino == 0) return UFSD_RC_NOFILE;
     if (parent_ino == 0) return UFSD_RC_INVALID;  /* cannot remove root */
+    /* "." and ".." are entries inside a directory, and parent_ino is then not
+    ** the directory's parent: removing one would free the directory and keep
+    ** its name (ufsd#402). */
+    if (ufsd_is_dot(dir_name)) return UFSD_RC_INVALID;
 
     /* Write check after path validation: NOFILE takes priority over ROFS */
     wrc = ufsd_check_write(disk, sess);
