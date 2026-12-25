@@ -62,7 +62,7 @@ typedef char ufsd_svc_req_ecb[(offsetof(UFSREQ, ecb) == 312) ? 1 : -1];
 typedef char ufsd_svc_req_state[(offsetof(UFSREQ, state) == 316) ? 1 : -1];
 typedef char ufsd_svc_req_user[(offsetof(UFSREQ, client_user) == 320) ? 1 : -1];
 typedef char ufsd_svc_req_cflg[(offsetof(UFSREQ, client_flags) == 328) ? 1 : -1];
-typedef char ufsd_svc_req_rsv[(offsetof(UFSREQ, rsv_cf) == 332) ? 1 : -1];
+typedef char ufsd_svc_req_rsv[(offsetof(UFSREQ, post_due) == 332) ? 1 : -1];
 typedef char ufsd_svc_req_cfauth[(UFSREQ_CF_AUTH == 0x80000000U) ? 1 : -1];
 typedef char ufsd_svc_req_size[(sizeof(UFSREQ) == 336) ? 1 : -1];
 typedef char ufsd_svc_buf_data[(offsetof(UFSBUF, data) == 4) ? 1 : -1];
