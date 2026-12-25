@@ -319,7 +319,10 @@ lists carry the mark and `UFSD158I` does not appear again.
 - **Look for a data set that is mounted twice.** A second `MOUNT` of a data
   set is now refused with `UFSD184E` when one of the two mounts is read/write
   (ufsd#409). Remove the statement you do not need from the configuration
-  member.
+  member. The mount that is made first stays: `MOUNT` statements are taken by
+  the number of levels in their paths, and in the order of the member where
+  that is equal. The data set of the `ROOT` statement counts too: a `MOUNT`
+  statement that names it again is refused, even with `MODE(RO)`.
 
 ## 1.5.3 (not yet released)
 
