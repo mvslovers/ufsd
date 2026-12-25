@@ -1170,10 +1170,125 @@ test_names_in_directories(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** rmdir of a path that ends in "." or ".." (#401)
+**
+** Such a name is an entry of a directory, not the name the directory has in
+** its parent.  Removing it would free a directory and leave its name.  The
+** request has to fail and leave the whole volume as it was.
+** ============================================================ */
+
+typedef struct dotcase {
+    const char *cwd;                /* current directory, NULL: the root    */
+    const char *path;               /* what rmdir is given                  */
+    int         empty_root;         /* nothing but "." and ".." in the root */
+    int         want;
+} DOTCASE;
+
+static void
+rmdir_dot_case(const DOTCASE *c)
+{
+    UFS           *ufs = start(4096U, 400U, 1);
+    UFSD_SB        sb_was;
+    unsigned char *img_was;
+    size_t         size;
+    char           msg[160];
+    char           label[64];
+
+    snprintf(label, sizeof label, "rmdir %s%s%s%s", c->path,
+             c->cwd ? " in " : "", c->cwd ? c->cwd : "",
+             c->empty_root ? " on an empty root" : "");
+    snprintf(msg, sizeof msg, "%s: set up", label);
+    CHECK(ufs != NULL, msg);
+    if (!ufs) return;
+
+    CHECK_EQ(ufs_rmdir(ufs, "/w"), UFSD_RC_OK, msg);
+    if (!c->empty_root)
+        CHECK_EQ(ufs_mkdir(ufs, "/x"), UFSD_RC_OK, msg);
+    if (c->cwd != NULL)
+        CHECK_EQ(ufs_chgdir(ufs, c->cwd), UFSD_RC_OK, msg);
+
+    size    = (size_t)g_nblk * g_blk;
+    img_was = (unsigned char *)malloc(size);
+    CHECK(img_was != NULL, msg);
+    if (img_was != NULL) {
+        memcpy(img_was, g_img, size);
+        memcpy(&sb_was, &g_disk.sb, sizeof sb_was);
+
+        snprintf(msg, sizeof msg, "%s: rc", label);
+        CHECK_EQ(ufs_rmdir(ufs, c->path), c->want, msg);
+        snprintf(msg, sizeof msg, "%s: volume unchanged", label);
+        CHECK_EQ(memcmp(g_img, img_was, size), 0, msg);
+        snprintf(msg, sizeof msg, "%s: free inodes unchanged", label);
+        CHECK_EQ(g_disk.sb.total_freeinode, sb_was.total_freeinode, msg);
+        snprintf(msg, sizeof msg, "%s: free blocks unchanged", label);
+        CHECK_EQ(g_disk.sb.total_freeblock, sb_was.total_freeblock, msg);
+        snprintf(msg, sizeof msg, "%s: superblock unchanged", label);
+        CHECK_EQ(memcmp(&g_disk.sb, &sb_was, sizeof sb_was), 0, msg);
+        free(img_was);
+    }
+    ufsfree(&ufs);
+}
+
+/* The directory's own name, with and without a slash, is removed as before. */
+static void
+rmdir_by_name(const char *path)
+{
+    UFS     *ufs = start(4096U, 400U, 1);
+    UFSDLIST st;
+    unsigned freeinode;
+    unsigned freeblock;
+    char     msg[160];
+
+    snprintf(msg, sizeof msg, "rmdir %s: set up", path);
+    CHECK(ufs != NULL, msg);
+    if (!ufs) return;
+
+    freeinode = g_disk.sb.total_freeinode;
+    freeblock = g_disk.sb.total_freeblock;
+    CHECK_EQ(ufs_mkdir(ufs, "/x"), UFSD_RC_OK, msg);
+
+    snprintf(msg, sizeof msg, "rmdir %s: rc", path);
+    CHECK_EQ(ufs_rmdir(ufs, path), UFSD_RC_OK, msg);
+    snprintf(msg, sizeof msg, "rmdir %s: the name is gone", path);
+    CHECK_EQ(ufs_stat(ufs, "/x", &st), UFSD_RC_NOFILE, msg);
+    snprintf(msg, sizeof msg, "rmdir %s: inode free again", path);
+    CHECK_EQ(g_disk.sb.total_freeinode, freeinode, msg);
+    snprintf(msg, sizeof msg, "rmdir %s: block free again", path);
+    CHECK_EQ(g_disk.sb.total_freeblock, freeblock, msg);
+    ufsfree(&ufs);
+}
+
+static void
+test_rmdir_dot(void)
+{
+    static const DOTCASE cases[] = {
+        { NULL, "/x/.",    0, UFSD_RC_INVALID },
+        { NULL, "/x/./",   0, UFSD_RC_INVALID },
+        { "/x", ".",       0, UFSD_RC_INVALID },
+        { "/x", "./",      0, UFSD_RC_INVALID },
+        { "/",  "x/..",    0, UFSD_RC_INVALID },
+        { NULL, "/x/..",   0, UFSD_RC_INVALID },
+        { NULL, "/x/../",  0, UFSD_RC_INVALID },
+        { "/x", "..",      0, UFSD_RC_INVALID },
+        { NULL, "/.",      1, UFSD_RC_INVALID },
+        { NULL, "/..",     1, UFSD_RC_INVALID },
+        { NULL, ".",       1, UFSD_RC_INVALID },
+        { NULL, "/nope/.", 0, UFSD_RC_NOFILE },
+    };
+
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++)
+        rmdir_dot_case(&cases[i]);
+
+    rmdir_by_name("/x");
+    rmdir_by_name("/x/");
+}
+
 int
 main(void)
 {
-    printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392)\n");
+    printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392),"
+           " rmdir of \".\" (#401)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -1182,5 +1297,6 @@ main(void)
     test_below_a_file();
     test_removed_cwd();
     test_names_in_directories();
+    test_rmdir_dot();
     return mbt_test_summary("TSTUFSBA");
 }

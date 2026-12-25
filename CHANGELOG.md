@@ -44,6 +44,18 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file system that two mounts have already
   damaged.
 
+- **`rmdir` of a path that ends in `.` or `..` is refused (#401).**
+  `rmdir /dir/.` on an empty directory returned success: it freed the
+  directory but kept the name `dir`, and the next new directory could get the
+  same place on disk, so that two names showed one directory. `rmdir /.` on a
+  file system with an empty root directory freed the root directory itself.
+  A path that ends in `.` or `..`, with or without a trailing slash, now fails
+  with "invalid argument" (`libufs` code 20) and changes nothing. A path that
+  does not exist is still not found.
+
+  The upgrade does not repair a file system that an earlier release damaged
+  this way.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control
