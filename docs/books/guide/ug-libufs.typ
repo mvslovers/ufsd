@@ -469,8 +469,9 @@ showed 64 of 126 inodes free, and the next run of the program created only 63
 files. After #cmd("F UFSD,REBUILD") the count was 0 of 126, and every later
 create failed with 48. UFSD 1.5.1 and later do not repair a disk that has lost inodes
 under an earlier release: such an inode still has its mode on the disk and has
-no directory entry, so #cmd("F UFSD,REBUILD") does not find it. Only a new
-format with #cmd("FORCE") gives these inodes back.]
+no directory entry, but its link count was never set to 0, so
+#cmd("F UFSD,REBUILD") does not release it. Only a new format with
+#cmd("FORCE") gives these inodes back.]
 
 == Using libufs from Assembler <ug-libufs-asm>
 

@@ -297,8 +297,8 @@ file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
 until the scan is over. On a large disk that can take some time, so choose a
 quiet moment.
 
-#cmd("REBUILD") also releases files that a program removed while it had them
-open, when UFSD ended before the program closed them: by an abend,
+#cmd("REBUILD") also releases files that were removed while a program had
+them open, when UFSD ended before they were closed: by an abend,
 #cmd("C UFSD") or #cmd("FORCE"). Until then their blocks and inodes count as
 used (@ug-recover-auto).
 

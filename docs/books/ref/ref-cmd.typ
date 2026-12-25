@@ -282,7 +282,8 @@ REBUILD also releases removed files that are left behind.
 handle ends (@ref-lib-remove). If UFSD ends before that, by an abend,
 #cmd("C UFSD") or #cmd("FORCE"), the file stays on the disk without a name, and
 its blocks and its inode count as used until REBUILD releases it. REBUILD
-releases only a regular file that has no name and that no handle has open. If it
+releases only a regular file that has no name, whose link count is 0 and that
+no handle has open. If it
 cannot read an inode or a directory, it releases none, and the answer for that
 file system is #cmd("UFSD075E").
 
