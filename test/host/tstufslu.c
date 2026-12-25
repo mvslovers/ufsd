@@ -8,11 +8,17 @@
 ** and leaves no name in a directory twice.  The same for the two walks of the
 ** mount, which no request runs: ufsd_mkdir_p() and ufsd_path_lookup().
 **
+** Two more callers of the resolver: the load of /etc/passwd and /etc/group
+** (src/ufsd#idr.c), which must not call a file "not found" that it could not
+** look up, and the search check of the directories above a mount point, which
+** must not be passed because one of them could not be read.
+**
 ** Runs on the host only, over the RAM volume of ufsvol.h; the format 2
 ** modules are compiled through clalloc.c.
 */
 
 #include "ufsvol.h"
+#include "ufsdidn.h"
 
 #define NREC      4096U
 
@@ -325,6 +331,213 @@ each_failure_new(int buffered, int alloc)
     CHECK_EQ(short_ok, 0U, msg);
 }
 
+/* ---- the identity files ------------------------------------------------ */
+
+static int
+put_text(UFS *ufs, const char *path, const char *text)
+{
+    UFSFILE *fp = ufs_fopen(ufs, path, "w");
+    int      ok;
+
+    if (!fp) return 0;
+    ok = ufs_fputs(text, fp) >= 0;
+    ufs_fclose(&fp);
+    return ok;
+}
+
+/* The volume with /etc as `etc` says it, mounted again with empty caches. */
+static void
+start_etc(int buffered, void (*etc)(UFS *ufs))
+{
+    UFS *ufs;
+
+    start(buffered);
+    ufs = ufsnew();
+    CHECK(ufs != NULL, "session");
+    if (ufs) etc(ufs);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK(mount_vol(), "mounted with empty caches");
+    if (!buffered)
+        CHECK(ufsd_bc_detach(&g_stc, &g_disk) == UFSD_RC_OK && !g_disk.bc,
+              "the mount runs without a block buffer");
+}
+
+static void
+etc_files(UFS *ufs)
+{
+    CHECK(ufs_mkdir(ufs, "/etc") == UFSD_RC_OK
+          && put_text(ufs, "/etc/passwd", "ADA:x:100:100:Ada:/:\n")
+          && put_text(ufs, "/etc/group", "STAFF:x:100:\n"),
+          "/etc is written");
+}
+
+static void
+etc_none(UFS *ufs)
+{
+    (void)ufs;
+}
+
+/* /etc/passwd is a directory, /etc/group is not there */
+static void
+etc_odd(UFS *ufs)
+{
+    CHECK(ufs_mkdir(ufs, "/etc") == UFSD_RC_OK
+          && ufs_mkdir(ufs, "/etc/passwd") == UFSD_RC_OK, "/etc is written");
+}
+
+/* /etc is a file */
+static void
+etc_file(UFS *ufs)
+{
+    CHECK(put_text(ufs, "/etc", "x\n"), "/etc is written");
+}
+
+/* No failure: what is not there, or is no file, stays "not found". */
+static void
+no_file(const char *how, int buffered, void (*etc)(UFS *ufs))
+{
+    UFSD_IDTAB  *t = NULL;
+    UFSD_IDINFO  info;
+    char         msg[120];
+
+    start_etc(buffered, etc);
+    snprintf(msg, sizeof msg, "%s: the load ends well", how);
+    CHECK_EQ(ufsd_idr_load(&g_stc, &t, &info), UFSD_RC_OK, msg);
+    snprintf(msg, sizeof msg, "%s: passwd is not found", how);
+    CHECK_EQ(info.passwd_rc, UFSD_RC_NOFILE, msg);
+    snprintf(msg, sizeof msg, "%s: group is not found", how);
+    CHECK_EQ(info.group_rc, UFSD_RC_NOFILE, msg);
+    ufsd_idn_free(t);
+    stop();
+}
+
+/* One failed read or allocation per load of files that are there: neither is
+** ever "not found".  passwd_rc and group_rc pick the text of UFSD177W. */
+static void
+each_failure_etc(int buffered, int alloc)
+{
+    unsigned runs = 0U, missing = 0U, pw_io = 0U, gr_io = 0U, other = 0U;
+    char     how[100];
+    char     msg[160];
+
+    snprintf(how, sizeof how, "identity load, %s block buffer, one failed %s",
+             buffered ? "with" : "without", alloc ? "allocation" : "read");
+    for (unsigned n = 1U; ; n++) {
+        UFSD_IDTAB  *t = NULL;
+        UFSD_IDINFO  info;
+        unsigned     hits;
+        int          rc;
+
+        start_etc(buffered, etc_files);
+        g_nth = n;
+        g_seen = 0U;
+        g_hits = 0U;
+        if (alloc) g_alloc_on = 1;
+        else       g_rfail    = fail_read_nth;
+        rc = ufsd_idr_load(&g_stc, &t, &info);
+        no_failure();
+        hits = g_hits;
+
+        if (hits == 0U) {               /* there is no n-th one */
+            snprintf(msg, sizeof msg, "%s: nothing failed, both are read", how);
+            CHECK(rc == UFSD_RC_OK && info.passwd_rc == 0
+                  && info.group_rc == 0 && info.users == 1U
+                  && info.groups == 1U, msg);
+        } else {
+            runs++;
+            if (info.passwd_rc == UFSD_RC_NOFILE
+                || info.group_rc == UFSD_RC_NOFILE) missing++;
+            if (info.passwd_rc == UFSD_RC_IO) pw_io++;
+            if (info.group_rc == UFSD_RC_IO) gr_io++;
+            if ((info.passwd_rc != 0 && info.passwd_rc != UFSD_RC_IO)
+                || (info.group_rc != 0 && info.group_rc != UFSD_RC_IO)) other++;
+        }
+        ufsd_idn_free(t);
+        stop();
+        if (hits == 0U) break;
+    }
+
+    printf("  %s: %u runs, %u with a file not found, passwd 52 in %u, "
+           "group 52 in %u\n", how, runs, missing, pw_io, gr_io);
+    snprintf(msg, sizeof msg, "%s: no file is called not found", how);
+    CHECK_EQ(missing, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: passwd is answered with 52", how);
+    CHECK(pw_io > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: group is answered with 52", how);
+    CHECK(gr_io > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: no other answer", how);
+    CHECK_EQ(other, 0U, msg);
+}
+
+/* ---- the directories above a mount point ------------------------------- */
+
+static void
+closed_dir(UFS *ufs)
+{
+    CHECK(ufs_chmod(ufs, "/d", 0700U) == UFSD_RC_OK, "/d is for its owner");
+}
+
+/* A filesystem mounted at /d/m: the session has no search on /d, so it does
+** not get to the root mounted below, whatever fails on the way.  Nothing of
+** that root is read, so a mount table entry is all it needs. */
+static void
+each_failure_above_mount(int buffered, int alloc)
+{
+    static UFSD_DISK child;
+    unsigned         runs = 0U, passed = 0U, other = 0U;
+    char             how[100];
+    char             msg[160];
+
+    memset(&child, 0, sizeof child);
+    strcpy(child.mountpath, "/d/m");
+    snprintf(how, sizeof how, "above a mount, %s block buffer, one failed %s",
+             buffered ? "with" : "without", alloc ? "allocation" : "read");
+    for (unsigned n = 1U; ; n++) {
+        UFSD_UFS      cwd;
+        UFSD_SESSION  who;
+        UFSD_RESOLVED r;
+        unsigned      hits;
+        int           rc;
+
+        start_etc(buffered, closed_dir);
+        g_stc.disks[1] = &child;
+        g_stc.ndisks   = 2;
+        memset(&cwd, 0, sizeof cwd);
+        memset(&who, 0, sizeof who);
+        who.uid = 4711U;
+        who.gid = 4711U;
+
+        g_nth = n;
+        g_seen = 0U;
+        g_hits = 0U;
+        if (alloc) g_alloc_on = 1;
+        else       g_rfail    = fail_read_nth;
+        rc = ufsd_resolve(&g_stc, &cwd, &who, "/d/m", 0U, &r);
+        no_failure();
+        hits = g_hits;
+        g_stc.ndisks = 1;
+        stop();
+
+        if (hits == 0U) {               /* there is no n-th one */
+            snprintf(msg, sizeof msg, "%s: nothing failed, no access", how);
+            CHECK_EQ(rc, UFSD_RC_EACCES, msg);
+            break;
+        }
+        runs++;
+        if (rc == UFSD_RC_OK) passed++;
+        else if (rc != UFSD_RC_IO) other++;
+    }
+
+    printf("  %s: %u runs, %u let through\n", how, runs, passed);
+    snprintf(msg, sizeof msg, "%s: the walk gets that far", how);
+    CHECK(runs > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: the session never gets through", how);
+    CHECK_EQ(passed, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: every run answers UFSD_RC_IO", how);
+    CHECK_EQ(other, 0U, msg);
+}
+
 int
 main(void)
 {
@@ -337,6 +550,15 @@ main(void)
     for (int buffered = 1; buffered >= 0; buffered--) {
         each_failure_new(buffered, 0);
         each_failure_new(buffered, 1);
+    }
+    for (int buffered = 1; buffered >= 0; buffered--) {
+        no_file("no /etc", buffered, etc_none);
+        no_file("/etc/passwd is a directory", buffered, etc_odd);
+        no_file("/etc is a file", buffered, etc_file);
+        each_failure_etc(buffered, 0);
+        each_failure_etc(buffered, 1);
+        each_failure_above_mount(buffered, 0);
+        each_failure_above_mount(buffered, 1);
     }
 
     free(g_img);
