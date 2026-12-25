@@ -18,8 +18,9 @@
 # one-job cases of TSTUFSCN run (a DETACHed subtask, storage freed by a second
 # task).
 #
-# A server without the recovery fails the first round: the five blocks and the
-# count stay.
+# A server without the recovery fails TSTUFSCN, every busy round (blocks and
+# count stay) and the stop (UFSD098W).  The parked rounds pass there too: the
+# server's look at the session owners releases those blocks.
 #
 # Throwaway container only.  The environment is the one `mvsce-target up` /
 # `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
