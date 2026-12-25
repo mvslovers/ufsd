@@ -392,6 +392,12 @@ main(int argc, char **argv)
     unsigned     *ecblist[4]; /* WAIT ECBLIST: up to 3 entries + sentinel */
     unsigned      count;
     int           flk_wait;   /* a FLOCK is parked: wait with a timer */
+    unsigned      orphans = 0U; /* blocks waiting for a POST to arrive */
+    unsigned      gone_looks = 0U; /* looks at the owners still to take,
+                                   ** and the sessions they are to find, */
+    unsigned      gone_owed = 0U;  /* after waiters' tasks ended (#307)  */
+    unsigned      dropped;
+    unsigned      released;
     unsigned      flk_now;    /* time() of this pass, while one is parked */
     int           rc;
     int           apf_at_entry;
@@ -660,6 +666,17 @@ main(int argc, char **argv)
                 }
                 ufsd_server_ecb_reset(anchor);
             } while (anchor->req_head != NULL);
+
+            /* What a caller that has gone left with the server (#307): a
+            ** parked FLOCK, and answered blocks whose POST was still on
+            ** its way.  After the reset: the recovery exit posts after it
+            ** has marked a block, so one marked from here on wakes us. */
+            dropped = ufsd_flk_drop_gone(anchor);
+            if (dropped > 0U) {
+                gone_owed += dropped;
+                gone_looks = UFSD_FLK_GONE_LOOKS;
+            }
+            orphans = ufsd_sweep_orphans(anchor);
         }
 
         if (!(ufsd.flags & UFSD_ACTIVE)) break;
@@ -681,7 +698,9 @@ main(int argc, char **argv)
         ** owners every UFSD_FLK_SWEEP_HS, with a timer that posts flk_ecb.
         ** The look is due at flk_due, not that long after the last wake:
         ** a request or a command every few seconds must not postpone it. */
-        flk_wait = (ufsd.flk != NULL && ufsd.flk->nwait > 0U);
+        flk_wait = (ufsd.flk != NULL && ufsd.flk->nwait > 0U)
+                   || gone_looks > 0U  /* its job may have ended too */
+                   || orphans > 0U;    /* look again for its POST */
         if (flk_wait) {
             flk_now = (unsigned)time(NULL);
             if (ufsd.flk_due == 0U)
@@ -722,9 +741,14 @@ main(int argc, char **argv)
             ufsd.flk_due = 0U;
         } else if ((unsigned)time(NULL) >= ufsd.flk_due) {
             ufsd.busy = 1U;
-            (void)ufsd_sess_cleanup(anchor);
+            released = ufsd_sess_cleanup(anchor);
             ufsd.busy = 0U;
             ufsd.flk_due = 0U;      /* the next pass sets the next look */
+            /* found as many as waiters were dropped, or given up */
+            gone_owed -= (released < gone_owed) ? released : gone_owed;
+            gone_looks = (gone_owed > 0U && gone_looks > 0U)
+                         ? gone_looks - 1U : 0U;
+            if (gone_looks == 0U) gone_owed = 0U;
         }
     }
 

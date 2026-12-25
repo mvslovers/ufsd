@@ -128,8 +128,16 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
 ** UFSREQ_S_PARKED; the CS to UFSREQ_S_STOP decides against the server's
 ** own CS to UFSREQ_S_DONE, and only the winner posts.  A caller that is
 ** not there any more (its address space ended) is not posted: the POST
-** would go to an ASCB that may belong to somebody else by now.  Returns the
-** number of blocks it moved to UFSREQ_S_STOP.
+** would go to an ASCB that may belong to somebody else by now.
+**
+** A block the recovery exit handed to the server (ABANDONED, ORPHANED,
+** #307) has no caller to tell, but it still holds its in-flight count,
+** which the drain waits for and which nobody else will take off once the
+** server has stopped serving.  It moves to STOP as well and the count comes
+** down here.  The block does not go back to the pool: it may still be on
+** the queue, and the pools go with the CSA.
+**
+** Returns the number of callers told, i.e. the PARKED blocks moved.
 ** ============================================================ */
 unsigned
 ufsd_svc_wake(UFSD_ANCHOR *anchor)
@@ -146,6 +154,12 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
     if (n > UFSD_REQ_POOL_COUNT) n = UFSD_REQ_POOL_COUNT;
 
     for (i = 0; i < n; i++, req++) {
+        have = req->state;
+        if (have == UFSREQ_S_ABANDONED || have == UFSREQ_S_ORPHANED) {
+            if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) == 0)
+                __udec(&anchor->inflight);
+            continue;
+        }
         have = UFSREQ_S_PARKED;
         if (req->state != UFSREQ_S_PARKED) continue;
         if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) != 0)

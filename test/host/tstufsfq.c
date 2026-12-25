@@ -214,6 +214,7 @@ ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)
 static int      g_mode;
 static unsigned g_bread;
 static int      g_rc;
+static int      g_leaves;   /* the caller's task ends while do_fread runs   */
 
 int
 ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess, UFSREQ *req,
@@ -222,6 +223,7 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess, UFSREQ *req,
     (void)anchor; (void)sess;
 
     g_buf_seen = (req->buf != NULL);
+    if (g_leaves) req->state = UFSREQ_S_ABANDONED;   /* its recovery exit */
     if (g_mode == MODE_ERROR) {
         *resp_data_len = 0;
         return g_rc;
@@ -447,6 +449,102 @@ test_complete_caller_gone(void)
     CHECK_EQ(g_req.state, UFSREQ_S_FREE, "caller gone: state FREE");
 }
 
+/* A caller whose task ended in the routine (#307): the recovery exit hands
+** the block over, and the server is the one that releases it. */
+
+static void
+gone_fixture(unsigned state)
+{
+    memset(&g_req, 0, sizeof g_req);
+    memcpy(g_req.eye, "UFSREQ__", 8);
+    g_req.func          = UFSREQ_PING;
+    g_req.session_token = 1U;
+    g_req.state         = state;
+    g_anchor.inflight   = 3U;
+    g_anchor.free_count = 5U;
+    g_anchor.req_pool_base = &g_req;
+    g_anchor.total_reqs    = 1U;
+    g_posts             = 0;
+    g_pushed            = 0;
+    g_allocs            = 0;
+    g_buf_out           = 0;
+    g_badfree           = 0;
+}
+
+static void
+check_released(const char *what)
+{
+    CHECK_EQ(g_req.state, UFSREQ_S_FREE, what);
+    CHECK_EQ(g_pushed, 1U, what);
+    CHECK_EQ(g_anchor.inflight, 2U, what);
+    CHECK_EQ(g_anchor.free_count, 6U, what);
+    CHECK_EQ(g_buf_out, 0U, what);
+    CHECK_EQ(g_posts, 0U, what);
+}
+
+static void
+test_abandoned_in_queue(void)
+{
+    gone_fixture(UFSREQ_S_ABANDONED);
+    g_req.func = UFSREQ_FREAD;
+    g_req.data_len = 8U;
+    *(unsigned *)(g_req.data + 4) = 4096U;
+    g_buf_seen = 0;
+    ufsd_dispatch(&g_anchor, &g_req);
+
+    check_released("abandoned in the queue: released, nobody posted");
+    CHECK_EQ(g_allocs, 0U, "abandoned in the queue: not carried out");
+}
+
+static void
+test_abandoned_in_service(void)
+{
+    g_leaves = 1;
+    g_anchor.inflight   = 3U;
+    g_anchor.free_count = 5U;
+    run_fread(MODE_4K, 300U, UFSD_RC_OK, 4096U);
+    g_leaves = 0;
+
+    check_released("abandoned in service: released, nobody posted");
+    CHECK(g_req.buf == NULL, "abandoned in service: no buffer on the block");
+    CHECK_EQ(g_nlive, 0U, "abandoned in service: staging buffer freed");
+    CHECK_EQ(g_badfree, 0U, "abandoned in service: no double free");
+}
+
+static void
+test_abandon_parked_flock(void)
+{
+    /* what ufsd_flk_drop_gone ends in */
+    gone_fixture(UFSREQ_S_ABANDONED);
+    ufsd_abandon(&g_anchor, &g_req);
+
+    check_released("abandoned FLOCK: released, nobody posted");
+}
+
+static void
+test_orphans(void)
+{
+    gone_fixture(UFSREQ_S_ORPHANED);
+    CHECK_EQ(ufsd_sweep_orphans(&g_anchor), 1U, "orphan: POST not there, wait");
+    CHECK_EQ(g_req.state, UFSREQ_S_ORPHANED, "orphan: left as it is");
+    CHECK_EQ(g_pushed, 0U, "orphan: not handed out while the POST is due");
+
+    g_req.ecb = ECB_POSTED_BIT;
+    CHECK_EQ(ufsd_sweep_orphans(&g_anchor), 0U, "orphan posted: none waits");
+    check_released("orphan posted: released");
+
+    gone_fixture(UFSREQ_S_ORPHANED);
+    g_alive = 0;
+    CHECK_EQ(ufsd_sweep_orphans(&g_anchor), 0U, "orphan, space gone: none waits");
+    g_alive = 1;
+    check_released("orphan, space gone: released, its POST went with it");
+
+    gone_fixture(UFSREQ_S_DONE);
+    g_req.ecb = ECB_POSTED_BIT;
+    CHECK_EQ(ufsd_sweep_orphans(&g_anchor), 0U, "DONE: not an orphan");
+    CHECK_EQ(g_pushed, 0U, "DONE: the caller collects it");
+}
+
 int
 main(void)
 {
@@ -460,5 +558,9 @@ main(void)
     test_complete_alive();
     test_complete_stopped();
     test_complete_caller_gone();
+    test_abandoned_in_queue();
+    test_abandoned_in_service();
+    test_abandon_parked_flock();
+    test_orphans();
     return mbt_test_summary("TSTUFSFQ");
 }

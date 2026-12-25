@@ -401,6 +401,48 @@ test_client_ended_while_parked(void)
           == UFSD_GF_LEXCL, "without `alive` a waiter is granted as before");
 }
 
+/* The task of a parked request ended in the routine (#307): its session
+** and address space are there, the lock must not go to it. */
+static void
+test_task_ended_while_parked(void)
+{
+    setup_small();
+    CHECK(lock(0, UFSD_LOCK_EX, 0) == UFSD_RC_OK, "A holds exclusive");
+    CHECK(lock(1, UFSD_LOCK_EX, 1) == UFSD_RC_PARKED, "B waits");
+    CHECK(lock(3, UFSD_LOCK_EX, 2) == UFSD_RC_PARKED, "D waits behind B");
+    g_req[1].state = UFSREQ_S_ABANDONED;
+    CHECK(lock(0, UFSD_LOCK_UN, 3) == UFSD_RC_OK, "A unlocks");
+    CHECK(held(1) == 0, "B, whose task has ended, is granted nothing");
+    CHECK(held(3) == UFSD_GF_LEXCL, "D gets the lock");
+    CHECK(ufsd_flk_drop_gone(&g_anchor) == 1,
+          "the server is told of it, so it looks at the owners");
+    CHECK(ufsd_flk_drop_gone(&g_anchor) == 0, "once");
+    CHECK(g_nposts == 2 && g_post_req[0] == &g_req[1]
+          && g_post_rc[0] == UFSD_FLK_ABANDON,
+          "B's request is dropped, its block handed back");
+    CHECK(waiting() == 0, "the table is empty");
+
+    /* the recovery exit posts the server: dropped with no unlock */
+    setup_small();
+    CHECK(lock(0, UFSD_LOCK_EX, 0) == UFSD_RC_OK, "A holds exclusive");
+    CHECK(lock(1, UFSD_LOCK_SH, 1) == UFSD_RC_PARKED, "B waits");
+    CHECK(ufsd_flk_drop_gone(&g_anchor) == 0 && waiting() == 1,
+          "a caller that is there stays");
+    g_req[1].state = UFSREQ_S_ABANDONED;
+    CHECK(ufsd_flk_drop_gone(&g_anchor) == 1, "one waiter dropped");
+    CHECK(waiting() == 0 && g_nposts == 1 && g_post_rc[0] == UFSD_FLK_ABANDON,
+          "and its block handed back");
+
+    /* the same open file asks again before the server has looked */
+    setup_small();
+    CHECK(lock(0, UFSD_LOCK_EX, 0) == UFSD_RC_OK, "A holds exclusive");
+    CHECK(lock(1, UFSD_LOCK_EX, 1) == UFSD_RC_PARKED, "B waits");
+    g_req[1].state = UFSREQ_S_ABANDONED;
+    CHECK(lock(1, UFSD_LOCK_EX, 4) == UFSD_RC_PARKED,
+          "the handle is not BUSY for a task that has ended");
+    CHECK(waiting() == 1, "one waiter: the new one");
+}
+
 static void
 test_limit(void)
 {
@@ -491,6 +533,7 @@ main(void)
     test_session_end();
     test_look_at_owners();
     test_client_ended_while_parked();
+    test_task_ended_while_parked();
     test_limit();
     test_session_limit();
     test_errors();

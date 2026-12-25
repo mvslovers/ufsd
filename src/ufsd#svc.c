@@ -78,6 +78,8 @@ typedef char ufsd_svc_rc_noreq[(UFSD_RC_NOREQ == 4 && UFSD_RC_CORRUPT == 8 && UF
 typedef char ufsd_svc_func_open[(UFSREQ_SESS_OPEN == 0x10) ? 1 : -1];
 typedef char ufsd_svc_func_rw[(UFSREQ_FREAD == 0x22 && UFSREQ_FWRITE == 0x23) ? 1 : -1];
 typedef char ufsd_svc_state_s[(UFSREQ_S_PARKED == 1 && UFSREQ_S_DONE == 2) ? 1 : -1];
+typedef char ufsd_svc_state_g[(UFSREQ_S_STOP == 3 && UFSREQ_S_ABANDONED == 4
+                               && UFSREQ_S_ORPHANED == 5) ? 1 : -1];
 
 static SVCTABLE *
 svc_table(void)

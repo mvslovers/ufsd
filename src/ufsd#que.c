@@ -13,13 +13,16 @@
 ** dispatch.  The req block is owned by the SVC routine (client side) until after
 ** the client's WAIT returns.  The routine frees the block via
 ** CDS-push after copying the result.  Double-freeing causes pool
-** corruption.  The one exception is a caller whose address space is gone
-** (ufsd_complete): nobody is left to collect, so the server gives the
-** block back, and the in-flight count with it.
+** corruption.  The exceptions are a caller that will not collect: its
+** address space is gone (ufsd_complete), or its task ended in the routine
+** and the recovery exit handed the block over (UFSREQ_S_ABANDONED,
+** UFSREQ_S_ORPHANED, #307).  Then the server gives the block back, and the
+** in-flight count with it.
 **
 ** ufsd_server_ecb_reset  - zero server_ecb before WAIT
 ** ufsd_dequeue           - take the oldest request (UFSD#RQ)
 ** ufsd_dispatch          - validate + dispatch + post client ECB
+** ufsd_sweep_orphans     - release answered blocks whose caller is gone
 */
 
 #include "ufsd.h"
@@ -87,7 +90,9 @@ ufsd_dequeue(UFSD_ANCHOR *anchor)
 ** The caller is posted only while its address space is there (a POST names
 ** an ASCB, and an ended one may be somebody else's).  When it is not, no
 ** routine is left to collect the answer, so the block goes back to the
-** pool here and the in-flight count with it.
+** pool here and the in-flight count with it.  The same when the CS finds
+** the block ABANDONED: the calling task ended while the request was with
+** the server.
 **
 ** Also the end of a parked FLOCK (ufsd_flk_post), when its lock is granted.
 ** ============================================================ */
@@ -104,13 +109,26 @@ req_release(UFSD_ANCHOR *anchor, UFSREQ *req)
     __udec(&anchor->inflight);
 }
 
+/* Take an abandoned block: 1 = it was one, and it is this caller's to
+** release.  A CS, because the stop claims the same blocks. */
+static int
+take_abandoned(UFSREQ *req)
+{
+    unsigned have = UFSREQ_S_ABANDONED;
+
+    return __cas((unsigned *)&req->state, &have, UFSREQ_S_FREE) == 0;
+}
+
 void
 ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
 {
     unsigned have = UFSREQ_S_PARKED;
 
-    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0)
+    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0) {
+        if (take_abandoned(req))
+            req_release(anchor, req);
         return;
+    }
 
     if (ufsd_client_alive(req)) {
         __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
@@ -122,20 +140,59 @@ ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
 /* ============================================================
 ** ufsd_abandon
 **
-** The address space of a parked FLOCK's client has ended, as the lock table
-** found out by the owner of its session (not by the ASVT alone: the ASCB
-** may have been taken by a later job).  Nobody is posted.  The same CS as
-** ufsd_complete decides against the stop; the winner gives the block back.
-** Key 0 held by the caller.
+** The client of a parked FLOCK has ended, as the lock table found out by
+** the owner of its session (not by the ASVT alone: the ASCB may have been
+** taken by a later job), or its calling task has (ABANDONED).  Nobody is
+** posted.  The same CS as ufsd_complete decides against the stop; the
+** winner gives the block back.  Key 0 held by the caller.
 ** ============================================================ */
 void
 ufsd_abandon(UFSD_ANCHOR *anchor, UFSREQ *req)
 {
     unsigned have = UFSREQ_S_PARKED;
 
-    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0)
+    if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0
+        && !take_abandoned(req))
         return;
     req_release(anchor, req);
+}
+
+/* ============================================================
+** ufsd_sweep_orphans
+**
+** An answered request whose caller ended before the answer's POST had
+** arrived (ORPHANED).  The block goes back once the ECB says posted --
+** until then the POST is still on its way and would post the ECB of the
+** block's next owner -- or once the address space is gone, and its POST
+** with it.  Returns the number of blocks that have to wait, so that the
+** main loop looks again.  Problem state on entry.
+** ============================================================ */
+unsigned
+ufsd_sweep_orphans(UFSD_ANCHOR *anchor)
+{
+    UFSREQ         *req;
+    unsigned char   savekey;
+    unsigned        have;
+    unsigned        i;
+    unsigned        waiting = 0;
+
+    if (!anchor || !anchor->req_pool_base) return 0;
+
+    req = anchor->req_pool_base;
+    for (i = 0; i < anchor->total_reqs; i++, req++) {
+        if (req->state != UFSREQ_S_ORPHANED) continue;
+        if (!(*(volatile unsigned *)&req->ecb & ECB_POSTED_BIT)
+            && ufsd_client_alive(req)) {
+            waiting++;
+            continue;
+        }
+        if (__super(PSWKEY0, &savekey)) return waiting + 1U;
+        have = UFSREQ_S_ORPHANED;
+        if (__cas((unsigned *)&req->state, &have, UFSREQ_S_FREE) == 0)
+            req_release(anchor, req);
+        __prob(savekey, NULL);
+    }
+    return waiting;
 }
 
 /* ============================================================
@@ -184,6 +241,18 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
             __prob(savekey, NULL);
         }
         /* Do NOT return corrupt block to pool: unknown state */
+        return;
+    }
+
+    /* --- A caller that has gone (#307) --------------------------------
+    ** Its task ended while the request was queued: nothing is carried out
+    ** (nobody would see the answer, and a session or a lock opened for
+    ** nobody stays), the block goes back. */
+    if (req->state == UFSREQ_S_ABANDONED) {
+        if (!__super(PSWKEY0, &savekey)) {
+            ufsd_abandon(anchor, req);
+            __prob(savekey, NULL);
+        }
         return;
     }
 

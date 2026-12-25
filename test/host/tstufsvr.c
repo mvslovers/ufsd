@@ -179,6 +179,28 @@ test_wake(void)
 }
 
 static void
+test_wake_abandoned(void)
+{
+    /* what a recovery exit handed to the server (#307): no caller to tell,
+    ** but the drain waits for the count */
+    fixture();
+    g_anchor.inflight = 3U;
+    g_reqs[0].state = UFSREQ_S_ABANDONED;
+    g_reqs[1].state = UFSREQ_S_ORPHANED;
+    g_reqs[2].state = UFSREQ_S_PARKED;
+
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 1, "gone: one caller told");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "gone: abandoned -> STOP");
+    CHECK_EQ((int)g_reqs[1].state, (int)UFSREQ_S_STOP, "gone: orphaned -> STOP");
+    CHECK_EQ((int)g_anchor.inflight, 1, "gone: their counts come off, not the waiter's");
+    CHECK_EQ((int)g_posts, 1, "gone: only the waiter is posted");
+    CHECK(g_posted[0] == (void *)&g_reqs[2].ecb, "gone: and it is the waiter");
+
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "gone: a second call");
+    CHECK_EQ((int)g_anchor.inflight, 1, "gone: does not count them again");
+}
+
+static void
 test_close(void)
 {
     fixture();
@@ -199,6 +221,7 @@ main(void)
 {
     test_restore();
     test_wake();
+    test_wake_abandoned();
     test_close();
     return mbt_test_summary("TSTUFSVR");
 }

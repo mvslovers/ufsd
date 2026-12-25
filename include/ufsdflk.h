@@ -71,6 +71,11 @@
                                  ** one job cannot hold the whole table   */
 #define UFSD_FLK_SWEEP_HS   500U /* hundredths of a second between looks
                                  ** at the owners while a request is parked */
+#define UFSD_FLK_GONE_LOOKS 12U  /* and how many more such looks follow a
+                                 ** waiter whose task ended (#307): a
+                                 ** cancelled job's address space outlives
+                                 ** its task for a moment, and with no
+                                 ** waiter left nothing else would look     */
 
 /* The answer value of a parked request whose client is gone: UFSD_FLKPOST
 ** gives the request block back and posts nobody. */
@@ -104,8 +109,10 @@ struct ufsd_flktab {
     UFSD_FLKPOST    post;
     UFSD_FLKSWEEP   sweep;          /* NULL = never look                    */
     UFSD_FLKALIVE   alive;          /* NULL = every owner is there          */
+    unsigned        ngone;          /* waiters dropped for an ended task,
+                                    ** not yet asked for                    */
     UFSD_FLKWAIT    wait[UFSD_FLK_MAXWAIT];
-};                                  /* 216 bytes                            */
+};                                  /* 220 bytes                            */
 
 /* The table: one allocation. NULL when storage is short. */
 UFSD_FLKTAB *ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep,
@@ -130,5 +137,11 @@ void         ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)             asm(
 ** requests without a post.  Returns how many.  Call before closing its
 ** files. */
 unsigned     ufsd_flk_abandon(UFSD_ANCHOR *anchor, unsigned token)          asm("UFSD@LKD");
+
+/* The calling task of a parked request has ended (UFSREQ_S_ABANDONED,
+** #307), though its session and address space may well be there: drop the
+** request, without granting it anything.  Returns how many were dropped since
+** the last call, here or on the way through ufsd_flk_op and _close. */
+unsigned     ufsd_flk_drop_gone(UFSD_ANCHOR *anchor)                        asm("UFSD@LKG");
 
 #endif /* UFSDFLK_H */
