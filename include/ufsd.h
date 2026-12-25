@@ -243,7 +243,8 @@ struct ufsd_ufs {
     char        eye[8];             /* "UFSD_UFS"                    */
     unsigned    flags;
     char        cwd[256];           /* current working directory path */
-    unsigned    cwd_ino;            /* inode number of cwd           */
+    unsigned    cwd_ino;            /* inode number of cwd, 0 once
+                                    ** that directory is removed     */
     int         disk_idx;           /* index into stc->disks[] (0)   */
 };
 
@@ -1032,6 +1033,9 @@ int  ufsd_inode_release(UFSD_DISK *disk, unsigned ino)               asm("UFSD@I
 ** resolution it gives UFSD_RC_LOOP.  Nothing is cached: every link costs
 ** one block read.
 **
+** A relative path starts in ufs->cwd_ino.  0 there says that the current
+** directory has been removed (ufsd_nam_dir_gone): UFSD_RC_NOFILE.
+**
 ** The result mirrors what a handler needs to act on the last component:
 **
 **   ino         inode of the last component on r->disk; 0 when it does not
@@ -1081,7 +1085,8 @@ int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
 ** ufsd_nam_dir_nlink  one subdirectory more (delta > 0) or less in a
 **                     directory's link count
 ** ufsd_nam_dir_gone   a directory has lost its name: the handles open on it
-**                     get UFSD_GF_GONE */
+**                     get UFSD_GF_GONE, and a session that has it as its
+**                     current directory gets cwd_ino 0 */
 int  ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc,
                        UFSD_SESSION *sess, const UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@NMD");

@@ -317,6 +317,9 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
         rc = walk_root(stc, who, &w);
         if (rc != UFSD_RC_OK) return rc;
     } else {
+        /* The current directory was removed (ufsd_nam_dir_gone): its inode
+        ** may be another directory by now. */
+        if (ufs->cwd_ino == 0U) return UFSD_RC_NOFILE;
         w.didx  = ufs->disk_idx;
         w.cur   = ufs->cwd_ino;
         w.needx = 1;

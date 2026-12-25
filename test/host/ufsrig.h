@@ -28,6 +28,7 @@ static UFSD_STC     g_stc;
 static UFSD_ANCHOR  g_anchor;
 static UFSD_SESSION g_sess;
 static UFSD_UFS     g_ufs;
+static UFSD_SESSION *g_rig_sess;        /* the session the requests run in */
 static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
 static unsigned     g_rig_client_ascb;  /* the ASCB the next request comes from */
 static UFSREQ      *g_rig_parked;       /* the FLOCK request that waits, if any */
@@ -136,6 +137,7 @@ rig_session(void)
     g_ufs.disk_idx = 0;
 
     memset(&g_sess, 0, sizeof g_sess);
+    g_rig_sess = &g_sess;
     memcpy(g_sess.eye, "UFSDSESS", 8);
     g_sess.token = TOKEN;
     g_sess.flags = UFSD_SESS_ACTIVE;
@@ -196,7 +198,7 @@ serve(UFSCALL *u)
     rc   = sess != NULL ? ufsd_fil_dispatch(&g_anchor, sess, req, resp, &rlen)
                         : UFSD_RC_BADSESS;
 #else
-    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
+    rc = ufsd_fil_dispatch(&g_anchor, g_rig_sess, req, resp, &rlen);
 #endif
     g_stc.busy = 0U;
 

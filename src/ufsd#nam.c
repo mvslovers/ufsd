@@ -10,7 +10,8 @@
 ** ufsd_nam_close      release a file table entry; the last close of an inode
 **                     without a name frees it
 ** ufsd_nam_dir_nlink  a directory's link count, one subdirectory more or less
-** ufsd_nam_dir_gone   mark the handles of a directory that loses its inode
+** ufsd_nam_dir_gone   a directory loses its inode: mark its handles, and take
+**                     it from the sessions that stand in it
 **
 ** Request/response data marshalling: see include/ufsd.h (RENAME and LINK
 ** carry two NUL-terminated paths, UTIME its times first, STATFS answers
@@ -140,21 +141,32 @@ ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 ** ufsd_nam_dir_gone
 **
 ** Directory `ino` of disk `disk_idx` has lost its name.  Its inode is freed
-** without waiting for the handles that are open on it and can be anything
-** next, so each of them is marked: a marked handle reads nothing from the
-** disk again (ufsd#fil.c).  Call it as soon as the name is gone and before
-** anything is freed.
+** without waiting for anybody who still has its number, and can be anything
+** next.  So every handle that is open on it is marked -- a marked handle
+** reads nothing from the disk again (ufsd#fil.c) -- and every session that
+** has it as its current directory loses it: inode 0 is never a directory,
+** and ufsd_resolve() refuses a relative path from there.  Call it as soon as
+** the name is gone and before anything is freed.
 ** ============================================================ */
 void
 ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 {
-    if (!anchor || !anchor->gfiles) return;
+    if (!anchor) return;
 
-    for (unsigned i = 0; i < anchor->max_gfiles; i++) {
+    for (unsigned i = 0; anchor->gfiles && i < anchor->max_gfiles; i++) {
         UFSD_GFILE *g = &anchor->gfiles[i];
 
         if (!(g->flags & UFSD_GF_USED) || !(g->flags & UFSD_GF_DIR)) continue;
         if (g->disk_idx == disk_idx && g->ino == ino) g->flags |= UFSD_GF_GONE;
+    }
+
+    for (unsigned i = 0; anchor->sessions && i < anchor->max_sessions; i++) {
+        const UFSD_SESSION *s = &anchor->sessions[i];
+        UFSD_UFS           *ufs;
+
+        if (!(s->flags & UFSD_SESS_ACTIVE) || !s->ufs) continue;
+        ufs = (UFSD_UFS *)s->ufs;
+        if (ufs->disk_idx == disk_idx && ufs->cwd_ino == ino) ufs->cwd_ino = 0U;
     }
 }
 
