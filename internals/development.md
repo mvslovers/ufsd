@@ -165,6 +165,15 @@ holds on a format 1 and a format 2 disk both must not assume a name length (59 o
 end of a file), the owner of a file (a name or a number), or a time that only
 format 1 keeps byte for byte.
 
+**A caller that goes away: `test/stc/abandon.sh` (#307).** It cancels several jobs
+at once, three rounds of jobs that wait for a lock and three of jobs that call the
+SVC in a loop, and checks after each that the pools are full and nothing is in
+flight, then that `/P UFSD` is clean. MVS/CE now and then does not take up an
+operator command that follows another closely (no `IEE301I`, seen with jobs that
+never call UFSD), so the script sends such a cancel again; a cancel that was
+accepted and whose job does not end fails the run. `MVSCE_NUMCPU=2` at `up` gives
+the container a second CPU.
+
 **The SVC slot after a stop, a cancel, an abend and an orphan:
 `test/stc/svcslot.sh`.** It reads the SVC table back with `TSTUFSSV
 PARM='PEEK 238'` (an unauthorized batch job) before and after each end of the

@@ -11,6 +11,7 @@
 ** ufsd_flk_op       (UFSD@LKO)  FLOCK: lock, convert, unlock, wait
 ** ufsd_flk_close    (UFSD@LKC)  an open file goes: its lock and waiter end
 ** ufsd_flk_abandon  (UFSD@LKD)  a session's address space ended
+** ufsd_flk_drop_gone (UFSD@LKG) a waiting call's task ended
 */
 
 #include "ufsd.h"
@@ -100,6 +101,29 @@ flk_alive(UFSD_ANCHOR *anchor, const UFSD_FLKTAB *t, const UFSD_FLKWAIT *w)
     return t->alive == NULL || t->alive(anchor, w->token);
 }
 
+/* Drop the waiters whose calling task has ended in the routine (#307):
+** the recovery exit marked their blocks, and the lock must not go to them. */
+static unsigned
+flk_drop_gone(UFSD_ANCHOR *anchor, UFSD_FLKTAB *t)
+{
+    UFSREQ  *req;
+    unsigned i = 0;
+    unsigned n = 0;
+
+    while (i < t->nwait) {
+        req = t->wait[i].req;
+        if (req->state != UFSREQ_S_ABANDONED) {
+            i++;
+            continue;
+        }
+        flk_remove(t, i);
+        t->post(anchor, req, UFSD_FLK_ABANDON);
+        n++;
+    }
+    t->ngone += n;
+    return n;
+}
+
 /* A lock was given up: grant the waiters that can have theirs now, oldest
 ** first, and answer them.  A waiter whose client has ended is neither
 ** granted nor posted (its ECB is storage of an address space or a job step
@@ -110,6 +134,8 @@ flk_wake(UFSD_ANCHOR *anchor, UFSD_FLKTAB *t)
 {
     UFSREQ  *req;
     unsigned i;
+
+    (void)flk_drop_gone(anchor, t);
 
     i = 0;
     while (i < t->nwait) {
@@ -172,7 +198,9 @@ ufsd_flk_op(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned gidx, unsigned op)
     if (!(g->flags & UFSD_GF_USED) || (g->flags & UFSD_GF_DIR))
         return UFSD_RC_BADFD;
 
-    /* One request per file waits at a time. */
+    /* One request per file waits at a time; one whose task has ended does
+    ** not count, and does not take up a place among the waiters. */
+    (void)flk_drop_gone(anchor, t);
     if (flk_find(t, gidx) >= 0) return UFSD_RC_BUSY;
 
     cur = flk_held(g);
@@ -229,6 +257,19 @@ ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)
     }
     flk_set(&anchor->gfiles[gidx], 0U);
     flk_wake(anchor, t);
+}
+
+unsigned
+ufsd_flk_drop_gone(UFSD_ANCHOR *anchor)
+{
+    UFSD_FLKTAB *t = flk_tab(anchor);
+    unsigned     n;
+
+    if (!t) return 0U;
+    (void)flk_drop_gone(anchor, t);
+    n = t->ngone;
+    t->ngone = 0U;
+    return n;
 }
 
 unsigned

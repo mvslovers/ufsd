@@ -446,12 +446,24 @@ struct ufsd_anchor {
 ** UFSREQ_S_DONE with a CS and only then posts, and the stop or the ESTAE
 ** moves what is still parked to UFSREQ_S_STOP and posts that.  Whoever
 ** loses the CS does not post.
+**
+** A caller whose task ends while it is in the routine (CANCEL, DETACH, a
+** program check) runs the routine's recovery exit (#307).  The exit gives
+** back what is the routine's to give.  A block the server still has it
+** hands over with a CS: PARKED to ABANDONED (the server releases it when
+** it has the block in its hands again and posts nobody), or DONE to
+** ORPHANED when the answer's POST has not arrived yet (the server
+** releases it once the ECB says posted).  Both keep their in-flight
+** count until then.  A STOP whose POST has not arrived becomes ORPHANED
+** the same way, and the stop counts it down once it has (ufsd_svc_wake).
 ** ============================================================ */
 
 #define UFSREQ_S_FREE       0U   /* in the pool, or claimed and not queued  */
 #define UFSREQ_S_PARKED     1U   /* queued or in service, caller waiting    */
 #define UFSREQ_S_DONE       2U   /* answered, caller to collect             */
 #define UFSREQ_S_STOP       3U   /* server going away, caller told so       */
+#define UFSREQ_S_ABANDONED  4U   /* caller gone, the server releases it     */
+#define UFSREQ_S_ORPHANED   5U   /* caller gone, POST still on its way      */
 
 /* Function codes */
 #define UFSREQ_MIN          0x0001U
@@ -917,6 +929,7 @@ UFSREQ *ufsd_dequeue(UFSD_ANCHOR *anchor)                            asm("UFSD@D
 void    ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@DSP");
 void    ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)              asm("UFSD@CMP");
 void    ufsd_abandon(UFSD_ANCHOR *anchor, UFSREQ *req)               asm("UFSD@ABN");
+unsigned ufsd_sweep_orphans(UFSD_ANCHOR *anchor)                      asm("UFSD@ORP");
 void    ufsd_flk_post(UFSD_ANCHOR *anchor, UFSREQ *req, int rc)      asm("UFSD@FKP");
 void    ufsd_server_ecb_reset(UFSD_ANCHOR *anchor)                   asm("UFSD@ECR");
 

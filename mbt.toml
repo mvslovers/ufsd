@@ -662,6 +662,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: needs the running server
 sources = ["test/mvs/tstufsab.c"]
 
+# TSTUFSCN -- a caller that goes away while it is in the SVC routine (#307): a
+# DETACHed subtask, storage freed by a second task, and the modes test/stc/abandon.sh
+# cancels. MVS-only, unauthorized.
+[test.TSTUFSCN]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SVC
+parm = { batch = "run", tso = "skip" }   # under TSO the TMP ends the command for a subtask's abend
+sources = ["test/mvs/tstufscn.c", "client/libufs.c"]
+
 # TSTUFSFQ — ufsd_dispatch's end of the FREAD staging-buffer hand-off (#137).
 # Includes src/ufsd#que.c whole and stubs the key-0 window, the CSA pool and
 # ufsd_fil_dispatch; counts malloc/free. Host-only (mvs = false): needs the

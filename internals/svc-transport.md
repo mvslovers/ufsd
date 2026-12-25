@@ -12,9 +12,9 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,776 bytes (1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 2,416 bytes (1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
-| `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
+| `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine; take off the in-flight count of blocks whose caller is gone. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
 | `libufs` | `client/libufs.c` | `libufs_transport()`: `ssct_find`, check the anchor, issue the SVC |
 | `UFSCALL` | `include/ufsd.h` | The parameter list (was `UFSSSOB`): eye `UFSC`, func, token, rc, errno, data_len, data[256], buf_ptr, buf_len. 288 bytes |
@@ -92,6 +92,11 @@ the caller's address space and task.
    the routine sets both on every call. MVS 3.8j has no `TCBSENV`: its TCB ends
    at X'128', so the task has no ACEE of its own to look at first.
 
+7. **The recovery exit** (#307), still before anything is claimed: `ESTAE` with
+   `CT`, `TERM=YES`, `PURGE=NONE`, `ASYNCH=YES`, `PARAM=` the SVRB extended save
+   area. It stays until `ESTAE 0` on every way out. When MVS cannot establish it,
+   the call ends with `UFSD_RC_NOREQ` and has claimed nothing.
+
 **Then:** count itself in (`inflight`, CS), check `ACTIVE`, pop a request block
 (CDS on head and tag, as the C code does), and copy token and the data bytes
 with `MVCK` in the caller's key. A session open also takes the caller's JES job
@@ -102,6 +107,13 @@ SSI router). For FWRITE with a buffer: pop a pool buffer and
 copy the caller's buffer into it, in pieces of at most 255 bytes (`MVCK`'s
 limit). No pool buffer: the block goes on without one, the server answers
 INVALID with a count of 0, and libufs sends the chunk inline (as it did).
+
+Every claim is noted in the save area (`held`: counted in, and which block),
+and claim and note are one step: the routine holds the **local lock** of the
+address space over them, so no cancel or `DETACH` can fall between the two. The
+same holds for the pop of a pool buffer, the push on the queue, and every
+release. Nothing that waits, issues an SVC or touches caller storage runs under
+the lock.
 
 **Queue and wait.** `state` = PARKED, ECB = 0, then one CS pushes the block on
 `req_head`. Only a push that found the queue empty posts the server (cross-AS
@@ -118,7 +130,7 @@ list; every store under `SPKA` with the caller's key. The block and the buffer
 go back to their pools, `inflight` goes down last. R15 is 0, R0 and R1 are 0.
 
 **R15 other than 0:** `UFSD_RC_CORRUPT` (no server, or going away),
-`UFSD_RC_NOREQ` (no free block), `UFSD_RC_INVALID` (eye, length, range). The
+`UFSD_RC_NOREQ` (no free block, or no recovery exit), `UFSD_RC_INVALID` (eye, length, range). The
 parameter list is untouched. libufs turns it into the rc of the call, with no
 data, so every caller sees a refusal where it already looks.
 
@@ -129,6 +141,59 @@ CS (`ufsd_svc_wake`, a walk over the 32 blocks of the pool by state) and post
 that. Whoever loses the CS does not post. A caller whose address space is gone
 (`ufsd_client_alive`: the ASCB is not in the ASVT) is not posted, and the
 server gives the block back itself.
+
+### A caller that does not come back (#307)
+
+A task that is cancelled, over its time limit, `DETACH`ed or abends in the
+routine runs the exit, in supervisor state, in that task. The exit needs no
+SDWA, does not retry and does not wait: a `CANCEL` is not held up by a server
+that is slow or gone, and the caller keeps its abend code. Under the local lock
+it looks at what `held` names and acts on the state of the block:
+
+| State found | Who has the block | What the exit does |
+|---|---|---|
+| none (counted only) | the routine | count down |
+| FREE | the routine: popped, not queued | buffer and block back to their pools, count down |
+| PARKED | the server: queued, in service or waiting for a lock | CS to **ABANDONED**; block, buffer and count stay |
+| DONE, ECB posted | the routine | buffer and block back, count down |
+| DONE, ECB not posted | the `POST` is on its way | CS to **ORPHANED**; block, buffer and count stay |
+| STOP, ECB posted | nobody: the server is going | count down, block not returned |
+| STOP, ECB not posted | the `POST` of the stop is on its way | CS to **ORPHANED**; count stays |
+
+A CS that loses (the server answered or stopped meanwhile) reads the state again.
+Before it hands a block over, the exit takes the wait bit off the ECB, so a late
+`POST` readies no request block: the SVRB the ECB named is going away. After a
+handover to a running server (ABANDONED, or ORPHANED from DONE) it posts the
+server. From the CS on, the count of the block is the server's and the exit
+still reads the anchor and posts `server_ecb`, so it counts itself in before the
+CS and out after the `POST` (or at once, when the CS loses).
+
+**What the server does with such a block.** `ufsd_dispatch` does not carry out
+a request that is ABANDONED when it takes it from the queue. `ufsd_complete`
+finds its CS from PARKED to DONE lost, takes the block with a CS from ABANDONED
+and releases it; nobody is posted. A parked `FLOCK` of an abandoned block is
+dropped from the lock table without a grant (`ufsd_flk_drop_gone`, also before
+every grant and every `FLOCK`), and the server then looks at the session owners
+for up to a minute, because with no waiter left nothing else would: that is what
+releases the session of a cancelled job, as the look did while the waiter was
+parked. An ORPHANED block is released once its ECB is posted or its address
+space is gone (`ufsd_sweep_orphans`, after each pass over the queue and on the
+timer). It must not go back to the pool before that: the late `POST` would post
+the next owner's ECB.
+
+The stop and the ESTAE of the server move an ABANDONED block to STOP and take
+its count off: nobody posts it, and the drain must not wait for it. An ORPHANED
+block moves the same way **only once its ECB is posted or its address space is
+gone**. Until then `ufsd_svc_wake` leaves block and count alone: a drain that saw
+the count gone would free the CSA under the `POST`. The drain calls it at every
+poll, and so does the drain of the reclaim. `ufsd_sweep_orphans` cannot return
+such a block to the pool while it may still be on the queue (a STOP that became
+ORPHANED can be): it runs only in the main loop of the server, and whenever
+`ufsd_svc_wake` is called that loop has ended (stop), has abended (ESTAE) or
+belongs to a server that is gone (reclaim).
+
+A block is released by exactly one side: the routine keeps it while its state is
+its own to read, and every handover is a CS that one side wins.
 
 ## 3. Start, stop, abend, orphan
 
@@ -145,7 +210,9 @@ an unauthorized caller has to reach the routine. `UFSD167I` says what was found.
 **Clean stop (`/P UFSD`).** `ACTIVE` off and the parked callers told (`UFSD171I`
 says how many), disks closed, then a **drain** that tells the callers who parked
 in the meantime at every poll (a caller that passed the `ACTIVE` test just
-before it was cleared parks a moment later; a single wake would miss it), then
+before it was cleared parks a moment later; a single wake would miss it; the
+drain also waits for a `POST` still on its way to a caller that has gone,
+section 2), then
 the slot back, **read back** and compared with the saved bytes (`UFSD169I`), then
 the SSCT, the module, the tables, the pools and the anchor are freed. A drain
 that times out gives the slot back all the same (a slot nobody gave back costs
@@ -197,32 +264,41 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | A buffer that reaches 16 MB or wraps | `TSTUFSSV` | R15 = `UFSD_RC_INVALID`, the list untouched, no abend |
 | The slot after a clean stop, a cancel, an abend of the server and an orphan that still holds it | `test/stc/svcslot.sh`, `TSTUFSVR` | each time what UFSD found there at start |
 | The caller parked on the request in service when the server abends | `TSTUFSAB` | woken by the ESTAE, R15 = 8, CC 0 |
+| A subtask `DETACH`ed while its `FLOCK` waits; the parameter list, and the buffer of an `FREAD`, freed by a second task during the call (`0C4` inside the routine) | `TSTUFSCN` (unauthorized, batch) | pools and `IN FLIGHT` as before, the `DETACH`ed waiter is not given the lock. Without the exit: blocks, counts and all 16 buffers lost |
+| Five jobs cancelled at once while they wait for a lock; six jobs cancelled at once while they call the SVC in a loop; three rounds each; then `P UFSD` | `test/stc/abandon.sh` | 32 free blocks, 16 buffers, 0 in flight after each round; `UFSD096I`, no `UFSD098W`. Without the exit the first round under load leaves 6 blocks and 6 in flight, and the stop ends with `UFSD098W` |
+| The stop, the server's release of abandoned and orphaned blocks, the lock table | `TSTUFSVR`, `TSTUFSFQ`, `TSTUFSFL` (host) | |
+| A cancel between the server's CS to DONE and its `POST`, two CPUs | by hand, with a delay built into the server for the test only | the block stays until the late `POST`, then comes back; no abend |
 | A caller of the 1.x libufs against this UFSD | `LIBUFTST` built from main before this change | `ufsnew()` NULL, CC 8 in batch and TSO, no abend, UFSD unaffected (in flight 0, 32 of 32 blocks free) |
 
-Not measured: a stand other than the container (MVS/CE; TK5 not run), real
-parallelism (the container has one CPU; the CS and CDS logic is the code that
-ran in the 1.x router and in oftpd, but a race that needs two CPUs has not been
-produced), a caller cancelled while parked (below), a second task of the caller
-freeing its buffer during the call (below).
+**What the exit costs** (#307; one-CPU container on a loaded host, the builds
+with and without it run alternately): an `ESTAE` and `ESTAE 0` pair alone is 12
+to 33 us; a `PING`, the shortest call, went from a median of 411 us to 488 us
+(single rounds 270 to 1,440 us); the calling job's CPU time rose by about 40 us a
+call; an open, 4 KB write and close, which waits for the disk, showed no
+difference.
+
+Not measured: a stand other than the container (MVS/CE; TK5 not run), a time
+limit (`S322`) as such, and the memory termination of an address space. The
+tests of #307 were also run on two CPUs; no other race has been provoked on
+purpose.
 
 ## 5. Known and accepted (for the security review)
 
-- **A program check inside the routine after the claim** leaves the request
-  block and the in-flight count behind: a second task of the caller releasing
-  its buffer between the checks and the copy (the checks come first, so a
-  buffer that is bad at entry never gets this far). The count then never reaches
-  0, so a later `/P UFSD` waits out its drain and retains the CSA (`UFSD098W`);
-  the next start's reclaim frees it. Any caller can use up the shared pool this
-  way, one block at a time (32 blocks), for every user of UFSD. Follow-up:
-  #307.
-- **A caller cancelled while parked** (a cancelled TSO command, a cancelled
-  batch job) never wakes: its block stays PARKED and its count stays, and the
-  server posts an ECB that names the purged SVRB when it is done. The 1.x
-  router had the same hole with a stale ECB on a stack; the SVC now makes it
-  reachable by unauthorized programs. The server does not post a caller whose
-  address space is gone, and gives its block back; a caller whose task is gone
-  and whose address space is not (TSO, an initiator) is not detected. This is
-  #307, as oftpd #36, #52, a release blocker for 2.0.0.
+- **What the recovery exit does not cover** (#307). It does not run when the
+  whole address space is taken away (memory termination; a `CANCEL` is not
+  that): the server releases a block it still has when it finds the address
+  space gone, a block already answered stays. An abend inside the exit leaves
+  what it had not yet given back, its own count included. An ORPHANED block
+  whose `POST` never arrives (the server failed between its CS and the `POST`)
+  stays until the address space ends: a stop in the meantime times out in the
+  drain and retains the CSA (`UFSD098W`), and the reclaim frees it after its
+  ceiling (`UFSD152W`), as it does for any count still standing.
+- **A request of a caller that has gone is completed when the server had
+  already started it**: a write is written, a file or session that was opened
+  stays until its session is released (`SESSIONS PRUNE`, or the next job in the
+  initiator), and a lock granted in that moment stays with the open file, as
+  for any task that ends holding one. Sessions belong to the address space, not
+  to the task: what a `DETACH`ed subtask opened stays open.
 - **The CSA is readable by every program** (subpool 241 is not fetch
   protected, which the transport depends on for the anchor): the request data,
   paths and file contents of other callers are visible to an unauthorized
@@ -266,7 +342,7 @@ numbers of `plan-2.0.md` "Memory budget":
 | | `main` before this step | now | limit |
 |---|---|---|---|
 | `code.UFSD` | 232,336 | 235,840 | 233,472 now |
-| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,776 with #288) | 4,096 |
+| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,776 with #288, 2,416 with #307) | 4,096 |
 | `code.libufs` | 26,816 | 27,040 | 29,528 |
 | `csa.reqpool` (32 blocks, 312 -> 320 bytes) | 10,048 | 10,304 | 12,608 |
 | `csa.anchor` | 192 | 192 | 192 |
@@ -276,3 +352,7 @@ The 8 bytes a request block gained (`ecb`, `state`) are not in the 304 + 72 of
 the plan's table, nor are the 8 of the JES job id (#228); they are paid for out
 of what the router gave back, and the limit of `csa.reqpool` is 32 x
 (304 + 8 + 8 + 72) rounded as `heap()` does.
+
+The recovery (#307) brought `code.UFSDSVC` from 1,776 to **2,416** bytes. It
+keeps no storage of its own: the list and `held` are in the SVRB extended save
+area, and `UFSREQ` did not grow. MVS takes its SCB for the call.

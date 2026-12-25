@@ -557,7 +557,7 @@ from UFSD, so a client needs no change when the number does.
 
 *The router is gone.* The load module #cmd("UFSDSSIR") is not in release 2.0.0.
 The module #cmd("UFSDSVC") takes its place, and UFSD loads it into the common
-storage in the same way. It is 1,776 bytes (message #cmd("UFSD035I")).
+storage in the same way. It is 2,416 bytes (message #cmd("UFSD035I")).
 Install #cmd("UFSD"),
 #cmd("UFSDSVC") and #cmd("UFSDCLNP") together, from the same release. The
 install job of the release does that. The subsystem name is now #cmd("UFS2").
