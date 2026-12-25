@@ -14,8 +14,8 @@ in the package.
 **The release is accepted on the package the CI builds, never on one built
 locally.** `release.yml` runs mbt's reusable `release3.yml`, which installs
 the newest mbt 3 release at the time of the run and packages with it. The
-pin `[toolchain] mbt = "3.0"` is satisfied by any 3.0.x, so an older local
-mbt does not switch and builds a package of its own. That is how it went
+pin `[toolchain] mbt = "3.2"` is satisfied by any 3.2.x, so an older local
+3.2.x does not switch and builds a package of its own. That is how it went
 wrong twice: the candidates were packaged locally by an mbt whose install
 job still ran the `ACCEPT`; the published packages (mbt 3.0.1,
 mvslovers/mbt#328) have an install job that ends after the `APPLY` and a
@@ -129,6 +129,31 @@ test needs a throwaway id **and** throwaway module names, because SMP keys
 element ownership on `MOD(name)`, not on the target library. See
 `~/repos/mvs/.workspace/context/smp.md` for the full rule and the measurements
 behind it.
+
+## The DD name of the target library
+
+From 2.0.0 SMP installs `UFSD.LINKLIB` through the DD name `UFSLINK`
+(`[smp] target_dd`). The releases 1.x used the default, `LINKLIB`, which the
+SMPAPP procedures use for `SYS1.LINKLIB` (ufsd#413). SMP stores the DD name
+with every module it installs, so the DELETE of a 1.x level still goes by
+`LINKLIB`:
+
+```toml
+[smp.predecessor]
+LINKLIB = "UFSD.LINKLIB"
+```
+
+mbt writes it as a `//HMASMP.LINKLIB` statement ahead of the others into the
+`APPLY CHECK`, `APPLY` and `ACCEPT` steps (mbt 3.2.0 or later). **This table is
+for the release that moves the DD name and is removed after it.** It stays for
+as long as the `delete` list names a 1.x FMID, because only those levels were
+installed through `LINKLIB`; a release whose list names none of them drops it.
+Without the table and with a 1.x FMID in the list, the DELETE goes to
+`SYS1.LINKLIB`, SMP still prints `HMA2240`, and `UFSDSSIR` stays behind in
+`UFSD.LINKLIB`.
+
+The DD name itself does not change again. The removal jobs in
+`docs/uninstall.md` carry both statements, because they delete any release.
 
 ## The manuals (ML05-0001, ML05-0002)
 

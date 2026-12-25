@@ -13,6 +13,18 @@ ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
 `TUFS153`) upgrades directly: 2.0.0 deletes these four functions and nothing
 older (see `docs/installation.md`, section 10).
 
+**SMP installs the load library through a DD name of its own** (ufsd#413).
+`UFSD.LINKLIB` keeps its name, but SMP now knows it as `UFSLINK` instead of
+`LINKLIB`, the name the SMP procedures use for `SYS1.LINKLIB`. With the old
+name a later SMP run of those procedures, without a statement for the library,
+acted on the system library. The shipped install and accept jobs need no edit.
+An SMP job of your own for release 2.0.0 (`RESTORE`, for example, or a removal
+job taken from an earlier release) needs
+`//HMASMP.UFSLINK DD DISP=SHR,DSN=UFSD.LINKLIB`; the removal jobs of
+`docs/uninstall.md` carry it. A removal job that lacks it ends with
+`HMA2833 ** UFSLINK DDCARD MISSING`: read the section on that message there
+before you submit anything again.
+
 **Already released in 1.5.3.** Release 1.5.3 carries the fixes of #171 (a
 rebuilt free list ends with an end mark and no longer names a block in use),
 #201 (the first read/write mount rebuilds a list without the mark, and says so

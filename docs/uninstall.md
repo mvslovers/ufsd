@@ -36,6 +36,7 @@ upgrade routes use it too.
 | FMID | `TUFS200` |
 | Load modules | `UFSD`, `UFSDSVC`, `UFSDCLNP`, `UFSFMT`, `UFSFSCK`, `UFSMIGR` |
 | Target library | `UFSD.LINKLIB` |
+| DD name SMP knows the target library by | `UFSLINK` (releases 1.x: `LINKLIB`) |
 | Distribution library | `UFSD.AUFSDLOD` |
 | Sample library | `UFSD.SAMPLIB` |
 
@@ -96,28 +97,38 @@ it for anything else, and do not keep it on the system.
 
 Three things in the job matter:
 
-- The `APPLY` and the `ACCEPT` step each carry a `HMASMP.LINKLIB` and a
-  `HMASMP.AUFSDLOD` statement. SMP deletes the modules from the libraries that
-  these DD names point to. Without `HMASMP.AUFSDLOD`, the `ACCEPT` ends with
-  return code 12 and the message `HMA2833 ** AUFSDLOD DDCARD MISSING`. Without
-  `HMASMP.LINKLIB`, the `APPLY` still ends with return code 04 and prints the
-  same `HMA2240` lines, but it deletes from the library that the procedure names
-  itself (`SYS1.LINKLIB` on the systems measured), and `UFSD.LINKLIB` keeps its
-  members. The member list of the last step is the only proof. The statements
-  come after the `EXEC` statement and before `SMPCNTL`, as in the install job.
-  (Measured with release 1.5.2; the behaviour is SMP's.)
+- The `APPLY` and the `ACCEPT` step each carry a `HMASMP.LINKLIB`, a
+  `HMASMP.UFSLINK` and a `HMASMP.AUFSDLOD` statement. SMP deletes a module
+  through the DD name it recorded when it installed it: `UFSLINK` for release
+  2.0.0, `LINKLIB` for every release before it. Submit the job with all three;
+  one that the installed release does not use does no harm. The statements come
+  after the `EXEC` statement and before `SMPCNTL`, in this order, as in the
+  install job: `HMASMP.LINKLIB` overrides a statement of the procedure and has
+  to stand first. What happens without one of them:
+  - `HMASMP.LINKLIB`, on release 1.x: the `APPLY` still ends with return code 04
+    and prints the same `HMA2240` lines, but it deletes from the library that
+    the procedure names itself (`SYS1.LINKLIB` on the systems measured), and
+    `UFSD.LINKLIB` keeps its members. The member list of the last step is the
+    only proof. (Measured with release 1.5.2.)
+  - `HMASMP.UFSLINK`, on release 2.0.0: the `APPLY` ends with return code 12
+    and `HMA2833 ** UFSLINK DDCARD MISSING`, and nothing is deleted. Do not
+    just correct the job and submit it again;
+    [see below](#if-the-apply-ends-with-hma2833).
+  - `HMASMP.AUFSDLOD`: the `ACCEPT` ends with return code 12 and
+    `HMA2833 ** AUFSDLOD DDCARD MISSING`.
 - The later steps run only on `COND=(4,LT,...)`. The `RECEIVE` ends with return
   code 04, because a function without elements raises `HMA3971`. With the usual
-  `COND=(0,NE,...)` the job would stop right after the receive.
+  `COND=(0,NE,...)` the job would stop right after the receive. The `ACCEPT`
+  names the `RECEIVE` as well as the `APPLY`: when the `RECEIVE` fails, the
+  `APPLY` is not run, and a condition on a step that was not run holds nothing
+  back.
 - The `++VER` statement is on two lines, and it has to stay so. SMP reads
   columns 1 to 72 of a card and nothing after them. With all nine ids on one
   line the card is 93 characters long, and the `RECEIVE` ends with return code
   08 and the messages `HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68`
   and `HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT`.
-  The `APPLY` step is then flushed, and the `ACCEPT` step runs all the same and
-  ends with return code 12 (`HMA4012 ** SYSMOD TUFSDEL SELECTED FOR ACCEPT NOT
-  FOUND ON SMPPTS LIBRARY`). Nothing is removed. The first line of the job
-  below is 59 characters long, the second 37.
+  The `APPLY` and the `ACCEPT` step are then not run, and nothing is removed.
+  The first line of the job below is 59 characters long, the second 37.
 
 Submit this job:
 
@@ -137,12 +148,14 @@ Submit this job:
 /*
 //APPLY   EXEC SMPAPP,COND=(4,LT,RECV.HMASMP)
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  APPLY S(TUFSDEL) DIS(WRITE) .
 /*
-//ACCEPT  EXEC SMPAPP,COND=(4,LT,APPLY.HMASMP)
+//ACCEPT  EXEC SMPAPP,COND=((4,LT,RECV.HMASMP),(4,LT,APPLY.HMASMP))
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  ACCEPT S(TUFSDEL) DIS(WRITE) .
@@ -174,16 +187,19 @@ restore data set (`HMA2461`):
 
 ```
  APPLY S(TUFSDEL) DIS(WRITE) .
-HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSMIGR ON LINKLIB LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSMIGR ON UFSLINK LIBRARY
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFSDEL
 HMA2461    SYSMOD TUFS200 NOT FOUND ON SMPSCDS LIBRARY
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
+
+On a system with a release 1.x the same lines name `LINKLIB`, and the modules
+are those of that release.
 
 The accept deletes the six copies from the distribution library and ends with
 return code 00:
@@ -225,6 +241,41 @@ If a step ends higher than 04, the following `APPLY` or `ACCEPT` step does not
 run; the last step does, and shows what is still there. Read the output of the
 failed step; do not repeat the job before you know what it did.
 
+### If the APPLY ends with HMA2833
+
+This is the case of release 2.0.0 and a job without `HMASMP.UFSLINK`, such as
+the one of an earlier release of this document:
+
+```
+ APPLY S(TUFSDEL) DIS(WRITE) .
+HMA2833 ** UFSLINK DDCARD MISSING
+HMA3020    APPLY PROCESSING TERMINATED FOR SYSMOD TUFS200 - REASON = DELETE PROCESSING FAILURE
+```
+
+No load module was deleted, but the failed `APPLY` has already removed the
+module entries of `TUFS200` from the target zone. A corrected job submitted
+again cannot delete the load modules any more: its `RECEIVE` ends with return
+code 08 (`TUFSDEL ALREADY RECEIVED`), and after a `REJECT` its `APPLY` ends
+with return code 04 and deletes nothing from `UFSD.LINKLIB`, while its `ACCEPT`
+empties `UFSD.AUFSDLOD`. Leave the dummy function and take the other way:
+
+1. Take `TUFSDEL` out of the `SMPPTS` again:
+
+   ```
+   //UFSDREJ  JOB (SYS),'UFSD REJECT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+   //REJECT  EXEC SMPAPP
+   //SMPCNTL  DD  *
+    REJECT S(TUFSDEL) .
+   /*
+   //
+   ```
+
+2. Submit the job of [the fallback](#the-fallback-uclin-alone). It ends with
+   return code 08, because the module entries that the failed `APPLY` removed
+   are reported as not existing. Its `LIST` is the result.
+3. [Scratch the libraries](#5-scratch-the-libraries). The load modules go with
+   them.
+
 **One member can be left over.** On a system that was moved to 2.0.0 by the
 `UCLIN` [fallback](#the-fallback-uclin-alone) (from 1.4.0 or older), the member
 `UFSDSSIR` of the old release is still in both libraries after this step. The
@@ -254,16 +305,17 @@ UFSD.AUFSDLOD
 Step 5 scratches both libraries and the member with them. If the libraries stay
 (the section on development builds below), so does the member.
 
-**What has been measured.** The job was run on a test system with a fresh
-installation of release 2.0.0 as the only SMP product with UFSD on it (the
-screens of this step), on one that went from 1.5.3 to 2.0.0 by the upgrade of
-the installation guide, on one where the install job had run and the accept job
-had not, and on one that was moved from 1.4.0 by the fallback (the leftover
-member above). In the state before the accept job the `APPLY` ends with return
-code 00 and prints no `HMA2461` line, and `UFSD.UFSDLOAD` is still there
-afterwards. A system with more than one product
-in the same zones, and a dummy function with a `++MAC` element instead of none
-have not been measured. Whatever the system, the `LIST` in step 4 is the proof.
+**What has been measured.** The job was run on MVS/CE and TK5 test systems with
+a fresh installation of release 2.0.0 as the only SMP product with UFSD on it
+(the screens of this step), on ones that went from 1.5.3 to 2.0.0 by the upgrade
+of the installation guide, and on ones with release 1.5.3 alone. It was also run
+on a TK5 with release 1.4.0 alone and on one that was moved from 1.4.0 by the
+fallback (the leftover member above), and on an MVS/CE where the install job had
+run and the accept job had not. In the state before the accept job the `APPLY`
+ends with return code 00 and prints no `HMA2461` line, and `UFSD.UFSDLOAD` is
+still there. A system with more than one product in the same zones, and a dummy
+function with a `++MAC` element instead of none have not been measured. Whatever
+the system, the `LIST` in step 4 is the proof.
 
 ## 3. Free the ids
 
@@ -750,9 +802,9 @@ as in step 1 above.
 
 Submit the job of [step 2](#2-delete-the-release-with-the-dummy-function) with
 one change: `TUFS160` is added to the `DELETE` operand, between `TUFS153` and
-`TUFS200` on the second line of the `++VER` card. Everything else, the
-`HMASMP.LINKLIB` and `HMASMP.AUFSDLOD` statements, the `COND` on the later steps
-and the member list at the end, stays as it is there.
+`TUFS200` on the second line of the `++VER` card. Everything else, the three
+`HMASMP` statements, the `COND` on the later steps and the member list at the
+end, stays as it is there.
 
 Keep the card on two lines. With the ten ids on one line it is 101 characters
 long, and SMP reads columns 1 to 72 and nothing after them (see the third point
@@ -775,12 +827,14 @@ with `TUFS160` on it, is 45 characters long.
 /*
 //APPLY   EXEC SMPAPP,COND=(4,LT,RECV.HMASMP)
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  APPLY S(TUFSDEL) DIS(WRITE) .
 /*
-//ACCEPT  EXEC SMPAPP,COND=(4,LT,APPLY.HMASMP)
+//ACCEPT  EXEC SMPAPP,COND=((4,LT,RECV.HMASMP),(4,LT,APPLY.HMASMP))
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  ACCEPT S(TUFSDEL) DIS(WRITE) .
@@ -809,7 +863,9 @@ HMA2050    RECEIVE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 
 The apply deletes the five load modules of the development build and ends with return code 04. The
 `HMA2461` line names `TUFS160`, the id that the system had applied, and not
-`TUFS200` as in step 2:
+`TUFS200` as in step 2. The build of this run was installed through `LINKLIB`; a
+build packaged from `main` since the DD name changed is installed through
+`UFSLINK`, and its lines say so:
 
 ```
  APPLY S(TUFSDEL) DIS(WRITE) .
@@ -881,15 +937,15 @@ That the job fails on them has not been measured: the test runs skipped it.
 The `RECEIVE`, the `APPLY CHECK`, the `APPLY` and the `ACCEPT` end with return
 code 00. The `APPLY` copies each of the modules of the release into `UFSD.LINKLIB`, and
 the `ACCEPT` into `UFSD.AUFSDLOD`. There is no `HMA2461` line. These are the
-lines of the `APPLY`, from the package that the run used, which had five load
-modules (a package with `UFSMIGR` has a sixth line):
+lines of the `APPLY` of release 2.0.0:
 
 ```
-HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSDCLNP - LMOD=UFSDCLNP - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSFMT - LMOD=UFSFMT - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSDCLNP - LMOD=UFSDCLNP - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFMT - LMOD=UFSFMT - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSMIGR - LMOD=UFSMIGR - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
 ```
 
 The `ACCEPT` prints the same lines with `LIBRARY=AUFSDLOD`.
@@ -966,7 +1022,9 @@ followed this section, installed release 2.0.0 and started it, with the results
 shown above. On the second, the install job of release 2.0.0 was run as it is,
 and the server was started afterwards. The image of both systems carried a
 UFSD of its own under SMP (1.4.0), which was removed before. The server was
-stopped on both before the libraries were changed.
+stopped on both before the libraries were changed. The package of release 2.0.0
+of that run installed through `LINKLIB`; the `APPLY` lines of step 5 above are
+those of the package as it installs now.
 
 **What has not been measured.** A system that really went through the earlier
 releases, a second development build installed over the first (`TUFS160`, then
@@ -1034,17 +1092,21 @@ and not accepted. What `RESTORE` does then depends on what the function
 replaced:
 
 - **First install.** `RESTORE` works. It deletes the six load modules from
-  `UFSD.LINKLIB` (with the `HMASMP.LINKLIB` statement of step 2 in the job) and
-  takes the function out of the target zone, and it ends RC 00:
+  `UFSD.LINKLIB` (with the three `HMASMP` statements of step 2 in the job) and
+  takes the function out of the target zone, and it ends RC 00. Without the
+  `HMASMP.UFSLINK` statement it ends RC 12 with `HMA2832 ** UFSLINK DDCARD
+  MISSING FOR LOAD MODULE UFSD IN SYSMOD TUFS200` and deletes nothing; the same
+  job with the statement then works. These are the lines of the job with the
+  statements:
 
   ```
  RESTORE S(TUFS200) .
-HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSMIGR ON LINKLIB LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSMIGR ON UFSLINK LIBRARY
 HMA2270    RESTORE PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA2050    RESTORE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
   ```
