@@ -462,8 +462,8 @@ Copy from `UFSD.SAMPLIB`:
 | `UFSDCLNP` | the same PROCLIB | likewise |
 | `UFSDPRM0` | a PARMLIB | **yes — see below** |
 | `UFSFMT` | anywhere you keep JCL; it is a job, not a procedure | dataset name and size, step 7 |
-| `UFSFSCK` | the same; a job too (release 2.0.0 and later) | dataset name; see the _UFSD User's Guide_, chapter 7, "Checking a Disk of Format 2" |
-| `UFSMIGR` | the same; a job too (release 2.0.0 and later) | the data set names, the numbers and names of the owners, the size of the new disk; see the _UFSD User's Guide_, chapter 3, "Converting a Disk of Format 1". Only for an upgrade that has disks of format 1 |
+| `UFSFSCK` | the same; a job too (release 2.0.0 and later) | dataset name; see the _UFSD User's Guide_, chapter 8, "Checking a Disk of Format 2" |
+| `UFSMIGR` | the same; a job too (release 2.0.0 and later) | the data set names, the numbers and names of the owners, the size of the new disk; see the _UFSD User's Guide_, chapter 4, "Converting a Disk of Format 1". Only for an upgrade that has disks of format 1 |
 
 `SYS2.PROCLIB` is the usual home for the two procedures.
 
@@ -517,7 +517,7 @@ run HTTPD, delete that line.
   free number in the member and start again.
 
 The statements, the `SVC` statement among them, are described in the _UFSD User's
-Guide_, chapter 4, "Configuring UFSD", and in full in the _UFSD Reference_,
+Guide_, chapter 5, "Configuring UFSD", and in full in the _UFSD Reference_,
 chapter 2, "The UFSDPRM Statements".
 
 ---
@@ -553,7 +553,7 @@ for a disk that is to be written. A disk that UFSD cannot write (block size
 The comments of the job carry a space-planning table for format 2. At
 `BLKSIZE=4096`, 256 blocks is 1 MB, the smallest disk: `UFSFMT` refuses a
 smaller one with `UFSFMT27E`. The planning of a disk of format 2 is in the _UFSD
-User's Guide_, chapter 3, "Creating Disks".
+User's Guide_, chapter 4, "Creating Disks".
 
 Two constraints the job explains and it is worth repeating:
 
@@ -573,7 +573,7 @@ It reports what it actually did as `UFSFMT26I` — MVS rounds an allocation up t
 a track boundary, so the disk is often slightly larger than you asked for.
 
 Planning, the control statements and the report are described in the _UFSD
-User's Guide_, chapter 3, "Creating Disks", and in the _UFSD Reference_,
+User's Guide_, chapter 4, "Creating Disks", and in the _UFSD Reference_,
 chapter 3, "The UFSFMT Utility".
 
 ---
@@ -638,7 +638,7 @@ Operator commands:
 /P UFSD                      orderly stop
 ```
 
-The commands are described in the _UFSD User's Guide_, chapter 5, "Running
+The commands are described in the _UFSD User's Guide_, chapter 6, "Running
 UFSD", and in full in the _UFSD Reference_, chapter 1, "Operator Commands".
 
 **When you have tried it, submit `ufsd-<version>-accept.jcl`.** Until then the
@@ -677,12 +677,17 @@ It is safe to run when UFSD is not registered; it reports that there is nothing
 to do and ends RC 0. When the server is running it refuses with `UFSD157W` and
 RC 8.
 
-Recovery is described in the _UFSD User's Guide_, chapter 7, "Recovery After a
+Recovery is described in the _UFSD User's Guide_, chapter 8, "Recovery After a
 Failure"; the messages are in the _UFSD Reference_, appendix A.
 
 ---
 
 ## 10. Upgrading from an earlier release
+
+The whole upgrade to release 2.0.0 from 1.5.3, with the new disks, the conversion,
+the member and the way back, is a walk-through with real output in the _UFSD User's
+Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
+SMP part of it, for every starting point.
 
 **First ask SMP which FMID owns the modules**, because a release deletes only
 the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
@@ -730,7 +735,7 @@ command `MOUNT` gives `UFSD041E` alone. So the disks of the member, the root fir
 must be disks of format 2 before you start the server of 2.0.0 on them. The message
 names `UFSMIGR`, the program that converts a disk of format 1 to format 2 on MVS
 (see "Converting your disks" below). `ufsd-utils` from its release 2.0.0 converts an
-image of format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 3,
+image of format 1 into one of format 2 on a host (_UFSD User's Guide_, chapter 4,
 "Converting a Disk of Format 1"). `UFSFMT` writes format 2 unless its `SYSIN` says
 `FORMAT 1`, so a job of an earlier release that has no `FORMAT` now makes a disk of
 format 2. Its `OWNER` and `GROUP` go into `/etc/passwd` and `/etc/group` on the disk,
@@ -774,7 +779,7 @@ disk of format 1 that the member names:
 
 The statements, the stages and the messages are in the _UFSD Reference_, chapter 8,
 "The UFSMIGR Utility", and a session with real output is in the _UFSD User's Guide_,
-chapter 3, "Converting a Disk of Format 1".
+chapter 4, "Converting a Disk of Format 1".
 
 An upgrade from the immediately preceding release is **step 3 and step 5, and
 then the accept job** (step 5, [The accept job](#the-accept-job)), and nothing
@@ -1123,7 +1128,7 @@ To build a client (HTTPD, FTPD, or your own program) against UFSD, unpack the
 separate `ufsd-<version>-lib.tar.gz` release asset — it provides `include/` and
 `lib/libufs.a` for the cc370 host build. The `libufs` C API and the assembler
 linkage convention are documented in the _UFSD User's Guide_ (ML05-0001),
-chapter 6, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002),
+chapter 7, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002),
 chapter 5, "The Client Library libufs".
 
 **A client is linked again for release 2.0.0.** A program that was linked with
@@ -1166,4 +1171,4 @@ Upgrade to 2.0.0: the SVC and the Clients").
 
 The meaning of every message, with the action to take, is in the _UFSD
 Reference_, appendix A, "Messages". For what to do after a failure, see
-step 9 and the _UFSD User's Guide_, chapter 7, "Recovery After a Failure".
+step 9 and the _UFSD User's Guide_, chapter 8, "Recovery After a Failure".

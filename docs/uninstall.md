@@ -1,7 +1,7 @@
 # Removing UFSD
 
 This is the supported way to take UFSD back off an MVS 3.8j system and free
-its FMID for a re-install. The same procedure is chapter 8, "Removing UFSD",
+its FMID for a re-install. The same procedure is chapter 9, "Removing UFSD",
 of the _UFSD User's Guide_ (ML05-0001).
 
 The main way lets SMP do the work: a dummy function, `TUFSDEL`, deletes every
@@ -79,7 +79,7 @@ which releases the system has seen. The jobs are written for releases up to
 The stop gives the SVC number back (`UFSD169I`) and frees the common storage.
 If the server ended in another way and common storage is still held, run
 `/S UFSDCLNP` before you go on; it gives back an SVC number that the dead
-server still held. See chapter 7, "Recovery After a Failure", of the _UFSD
+server still held. See chapter 8, "Recovery After a Failure", of the _UFSD
 User's Guide_.
 
 ## 2. Delete the release with the dummy function

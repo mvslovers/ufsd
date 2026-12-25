@@ -12,7 +12,7 @@ it reads the old disk with a reader of format 1 of its own, and it writes the ne
 disk with the code of format 2 that the server itself writes with
 (@ref-lim-format2-write), so what it makes is what the server would have made.
 It reads the old disk and never writes it. How to use it is the subject of the
-_UFSD User's Guide_ (chapter 3, "Converting a Disk of Format 1"). This chapter
+_UFSD User's Guide_ (chapter 4, "Converting a Disk of Format 1"). This chapter
 describes the program itself.
 
 == Job Control <ref-migr-jcl>

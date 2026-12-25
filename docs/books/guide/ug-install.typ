@@ -19,12 +19,18 @@ The names of the data sets carry no version. #cmd("UFSD.LINKLIB") is the
 same name in every release. The #cmd("STEPLIB") of the procedure, client JCL
 that names the library and an APF entry are written once. The price is that
 two releases cannot be installed side by side: an upgrade replaces what is
-there. There is no way back to the previous release: a release deletes its
-predecessor, and SMP refuses a #cmd("RESTORE") of a function that deletes
-another one, before the accept job has run and after it (@ug-remove-why). Only
-a first install, which deletes nothing, can be taken out again with
-#cmd("RESTORE"), until you submit the accept job (@ug-install-accept). To take
-UFSD out of the system, follow @ug-remove.
+there. There is no way back to the previous release through SMP: a release
+deletes its predecessor, and SMP refuses a #cmd("RESTORE") of a function that
+deletes another one, before the accept job has run and after it
+(@ug-remove-why). A copy of the load library that you take before the upgrade
+is a way back (@ug-upgrade-save). Only a first install, which deletes nothing,
+can be taken out again with #cmd("RESTORE"), until you submit the accept job
+(@ug-install-accept). To take UFSD out of the system, follow @ug-remove.
+
+The upgrade to release 2.0.0 has steps of its own, because the server mounts
+disks of format 2 only. @ug-upgrade walks it, from the stop of the old server
+to the way back. This chapter has the install job and the other starting
+points of an upgrade.
 
 == What Is in the Package <ug-install-files>
 
@@ -494,6 +500,9 @@ one SMP product in the zones.
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
 #idx("upgrade")
+The upgrade to release 2.0.0 as a whole, with the disks, is @ug-upgrade. This
+section is about the SMP part of it, for every starting point.
+
 Ask SMP first which FMID owns the modules, because a release deletes only the
 FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 

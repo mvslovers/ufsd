@@ -283,7 +283,7 @@ Include `libufs.h` and link against the `libufs.a` archive (staged by `mbt deps`
 
 This section is a short orientation for maintainers. What the calls do, what
 they return and where they differ from `stdio` is in the _UFSD User's Guide_
-(ML05-0001), chapter 6, "Programming with libufs", and in the _UFSD Reference_
+(ML05-0001), chapter 7, "Programming with libufs", and in the _UFSD Reference_
 (ML05-0002), chapter 5, "The Client Library libufs". Where this section and the
 books disagree, `include/libufs.h` and `client/libufs.c` decide, and the
 books were checked against them.
@@ -555,7 +555,7 @@ int main(void)
 ## Using libufs from Assembler
 
 The calling convention is described once, in the _UFSD User's Guide_
-(ML05-0001), chapter 6, section "Using libufs from Assembler", with programs
+(ML05-0001), chapter 7, section "Using libufs from Assembler", with programs
 that were built and run (`docs/books/ex/ug-libufs/`: `asmput.asm`,
 `ufsasmb.asm`, `ufsasmd.asm`, and `ufsasmc.asm`, which shows the failure). The
 Reference lists the entry name of every function. This guide keeps no copy.

@@ -50,7 +50,7 @@ Each mounted filesystem lives in a BDAM dataset, and there are two ways to creat
 - **On MVS**, with the `UFSFMT` batch utility. No host toolchain, nothing to upload — allocate the dataset and format it in a single job (`samplib/ufsfmt`). This is the route for the root disk and for any empty filesystem.
 - **On a host**, with [`ufsd-utils`](https://github.com/mvslovers/ufsd-utils), when the disk should arrive with content already on it: create an image, fill it with `cp -r`, then upload.
 
-`UFSFMT` writes disk format 2 (4.4BSD UFS1) unless `FORMAT 1` is given in its `SYSIN`; `ufsd-utils` from its release 2.0.0 does the same (`create --format 1` writes the V7 layout) and converts an image of format 1 into format 2. On MVS the batch program `UFSMIGR` (sample job `UFSD.SAMPLIB(UFSMIGR)`) converts a disk of format 1 into a disk of format 2 that `UFSFMT` made, and never writes the old disk. UFSD 2.0.0 mounts format 2 only: a disk of format 1 is refused with `UFSD041E` and never written. See [docs/disk-setup.md](docs/disk-setup.md) for both routes. `UFSFMT` is described in the _UFSD User's Guide_ (ML05-0001), chapter 3, "Creating Disks".
+`UFSFMT` writes disk format 2 (4.4BSD UFS1) unless `FORMAT 1` is given in its `SYSIN`; `ufsd-utils` from its release 2.0.0 does the same (`create --format 1` writes the V7 layout) and converts an image of format 1 into format 2. On MVS the batch program `UFSMIGR` (sample job `UFSD.SAMPLIB(UFSMIGR)`) converts a disk of format 1 into a disk of format 2 that `UFSFMT` made, and never writes the old disk. UFSD 2.0.0 mounts format 2 only: a disk of format 1 is refused with `UFSD041E` and never written. See [docs/disk-setup.md](docs/disk-setup.md) for both routes. `UFSFMT` is described in the _UFSD User's Guide_ (ML05-0001), chapter 4, "Creating Disks".
 
 ### Starting and Stopping
 
@@ -63,7 +63,7 @@ Each mounted filesystem lives in a BDAM dataset, and there are two ways to creat
 /P UFSD                         Stop the server
 ```
 
-The operator commands are in the _UFSD User's Guide_ (ML05-0001), chapter 5, "Running UFSD", and in full in the _UFSD Reference_ (ML05-0002), chapter 1, "Operator Commands".
+The operator commands are in the _UFSD User's Guide_ (ML05-0001), chapter 6, "Running UFSD", and in full in the _UFSD Reference_ (ML05-0002), chapter 1, "Operator Commands".
 
 ## Configuration
 
@@ -81,7 +81,7 @@ The server is configured through a Parmlib member referenced by the `UFSDPRM` DD
 | `MODE(RO\|RW)` | `RO` or `RW` | `RO` | Read-only or read-write |
 | `OWNER(userid)` | RACF userid | — | Restrict writes to this userid |
 
-The statements are in the _UFSD User's Guide_, chapter 4, "Configuring UFSD", and in full in the _UFSD Reference_, chapter 2, "The UFSDPRM Statements". [docs/configuration.md](docs/configuration.md) says which book answers which question.
+The statements are in the _UFSD User's Guide_, chapter 5, "Configuring UFSD", and in full in the _UFSD Reference_, chapter 2, "The UFSDPRM Statements". [docs/configuration.md](docs/configuration.md) says which book answers which question.
 
 ## Ecosystem
 
@@ -99,7 +99,7 @@ UFSD is part of the [mvslovers](https://github.com/mvslovers) open-source ecosys
 
 The libufs client library provides a POSIX-like C API for session management, file I/O, directory operations, and metadata queries. Programs that used ufs370 can switch to libufs with no source changes — the function signatures and asm aliases are identical.
 
-The libufs functions and how to call them from C and assembler are in the _UFSD User's Guide_ (ML05-0001), chapter 6, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002), chapter 5, "The Client Library libufs". Build instructions, architecture overview and the wire protocol are in [internals/development.md](internals/development.md).
+The libufs functions and how to call them from C and assembler are in the _UFSD User's Guide_ (ML05-0001), chapter 7, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002), chapter 5, "The Client Library libufs". Build instructions, architecture overview and the wire protocol are in [internals/development.md](internals/development.md).
 
 ## Credits
 

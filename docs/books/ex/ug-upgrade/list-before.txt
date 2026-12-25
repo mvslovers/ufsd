@@ -1,0 +1,8 @@
+ LIST CDS  MOD(UFSD) .
+SMPCDS  MODULE ENTRIES
+  NAME
+UFSD      LASTUPD         = TUFS153  TYPE=ADD
+          LIBRARIES       = DISTLIB=AUFSDLOD
+          FMID            = TUFS153
+          RMID            = TUFS153
+          LMOD            = UFSD
