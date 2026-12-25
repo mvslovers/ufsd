@@ -169,9 +169,10 @@ full="32 16 0"
 # ---- setup ------------------------------------------------------------
 
 echo "== the container, the library and the server"
-# six jobs at once: initiator 3 takes class S as delivered
+# six jobs at once: initiator 3 takes class S as delivered, and initiator 2 is
+# drained when sesjob.sh or sesprune.sh ran before (accept.sh)
 console "/\$T I3,A" 1 >/dev/null
-for i in 3 4 5 6; do console "/\$S I$i" 1 >/dev/null; done
+for i in 2 3 4 5 6; do console "/\$S I$i" 1 >/dev/null; done
 [ "$swap" = 1 ] && swap_in
 
 echo "== one job: a DETACHed subtask, storage freed by a second task (TSTUFSCN)"
