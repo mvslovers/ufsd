@@ -71,11 +71,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# said PATTERN        yes when the console log of this run holds PATTERN
-said() { console "" | tail -n +$((mark + 1)) | grep -a -q -F -- "$1" && echo yes || echo no; }
+# log                 the console log without the form below it, so that a line
+#                     number taken now (set_mark) is where the next line comes
+log() { console "" | sed '/^Command:/,$d'; }
+set_mark() { mark=$(log | wc -l); }
 
-# many PATTERN        how often the console log of this run holds PATTERN
-many() { console "" | tail -n +$((mark + 1)) | grep -a -c -F -- "$1"; }
+# said PATTERN        yes when the log since set_mark holds PATTERN
+said() { log | tail -n +$((mark + 1)) | grep -a -F -- "$1" >/dev/null && echo yes || echo no; }
+
+# many PATTERN        how often the log since set_mark holds PATTERN
+many() { log | tail -n +$((mark + 1)) | grep -a -c -F -- "$1"; }
 
 # op COMMAND PATTERN  F UFSD,COMMAND and wait for one more line with PATTERN
 op() {
@@ -149,12 +154,12 @@ curl -s -o /dev/null -w "   $parmlib($member): HTTP %{http_code}\n" -u "$mauth" 
 
 echo "== A: MOUNT statements of the configuration member"
 stc_stop
-mark=$(console "" | wc -l)
+set_mark
 console "/S UFSD,M=$member" 1 >/dev/null
 started=1
 n=$(count "UFSD001I UFSD ")
 wait_for "UFSD001I UFSD " $((n + 1)) 90 || die "UFSD did not come up with $member"
-console "" | tail -n +$((mark + 1)) | grep -a -E 'UFSD(000|001|060|123|184)' | sed 's/^/   /'
+log | tail -n +$((mark + 1)) | grep -a -E 'UFSD(000|001|060|123|184)' | sed 's/^/   /'
 
 refused() {      # refused WHAT DSN PATH EXISTING
     check "$1: refused" yes "$(said "UFSD123W CANNOT MOUNT DSN=$2 ON $3")"
@@ -176,7 +181,7 @@ check "UFSD184E names /www" 1 "$(many "$m_www")"
 check "UFSD184E names the root" 1 "$(many "$m_root")"
 
 echo "== B: F UFSD,MOUNT"
-mark=$(console "" | wc -l)
+set_mark
 op "MOUNT DSN=$home,PATH=/OP/RWRW,MODE=RW" "UFSD184E"
 op "MOUNT DSN=$home,PATH=/OP/RORW" "UFSD184E"
 op "MOUNT DSN=$www,PATH=/OP/RWRO,MODE=RW" "UFSD184E"
@@ -213,7 +218,7 @@ sed 's/^/   /' "$tmp/list"
 check "four mounts" 4 "$(wc -l < "$tmp/list" | tr -d ' ')"
 check "one mount of $home" 1 "$(grep -c " $home " "$tmp/list")"
 check "two read-only mounts of $www" 2 "$(grep -c " $www RO" "$tmp/list")"
-mark=$(console "" | wc -l)
+set_mark
 stc_stop
 started=
 check "no abend" no "$(said "ABEND")"
