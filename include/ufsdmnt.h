@@ -166,9 +166,10 @@ int ufsd_owner_differs(const char *root_owner,
 ** Returns 1 when the new mount has to be refused: the same data set, and one
 ** of the two writes.  Two read-only mounts return 0.
 **
-** dsname ends at the first blank or '(' for the comparison, because that is
-** what DYNALLOC allocates: "A.B ", "A.B(M)" and "A.B (M)" are all A.B.  It
-** takes no lower case and no leading blank, so neither is folded here.
+** Trailing blanks and a "(member)" of dsname do not count, because DYNALLOC
+** allocates "A.B ", "A.B(M)" and "A.B (M)" as A.B.  It takes no lower case
+** and no leading blank, so neither is folded here.  A catalog alias can not
+** be seen in a name: the caller asks again with the name in the JFCB.
 ** ============================================================ */
 int ufsd_mount_dsn_conflict(const char *mounted_dsn, int mounted_rw,
                             const char *dsname,

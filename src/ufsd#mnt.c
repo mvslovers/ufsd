@@ -85,8 +85,9 @@ ufsd_mount_dsn_conflict(const char *mounted_dsn, int mounted_rw,
     for (; *mounted_dsn != '\0'; mounted_dsn++, dsname++)
         if (*mounted_dsn != *dsname) return 0;
 
-    /* The allocation takes the name up to a blank or a member. */
-    return *dsname == '\0' || *dsname == ' ' || *dsname == '(';
+    /* What may follow the name and still allocate this data set. */
+    while (*dsname == ' ') dsname++;
+    return *dsname == '\0' || *dsname == '(';
 }
 
 /* Is the text, up to 8 bytes, a decimal number (and not empty)? */

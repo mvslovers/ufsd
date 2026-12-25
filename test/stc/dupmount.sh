@@ -15,7 +15,7 @@
 #                           are refused; the second read-only mount of a
 #                           read-only data set stays; a name with a trailing
 #                           blank or a member, which DYNALLOC takes, is the
-#                           same data set
+#                           same data set, and so is a catalog alias
 #   B  F UFSD,MOUNT         the same cases by operator command; after UNMOUNT
 #                           the data set can be mounted again
 #   C  TSTUFSNV             writes and reads through the mount that was there
@@ -54,6 +54,8 @@ root=IBMUSER.DUPMNT.ROOT      # the root
 home=IBMUSER.DUPMNT.HOME      # mounted read/write at /u/ibmuser
 www=IBMUSER.DUPMNT.WWW        # mounted read-only at /www
 spare=IBMUSER.DUPMNT.SPARE    # mounted and unmounted by operator command
+ahome=IBMUSER.DUPMNT.AHOME    # catalog alias of $home
+awww=IBMUSER.DUPMNT.AWWW      # catalog alias of $www
 parmlib=SYS2.PARMLIB
 member=DUP409
 h=(-H "X-CSRF-ZOSMF-HEADER: 1")
@@ -109,7 +111,7 @@ if [ "$swap" = 1 ]; then
     stc_copy
 fi
 
-echo "== four data sets, format 2"
+echo "== four data sets, format 2, and two aliases"
 {
     echo "//DUPFMT   JOB (ACCT),'FORMAT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)"
     n=0
@@ -132,7 +134,19 @@ echo "== four data sets, format 2"
 /*
 JCL
     done
-    echo "//"
+    # The catalog drops an alias together with its data set, so a rerun
+    # defines them anew.
+    cat <<JCL
+//ALIAS    EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  DEFINE ALIAS (NAME($ahome) -
+                RELATE($home))
+  DEFINE ALIAS (NAME($awww) -
+                RELATE($www))
+/*
+//
+JCL
 } > "$tmp/fmt.jcl"
 run_job fmt "$tmp/fmt.jcl" >/dev/null
 job_ok fmt || die "the format job failed: $(cat "$tmp/fmt.job")"
@@ -148,6 +162,7 @@ MOUNT    DSN($www)   PATH(/cfg/roro)   MODE(RO)
 MOUNT    DSN($home )  PATH(/cfg/blank)  MODE(RW)
 MOUNT    DSN($home(M))  PATH(/cfg/member) MODE(RW)
 MOUNT    DSN($root)  PATH(/cfg/root)   MODE(RO)
+MOUNT    DSN($ahome)  PATH(/cfg/alias)  MODE(RW)
 CFG
 curl -s -o /dev/null -w "   $parmlib($member): HTTP %{http_code}\n" -u "$mauth" "${h[@]}" \
      -H "Content-Type: text/plain" --data-binary @"$tmp/member" -X PUT "$mvsmf/restfiles/ds/$parmlib($member)"
@@ -165,9 +180,9 @@ refused() {      # refused WHAT DSN PATH EXISTING
     check "$1: refused" yes "$(said "UFSD123W CANNOT MOUNT DSN=$2 ON $3")"
     check "$1: not mounted" no "$(said " ON $3 (")"
 }
-m_home="UFSD184E MOUNT: DSN=$home ALREADY MOUNTED ON /u/ibmuser"
-m_www="UFSD184E MOUNT: DSN=$www ALREADY MOUNTED ON /www"
-m_root="UFSD184E MOUNT: DSN=$root ALREADY MOUNTED ON /"
+m_home="UFSD184E MOUNT: $home ALREADY MOUNTED ON /u/ibmuser"
+m_www="UFSD184E MOUNT: $www ALREADY MOUNTED ON /www"
+m_root="UFSD184E MOUNT: $root ALREADY MOUNTED ON /"
 
 refused "read/write twice" "$home" /cfg/rwrw
 refused "read-only on read/write" "$home" /cfg/rorw
@@ -175,8 +190,9 @@ refused "read/write on read-only" "$www" /cfg/rwro
 refused "a trailing blank in the name" "$home " /cfg/blank
 refused "a member in the name" "$home(M" /cfg/member
 refused "the root data set, read-only" "$root" /cfg/root
+refused "a catalog alias" "$ahome" /cfg/alias
 check "read-only twice stays" yes "$(said "UFSD060I MOUNTED $www ON /cfg/roro (RO)")"
-check "UFSD184E names /u/ibmuser" 4 "$(many "$m_home")"
+check "UFSD184E names /u/ibmuser" 5 "$(many "$m_home")"
 check "UFSD184E names /www" 1 "$(many "$m_www")"
 check "UFSD184E names the root" 1 "$(many "$m_root")"
 
@@ -187,8 +203,10 @@ op "MOUNT DSN=$home,PATH=/OP/RORW" "UFSD184E"
 op "MOUNT DSN=$www,PATH=/OP/RWRO,MODE=RW" "UFSD184E"
 op "MOUNT DSN=$root,PATH=/OP/ROOTRO" "UFSD184E"
 op "MOUNT DSN=$root,PATH=/OP/ROOTRW,MODE=RW" "UFSD184E"
-check "read/write twice and read-only on read/write refused" 2 "$(many "$m_home")"
-check "read/write on read-only refused" 1 "$(many "$m_www")"
+op "MOUNT DSN=$ahome,PATH=/OP/ALIAS" "UFSD184E"
+op "MOUNT DSN=$awww,PATH=/OP/AWWW,MODE=RW" "UFSD184E"
+check "read/write twice, read-only on read/write and by alias refused" 3 "$(many "$m_home")"
+check "read/write on read-only refused, by name and by alias" 2 "$(many "$m_www")"
 check "the root data set refused, read-only and read/write" 2 "$(many "$m_root")"
 op "MOUNT DSN=$www,PATH=/OP/RORO" "UFSD060I"
 check "read-only twice stays" yes "$(said "UFSD060I MOUNTED $www ON /OP/RORO (RO)")"
@@ -198,7 +216,7 @@ op "UNMOUNT PATH=/OP/RORO" "UFSD064I"
 op "MOUNT DSN=$spare,PATH=/OP/A,MODE=RW" "UFSD060I"
 op "MOUNT DSN=$spare,PATH=/OP/B,MODE=RW" "UFSD184E"
 check "the second mount of the spare one is refused" yes \
-      "$(said "UFSD184E MOUNT: DSN=$spare ALREADY MOUNTED ON /OP/A")"
+      "$(said "UFSD184E MOUNT: $spare ALREADY MOUNTED ON /OP/A")"
 op "UNMOUNT PATH=/OP/A" "UFSD131I"
 op "MOUNT DSN=$spare,PATH=/OP/B,MODE=RW" "UFSD060I"
 check "after UNMOUNT it mounts" yes "$(said "UFSD060I MOUNTED $spare ON /OP/B (RW)")"

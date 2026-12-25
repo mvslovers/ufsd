@@ -322,6 +322,8 @@ check_dsn(void)
              "a member names the same data set");
     CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME (M)", 1), 1,
              "a blank and a member name the same data set");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME X", 1), 0,
+             "a blank and other text do not: DYNALLOC refuses that name");
 
     CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, NULL, 1), 0,
              "a null name does not fault");
