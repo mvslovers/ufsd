@@ -847,6 +847,10 @@ readme = "docs/installation.md"
 # install needs a throwaway id *and* throwaway module names -- a throwaway id
 # alone just measures the ownership wall above.
 prefix = "TUFS"  # the FMID follows from the version
+# For 2.0.0-rc1 only: the candidate has an id of its own, so that TUFS200 stays
+# free for the release. Remove this line before 2.0.0 and add TUFS2R1 to
+# `delete` below (ufsd#418).
+fmid = "TUFS2R1"
 # 2.0.0 is the first release after 1.5.3 (1.6.0 and 1.7.0 are not released on
 # their own, ufsd#258). The derivation would delete TUFS190, a level that never
 # existed, so this line names what 2.0.0 replaces: every 1.5.x, so that the
