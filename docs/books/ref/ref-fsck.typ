@@ -374,7 +374,7 @@ The messages of UFSFSCK go to one of two files:
 #cmd("UFSFSC150E") of the checker goes to both files. A message of the checker
 has the identifier in its first ten characters, the seventh to ninth give the
 number and the tenth the severity, as in all messages of UFSD. The text is in
-upper case, except the name #cmd("lost+found"); the version in the banner is
+upper case, except the name #cmd("lost+found")\; the version in the banner is
 written as built, and the mode of an inode is in octal. A finding ends with one of three verdicts:
 #cmd("REPAIRED"), #cmd("NOT REPAIRED"), and #cmd("NOT REPAIRED (CHECK)") for a run
 of #cmd("CHECK"). The complete list with the exact texts is in

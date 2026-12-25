@@ -75,6 +75,21 @@ ufsd_mount_ddname(char *out, unsigned seq)
     out[8] = '\0';
 }
 
+int
+ufsd_mount_dsn_conflict(const char *mounted_dsn, int mounted_rw,
+                        const char *dsname, int want_rw)
+{
+    if (!mounted_dsn || !dsname || (!mounted_rw && !want_rw))
+        return 0;
+
+    for (; *mounted_dsn != '\0'; mounted_dsn++, dsname++)
+        if (*mounted_dsn != *dsname) return 0;
+
+    /* What may follow the name and still allocate this data set. */
+    while (*dsname == ' ') dsname++;
+    return *dsname == '\0' || *dsname == '(';
+}
+
 /* Is the text, up to 8 bytes, a decimal number (and not empty)? */
 static int
 owner_is_number(const char *s)

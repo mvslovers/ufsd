@@ -449,6 +449,11 @@ distribution zone as well, but that case was not run.
     [#cmd("UFSD041E") and #cmd("UFSD123W"), the server starts],
       [A mount in the member is a disk of format 1, and the server starts
       without it.],
+    [#cmd("UFSD184E") and #cmd("UFSD123W"), the server starts],
+      [The member names a data set twice, or names the data set of the root
+      again, and one of the two mounts is read/write. Release 1.5.3 made both
+      mounts. Remove the #cmd("MOUNT") statement that you do not need
+      (@ug-ops-mount).],
     [#cmd("UFSMIG121E") and #cmd("UFSMIG122E")],
       [The old disk has names that the new one does not know (step 6).],
     [#cmd("UFSMIG131E")],

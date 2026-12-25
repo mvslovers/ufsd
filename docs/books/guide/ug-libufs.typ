@@ -504,7 +504,15 @@ not count them. Close every file and the session in every path out of a batch
 program.]
 
 #note[Only open files count, those of all sessions together. An open directory
-(#cmd("ufs_diropen")) does not keep a removed directory.]
+(#cmd("ufs_diropen")) does not keep a removed directory. #cmd("ufs_rmdir"), or
+a #cmd("ufs_rename") onto an empty directory, removes it at once.
+
+#cmd("ufs_diropen") has read the whole listing when it returns, so a listing
+that your program holds does not change, and #cmd("ufs_dirread") goes on
+returning its entries. If the directory goes while #cmd("ufs_diropen") is still
+reading, the listing ends there, without an error (the _UFSD Reference_ names
+one rare exception under #cmd("ufs_diropen")). Close the handle with
+#cmd("ufs_dirclose") as usual.]
 
 === The Number of Links <ug-libufs-nlink>
 
@@ -1385,7 +1393,7 @@ It ended with the condition code 0 and printed:
 The program writes the line without a line end, so that #cmd("puts") makes
 one. If the session fails it ends with the code 12, and if
 the file cannot be opened with 8, in both cases after a message. Otherwise it
-ends with 0. It does not check the return value of #cmd("ufs_mkdir"); a
+ends with 0. It does not check the return value of #cmd("ufs_mkdir")\; a
 program of your own should.
 
 *Do not leave out #cmd("CCTERM").* It writes what the C runtime has buffered and

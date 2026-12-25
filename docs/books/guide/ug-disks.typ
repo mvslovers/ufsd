@@ -195,7 +195,7 @@ disk read only.
 The control statements are read from #cmd("SYSIN") and from nowhere else.
 #cmd("PARM=") is not supported and gives #cmd("UFSFMT09W"). A keyword may appear
 once. A repeated keyword is an error (#cmd("UFSFMT12E")) and no silent
-override. #cmd("SYSIN") may be omitted or be #cmd("DUMMY"); then every default
+override. #cmd("SYSIN") may be omitted or be #cmd("DUMMY")\; then every default
 applies, and the report shows what they were. Comments are written between
 #cmd("/*") and #cmd("*/"). They must not start in column 1 of an instream
 #cmd("SYSIN"), because that ends the input. Columns 73 to 80 are ignored.
@@ -648,16 +648,30 @@ Check the block size of the data set and the image (@ug-config-failure).
 
 #idx("format 2", "clean flag")
 #idx("fs_clean")
+#idx("UFSD181W")
+#idx("UFSD182W")
 The superblock of a disk of format 2 has a flag that says whether the disk was
 closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
 
 - When UFSD mounts the disk read/write, it sets the flag to *not clean* and
   writes the superblock at once. The flag stays so as long as the disk is
-  mounted.
+  mounted. When UFSD cannot write it, it mounts the disk read only instead and
+  says #cmd("UFSD181W"), then #cmd("UFSD164I") (release 2.0.0 and later,
+  @ug-recover-f2-io).
 - When UFSD unmounts the disk or stops (#cmd("P UFSD") or
   #cmd("F UFSD,SHUTDOWN")), it first writes what it still holds for the disk.
-  Only when every one of these writes went through does it set the flag to
-  *clean* again, with a write of its own, and say #cmd("UFSD131I").
+  Only when every one of these writes went through, and nothing failed since
+  the mount, does it set the flag to *clean* again, with a write of its own,
+  and say #cmd("UFSD131I").
+- From release 2.0.0, UFSD remembers until the unmount that a read or a write
+  of the disk failed, or that a request got no storage for a work buffer. The
+  unmount or the stop then writes what UFSD still holds, says #cmd("UFSD182W")
+  in the place of #cmd("UFSD131I") and leaves the flag *not clean*: a change
+  can be only half on the disk, however well the later writes went. This holds
+  also when the request that failed only read, or had written nothing. Check
+  the disk with #cmd("UFSFSCK") (@ug-recover-f2-io).
+- The root is written like a disk that is mounted read/write, although
+  #cmd("MOUNT LIST") shows it as #cmd("RO"). It can get #cmd("UFSD182W") too.
 - When a write of the unmount or of the stop fails, UFSD says #cmd("UFSD130W")
   and does not set the flag: the disk stays *not clean*
   (release 2.0.0 and later). Check it with #cmd("UFSFSCK") (@ug-recover-f2).
@@ -673,16 +687,6 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
   what it set itself. A disk that was not clean is checked with #cmd("UFSFSCK")
   before it is trusted again (@ug-recover-f2).
 - A mount read only does not write the flag, or anything else.
-
-#note[*A defect* (ufsd\#374): the flag tells how the disk was closed, not
-whether a write ever failed while it was mounted. A write that fails while UFSD
-serves a request is not remembered. When the later writes go through, an unmount
-or a stop marks the disk clean, although the disk can hold only a part of that
-change. The program that made the request does not always get an error. Also,
-when UFSD mounts a disk read/write and cannot write the flag *not clean*, it
-goes on, and the disk says clean until a later write of the superblock
-succeeds. After an I/O error on the data set of a disk, run #cmd("UFSFSCK") on
-it, whatever its flag says.]
 
 === What a Program Sees <ug-disks-f2-see>
 
