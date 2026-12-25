@@ -688,6 +688,15 @@ empty, the path of its mount point with #cmd("/.") or #cmd("/..") at the end,
 such as #cmd("/tmp/."), frees its root directory. Release 1.5.4 refuses both
 endings.
 
+#idx("directory that cannot be read")
+*A directory that could not be read.* Before release 1.5.4, UFSD took a
+directory that it could not read for one without the name\: #cmd("mkdir") and an
+open for writing could add a name a second time, and #cmd("rmdir") could remove
+a directory that was not empty. The upgrade does not repair a directory that
+holds a name twice, and it does not bring back entries that were lost this way.
+From release 1.5.4, such a request ends with the code 52 (IO)
+(@ug-libufs-trouble).
+
 #idx("removing an open file")
 *An open file that was removed.* The upgrade does not repair a file or directory
 that an earlier release damaged when an open file was removed. Write it again.

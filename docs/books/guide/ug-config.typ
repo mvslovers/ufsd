@@ -113,6 +113,15 @@ start says #cmd("UFSD122W CANNOT CREATE MOUNT POINT path (RC=36)") and then
 path. Releases up to 1.5.3 created the directory inside the file, without a
 message, and changed the file.
 
+If a directory on the way to a mount point cannot be read, the start says
+#cmd("UFSD122W") with #cmd("(RC=52)") and then #cmd("UFSD126W") with the text
+#cmd("CANNOT BE READ ON PARENT DISK"). UFSD creates nothing below that
+directory. The file system is mounted all the same and is
+reached by its path. Look for #cmd("UFSD063E") on the console: it names the
+data set and the block that cannot be read. This is so from release 1.5.4.
+Releases up to 1.5.3 took such a directory for one without the name and could
+create it a second time.
+
 File systems may be nested. UFSD sorts the statements by the depth of the
 path and mounts the shallow ones first, so the order in the member does not
 matter. In the example the path #cmd("/u/ibmuser") needs the directory
