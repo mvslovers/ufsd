@@ -11,6 +11,9 @@
 ** it or written to the file.  A rejected request writes nothing, answers
 ** UFSD_RC_INVALID and, for FWRITE, a byte count of 0.
 **
+** And the answer of an FWRITE whose inode or end-of-request sync could not be
+** written (#376): UFSD_RC_IO, a byte count of 0 and the position of before.
+**
 ** The counters are file statics: this is a test, not an AC(1) module.
 */
 
@@ -25,6 +28,7 @@
 #define F2STUB_OWN_ufsd_f2_ino_write
 #define F2STUB_OWN_ufsd_f2_file_write
 #define F2STUB_OWN_ufsd_f2_dir_lookup
+#define F2STUB_OWN_ufsd_f2_sync
 #include "f2stub.h"
 
 #define BLKSIZE   512U
@@ -38,6 +42,10 @@ static unsigned g_nlookup;              /* ufsd_f2_dir_lookup calls            *
 static unsigned g_maxblkwrite;          /* the write fails after this many blocks */
 static unsigned g_nalloc;               /* blocks handed out                   */
 static unsigned g_filesize_written;     /* filesize of the last ino_write      */
+static unsigned g_nsync;                /* ufsd_f2_sync calls                  */
+static int      g_blkfail_rc;           /* what a failing block write answers  */
+static int      g_inowrite_rc;          /* what ufsd_f2_ino_write answers      */
+static int      g_sync_rc;              /* what ufsd_f2_sync answers           */
 
 int
 ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
@@ -56,7 +64,15 @@ ufsd_f2_ino_write(UFSD_DISK *d, unsigned i, const UFSD_DINODE *n)
     (void)d; (void)i;
     g_ninowrite++;
     g_filesize_written = n->filesize;
-    return UFSD_RC_OK;
+    return g_inowrite_rc;
+}
+
+int
+ufsd_f2_sync(UFSD_DISK *d)
+{
+    (void)d;
+    g_nsync++;
+    return g_sync_rc;
 }
 
 /* The write of the file's bytes, block by block as the real one does it: each
@@ -72,7 +88,8 @@ ufsd_f2_file_write(UFSD_DISK *d, unsigned ino, UFSD_DINODE *dino,
     *written = 0U;
     while (*written < count) {
         g_nblkwrite++;
-        if (g_nblkwrite > g_maxblkwrite) return UFSD_RC_IO;  /* stops a runaway */
+        /* fails a write part way, and stops a runaway */
+        if (g_nblkwrite > g_maxblkwrite) return g_blkfail_rc;
         n = count - *written;
         if (n > BLKSIZE) n = BLKSIZE;
         memcpy(g_img[DATA_BASE + g_nalloc++], src + *written, n);
@@ -145,8 +162,10 @@ setup(void)
     g_sess.fd_table[0].gfile_idx = 0;
 
     g_nblkwrite = g_ninowrite = g_nlookup = g_nalloc = 0;
-    g_filesize_written = 0;
+    g_filesize_written = g_nsync = 0;
     g_maxblkwrite = 8U;
+    g_blkfail_rc  = UFSD_RC_IO;
+    g_inowrite_rc = g_sync_rc = UFSD_RC_OK;
 }
 
 typedef struct result {
@@ -284,6 +303,85 @@ check_zero_and_short(void)
 }
 
 /* ============================================================
+** FWRITE whose data is written but not its inode or sync (#376)
+** ============================================================ */
+
+#define START 100U              /* the position the request begins at */
+
+/* One FWRITE of 'count' bytes at START, after which the data blocks allow
+** 'maxblk' writes and the two writes that close the request answer as given.
+** Above the inline limit the bytes come from the pool buffer. */
+static void
+failing_write(unsigned count, unsigned maxblk, int blkfail_rc,
+              int inowrite_rc, int sync_rc, RESULT *r)
+{
+    setup();
+    g_gfile.position = START;
+    g_maxblkwrite    = maxblk;
+    g_blkfail_rc     = blkfail_rc;
+    g_inowrite_rc    = inowrite_rc;
+    g_sync_rc        = sync_rc;
+    if (count > UFSREQ_MAX_INLINE - 8U)
+        do_write(count, 8U, 1, r);
+    else
+        do_write(count, 8U + count, 0, r);
+}
+
+static void
+check_not_counted(const char *what, const RESULT *r)
+{
+    printf("-- FWRITE %s\n", what);
+    CHECK_EQ(r->rc, UFSD_RC_IO, "rc IO");
+    CHECK_EQ(r->len, 4U, "answers with a byte count");
+    CHECK_EQ(r->written, 0U, "0 bytes written");
+    CHECK_EQ(g_gfile.position, START, "position of before the request");
+    CHECK_EQ(g_ninowrite, 1U, "the inode write was tried");
+    CHECK_EQ(g_nsync, 1U, "the sync was tried");
+}
+
+static void
+check_inode_and_sync(void)
+{
+    RESULT r;
+
+    printf("-- FWRITE at a position, everything written\n");
+    failing_write(10U, 8U, UFSD_RC_IO, UFSD_RC_OK, UFSD_RC_OK, &r);
+    CHECK_EQ(r.rc, UFSD_RC_OK, "rc OK");
+    CHECK_EQ(r.written, 10U, "10 bytes written");
+    CHECK_EQ(g_gfile.position, START + 10U, "position advanced");
+    CHECK_EQ(g_ninowrite, 1U, "inode written");
+    CHECK_EQ(g_nsync, 1U, "synced");
+
+    failing_write(10U, 8U, UFSD_RC_IO, UFSD_RC_IO, UFSD_RC_OK, &r);
+    check_not_counted("inline, the inode write fails", &r);
+    failing_write(10U, 8U, UFSD_RC_IO, UFSD_RC_OK, UFSD_RC_IO, &r);
+    check_not_counted("inline, the sync fails", &r);
+    failing_write(4096U, 8U, UFSD_RC_IO, UFSD_RC_IO, UFSD_RC_OK, &r);
+    check_not_counted("4096 bytes, the inode write fails", &r);
+    failing_write(4096U, 8U, UFSD_RC_IO, UFSD_RC_OK, UFSD_RC_IO, &r);
+    check_not_counted("4096 bytes, the sync fails", &r);
+
+    /* The disk fills after two blocks: that alone is a short count (#72) */
+    printf("-- FWRITE 4096 bytes, no space after two blocks\n");
+    failing_write(4096U, 2U, UFSD_RC_NOSPACE, UFSD_RC_OK, UFSD_RC_OK, &r);
+    CHECK_EQ(r.rc, UFSD_RC_NOSPACE, "rc NOSPACE");
+    CHECK_EQ(r.written, 2U * BLKSIZE, "the two blocks are counted");
+    CHECK_EQ(g_gfile.position, START + 2U * BLKSIZE, "position after them");
+    CHECK_EQ(g_filesize_written, START + 2U * BLKSIZE, "filesize follows");
+
+    printf("-- FWRITE 4096 bytes, a data write fails after two blocks\n");
+    failing_write(4096U, 2U, UFSD_RC_IO, UFSD_RC_OK, UFSD_RC_OK, &r);
+    CHECK_EQ(r.rc, UFSD_RC_IO, "rc IO");
+    CHECK_EQ(r.written, 2U * BLKSIZE, "the two blocks are counted");
+    CHECK_EQ(g_gfile.position, START + 2U * BLKSIZE, "position after them");
+
+    failing_write(4096U, 2U, UFSD_RC_NOSPACE, UFSD_RC_IO, UFSD_RC_OK, &r);
+    check_not_counted("no space, then the inode write fails", &r);
+    failing_write(4096U, 2U, UFSD_RC_NOSPACE, UFSD_RC_OK, UFSD_RC_IO, &r);
+    check_not_counted("no space, then the sync fails", &r);
+}
+
+/* ============================================================
 ** Path functions: the string must end inside the request
 ** ============================================================ */
 
@@ -357,13 +455,14 @@ check_paths(void)
 int
 main(void)
 {
-    printf("=== UFSD request length checks ===\n");
+    printf("=== UFSD request length and FWRITE answer checks ===\n");
 
     check_large_inline();
     check_large_buffer();
     check_inline_boundary();
     check_buffer_boundary();
     check_zero_and_short();
+    check_inode_and_sync();
     check_paths();
 
     return mbt_test_summary("TSTUFSFW");
