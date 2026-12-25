@@ -118,7 +118,8 @@ If a directory on the way to a mount point cannot be read, the start says
 #cmd("CANNOT BE READ ON PARENT DISK"). UFSD creates nothing below that
 directory. The file system is mounted all the same and is
 reached by its path. Look for #cmd("UFSD063E") on the console: it names the
-data set and the block that cannot be read. This is so from release 1.5.4.
+data set and a block. UFSD gives it only once for each mounted file system, so
+it may name the block of an earlier error. This is so from release 1.5.4.
 Releases up to 1.5.3 took such a directory for one without the name and could
 create it a second time.
 

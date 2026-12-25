@@ -237,9 +237,12 @@ empty (@ref-lim-limits).
 
 #idx("directory that cannot be read")
 *A directory that cannot be read.* From release 1.5.4, a function that takes a
-path returns #cmd("UFSD_RC_IO") if UFSD cannot look the path up because a
+path fails with #cmd("UFSD_RC_IO") if UFSD cannot look the path up because a
 directory on it cannot be read, or because UFSD got no storage for its work
-buffer. Nothing is then created or removed. A name that UFSD finds in a block
+buffer. Nothing is then created or removed. #cmd("ufs_fopen") and
+#cmd("ufs_diropen") return #cmd("NULL") in this case. After
+#cmd("ufs_fopen"), the code is in #cmd("ufs_last_rc")\; a refused
+#cmd("ufs_diropen") does not set it (@ref-lib-diropen). A name that UFSD finds in a block
 that can be read is used as usual. A name that is in none of the readable blocks
 gives #cmd("UFSD_RC_IO"), not #cmd("UFSD_RC_NOFILE"), so no new name can be
 created in such a directory. Releases up to 1.5.3 took the directory for one
