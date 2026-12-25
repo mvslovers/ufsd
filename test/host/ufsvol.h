@@ -46,7 +46,6 @@ static unsigned       g_fail_wrec;      /* ufsd_blk_write fails here, 0 never */
 /* asked about every write when set: non-zero fails it */
 static int          (*g_wfail)(unsigned sector, const void *buf);
 static unsigned       g_cg_max;         /* groups cached at mount, 0 = 4     */
-static unsigned       g_no_bc;          /* mount without a block buffer      */
 static int            g_attach_rc;      /* ufsd_fs_attach() of the last mount */
 
 #include "ufsf2chk.h"
@@ -112,10 +111,7 @@ mount_vol(void)
     g_stc.bc_max   = 8U;
     g_stc.cg_max   = g_cg_max ? g_cg_max : 4U;
     g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
-    /* a buffer of another block size: the mount runs unbuffered */
-    if (g_no_bc) g_stc.bcache = ufsd_bc_create(1U, 512U);
     g_attach_rc = ufsd_fs_attach(&g_stc, &g_disk);
-    if (g_no_bc) { ufsd_bc_destroy(g_stc.bcache); g_stc.bcache = NULL; }
     if (g_attach_rc != UFSD_RC_OK) return 0;
 
     rig_session();

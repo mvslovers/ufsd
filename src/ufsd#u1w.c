@@ -971,11 +971,14 @@ ufsd_f2_abort(UFSD_DISK *disk, int inflight)
 /* ============================================================
 ** ufsd_f2_attach: the storage a read/write mount needs
 **
-** The block buffer (a mount that cannot get it runs without) and the group
-** cache; the answer of the cache, UFSD_RC_NOSPACE for a volume it cannot
-** hold, makes the mount read-only (the caller decides).  The superblock says
-** "not clean" until the mount is closed; when that cannot be written the
-** answer is UFSD_RC_IO, and the disk must not be written (ufsd#374).
+** The group cache and the block buffer.  Without either of them the disk is
+** not written: UFSD_RC_NOSTOR when the storage is not there, UFSD_RC_NOSPACE
+** for a volume the caches cannot hold, and the caller mounts read-only
+** (without the buffer a write of an inode that fails can leave a file
+** inconsistent, ufsd#381).  The group cache comes first: it checks the block
+** size, so that such a volume is not put down to storage.  The superblock
+** says "not clean" until the mount is closed; when that cannot be written
+** the answer is UFSD_RC_IO, and the disk must not be written (ufsd#374).
 ** ============================================================ */
 static unsigned
 f2_cg_rec(UFSD_DISK *disk, unsigned cgx)
@@ -999,13 +1002,14 @@ ufsd_f2_attach(UFSD_STC *stc, UFSD_DISK *disk)
     if (F2_FOFF(f, f->cgoffset) != 0U || F2_FOFF(f, f->cblkno) != 0U
         || f->contig != 0U)
         return UFSD_RC_NOSPACE;
-    (void)ufsd_bc_attach(stc, disk);
     geo.ncg    = f->ncg;
     geo.cgsize = f->cgsize;
     geo.rec    = f2_cg_rec;
     rc = ufsd_cg_attach(stc, disk, &geo);
+    if (rc != UFSD_RC_OK) return rc;
+    rc = ufsd_bc_attach(stc, disk);
     if (rc != UFSD_RC_OK) {
-        (void)ufsd_bc_detach(stc, disk);
+        (void)ufsd_cg_detach(stc, disk);
         return rc;
     }
     if (f->clean) {

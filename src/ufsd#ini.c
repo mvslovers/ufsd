@@ -448,16 +448,20 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     }
 
     /* A format 2 disk is written through the group cache and the block
-    ** buffer (ufsdfs.h).  A volume the group cache cannot hold (a block size
-    ** other than 4096, a group block above 4096 bytes) or no storage for it
-    ** leaves the disk read-only, whatever was asked for.  The allocation
-    ** stays as it is (DISP=OLD keeps other jobs off the data set). */
+    ** buffer (ufsdfs.h).  A volume the caches cannot hold (a block size
+    ** other than 4096, a group block above 4096 bytes) or no storage for
+    ** either of them leaves the disk read-only, whatever was asked for.  The
+    ** allocation stays as it is (DISP=OLD keeps other jobs off the data
+    ** set). */
     if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO) {
         int arc = ufsd_fs_attach(stc, disk);
 
         if (arc != UFSD_RC_OK) {
             if (arc == UFSD_RC_IO)
                 wtof("UFSD181W %s: CANNOT REMOVE THE CLEAN MARK, WRITE ERROR",
+                     disk->dsn);
+            else if (arc == UFSD_RC_NOSTOR)
+                wtof("UFSD183W %s: NOT ENOUGH STORAGE FOR THE DISK BUFFERS",
                      disk->dsn);
             wtof("UFSD164I %s: FORMAT 2 DISK MOUNTED READ-ONLY", disk->dsn);
             mode = UFSD_MOUNT_RO;

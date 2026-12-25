@@ -37,5 +37,8 @@
 ** (it is answered later, when the lock is released).  No client ever sees
 ** this code. */
 #define UFSD_RC_PARKED      100
+/* Internal: no storage for a buffer of a format 2 mount (ufsd_bc_attach,
+** ufsd_cg_attach).  The mount is then read-only; no client sees this code. */
+#define UFSD_RC_NOSTOR      104
 
 #endif /* UFSDRC_H */

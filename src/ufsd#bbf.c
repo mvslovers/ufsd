@@ -195,7 +195,7 @@ ufsd_bc_attach(UFSD_STC *stc, UFSD_DISK *disk)
     if (!stc->bcache) {
         nbuf = stc->bc_max ? stc->bc_max : UFSD_BC_DEFBUF;
         stc->bcache = ufsd_bc_create(nbuf, disk->blksize);
-        if (!stc->bcache) return UFSD_RC_NOSPACE;
+        if (!stc->bcache) return UFSD_RC_NOSTOR;
     }
     if (stc->bcache->blksize != disk->blksize) return UFSD_RC_NOSPACE;
 

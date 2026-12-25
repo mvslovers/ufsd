@@ -306,7 +306,7 @@ tear_unmark(unsigned sector, const void *buf)
 }
 
 static void
-test_attach(int buffered, int torn)
+test_attach(int torn)
 {
     unsigned char *before;
 
@@ -318,7 +318,6 @@ test_attach(int buffered, int torn)
     if (!before) return;
     memcpy(before, g_img, (size_t)NREC * BSZ);
 
-    g_no_bc = !buffered;
     fail(torn ? tear_unmark : fail_unmark, SB_REC, 1U);
     CHECK(!mount_vol(), "the mount for writing fails");
     CHECK_EQ(g_attach_rc, UFSD_RC_IO, "it says that a write failed");
@@ -340,7 +339,6 @@ test_attach(int buffered, int torn)
         CHECK_EQ(stop(), UFSD_RC_OK, "and the close is ok");
         CHECK_EQ(disk_clean(), 1U, "the disk says clean again");
     }
-    g_no_bc = 0U;
     free(before);
 }
 
@@ -472,9 +470,9 @@ main(void)
         test_early_whole(buffered);
         test_early_flush(buffered);
         test_each_write(buffered);
-        test_attach(buffered, 0);
-        test_attach(buffered, 1);
     }
+    test_attach(0);
+    test_attach(1);
     test_early_part();
     test_was_not_clean();
     test_group_lost();
