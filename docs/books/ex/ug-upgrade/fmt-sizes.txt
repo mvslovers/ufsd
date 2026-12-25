@@ -1,0 +1,14 @@
+UFSFMT26I Initialized 264 blocks (1.03 MB)
+UFSFMT81I   Dataset . . . . . UFSD.ROOT2
+UFSFMT85I   Data blocks . . . 184           (183 free blocks and 3 free fragments)
+UFSFMT92I   Not used  . . . . 8 blocks at the end of the dataset, less than one 1 MB cylinder
+
+UFSFMT26I Initialized 1284 blocks (5.02 MB)
+UFSFMT81I   Dataset . . . . . UFSD.SCRATCH2
+UFSFMT85I   Data blocks . . . 1208          (1207 free blocks and 3 free fragments)
+UFSFMT92I   Not used  . . . . 4 blocks at the end of the dataset, less than one 1 MB cylinder
+
+UFSFMT26I Initialized 1284 blocks (5.02 MB)
+UFSFMT81I   Dataset . . . . . HERC01.UFSHOME2
+UFSFMT85I   Data blocks . . . 1208          (1207 free blocks and 3 free fragments)
+UFSFMT92I   Not used  . . . . 4 blocks at the end of the dataset, less than one 1 MB cylinder

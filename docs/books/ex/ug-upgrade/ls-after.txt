@@ -1,0 +1,9 @@
+drwxr-xr-x 1000     100           512 /u/herc01/data
+-rw-r--r-- 1000     100       3145728 /u/herc01/data/big.bin
+drwxr-xr-x 1000     100           512 /u/herc01/etc
+-rw-r--r-- 1000     100            49 /u/herc01/etc/group
+-rw-r--r-- 1000     100            78 /u/herc01/etc/passwd
+drwxr-xr-x 1000     100           512 /u/herc01/notes
+-rw-r--r-- 1000     100            36 /u/herc01/notes/readme.txt
+drwxr-xr-x 1000     100           512 /u/herc01/src
+-rw-r--r-- 1000     100            59 /u/herc01/src/hello.c

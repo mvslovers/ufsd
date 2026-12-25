@@ -1,0 +1,6 @@
+drwxr-xr-x HERC01   ADMIN         128 /u/herc01/data
+-rw-r--r-- HERC01   ADMIN     3145728 /u/herc01/data/big.bin
+drwxr-xr-x HERC01   ADMIN         128 /u/herc01/notes
+-rw-r--r-- HERC01   ADMIN          36 /u/herc01/notes/readme.txt
+drwxr-xr-x HERC01   ADMIN         128 /u/herc01/src
+-rw-r--r-- HERC01   ADMIN          59 /u/herc01/src/hello.c

@@ -47,12 +47,13 @@ library `libufs` are described in full in the _UFSD Reference_.
 #deflist(width: 1.35in,
   [Chapter 1], [“Introducing UFSD”.],
   [Chapter 2], [“Installing UFSD”.],
-  [Chapter 3], [“Creating Disks”.],
-  [Chapter 4], [“Configuring UFSD”.],
-  [Chapter 5], [“Running UFSD”.],
-  [Chapter 6], [“Programming with libufs”.],
-  [Chapter 7], [“Recovery After a Failure”.],
-  [Chapter 8], [“Removing UFSD”.],
+  [Chapter 3], [“Upgrading to UFSD 2.0.0”.],
+  [Chapter 4], [“Creating Disks”.],
+  [Chapter 5], [“Configuring UFSD”.],
+  [Chapter 6], [“Running UFSD”.],
+  [Chapter 7], [“Programming with libufs”.],
+  [Chapter 8], [“Recovery After a Failure”.],
+  [Chapter 9], [“Removing UFSD”.],
   [Appendix A], [“Glossary”.],
 )
 
@@ -70,6 +71,7 @@ library `libufs` are described in full in the _UFSD Reference_.
 
 #part("ug-intro.html", include "guide/ug-intro.typ")
 #part("ug-install.html", include "guide/ug-install.typ")
+#part("ug-upgrade.html", include "guide/ug-upgrade.typ")
 #part("ug-disks.html", include "guide/ug-disks.typ")
 #part("ug-config.html", include "guide/ug-config.typ")
 #part("ug-ops.html", include "guide/ug-ops.typ")
