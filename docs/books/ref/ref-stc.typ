@@ -351,8 +351,10 @@ the SVC says that UFSD had not taken the slot yet.
 
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
 system that is written back. #cmd("UFSD182W") is not issued on this path.
-#cmd("UFSD165W") can follow a #cmd("UFSD131I") here: a request was in progress,
-and a group block of the file system had been dropped unwritten earlier.
+#cmd("UFSD163W") and #cmd("UFSD165W") can follow a #cmd("UFSD130W") here\; no
+request was in progress then. #cmd("UFSD165W") can also follow a
+#cmd("UFSD131I"): a request was in progress, and a group block of the file
+system had been dropped unwritten earlier.
 
 *A file system of format 2* is not marked clean on this path (release 2.0.0 and
 later), and #cmd("UFSD131I") does not say that it is. UFSD records in the control
