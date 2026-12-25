@@ -73,16 +73,22 @@ image_of(const UFSD_DISK *disk)
 static unsigned g_bad_read;
 static unsigned g_bad_write;
 
-/* Which read, or which allocation of the server, fails: counted from 1,
-** 0 is none.  g_hits says that the run got that far. */
+/* Which read, write or allocation of the server fails: counted from 1,
+** 0 is none.  g_hits says that the run got that far.  The allocations of the
+** superblock layer are counted only with g_sb_counts. */
 static unsigned g_fail_read;
+static unsigned g_fail_write;
 static unsigned g_fail_alloc;
 static unsigned g_reads;
+static unsigned g_writes;
 static unsigned g_allocs;
 static unsigned g_hits;
+static int      g_sb_counts;
 
 void *cl_malloc(size_t n);
 void *cl_calloc(size_t n, size_t size);
+void *cl_sb_malloc(size_t n);
+void *cl_sb_calloc(size_t n, size_t size);
 
 static int
 no_storage(void)
@@ -106,6 +112,18 @@ cl_calloc(size_t n, size_t size)
     return no_storage() ? NULL : calloc(n, size);
 }
 
+void *
+cl_sb_malloc(size_t n)
+{
+    return g_sb_counts && no_storage() ? NULL : malloc(n);
+}
+
+void *
+cl_sb_calloc(size_t n, size_t size)
+{
+    return g_sb_counts && no_storage() ? NULL : calloc(n, size);
+}
+
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
@@ -127,6 +145,13 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     if (sector >= g_nblk) return UFSD_RC_IO;
     if (g_bad_write != 0 && sector == g_bad_write) return UFSD_RC_IO;
+    if (g_fail_write != 0) {
+        g_writes++;
+        if (g_writes == g_fail_write) {
+            g_hits++;
+            return UFSD_RC_IO;
+        }
+    }
     memcpy(image_of(disk) + (size_t)sector * g_blk, buf, g_blk);
     return UFSD_RC_OK;
 }
@@ -1683,13 +1708,13 @@ test_release_fails(void)
 
 /* No block of a file or directory that has a name is recorded as free.  A
 ** file without one is never read again, so what it lists does not count. */
-static void
-check_no_named_block_free(const char *label)
+static unsigned
+named_blocks_free(const UFSD_SB *sb)
 {
     unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
     unsigned       nino = (g_disk.sb.datablock_start - g_disk.sb.ilist_sector)
                           * g_disk.sb.inodes_per_block;
-    unsigned       ino, i, b;
+    unsigned       ino, b;
     unsigned       bad = 0;
     UFSD_DINODE    d;
 
@@ -1697,12 +1722,18 @@ check_no_named_block_free(const char *label)
         if (ufsd_ino_read(&g_disk, ino, &d) != UFSD_RC_OK) continue;
         if (d.mode != 0 && d.nlink != 0) count_refs(refs, &d);
     }
-    for (i = 0; i < g_disk.sb.nfreeblock; i++) {
-        b = g_disk.sb.freeblock[i];
+    for (unsigned i = 0; i < sb->nfreeblock; i++) {
+        b = sb->freeblock[i];
         if (b < g_nblk && refs[b]) bad++;
     }
-    CHECK_EQ(bad, 0, label);
     free(refs);
+    return bad;
+}
+
+static void
+check_no_named_block_free(const char *label)
+{
+    CHECK_EQ(named_blocks_free(&g_disk.sb), 0, label);
 }
 
 /* The inode cannot be cleared at the last close, so it still lists blocks
@@ -2038,7 +2069,9 @@ static void
 disarm(void)
 {
     g_fail_read  = 0U;
+    g_fail_write = 0U;
     g_fail_alloc = 0U;
+    g_sb_counts  = 0;
 }
 
 /* How often `name` is in the directory, read from the volume itself. */
@@ -2415,12 +2448,236 @@ test_unreadable_directory(void)
     }
 }
 
+/* ============================================================
+** Opening an existing file for writing (#461)
+**
+** The open releases the blocks of the file.  Whatever read, write or
+** allocation fails on the way, no block that an inode on the volume names may
+** be free: the next file would get it.
+** ============================================================ */
+
+enum { F_READ, F_WRITE, F_ALLOC };
+
+#define OLD_MAX (20U * 4096U)
+
+static unsigned char g_old[OLD_MAX];
+static unsigned char g_new[OLD_MAX];
+static unsigned char g_back[OLD_MAX];
+
+static int
+holds(UFS *ufs, const char *path, const unsigned char *want, unsigned len)
+{
+    UFSFILE *fp;
+    unsigned got;
+
+    if (len > sizeof g_back) return 0;
+    fp = ufs_fopen(ufs, path, "r");
+    if (fp == NULL) return 0;
+    got = ufs_fread(g_back, 1, len, fp);
+    ufs_fclose(&fp);
+    return got == len && memcmp(g_back, want, len) == 0;
+}
+
+typedef struct after {
+    unsigned free_named;    /* named blocks in a free list                  */
+    unsigned size_wrong;    /* the old file is neither whole nor empty      */
+    unsigned shared;        /* blocks two files use, or cached while used   */
+    unsigned old_wrong;     /* it kept its size and lost its content        */
+    unsigned new_wrong;     /* the next file does not read back             */
+} AFTER;
+
+/* What the volume looks like after the open, and after a second file of the
+** same size has been written. */
+static void
+after_open(UFS *ufs, unsigned len, AFTER *t)
+{
+    UFSDLIST st;
+    AUDIT    a;
+    unsigned size = len + 1U;
+
+    /* The list of the running server, and the one a restart reads. */
+    t->free_named += named_blocks_free(&g_disk.sb)
+                     + named_blocks_free((const UFSD_SB *)sector(1U));
+    if (ufs_stat(ufs, "/w/old", &st) == UFSD_RC_OK) size = st.filesize;
+    if (size != 0U && size != len) t->size_wrong++;
+
+    put_file(ufs, "/w/new", g_new, len);
+    audit(&a);
+    t->shared += a.shared + a.cache_used;
+    if (size == len && !holds(ufs, "/w/old", g_old, len)) t->old_wrong++;
+    if (!holds(ufs, "/w/new", g_new, len)) t->new_wrong++;
+}
+
+static void
+check_after(const char *how, const AFTER *t)
+{
+    char msg[160];
+
+    snprintf(msg, sizeof msg, "%s: named blocks that are free", how);
+    CHECK_EQ(t->free_named, 0, msg);
+    snprintf(msg, sizeof msg, "%s: old file neither whole nor empty", how);
+    CHECK_EQ(t->size_wrong, 0, msg);
+    snprintf(msg, sizeof msg, "%s: blocks used twice", how);
+    CHECK_EQ(t->shared, 0, msg);
+    snprintf(msg, sizeof msg, "%s: old file overwritten", how);
+    CHECK_EQ(t->old_wrong, 0, msg);
+    snprintf(msg, sizeof msg, "%s: new file wrong", how);
+    CHECK_EQ(t->new_wrong, 0, msg);
+}
+
+static UFS *
+plant_old(unsigned blksize, unsigned len)
+{
+    UFS *ufs = start(blksize, 400U, 1);
+
+    fill(g_old, len, 1, 1);
+    fill(g_new, len, 2, 1);
+    if (ufs != NULL) put_file(ufs, "/w/old", g_old, len);
+    return ufs;
+}
+
+/* One run per failure; what fails is counted from 1 until a run gets
+** through. */
+static void
+open_each_failure(unsigned blksize, unsigned nblocks, int kind)
+{
+    static const char *const what[] = { "read", "write", "allocation" };
+    unsigned len      = nblocks * blksize;
+    unsigned runs     = 0U;
+    unsigned answered = 0U;
+    AFTER    t        = { 0U, 0U, 0U, 0U, 0U };
+    char     how[100];
+    char     msg[160];
+
+    snprintf(how, sizeof how, "open for writing, %u, %u blocks, one failed %s",
+             blksize, nblocks, what[kind]);
+    for (unsigned n = 1U; ; n++) {
+        UFS     *ufs = plant_old(blksize, len);
+        unsigned hits;
+        int      rc;
+
+        if (ufs == NULL) {
+            CHECK(0, how);
+            return;
+        }
+        arm(n, kind == F_ALLOC);
+        if (kind == F_WRITE) {
+            g_fail_read  = 0U;
+            g_fail_write = n;
+            g_writes     = 0U;
+        }
+        g_sb_counts = kind == F_ALLOC;
+        rc   = open_as("/w/old", UFSD_OPEN_WRITE, UFSREQ_FOPEN);
+        hits = g_hits;
+        disarm();
+
+        after_open(ufs, len, &t);
+        ufsfree(&ufs);
+        if (hits == 0U) {           /* past the last one                    */
+            snprintf(msg, sizeof msg, "%s: rc when nothing fails", how);
+            CHECK_EQ(rc, UFSD_RC_OK, msg);
+            break;
+        }
+        runs++;
+        if (rc != UFSD_RC_IO) answered++;
+    }
+
+    snprintf(msg, sizeof msg, "%s: something failed", how);
+    CHECK(runs > 0U, msg);
+    snprintf(msg, sizeof msg, "%s: runs answered wrongly", how);
+    CHECK_EQ(answered, 0, msg);
+    check_after(how, &t);
+}
+
+/* How many of the n blocks are in the server's free list. */
+static unsigned
+listed_free(const unsigned *blk, unsigned n)
+{
+    unsigned found = 0U;
+
+    for (unsigned k = 0; k < n; k++)
+        for (unsigned i = 0; i < g_disk.sb.nfreeblock; i++)
+            if (g_disk.sb.freeblock[i] == blk[k]) {
+                found++;
+                break;
+            }
+    return found;
+}
+
+/* The two places by name: the inode cannot be written, and the indirect
+** block cannot be read.  In the second the indirect block and the blocks
+** behind it stay unused; MODIFY REBUILD hands them out again. */
+static void
+open_bad_sector(const char *what, unsigned blksize, int indirect)
+{
+    unsigned    len = (indirect ? 20U : 3U) * blksize;
+    UFS        *ufs = plant_old(blksize, len);
+    AFTER       t   = { 0U, 0U, 0U, 0U, 0U };
+    UFSD_DINODE d;
+    UFSDLIST    st;
+    unsigned    left[1U + 4U];      /* the indirect block and its 4 entries */
+    char        how[100];
+    char        msg[160];
+
+    snprintf(how, sizeof how, "open for writing, %u, %s", blksize, what);
+    if (ufs == NULL || ufs_stat(ufs, "/w/old", &st) != UFSD_RC_OK
+        || ufsd_ino_read(&g_disk, st.inode_number, &d) != UFSD_RC_OK) {
+        CHECK(0, how);
+        return;
+    }
+    if (indirect) {
+        g_bad_read = d.addr[16];
+        left[0]    = d.addr[16];
+        memcpy(&left[1], sector(d.addr[16]), 4U * sizeof left[0]);
+    } else
+        g_bad_write = g_disk.sb.ilist_sector
+                      + (st.inode_number - 1U) / g_disk.sb.inodes_per_block;
+    snprintf(msg, sizeof msg, "%s: rc", how);
+    CHECK_EQ(open_as("/w/old", UFSD_OPEN_WRITE, UFSREQ_FOPEN), UFSD_RC_IO,
+             msg);
+    g_bad_read  = 0U;
+    g_bad_write = 0U;
+
+    after_open(ufs, len, &t);
+    check_after(how, &t);
+
+    if (indirect) {
+        snprintf(msg, sizeof msg, "%s: the blocks left behind are not free",
+                 how);
+        CHECK_EQ(listed_free(left, 5U), 0, msg);
+        snprintf(msg, sizeof msg, "%s: REBUILD", how);
+        CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK, msg);
+        snprintf(msg, sizeof msg, "%s: REBUILD frees them", how);
+        CHECK_EQ(listed_free(left, 5U), 5U, msg);
+        check_sound(how);
+    }
+    ufsfree(&ufs);
+}
+
+static void
+test_open_truncate(void)
+{
+    static const unsigned sizes[] = { 512U, 4096U };
+
+    for (unsigned s = 0; s < 2U; s++) {
+        unsigned bs = sizes[s];
+
+        for (int kind = F_READ; kind <= F_ALLOC; kind++) {
+            open_each_failure(bs, 3U, kind);        /* direct blocks only */
+            open_each_failure(bs, 20U, kind);       /* and an indirect one */
+        }
+        open_bad_sector("inode not written", bs, 0);
+        open_bad_sector("indirect block unreadable", bs, 1);
+    }
+}
+
 int
 main(void)
 {
     printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
            "rmdir of \".\" (#401), removed while open (#398),\n"
-           "          unreadable directories (#416, #432)\n");
+           "          unreadable directories (#416, #432), "
+           "open for writing (#461)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -2432,5 +2689,6 @@ main(void)
     test_removed_while_open();
     test_rmdir_dot();
     test_unreadable_directory();
+    test_open_truncate();
     return mbt_test_summary("TSTUFSBA");
 }
