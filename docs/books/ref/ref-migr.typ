@@ -448,8 +448,7 @@ for writing (#cmd("UFSMIG026E ... FOR WRITING")): nothing was copied, and
 run again; the target does not need a new #cmd("UFSFMT").
 
 *Return code 12 from the copy needs a new #cmd("UFSFMT").* A copy that failed
-says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT
-AGAIN"), also when only the last write fails, that of the superblock that marks
+says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN"), also when only the last write fails, that of the superblock that marks
 the disk clean. It says so, too, when a read or a write of the target failed at
 any time during the copy, or a work buffer for the target could not be had,
 although the copy went on. A copy whose counts differ from the plan's says so with

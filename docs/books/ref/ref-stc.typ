@@ -92,8 +92,7 @@ authority that UFSD itself needs comes in two ways:
   )
 ]
 
-Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
-(STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
+Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n (STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
 tested on neither route again.

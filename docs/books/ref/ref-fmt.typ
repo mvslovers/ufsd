@@ -146,8 +146,7 @@ of #cmd("/etc/passwd").
 A value that is not valid gets the error that belongs to its keyword
 (#cmd("UFSFMT01E") to #cmd("UFSFMT04E") and #cmd("UFSFMT100E") to
 #cmd("UFSFMT103E")). UFSFMT goes on reading, reports every
-error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT
-FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
+error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
 keyword with nothing after it at the end of #cmd("SYSIN") is
 #cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E").
 Without a #cmd("SYSIN") DD, as with a #cmd("DUMMY") one, the defaults apply and
@@ -322,8 +321,7 @@ end of the extent is not reached after 1048575 blocks, the program stops
 with #cmd("UFSFMT24E"), which names 1048576 as the count. The count is a
 safeguard against a loop that never ends, not a limit of the file system. In
 practice it means that an extent of 1048576 blocks or more (4 GB at the block
-size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO
-BLOCKS COULD BE WRITTEN").
+size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO BLOCKS COULD BE WRITTEN").
 
 A data set that is too small is refused with #cmd("UFSFMT27E"). On format 1
 that is a data set of fewer than 8 blocks, or one in which the boot block, the
