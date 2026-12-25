@@ -853,11 +853,12 @@ instead. The programs of this chapter were built with 2.25.1.
 
 #idx("UFSD_RC_CORRUPT", "damaged disk")
 #idx("damaged disk")
-From release 2.0.0, a call also gets #cmd("UFSD_RC_CORRUPT") (8) when UFSD
-finds that the file system on a disk is damaged: what the disk says about its
-blocks and inodes does not add up. UFSD goes on running, which tells this case
-from the one above. UFSD writes no message for it. (A damaged request block
-gives 8 as well, and then the console has #cmd("UFSD150E").)
+From release 2.0.0, a call that changes the file system (one that creates,
+writes, truncates, renames or removes) also gets #cmd("UFSD_RC_CORRUPT") (8)
+when UFSD finds that the file system on the disk is damaged: what the disk says
+about its blocks and inodes does not add up. UFSD goes on running, which tells
+this case from the one above. UFSD writes no message for it. (A damaged request
+block gives 8 as well, and then the console has #cmd("UFSD150E").)
 
 Do not repeat the call. Have the operator do this:
 
@@ -865,9 +866,13 @@ Do not repeat the call. Have the operator do this:
   The root cannot be unmounted, so for the root stop UFSD.
 + Run #cmd("UFSFSCK") with #cmd("CHECK") on the disk (@ug-recover-f2).
 
-A damaged disk does not always show as 8. A call can also get another code, or
-succeed. For example, a call that creates a file gets 48 (NOINODES) when UFSD
-cannot take an inode for it.
+A damaged disk does not always show as 8. A call that only reads can get 52
+(IO) on such a disk. A call that changes the file system can also get another
+code, or succeed.
+
+#note[*A defect* (ufsd\#391): a call that creates a file, a directory or a
+symbolic link gets 48 (NOINODES) when UFSD cannot take an inode for it, also
+when the reason is a damaged disk and inodes are free.]
 
 == Linking Again After an Upgrade <ug-libufs-relink>
 
