@@ -4,17 +4,17 @@
 
 #idx("libufs")
 #idx("client library")
-This chapter describes the client library #cmd("libufs") of UFSD (ufsd) 1.5.3
+This chapter describes the client library #cmd("libufs") of UFSD (ufsd) 1.5.4
 function by function: the prototype, the parameters, the value returned and the
 return codes that the function can give. How to build and run a program with it
 is the subject of the _UFSD User's Guide_. The statements about behaviour in
 this chapter were checked against the source of the library, and those marked
 as measured were run on TK5 with the library of release 1.5.0 against the
 server of the TK5 image, which is UFSD 1.4.0. The functions that were measured
-are the same in the releases 1.5.1, 1.5.2 and 1.5.3 (the library did not change
+are the same in the releases 1.5.1 to 1.5.4 (the library did not change
 between them) except where the text names a difference
 (a path of 256 characters or more, and a read answered inline in #cmd("ufs_fread"));
-the server of release 1.5.3 was not run with this library.
+the server of release 1.5.4 was not run with this library.
 
 == Conventions <ref-lib-conv>
 
@@ -277,10 +277,20 @@ int ufs_mkdir(UFS *ufs, const char *path);
 Creates a directory. The parent has to exist. The directory is created with the
 mode #cmd("rwxr-xr-x").
 
+A regular file holds no names. #cmd("ufs_mkdir") and an open for writing of
+a name directly below a file get #cmd("UFSD_RC_NOTDIR") and change nothing.
+Further down, and for every other function that looks up such a name, the
+answer is #cmd("UFSD_RC_NOFILE")\; only #cmd("ufs_mkdir") and an open for
+writing still get #cmd("UFSD_RC_NOTDIR") if the last name of the path is the
+same as the name directly below the file. Releases up to 1.5.3 wrote the new entry into the
+file (see the section on the upgrade from 1.5.0 to 1.5.3 in the chapter
+"Installing UFSD" of the _UFSD User's Guide_).
+
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_EXIST"),
 #cmd("UFSD_RC_NOFILE") (also if an intermediate directory is missing),
 #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"),
-#cmd("UFSD_RC_NOSPACE"), #cmd("UFSD_RC_IO") and #cmd("UFSD_RC_INVALID") for an
+#cmd("UFSD_RC_NOSPACE"), #cmd("UFSD_RC_NOTDIR") (the name is directly below a
+regular file\; from release 1.5.4), #cmd("UFSD_RC_IO") and #cmd("UFSD_RC_INVALID") for an
 empty or NULL path or one of 256 characters or more.
 
 === ufs_rmdir <ref-lib-rmdir>
@@ -397,8 +407,10 @@ the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
 #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"), #cmd("UFSD_RC_NOSPACE") (no free block, or the
 directory holds 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
-256), #cmd("UFSD_RC_INVALID"), and #cmd("UFSD_RC_IO") if the file system cannot
-be read or the program has no memory for the handle. A path of 252 characters or more,
+256), #cmd("UFSD_RC_INVALID"), #cmd("UFSD_RC_NOTDIR") (an open for writing of
+a name directly below a regular file, from release 1.5.4), and
+#cmd("UFSD_RC_IO") if the file system cannot be read or the program has no
+memory for the handle. A path of 252 characters or more,
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was.
 
 === ufs_fclose <ref-lib-fclose>
@@ -438,7 +450,7 @@ to 4096 bytes. If the common storage has no free buffer for such a piece, UFSD
 answers with at most 252 bytes inline and the library asks for the rest in the
 next piece. The library of release 1.5.0 took that short answer for the end of
 the file: it returned a short count and set the end-of-file flag although the
-file went on. Releases 1.5.1, 1.5.2 and 1.5.3 do not. This was checked against the source of
+file went on. Releases 1.5.1 to 1.5.4 do not. This was checked against the source of
 the library, not run.
 
 *Return value:* the number of whole items, which is smaller than #cmd("nitems")

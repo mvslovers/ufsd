@@ -414,6 +414,33 @@ mkdir_p(UFSD_DISK *disk, const char *path)
 }
 
 /* ============================================================
+** refuse_mounted_dsn
+**
+** Is `dsname` already mounted in a way that forbids this mount (#411)?
+** Says UFSD184E and returns 1 if so.  A disk mounted read/write has no
+** UFSD_DISK_RDONLY -- the root included, whose mount_mode reads RO
+** although it is allocated DISP=OLD and its superblock is written back.
+** ============================================================ */
+static int
+refuse_mounted_dsn(UFSD_STC *stc, const char *dsname, unsigned mode)
+{
+    unsigned i;
+
+    for (i = 0; i < stc->ndisks; i++) {
+        UFSD_DISK *d = stc->disks[i];
+
+        if (d && ufsd_mount_dsn_busy(d->dsn,
+                                     (d->flags & UFSD_DISK_RDONLY) != 0U,
+                                     dsname, mode == UFSD_MOUNT_RO)) {
+            wtof("UFSD184E MOUNT: %s ALREADY MOUNTED ON %s",
+                 d->dsn, d->mountpath);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ============================================================
 ** ufsd_disk_mount_dyn
 **
 ** AP-3a: Mount a BDAM dataset via DYNALLOC (SVC 99).
@@ -453,6 +480,10 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         }
     }
 
+    /* The same data set again, before anything is allocated. */
+    if (refuse_mounted_dsn(stc, dsname, mode))
+        return 8;
+
     /* Generate DD name: UFD00001, UFD00002, ... */
     sprintf(ddname, "UFD%05u", ++stc->ddn_seq);
 
@@ -463,6 +494,15 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     /* Open BDAM dataset */
     disk = open_disk(ddname);
     if (!disk) {
+        __dsfree(ddname);
+        return 8;
+    }
+
+    /* Checked again with the name the JFCB has: a catalog alias
+    ** allocates the data set it stands for, under that name.  Before
+    ** the superblock is read, so that nothing is written. */
+    if (refuse_mounted_dsn(stc, disk->dsn, mode)) {
+        close_disk(disk);
         __dsfree(ddname);
         return 8;
     }
