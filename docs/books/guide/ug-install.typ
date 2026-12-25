@@ -687,6 +687,10 @@ two names show one directory. On a file system with an empty root directory, a
 path such as #cmd("/.") or #cmd("/..") frees the root directory. Release 1.5.4
 refuses both endings.
 
+#idx("removing an open file")
+*An open file that was removed.* The upgrade does not repair a file or directory
+that an earlier release damaged when an open file was removed. Write it again.
+
 *Programs that use UFSD need no rebuild.* Release 1.5.4 changes the server only.
 The client library #cmd("libufs") and the layout of the requests are the same as
 in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
