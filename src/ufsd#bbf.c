@@ -125,7 +125,10 @@ slot_write(UFSD_BCACHE *bc, unsigned i)
     int          rc;
 
     rc = ufsd_blk_write(s->disk, s->sector, slot_data(bc, i));
-    if (rc != UFSD_RC_OK) return UFSD_RC_IO;
+    if (rc != UFSD_RC_OK) {
+        s->disk->write_failed = 1U;
+        return UFSD_RC_IO;
+    }
     bc->disk_writes++;
     s->dirty = 0;
     return UFSD_RC_OK;
@@ -266,7 +269,10 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
         /* Unbuffered: the record is read (a fresh one is zeros), changed
         ** and written, one block taken and given back inside the call. */
         rec = (unsigned char *)malloc(disk->blksize);
-        if (!rec) return UFSD_RC_IO;
+        if (!rec) {
+            disk->write_failed = 1U;
+            return UFSD_RC_IO;
+        }
         if (fresh) {
             memset(rec, 0, disk->blksize);
             rc = UFSD_RC_OK;
@@ -278,11 +284,15 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
             rc = ufsd_blk_write(disk, sector, rec);
         }
         free(rec);
+        /* the change is lost, whether the read or the write failed */
+        if (rc != UFSD_RC_OK) disk->write_failed = 1U;
         return rc;
     }
 
-    if (slot_get(bc, disk, sector, fresh, &i) != UFSD_RC_OK)
+    if (slot_get(bc, disk, sector, fresh, &i) != UFSD_RC_OK) {
+        disk->write_failed = 1U;
         return UFSD_RC_IO;
+    }
     rec = slot_data(bc, i);
     if (memcmp(rec + off, data, len) != 0) {
         memcpy(rec + off, data, len);
@@ -302,10 +312,16 @@ ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)
 
     if (!disk || !buf) return UFSD_RC_IO;
     bc = disk->bc;
-    if (!bc) return ufsd_blk_write(disk, sector, buf);
+    if (!bc) {
+        if (ufsd_blk_write(disk, sector, buf) == UFSD_RC_OK)
+            return UFSD_RC_OK;
+        disk->write_failed = 1U;
+        return UFSD_RC_IO;
+    }
 
     f = slot_find(bc, disk, sector);
     if (ufsd_blk_write(disk, sector, buf) != UFSD_RC_OK) {
+        disk->write_failed = 1U;
         /* what is on disk is unknown now; do not keep a copy of it */
         if (f >= 0) { bc->slot[f].disk = NULL; bc->slot[f].dirty = 0; }
         return UFSD_RC_IO;

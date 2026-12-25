@@ -1159,8 +1159,9 @@ mig_close(MIG_CTX *c, UFSD_DISK *t, int rc)
         return rc;
     }
     if (ufsd_fs_close(t) == UFSD_RC_OK) return rc;
-    /* The superblock that failed is still in the block buffer: drop it, or the
-    ** detach writes it again and the disk could end up marked clean. */
+    /* The target is not marked clean: a write failed, at the close or before
+    ** it.  What the caches still hold is dropped, the target is formatted
+    ** again. */
     (void)ufsd_fs_abort(t, 1);
     msg(c, MIG_INCOMPLETE);
     return MIG_RC_FAILED;

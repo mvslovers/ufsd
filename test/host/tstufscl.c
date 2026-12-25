@@ -1,10 +1,14 @@
-/* TSTUFSCL - the clean mark of a format 2 disk when a write fails at close
+/* TSTUFSCL - the clean mark of a format 2 disk when a write fails
 **
 ** At UNMOUNT and at the stop of the server the storage layer closes the mount
 ** and then detaches the block buffer and the group cache, which write once
 ** more what is still changed.  The superblock on the disk may say "clean"
 ** only when every write went through.  Each case fails one kind of write and
 ** reads the superblock from the image after the detach: not from the mount.
+**
+** A write that fails earlier counts too: inside a request, after which every
+** later write works again, and at the mount, when the clean mark is taken off
+** the disk.
 **
 ** Runs on the host only, over the RAM volume of ufsvol.h.
 */
@@ -128,7 +132,219 @@ not_clean(const char *what)
     g_wfail = NULL;
 }
 
-/* ---- the cases -------------------------------------------------------- */
+/* ---- a write that fails before the close ------------------------------- */
+
+/* Every write is good again: the close writes all of it, and says that it
+** did not mark the disk. */
+static void
+kept_not_clean(const char *what)
+{
+    char msg[120];
+    int  rc;
+
+    g_wfail = NULL;
+    g_fail_rrec = 0U;
+    rc = stop();
+    snprintf(msg, sizeof msg, "%s: the close says the disk is not marked", what);
+    CHECK_EQ(rc, UFSD_FS_NOTCLEAN, msg);
+    snprintf(msg, sizeof msg, "%s: the disk says not clean", what);
+    CHECK_EQ(disk_clean(), 0U, msg);
+}
+
+/* A whole record, written at once: with and without the block buffer. */
+static void
+test_early_whole(int buffered)
+{
+    static unsigned char blk[BSZ];
+
+    start(buffered);
+    fail(fail_rec, NREC - 1U, 1U);
+    CHECK_EQ(ufsd_bc_write(&g_disk, NREC - 1U, blk), UFSD_RC_IO,
+             "the write of a whole record fails");
+    kept_not_clean("a whole record failed earlier");
+}
+
+/* A part of a record without the block buffer: the write fails, or the read
+** before it does, and then the change never reaches the disk. */
+static void
+test_early_part(void)
+{
+    start(0);
+    fail(fail_rec, NREC - 1U, 1U);
+    CHECK_EQ(ufsd_bc_update(&g_disk, NREC - 1U, 0U, "x", 1U, 0), UFSD_RC_IO,
+             "the write of a part of a record fails");
+    kept_not_clean("an unbuffered update failed earlier");
+
+    start(0);
+    g_fail_rrec = NREC - 1U;
+    CHECK_EQ(ufsd_bc_update(&g_disk, NREC - 1U, 0U, "x", 1U, 0), UFSD_RC_IO,
+             "the read of a part of a record fails");
+    kept_not_clean("an unbuffered update could not read");
+
+    start(1);
+    g_fail_rrec = NREC - 1U;
+    CHECK_EQ(ufsd_bc_update(&g_disk, NREC - 1U, 0U, "x", 1U, 0), UFSD_RC_IO,
+             "a part of a record that is not buffered cannot be read");
+    kept_not_clean("a buffered update could not read");
+}
+
+/* A record that waits in the block buffer, and a group that waits in its
+** cache: the write fails once and works at the next flush. */
+static void
+test_early_flush(int buffered)
+{
+    void *cgp;
+    int   err = 0;
+
+    if (buffered) {
+        start(1);
+        CHECK(ufsd_bc_update(&g_disk, NREC - 1U, 0U, "x", 1U, 0)
+              == UFSD_RC_OK, "a record is changed in the block buffer");
+        fail(fail_rec, NREC - 1U, 1U);
+        CHECK_EQ(ufsd_bc_flush(&g_disk), UFSD_RC_IO, "its flush fails");
+        kept_not_clean("a flush of the block buffer failed earlier");
+    }
+
+    start(buffered);
+    cgp = ufsd_cg_get(&g_disk, 0U, &err);
+    CHECK(cgp != NULL && ufsd_cg_put(&g_disk, cgp, 1) == UFSD_RC_OK,
+          "a group is changed");
+    fail(fail_rec, group_rec(0U), 1U);
+    CHECK_EQ(ufsd_cg_flush(&g_disk), UFSD_RC_IO, "its flush fails");
+    kept_not_clean("a flush of the group cache failed earlier");
+}
+
+/* ---- every write of a few requests, one per run ------------------------ */
+
+static unsigned g_nth;                  /* fail_nth(): counted from 1        */
+static unsigned g_seen;
+
+static int
+fail_nth(unsigned sector, const void *buf)
+{
+    (void)sector;
+    (void)buf;
+    if (++g_seen != g_nth) return 0;
+    g_hits++;
+    return 1;
+}
+
+static void
+requests(void)
+{
+    UFS *ufs = ufsnew();
+
+    CHECK(ufs != NULL, "session");
+    if (!ufs) return;
+    (void)ufs_mkdir(ufs, "/d");
+    (void)put_file(ufs, "/d/b", 3000U, 2);
+    (void)put_file(ufs, "/a", 60000U, 3);       /* over an indirect block */
+    (void)ufs_remove(ufs, "/d/b");
+    ufsfree(&ufs);
+}
+
+static void
+test_each_write(int buffered)
+{
+    unsigned runs = 0U;
+    unsigned marked = 0U;
+    unsigned other = 0U;
+    char     msg[120];
+
+    for (g_nth = 1U; ; g_nth++) {
+        int rc;
+
+        start(buffered);
+        fail(fail_nth, 0U, 0U);
+        g_seen = 0U;
+        requests();
+        if (g_hits == 0U) break;        /* there is no n-th write */
+        g_wfail = NULL;
+        rc = stop();
+        runs++;
+        if (disk_clean() != 0U) marked++;
+        if (rc != UFSD_FS_NOTCLEAN) other++;
+    }
+    g_wfail = NULL;
+    CHECK_EQ(stop(), UFSD_RC_OK, "no write failed: the close is ok");
+    CHECK_EQ(disk_clean(), 1U, "no write failed: the disk says clean");
+
+    printf("  %s block buffer: %u runs, one failed write each\n",
+           buffered ? "with" : "without", runs);
+    CHECK(runs > 10U, "the requests write");
+    snprintf(msg, sizeof msg, "%s block buffer: no run leaves the disk clean",
+             buffered ? "with" : "without");
+    CHECK_EQ(marked, 0U, msg);
+    snprintf(msg, sizeof msg, "%s block buffer: every close says so",
+             buffered ? "with" : "without");
+    CHECK_EQ(other, 0U, msg);
+}
+
+/* ---- the write of "not clean" at the mount ----------------------------- */
+
+static unsigned g_hit_writes;           /* g_writes when fail_unmark() hit   */
+
+/* The superblock that takes the mark off. */
+static int
+fail_unmark(unsigned sector, const void *buf)
+{
+    if (sector != SB_REC || ((const unsigned char *)buf)[SB_CLEAN] != 0U
+        || g_times == 0U)
+        return 0;
+    g_times--;
+    g_hits++;
+    g_hit_writes = g_writes;
+    return 1;
+}
+
+static int
+tear_unmark(unsigned sector, const void *buf)
+{
+    if (!fail_unmark(sector, buf)) return 0;
+    memcpy(g_img + (size_t)sector * BSZ, buf, BSZ);
+    return 1;
+}
+
+static void
+test_attach(int buffered, int torn)
+{
+    unsigned char *before;
+
+    format(NREC);
+    unmount_vol();
+    CHECK_EQ(disk_clean(), 1U, "a clean disk");
+    before = (unsigned char *)malloc((size_t)NREC * BSZ);
+    CHECK(before != NULL, "copy of the image");
+    if (!before) return;
+    memcpy(before, g_img, (size_t)NREC * BSZ);
+
+    g_no_bc = !buffered;
+    fail(torn ? tear_unmark : fail_unmark, SB_REC, 1U);
+    CHECK(!mount_vol(), "the mount for writing fails");
+    CHECK_EQ(g_attach_rc, UFSD_RC_IO, "it says that a write failed");
+    CHECK_EQ(g_hits, 1U, "the mark was tried once");
+    CHECK_EQ(g_writes - g_hit_writes, 0U, "nothing is written after it");
+    CHECK(g_disk.bc == NULL && g_disk.cg == NULL && g_stc.bcache == NULL
+          && g_stc.cgcache == NULL, "the caches are given back");
+    if (torn)
+        CHECK_EQ(disk_clean(), 0U, "the torn superblock stays as it is");
+    else
+        CHECK(memcmp(before, g_img, (size_t)NREC * BSZ) == 0,
+              "the disk is as it was, and says clean");
+    ufsd_f2_umount(&g_disk);
+    g_wfail = NULL;
+
+    if (!torn) {
+        CHECK(mount_vol(), "the next mount works");
+        CHECK_EQ(disk_clean(), 0U, "it takes the mark off");
+        CHECK_EQ(stop(), UFSD_RC_OK, "and the close is ok");
+        CHECK_EQ(disk_clean(), 1U, "the disk says clean again");
+    }
+    g_no_bc = 0U;
+    free(before);
+}
+
+/* ---- the cases at the close -------------------------------------------- */
 
 static void
 test_good(int buffered)
@@ -234,6 +450,14 @@ test_mark(int buffered)
     fail(tear_mark, SB_REC, 1U);
     not_clean("the clean mark reaches the disk, the write fails");
     CHECK_EQ(g_hits, 1U, "it was tried once");
+
+    /* The next write that still carries the mark fails too: taking it back
+    ** must not depend on another part of the superblock being written
+    ** first.  With the block buffer no such write is left. */
+    start(buffered);
+    fail(tear_mark, SB_REC, 2U);
+    not_clean("the clean mark reaches the disk, two writes of it fail");
+    CHECK_EQ(g_hits, 1U, "nothing writes the mark again");
 }
 
 int
@@ -245,7 +469,13 @@ main(void)
         test_group(buffered, 1U);
         test_summary(buffered);
         test_mark(buffered);
+        test_early_whole(buffered);
+        test_early_flush(buffered);
+        test_each_write(buffered);
+        test_attach(buffered, 0);
+        test_attach(buffered, 1);
     }
+    test_early_part();
     test_was_not_clean();
     test_group_lost();
     test_buffered_record(~0U);

@@ -211,7 +211,8 @@ sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
 # TSTUFSCL -- the clean mark of a format 2 disk when a write fails at close (#370):
 # a group block, a group lost earlier, the summaries, a record in the block buffer
 # and the mark itself, over the RAM volume of ufsvol.h; the superblock is read from
-# the image after the detach. Host-only (mvs = false).
+# the image after the detach. Also a write that failed earlier (#374): inside a
+# request, and the one that takes the mark off at the mount. Host-only (mvs = false).
 [test.TSTUFSCL]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs

@@ -452,10 +452,16 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     ** other than 4096, a group block above 4096 bytes) or no storage for it
     ** leaves the disk read-only, whatever was asked for.  The allocation
     ** stays as it is (DISP=OLD keeps other jobs off the data set). */
-    if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO
-        && ufsd_fs_attach(stc, disk) != UFSD_RC_OK) {
-        wtof("UFSD164I %s: FORMAT 2 DISK MOUNTED READ-ONLY", disk->dsn);
-        mode = UFSD_MOUNT_RO;
+    if (disk->format == (unsigned char)UFSD_FMT_2 && mode != UFSD_MOUNT_RO) {
+        int arc = ufsd_fs_attach(stc, disk);
+
+        if (arc != UFSD_RC_OK) {
+            if (arc == UFSD_RC_IO)
+                wtof("UFSD181W %s: CANNOT REMOVE THE CLEAN MARK, WRITE ERROR",
+                     disk->dsn);
+            wtof("UFSD164I %s: FORMAT 2 DISK MOUNTED READ-ONLY", disk->dsn);
+            mode = UFSD_MOUNT_RO;
+        }
     }
 
     /* Store mount metadata */
@@ -719,6 +725,20 @@ ufsd_ufs_init(UFSD_STC *stc)
     return 0;
 }
 
+/* What the operator is told when a disk was written back at UNMOUNT or at
+** the stop; rc is the answer of ufsd_fs_close / ufsd_fs_abort. */
+static void
+report_writeback(const UFSD_DISK *disk, int rc)
+{
+    if (rc == UFSD_FS_NOTCLEAN)
+        wtof("UFSD182W %s: NOT MARKED CLEAN AFTER A WRITE ERROR, RUN UFSFSCK",
+             disk->dsn);
+    else if (rc != UFSD_RC_OK)
+        wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s", disk->dsn);
+    else
+        wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", disk->dsn);
+}
+
 /* ============================================================
 ** ufsd_ufs_term
 **
@@ -747,11 +767,7 @@ ufsd_ufs_term(UFSD_STC *stc, int abend)
             int wrc = abend ? ufsd_fs_abort(d, (int)stc->busy)
                             : ufsd_fs_close(d);
 
-            if (wrc)
-                wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
-                     d->dsn);
-            else
-                wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", d->dsn);
+            report_writeback(d, wrc);
         }
         /* Whatever the block buffer still holds goes to disk first */
         if (ufsd_bc_detach(stc, d) != UFSD_RC_OK)
@@ -812,11 +828,7 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     /* Write superblock back to disk for RW filesystems */
     if ((disk->flags & UFSD_DISK_OPEN) &&
         !(disk->flags & UFSD_DISK_RDONLY)) {
-        if (ufsd_fs_close(disk))
-            wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s",
-                 disk->dsn);
-        else
-            wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", disk->dsn);
+        report_writeback(disk, ufsd_fs_close(disk));
     }
 
     if (ufsd_bc_detach(stc, disk) != UFSD_RC_OK)

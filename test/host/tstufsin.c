@@ -111,16 +111,23 @@ setup(void)
     strcpy(g_sess.group, "100");
 }
 
-/* The mount is written and checked, then given back. */
+/* The mount is written and checked, then given back.  want is the answer of
+** the close: UFSD_FS_NOTCLEAN when a write has failed since the mount. */
 static void
-teardown(const char *label)
+teardown_rc(const char *label, int want)
 {
-    CHECK(ufsd_fs_close(&g_disk) == UFSD_RC_OK, "the mount is written at close");
+    CHECK_EQ(ufsd_fs_close(&g_disk), want, "the mount is written at close");
     CHECK_EQ(check_image(label), 0U,
              "the groups, summaries and totals agree with the bitmaps and the inodes");
     (void)ufsd_bc_detach(&g_stc, &g_disk);
     (void)ufsd_cg_detach(&g_stc, &g_disk);
     ufsd_f2_umount(&g_disk);
+}
+
+static void
+teardown(const char *label)
+{
+    teardown_rc(label, UFSD_RC_OK);
 }
 
 /* What is in memory goes to the image. */
@@ -466,7 +473,8 @@ check_clear_write_fails(int dirs)
     settle();
     CHECK(image_inode_is_zero(ino), "the next sync clears the inode on the disk");
     CHECK_EQ(free_inodes(), before + 1U, "and the inode is free");
-    teardown(dirs ? "rmdir, write failed" : "remove, write failed");
+    teardown_rc(dirs ? "rmdir, write failed" : "remove, write failed",
+                UFSD_FS_NOTCLEAN);
 }
 
 int

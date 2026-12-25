@@ -142,9 +142,11 @@ slot_write(UFSD_CGCACHE *cg, unsigned i)
 
     if (!d) return UFSD_RC_IO;
     rec = d->rec(s->disk, s->cgx);
-    if (rec == UFSD_CG_NOREC) return UFSD_RC_IO;
-    if (ufsd_blk_write(s->disk, rec, slot_data(cg, i)) != UFSD_RC_OK)
+    if (rec == UFSD_CG_NOREC
+        || ufsd_blk_write(s->disk, rec, slot_data(cg, i)) != UFSD_RC_OK) {
+        s->disk->write_failed = 1U;
         return UFSD_RC_IO;
+    }
     cg->writes++;
     s->dirty = 0;
     return UFSD_RC_OK;

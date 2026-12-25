@@ -44,6 +44,11 @@
 ** UFSD_RC_* code. */
 #define UFSD_FS_END     1
 
+/* ufsd_fs_close: everything is written, the disk is not marked clean, because
+** a write failed earlier while it was mounted.  Distinct from every UFSD_RC_*
+** code. */
+#define UFSD_FS_NOTCLEAN 2
+
 /* One directory entry as a request sees it. */
 typedef struct ufsd_diritem UFSD_DIRITEM;
 struct ufsd_diritem {
@@ -205,7 +210,9 @@ int  ufsd_f2_dir_reparent(UFSD_DISK *disk, unsigned dir_ino,
 int  ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
                        UFSD_DINODE *dino)                            asm("UFSD@U17");
 /* Write the groups, the summaries, the superblock and the records that
-** changed; close does it for the last time and marks the mount clean. */
+** changed; close does it for the last time and marks the mount clean.  Close
+** answers UFSD_FS_NOTCLEAN and leaves the mark off when a write has failed
+** since the mount. */
 int  ufsd_f2_sync(UFSD_DISK *disk)                                   asm("UFSD@U1G");
 int  ufsd_f2_close(UFSD_DISK *disk)                                  asm("UFSD@U10");
 /* The abend path: no clean mark; what a request that did not finish
