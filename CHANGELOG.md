@@ -40,6 +40,18 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file or directory that an earlier release
   changed this way: write it again.
 
+- **A session from before a restart is no longer valid for a new one (#469).**
+  Every start of UFSD numbered its sessions in the same way, so after a
+  restart a new session could get the token that a program still held from
+  the server before. A program that kept running over the restart and then
+  closed an old file could write the buffered data of that file into another
+  one, and `ufsfree` of its old session could end the new one, which may
+  belong to another job. From reading the source; it has not been seen in
+  use. The numbering now starts at a value taken from the clock, and a request
+  with an old session is refused as `UFSD_RC_BADSESS`. A token has 16 bits
+  for this number, so a repeat is unlikely, not impossible: a program should
+  still give up its handles and session when UFSD ends, and take a new one.
+
 - **A data set can no longer be mounted twice when one of the mounts writes
   (#411).** Only the mount path was compared, so `MOUNT` could put a data set
   that was already mounted under a second path. Two read/write mounts keep two

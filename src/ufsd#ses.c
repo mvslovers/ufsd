@@ -5,7 +5,8 @@
 **
 ** Token scheme: ((slot_index + 1) << 16) | (serial & 0xFFFF)
 **   - Slot 0 produces tokens 0x0001xxxx
-**   - serial counts up in UFSD_STC (stc->sess_serial), wraps at 0xFFFF
+**   - serial counts up in UFSD_STC (stc->sess_serial), wraps at 0xFFFF;
+**     every start of UFSD takes its first value from the TOD clock
 **   - Token 0 is never issued (slot+1 ensures non-zero high word)
 **
 ** Memory layout:
@@ -30,6 +31,7 @@
 #include <stdlib.h>
 #include <mvs/apf.h>
 #include <mvs/wto.h>
+#include <ext/time64.h>
 #include <ibm/mvs/cvt.h>
 #include <ibm/mvs/ihaasvt.h>
 
@@ -77,11 +79,22 @@ int
 ufsd_sess_init(UFSD_ANCHOR *anchor)
 {
     UFSD_SESSION   *sessions;
+    UFSD_STC       *stc;
     unsigned char   savekey;
     unsigned        i;
     int             j;
 
     if (!anchor) return 8;
+
+    /* A client that was running while UFSD was restarted still holds its
+    ** token, and the token is all that names a session (#469).  The serial
+    ** must therefore not start at the same value every time: take the clock
+    ** in microseconds, of which the token keeps the low 16 bits.  They turn
+    ** over every 65 ms, so they differ from start to start however many
+    ** sessions the server before has opened; seconds would not, once more
+    ** sessions were opened than seconds passed.  A repeat stays possible. */
+    stc = (UFSD_STC *)anchor->server_stc;
+    if (stc) stc->sess_serial = (unsigned)uclock64();
 
     sessions = (UFSD_SESSION *)calloc(UFSD_MAX_SESSIONS,
                                       sizeof(UFSD_SESSION));
