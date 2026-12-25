@@ -302,6 +302,7 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | Five jobs cancelled at once while they wait for a lock; six jobs cancelled at once while they call the SVC in a loop; three rounds each; then `P UFSD` | `test/stc/abandon.sh` | 32 free blocks, 16 buffers, 0 in flight after each round; `UFSD096I`, no `UFSD098W`. Without the exit the first round under load leaves 6 blocks and 6 in flight, and the stop ends with `UFSD098W` |
 | The stop, the server's release of abandoned and orphaned blocks, the lock table | `TSTUFSVR`, `TSTUFSFQ`, `TSTUFSFL` (host) | |
 | A cancel between the server's CS to DONE and its `POST`, two CPUs | by hand, with a delay built into the server for the test only | the block stays until the late `POST`, then comes back; no abend |
+| `/C UFSD` while one batch caller loops in PINGs, with a delay loop built into the server for the test only (#420; one CPU) | by hand, one caller per cancel | delay between the CS and the `POST`: 0 of 26 callers left waiting, without the change 12 of 22. Delay between the `POST` and the clearing of `post_due`: 0 of 20, no abend |
 | A caller of the 1.x libufs against this UFSD | `LIBUFTST` built from main before this change | `ufsnew()` NULL, CC 8 in batch and TSO, no abend, UFSD unaffected (in flight 0, 32 of 32 blocks free) |
 
 **What the exit costs** (#307; one-CPU container on a loaded host, the builds
