@@ -106,10 +106,20 @@ still inside its SVC routine, and gives the SVC back, which it says with
 
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
-The line #cmd("UFSD131I") appears once for each file system that is written back.
+When nothing failed, the line #cmd("UFSD131I") appears once for each file system
+that is written back.
 The stop also writes what the buffers hold, and only then marks the disk clean,
-if it was clean at the mount (@ug-disks-f2-clean). A stop is therefore a proper
-end for a disk, with or without an unmount before it.
+if it was clean at the mount and nothing failed since then
+(@ug-disks-f2-clean). A stop is therefore a proper end for a disk, with or
+without an unmount before it.
+
+#idx("UFSD182W")
+From release 2.0.0 there is
+#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")
+in the place of #cmd("UFSD131I") for a disk on which a read or a write failed,
+or on which a request got no storage for a work buffer, at any time since the
+mount. UFSD has written what it held, but the disk stays not clean. Check it
+with #cmd("UFSFSCK") before the next start (@ug-recover-f2-io).
 
 If one of these writes fails, there is
 #cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in the place of
@@ -336,6 +346,10 @@ the mark that says the disk is clean, if the disk was clean at the mount
 #cmd("UFSD130W") in the place of #cmd("UFSD131I") (@ug-ops-stop). The data set
 is closed and freed all the same, but the disk is not marked clean: check it
 with #cmd("UFSFSCK") before you mount it again (@ug-recover-f2).
+From release 2.0.0 there is #cmd("UFSD182W") in the place of #cmd("UFSD131I")
+when a read or a write of the disk had failed, or a request had got no storage
+for a work buffer, since the mount. Check this disk in the same way
+(@ug-recover-f2-io).
 The example is the disk of @ug-disks-report:
 
 #screen(raw(read("../ex/ug-ops/unmount-f2.txt")))
@@ -437,7 +451,8 @@ place of the file system in the table. In the example the first disk is the
 root, the second one is #cmd("/www") that is mounted with #cmd("MODE(RO)"), and
 the others are mounted read/write. #cmd("MOUNT LIST") shows the root as #cmd("RO"),
 but UFSD does not count it as read only, so the root gets
-#cmd("(FORMAT 2)"):
+#cmd("(FORMAT 2)") (a root that got #cmd("UFSD164I") is read only and gets
+#cmd("(READ-ONLY)")):
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
