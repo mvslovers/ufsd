@@ -41,7 +41,6 @@ struct ufsboot_hdr {
 /* Forward declarations */
 static UFSD_DISK *open_disk(const char *ddname);
 static void       close_disk(UFSD_DISK *disk);
-static int        mkdir_p(UFSD_DISK *disk, const char *path);
 static int        find_parent_disk(UFSD_STC *stc, const char *path);
 
 /* ============================================================
@@ -263,157 +262,6 @@ close_disk(UFSD_DISK *disk)
 }
 
 /* ============================================================
-** mkdir_p
-**
-** Create all directories along a path on the given disk.
-** Like "mkdir -p /a/b/c" — creates /a, /a/b, /a/b/c.
-** Silently succeeds if directories already exist.
-** Returns UFSD_RC_OK or an error code.
-** ============================================================ */
-static int
-mkdir_p(UFSD_DISK *disk, const char *path)
-{
-    char         comp[128];
-    char         partial[128];
-    char         pown[9];      /* parent dir owner, inherited */
-    char         pgrp[9];      /* parent dir group, inherited */
-    const char  *p;
-    const char  *end;
-    unsigned     cur_ino;
-    unsigned     found;
-    unsigned     new_ino;
-    unsigned     new_blk;
-    int          n;
-    int          rc;
-    UFSD_DINODE  dino;
-    UFSD_DIRENT *de;
-    char        *blk;
-
-    if (!path || path[0] != '/') return UFSD_RC_INVALID;
-
-    cur_ino    = UFSD_ROOT_INO;
-    partial[0] = '\0';
-    p          = path + 1;  /* skip leading '/' */
-
-    while (*p) {
-        /* Skip slashes */
-        while (*p == '/') p++;
-        if (*p == '\0') break;
-
-        /* Extract next component */
-        end = p;
-        while (*end && *end != '/') end++;
-        n = (int)(end - p);
-        if (n == 0) break;
-        if (n > (int)UFSD_NAME_MAX) return UFSD_RC_NAMETOOLONG;
-
-        memcpy(comp, p, (unsigned)n);
-        comp[n] = '\0';
-        p = end;
-
-        /* Build partial path for diagnostics */
-        strcat(partial, "/");
-        strcat(partial, comp);
-
-        /* Check if this component exists */
-        found = ufsd_dir_lookup(disk, cur_ino, comp);
-        if (found != 0) {
-            /* Existing directory: left exactly as it is.  An earlier
-            ** version stamped UFSD/SYS1 and fresh timestamps onto any
-            ** directory whose owner field was empty, which made an
-            ** empty owner unrepresentable -- every startup wrote the
-            ** invented value straight back (issue #52).  An empty
-            ** owner is now a value in its own right: unowned. */
-            cur_ino = found;
-            continue;
-        }
-
-        /* The component above must be a directory (#392); checked before
-        ** anything is allocated. */
-        if (ufsd_ino_read(disk, cur_ino, &dino) != UFSD_RC_OK)
-            return UFSD_RC_IO;
-        if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR)
-            return UFSD_RC_NOTDIR;
-
-        /* Inherit owner/group from the parent directory.  A mount
-        ** point is an ordinary directory on the parent filesystem;
-        ** inventing an owner for it is what made `ls /u` and
-        ** `ufs_stat /u/user` name different owners (issue #52).
-        ** Copied out of dino, which the create path below overwrites. */
-        memcpy(pown, dino.owner, sizeof(dino.owner));
-        memcpy(pgrp, dino.group, sizeof(dino.group));
-
-        /* Create the directory */
-        if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
-            return UFSD_RC_NOINODES;
-        if (ufsd_sb_alloc_block(disk, &new_blk) != UFSD_RC_OK) {
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_NOSPACE;
-        }
-
-        blk = (char *)calloc(1U, disk->blksize);
-        if (!blk) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
-
-        de       = (UFSD_DIRENT *)blk;
-        de->ino  = new_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, ".", 2);
-
-        de++;
-        de->ino  = cur_ino;
-        memset(de->name, 0, sizeof(de->name));
-        memcpy(de->name, "..", 3);
-
-        rc = ufsd_blk_write(disk, new_blk, blk);
-        free(blk);
-        if (rc != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
-
-        memset(&dino, 0, sizeof(dino));
-        dino.mode     = (unsigned short)(UFSD_IFDIR | 0755U);
-        dino.nlink    = 2;
-        dino.filesize = 2U * UFSD_DIRENT_SIZE;
-        dino.addr[0]  = new_blk;
-        {
-            mtime64_t now;
-            mtime64(&now);
-            dino.ctime.v2 = now;
-            dino.mtime.v2 = now;
-            dino.atime.v2 = now;
-        }
-        memcpy(dino.owner, pown, sizeof(dino.owner));
-        memcpy(dino.group, pgrp, sizeof(dino.group));
-
-        if (ufsd_ino_write(disk, new_ino, &dino) != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return UFSD_RC_IO;
-        }
-
-        rc = ufsd_dir_add(disk, cur_ino, comp, new_ino);
-        if (rc != UFSD_RC_OK) {
-            ufsd_sb_free_block(disk, new_blk);
-            ufsd_sb_free_inode(disk, new_ino);
-            return rc;
-        }
-
-        if (ufsd_sb_write(disk) != UFSD_RC_OK)
-            return UFSD_RC_IO;
-
-        cur_ino = new_ino;
-    }
-
-    return UFSD_RC_OK;
-}
-
-/* ============================================================
 ** refuse_mounted_dsn
 **
 ** Is `dsname` already mounted in a way that forbids this mount (#411)?
@@ -563,8 +411,9 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
             int         pidx    = find_parent_disk(stc, disk->mountpath);
             UFSD_DISK  *ppdisk  = stc->disks[pidx];
             const char *rel     = disk->mountpath;
-            unsigned    mp_ino;
+            unsigned    mp_ino  = 0U;
             unsigned    mp_pino = 0U;
+            int         lrc     = UFSD_RC_OK;
             char        leaf[UFSD_NAME_MAX + 1];
 
             /* Strip the parent's own mount prefix: a nested mount
@@ -573,10 +422,9 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
             if (pidx > 0)
                 rel = disk->mountpath + strlen(ppdisk->mountpath);
 
-            mp_ino = rel[0]
-                   ? ufsd_path_lookup(ppdisk, UFSD_ROOT_INO, rel,
-                                      &mp_pino, leaf)
-                   : 0U;
+            if (rel[0])
+                lrc = ufsd_path_lookup(ppdisk, UFSD_ROOT_INO, rel,
+                                       &mp_pino, leaf, &mp_ino);
 
             if (mp_ino != 0U) {
                 mp->pdisk = pidx;
@@ -585,7 +433,9 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
             } else {
                 /* Reachable by path either way -- only the metadata
                 ** crossing in do_dirread is lost. */
-                wtof("UFSD126W MOUNT POINT %s NOT FOUND ON PARENT DISK",
+                wtof(lrc == UFSD_RC_OK
+                     ? "UFSD126W MOUNT POINT %s NOT FOUND ON PARENT DISK"
+                     : "UFSD126W MOUNT POINT %s CANNOT BE READ ON PARENT DISK",
                      disk->mountpath);
             }
         }
@@ -748,7 +598,7 @@ ufsd_ufs_init(UFSD_STC *stc)
         saved_mode = pdisk->mount_mode;
         pdisk->mount_mode = UFSD_MOUNT_RW;
 
-        rc = mkdir_p(pdisk, relpath[0] ? relpath : "/");
+        rc = ufsd_mkdir_p(pdisk, relpath[0] ? relpath : "/");
 
         pdisk->mount_mode = saved_mode;
 

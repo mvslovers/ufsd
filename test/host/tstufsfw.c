@@ -86,13 +86,14 @@ ufsd_sb_alloc_block_for(UFSD_DISK *d, const UFSD_DINODE *inflight, unsigned *s)
     return ufsd_sb_alloc_block(d, s);
 }
 
-unsigned
+int
 ufsd_path_lookup(UFSD_DISK *d, unsigned s, const char *p,
-                 unsigned *pi, char *o)
+                 unsigned *pi, char *o, unsigned *ino)
 {
     (void)d; (void)s; (void)p; (void)pi; (void)o;
     g_nlookup++;
-    return 0;
+    *ino = 0;
+    return UFSD_RC_OK;
 }
 
 int  ufsd_dir_add(UFSD_DISK *d, unsigned i, const char *n, unsigned o)
