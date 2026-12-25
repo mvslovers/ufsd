@@ -86,6 +86,16 @@ UFSD.SAMPLIB     the patterns you copy from in step 6
 UFSD.AUFSDLOD    SMP's distribution library (not a way back to the previous release)
 ```
 
+SMP does not record data set names, only the DD name it installed a module
+through. For `UFSD.LINKLIB` that name is **`UFSLINK`** from release 2.0.0 on,
+and it is what the messages show (`LIBRARY=UFSLINK`). Releases 1.x used
+`LINKLIB`, the name the SMP procedures use for `SYS1.LINKLIB`: an SMP run with
+those procedures and no statement of its own acted on the system library. An
+SMP job of your own that changes the installed modules of release 2.0.0, a
+`RESTORE` for example, needs
+`//HMASMP.UFSLINK DD DISP=SHR,DSN=UFSD.LINKLIB`; without it SMP stops with
+`UFSLINK DDCARD MISSING`.
+
 ---
 
 ## 2. Prerequisites
@@ -294,7 +304,7 @@ and in the SMP output:
 
 ```
 HMA3930    SYSMOD <fmid> SUCCESSFULLY RECEIVED
-HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK
            - RETURN CODE=00                          (and one per module)
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ```
@@ -312,7 +322,7 @@ TUFS200  APPLIED   FUNCTION  TUFS200
 ```
 
 The element report that follows it has one line for each of the six modules:
-`APPLIED`, `TUFS200` as FMID and RMID, and `LINKLIB` as the library.
+`APPLIED`, `TUFS200` as FMID and RMID, and `UFSLINK` as the library.
 
 An upgrade ends the `APPLY` with RC 04 (`HMA2461`) instead, and that is also
 correct — see [section 10](#10-upgrading-from-an-earlier-release). The job
@@ -851,8 +861,16 @@ upgrade happened are, per module:
 
 ```
 HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
-HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK
 ```
+
+The two names are one library. The delete goes by the DD name of the old
+release, `LINKLIB`, and the copy by the new one, `UFSLINK`. The `APPLY CHECK`,
+`APPLY` and `ACCEPT` steps of the shipped jobs carry a statement for each, both
+naming `UFSD.LINKLIB`. **Leave `//HMASMP.LINKLIB` in the jobs, and in its place
+as the first of them.** Without it the delete goes to the library the SMP
+procedure names, `SYS1.LINKLIB`: SMP reports `HMA2240` all the same, and
+`UFSDSSIR` stays in `UFSD.LINKLIB`.
 
 From 1.5.3 to 2.0.0 the `APPLY` prints `HMA2240` for the four modules of 1.5.3
 (`UFSD`, `UFSDCLNP`, `UFSDSSIR` and `UFSFMT`) and `HMA2380` for the six of
@@ -898,7 +916,7 @@ section 5 of this guide. Release the inventory by hand first, in step 2.
 4. **Steps 3 and 5**, unchanged. After step 2, this is a fresh install as far
    as SMP is concerned. **It does not touch the old datasets.** SMP records the
    *ddname* an element was installed through and never the dataset behind it,
-   so it resolves `LINKLIB` in this job — where it names the new library — and
+   so it resolves `UFSLINK` in this job — where it names the new library — and
    copies the new modules there. `UFSD.V1R2Mx.LINKLIB` is never opened. This is
    SMP's behaviour, not UFSD's.
 5. Re-point what names the library: `STEPLIB` in your `UFSD` and `UFSDCLNP`
@@ -954,12 +972,11 @@ prints `NOT SEL` and ends RC 00.
 This direct upgrade was run from each of the three, on throwaway TK5 systems with the
 published packages of 1.5.0, 1.5.1 and 1.5.2 (install job with the accept in the same
 job, as these releases have it) and the package of 2.0.0: the `APPLY` ended RC 04 with
-`HMA2461` naming `TUFS150`, `TUFS151` or `TUFS152` respectively, printed `HMA2240` for
-the four modules of the old release (with `UFSDSSIR`) and `HMA2380` for the modules of 2.0.0,
-the accept job ended RC 00, `LIST CDS MOD(UFSD)` named `TUFS200` as owner, and both
-libraries listed the modules of 2.0.0 and no `UFSDSSIR`. The server was not started in these
-runs. The run from 1.5.3 was repeated with the package of the release, which has six
-modules: `HMA2380` six times, and six members in both libraries.
+`HMA2461` naming `TUFS150`, `TUFS151` or `TUFS152` respectively, printed `HMA2240` on
+`LINKLIB` for the four modules of the old release (with `UFSDSSIR`) and `HMA2380` on
+`UFSLINK` for the six of 2.0.0, the accept job ended RC 00, `LIST CDS MOD(UFSD)` named
+`TUFS200` as owner, and both libraries listed the six modules of 2.0.0 and no
+`UFSDSSIR`. The server was not started in these runs.
 
 ### Coming from 1.4.0
 
@@ -990,9 +1007,9 @@ owner and are copied (`HMA2380`), so the library is not empty afterwards:
  APPLY S(TUFS200) DIS(WRITE) .
 HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
 HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS200
-HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSMIGR - LMOD=UFSMIGR - LIBRARY=LINKLIB - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSDSVC - LMOD=UFSDSVC - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSMIGR - LMOD=UFSMIGR - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
@@ -1000,10 +1017,10 @@ ELEM   ELEMENT   ELEM      CURRENT  CURRENT  MAC/SRC   DISTSRC   ASSEM    LOAD M
 TYPE   NAME      STATUS    FMID     RMID     SYSLIB    LIBRARY   NAMES                                 NAME     STATUS
 MOD    UFSD      NOT SEL                                                                               TUFS200  APPLIED
 MOD    UFSDCLNP  NOT SEL                                                                               TUFS200  APPLIED
-MOD    UFSDSVC   APPLIED   TUFS200  TUFS200                               UFSDSVC   LINKLIB            TUFS200  APPLIED
+MOD    UFSDSVC   APPLIED   TUFS200  TUFS200                               UFSDSVC   UFSLINK            TUFS200  APPLIED
 MOD    UFSFMT    NOT SEL                                                                               TUFS200  APPLIED
-MOD    UFSFSCK   APPLIED   TUFS200  TUFS200                               UFSFSCK   LINKLIB            TUFS200  APPLIED
-MOD    UFSMIGR   APPLIED   TUFS200  TUFS200                               UFSMIGR   LINKLIB            TUFS200  APPLIED
+MOD    UFSFSCK   APPLIED   TUFS200  TUFS200                               UFSFSCK   UFSLINK            TUFS200  APPLIED
+MOD    UFSMIGR   APPLIED   TUFS200  TUFS200                               UFSMIGR   UFSLINK            TUFS200  APPLIED
 ```
 
 The server that is started afterwards is still 1.4.0: `UFSD000I` names that
@@ -1096,7 +1113,8 @@ function was accepted, and `REJECT` because the SYSMOD is no longer in the
 not been measured.
 
 Before the accept job the install job has only applied the function, and
-`RESTORE` works on a **first install**; it is refused after an upgrade, because
+`RESTORE` works on a **first install** (with the `HMASMP.UFSLINK` statement, see
+[section 1](#1-what-is-in-the-archive)); it is refused after an upgrade, because
 SMP refuses to restore a function that deletes another one (`HMA2452 … DELETES
 SYSMODS`), accepted or not. A `RESTORE` also takes the function out of the
 `SMPPTS`, so a `REJECT` after it finds nothing (`HMA2462`), and a retry starts
