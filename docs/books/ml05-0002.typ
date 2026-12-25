@@ -12,17 +12,17 @@
     #text(font: head-font, weight: "bold", size: 11pt)[First Edition (October 2026)]
 
     This edition applies to Version 1 Release 5 of UFSD, the virtual
-    filesystem server for MVS 3.8j (ufsd 1.5.3), and to all subsequent
+    filesystem server for MVS 3.8j (ufsd 1.5.4), and to all subsequent
     releases and modifications until otherwise indicated in new editions.
 
-    *Draft.* This book describes UFSD 1.5.3 as released. It is written after
-    the release and has not yet been read by a second person against the
-    code.
+    *Draft.* This book describes UFSD 1.5.4. It has not yet been read in full
+    by a second person against the code.
 
     Comments on this book may be addressed to the issue tracker of the
     mvslovers/ufsd repository on GitHub.
 
-    © Copyright Mike Großmann 2026. All rights reserved.
+    © Copyright Mike Großmann 2026. This book is part of UFSD and is
+    distributed under the MIT License.
   ],
 )
 

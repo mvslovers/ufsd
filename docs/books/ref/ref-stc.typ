@@ -14,7 +14,7 @@ of its own (@ref-fmt).
 #idx("load modules")
 The install job puts four load modules into #cmd("UFSD.LINKLIB"):
 
-#tab(caption: [The load modules of UFSD 1.5.3])[
+#tab(caption: [The load modules of UFSD 1.5.4])[
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
@@ -66,7 +66,7 @@ Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
 (STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
-tested on neither route again. Release 1.5.3 started on the RAKF route in the test
+tested on neither route again. Releases 1.5.3 and 1.5.4 started on the RAKF route in the test
 containers of this edition (#cmd("UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)")). The
 APF route was not tested.
 

@@ -37,7 +37,7 @@ One placeholder is used throughout:
 
 | | |
 |---|---|
-| `<version>` | the release, e.g. `1.5.3` — it appears in every shipped file name |
+| `<version>` | the release, e.g. `1.5.4` — it appears in every shipped file name |
 
 It is already filled in inside the shipped jobs; you only need it to recognise
 which file is which.
@@ -201,8 +201,8 @@ an MVS/CE system by default: `TGTVOL=MVSRES` for the target library and
 `TGTVOL=TK5RES,DLBVOL=TK5DLB` on the `EXEC ALLOC` statement at the end of the
 job. With the defaults the job waits on TK5 with `IEF238D ... REPLY DEVICE NAME
 OR 'CANCEL'`, because the volume is not mounted: reply `CANCEL`, correct the
-volumes and submit the job again. The libraries are on the volumes that you name,
-not on `TSO001` as in some screens of the books. The space is in cylinders.
+volumes and submit the job again. The libraries are on the volumes that you name.
+The space is in cylinders.
 
 It creates `UFSD.LINKLIB` and `UFSD.AUFSDLOD` and nothing else. The libraries
 the next step receives into are deliberately **not** allocated here: TSO
@@ -289,7 +289,7 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ```
 
-The status report that follows lists the three releases that this one deletes
+The status report that follows lists the four releases that this one deletes
 as `DELETED` even on a fresh install, because the SYSMOD names them in its
 `DELETE` operand:
 
@@ -298,7 +298,8 @@ SYSMOD   STATUS    TYPE      FMID     REQUISITE AND SUPEDBY SYSMODS
 TUFS150  DELETED   FUNCTION
 TUFS151  DELETED   FUNCTION
 TUFS152  DELETED   FUNCTION
-TUFS153  APPLIED   FUNCTION  TUFS153
+TUFS153  DELETED   FUNCTION
+TUFS154  APPLIED   FUNCTION  TUFS154
 ```
 
 An upgrade ends the `APPLY` with RC 04 (`HMA2461`) instead, and that is also
@@ -327,11 +328,11 @@ bottom with an empty library. ISPF 3.4 does it, or submit this:
 
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
-the SMP inventory. Release 1.5.3 deletes 1.5.2, 1.5.1 and 1.5.0 and nothing
+the SMP inventory. Release 1.5.4 deletes 1.5.0 to 1.5.3 and nothing
 older, so the owner is cleared as part of the install only when you come from one
 of them. The usual cause is an older release: a system still on 1.4.0
 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
-installing 1.5.3 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
+installing 1.5.4 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
 throwaway id, or ufsd 1.1.x, which was never released but was applied on at
 least one system under `TUFS110`. `LIST CDS MOD(UFSD) .` names the owner;
@@ -378,20 +379,20 @@ What the two jobs leave behind:
 | `UFSD.UFSDLOAD` (staging library) | present | scratched |
 
 The entry of the function in the target zone, after the install job and after
-the accept job. The `DELETE VER` line names the three releases that the function
+the accept job. The `DELETE VER` line names the four releases that the function
 deletes:
 
 ```
- LIST CDS  SYSMOD(TUFS153) .
+ LIST CDS  SYSMOD(TUFS154) .
 SMPCDS   SYSMOD ENTRIES
   NAME
-TUFS153   TYPE            = FUNCTION
+TUFS154   TYPE            = FUNCTION
           STATUS          = REC  APP
-          FMID            = TUFS153
+          FMID            = TUFS154
           JCLIN           = YES
-          DATE/TIME REC   = 26.357  10:13:24
-                    APP   = 26.357  10:13:50
-          DELETE VER(001) = TUFS152   TUFS151   TUFS150
+          DATE/TIME REC   = 26.359  13:39:18
+                    APP   = 26.359  13:39:57
+          DELETE VER(001) = TUFS153   TUFS152   TUFS151   TUFS150
           MOD             = UFSD      UFSDCLNP  UFSDSSIR  UFSFMT
 ```
 
@@ -426,16 +427,15 @@ members, `UFSD.UFSDLOAD` is gone, and `LIST CDS SYSMOD(<fmid>)` and
 `RGN`).
 
 **What has been measured, and with what.** These statements, and the two tables
-above, were measured on TK5 test containers with a package of 1.5.3 that was
+above, were measured on TK5 test containers with a package of 1.5.4 that was
 built from the sources of the release with the toolchain that the release
-workflow pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1; `FMID TUFS153`, `DELETE(TUFS152,TUFS151,TUFS150)`): a
-first install, upgrades from 1.5.0 and from 1.5.2, the accept job after each, a
-second submit, the accept job after a `RESTORE`, and a `RESTORE` before and after
-the accept. The UFSD server of the container was running during the jobs of the
-accept test (they do not touch it; the new modules are used from the next
-start). Not measured: the accept job on MVS/CE, on a system with more than one
-SMP product in the zones, and the package that the tagged release builds. Check
-the output again on that package.
+workflow pins (mbt 3.0.1, cc370 1.6.3, libc370 2.25.1; `FMID TUFS154`,
+`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`): a first install and the accept job
+after it, a second submit of the accept job, the accept job after a `RESTORE`, a
+`RESTORE` before and after the accept, and upgrades from 1.5.0, 1.5.2 and 1.5.3,
+the accept job after the last of them. Not measured: the accept job on MVS/CE,
+on a system with more than one SMP product in the zones, and the package that the
+tagged release builds.
 
 ---
 
@@ -555,13 +555,13 @@ chapter 3, "The UFSFMT Utility".
 ```
 
 A healthy start ends in `UFSD001I … READY`. The set of lines depends on your
-configuration; this is the console of a 1.5.3 system with three filesystems.
+configuration; this is the console of a 1.5.4 system with three filesystems.
 The version, the build stamps and the addresses are those of that system. The
 hash in `UFSD000I` is the commit of the build the screen was taken from; your
 console shows the commit of your build:
 
 ```
-UFSD000I UFSD 1.5.3 (C2258C7) STARTING
+UFSD000I UFSD 1.5.4 (061E23F) STARTING
 UFSD005I LIBC370 2.25.1 (FCDE4E8)
 UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)
 UFSD030I CSA ALLOCATED: ANCHOR=009D6F48
@@ -569,18 +569,18 @@ UFSD031I   REQUEST POOL: 32 BLOCKS, 9K
 UFSD032I   BUFFER POOL:  16 BLOCKS, 64K
 UFSD033I   TRACE BUFFER: 256 ENTRIES, 4K
 UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=UFS1
-UFSD035I SSI ROUTER LOADED AT 00ACF188
+UFSD035I SSI ROUTER LOADED AT 00ACC188
 UFSD045I SESSION TABLE: 64 SLOTS
 UFSD047I GLOBAL FILE TABLE: 256 SLOTS
 UFSD060I MOUNTED UFSD.ROOT ON / (ROOT)
 UFSD060I MOUNTED UFSD.SCRATCH ON /tmp (RW)
 UFSD060I MOUNTED HERC01.UFSHOME ON /u/herc01 (RW, OWNER=HERC01)
 UFSD040I 3 FILESYSTEM(S) MOUNTED
-UFSD001I UFSD 1.5.3 READY -- 3 DISKS, 78K CSA, 64 SESSIONS, 256 FILES
+UFSD001I UFSD 1.5.4 READY -- 3 DISKS, 78K CSA, 64 SESSIONS, 256 FILES
 ```
 
-The first start after an upgrade has the messages of the scan between
-`UFSD047I` and the `UFSD060I` of each file system, see
+The first start after an upgrade from 1.5.2 or earlier has the messages of the
+scan between `UFSD047I` and the `UFSD060I` of each file system, see
 [section 10](#10-upgrading-from-an-earlier-release).
 
 The two build stamps identify exactly what is running: `UFSD000I` gives the
@@ -645,8 +645,9 @@ Failure"; the messages are in the _UFSD Reference_, appendix A.
 ## 10. Upgrading from an earlier release
 
 **First ask SMP which FMID owns the modules**, because a release deletes only
-the releases that its SYSMOD names. Release 1.5.3 names 1.5.2, 1.5.1 and 1.5.0.
-The releases before it named only the one just before them:
+the releases that its SYSMOD names. Release 1.5.4 names 1.5.0 to 1.5.3, as 1.5.3
+named 1.5.0 to 1.5.2. The releases before 1.5.3 named only the one just before
+them:
 
 ```
 //LIST    EXEC SMPAPP
@@ -656,9 +657,9 @@ The releases before it named only the one just before them:
 /*
 ```
 
-- **`TUFS152`, `TUFS151` or `TUFS150`:** an upgrade from 1.5.2, 1.5.1 or 1.5.0.
-  Run `/P UFSD`, the install job, then `/S UFSD`. See
-  [Coming from 1.5.2, 1.5.1 and 1.5.0](#coming-from-152-151-and-150).
+- **`TUFS153`, `TUFS152`, `TUFS151` or `TUFS150`:** an upgrade from 1.5.0 to
+  1.5.3. Run `/P UFSD`, the install job, then `/S UFSD`. See
+  [Coming from 1.5.0 to 1.5.3](#coming-from-150-to-153).
 - **`TUFS140`:** 1.4.0 — not deleted by this release. See
   [Coming from 1.4.0](#coming-from-140).
 - **`TUFS130`:** 1.3.0 — likewise not deleted by this release.
@@ -668,8 +669,8 @@ The releases before it named only the one just before them:
   see [Coming from a non-SMP install](#coming-from-a-non-smp-install) for the
   latter. Run the allocation job, then the install job.
 
-Every release has an FMID of its own. `TUFS153` is the FMID of this release. It
-deletes `TUFS152`, `TUFS151` and `TUFS150`. An older owner of `MOD(UFSD)` is left
+Every release has an FMID of its own. `TUFS154` is the FMID of this release. It
+deletes `TUFS153`, `TUFS152`, `TUFS151` and `TUFS150`. An older owner of `MOD(UFSD)` is left
 in place, and then SMP installs nothing.
 
 **Do not run `F UFSD,REBUILD` on 1.5.0, 1.5.1 or 1.5.2. Upgrade instead.** After
@@ -677,10 +678,12 @@ a `REBUILD`, or after a write that found the list of free blocks empty, those
 releases can give a block that files use to a second file. Nothing is reported,
 and the next writes overwrite the first file. The test that shows it fails on
 release 1.4.0 as well; it was not run on older releases. The list that release
-1.5.3 builds ends with an end mark, which prevents that.
+1.5.3 and later build ends with an end mark, which prevents that.
 
-**The first read/write mount after the upgrade to 1.5.3 scans the file system,
-and you do not enter `F UFSD,REBUILD`.** UFSD rebuilds a list without the end
+**The first read/write mount after an upgrade from 1.5.2 or earlier scans the
+file system, and you do not enter `F UFSD,REBUILD`.** A disk that release 1.5.3
+has mounted read/write has the end mark already, so the upgrade from 1.5.3 does
+not scan it. UFSD rebuilds a list without the end
 mark by itself, once, at the first read/write mount, which is the start of UFSD
 for the file systems of the configuration member. Each such file system shows the
 messages of the scan and then `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK,
@@ -717,7 +720,7 @@ read/write mount, too, because the utility does not write the mark.
 **Files that already share a block stay damaged** (see 1.5.2 in `CHANGELOG.md`).
 Neither the mount nor `REBUILD` repairs them.
 
-**There is no way back to 1.5.2 on a disk that 1.5.3 has written.** 1.5.2 mounts
+**There is no way back to 1.5.2 on a disk that 1.5.3 or later has written.** 1.5.2 mounts
 the disk and reads it. It reads the end mark as a block number, and a write can
 then be lost: in tests, one of 40 files of 32 KB came back shorter than written,
 although the client had been told that the write worked. After that 1.5.2 builds
@@ -728,21 +731,22 @@ tested whether it happens every time. If you must go back, format the file
 systems again or restore them from a copy. The tests were made on test
 containers.
 
-### Coming from 1.5.2, 1.5.1 and 1.5.0
+### Coming from 1.5.0 to 1.5.3
 
 An upgrade from one of these releases is **step 3 and step 5, and then the accept
 job** (step 5, [The accept job](#the-accept-job)), and nothing else. The dataset
 names do not change between releases, and the SYSMOD removes its predecessors on
 its own — there is no inventory work for you to do first. One install job takes a
-system on 1.5.0, 1.5.1 or 1.5.2 to this release, whichever of the three it is on.
+system on 1.5.0, 1.5.1, 1.5.2 or 1.5.3 to this release, whichever of the four it
+is on.
 
 **Skip step 4.** `UFSD.LINKLIB` and `UFSD.AUFSDLOD` are already there. The
 alloc job would end at step `CHECK` with RC 08 and `ALLOC` would not run
 (step 4) — harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
-deletes the releases before it — 1.5.3 is `TUFS153` and its `++VER` reads
-`DELETE(TUFS152,TUFS151,TUFS150)`. SMP deletes their load modules from the target
+deletes the releases before it — 1.5.4 is `TUFS154` and its `++VER` reads
+`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes their load modules from the target
 library and copies the new ones in, and the module entries in its inventory
 become this release's. The removal in
 [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
@@ -752,7 +756,7 @@ and its last step would scratch the datasets you are installing into.
 **Install `UFSD`, `UFSDSSIR` and `UFSDCLNP` together.** Since 1.5.1 the free
 request and buffer pools of the server are changed with a double-word
 compare-and-swap, and the anchor the server keeps in common storage is 152
-bytes long instead of 132 (anchor version 2). Releases 1.5.2 and 1.5.3 leave that
+bytes long instead of 132 (anchor version 2). Releases 1.5.2 to 1.5.4 leave that
 layout as it is and change the server only; the rule below stays all the same.
 The router `UFSDSSIR` and the
 cleanup utility `UFSDCLNP` use that layout, so all three modules must come from
@@ -772,21 +776,22 @@ using it, so an upgrade that skips this looks like it did nothing.
 
 **Expect RC 04 from the APPLY, and let it stand.** A deleted FMID has no
 backup entry in `SYS1.SMPSCDS` and never will, so the step reports success and
-*then* a 4. This is the `APPLY` of an upgrade from 1.5.2:
+*then* a 4. This is the `APPLY` of an upgrade from 1.5.3:
 
 ```
- APPLY S(TUFS153) DIS(WRITE) .
+ APPLY S(TUFS154) DIS(WRITE) .
+HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
 HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
 HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON LINKLIB LIBRARY
 HMA2240    SUCCESSFULLY DELETED LMOD UFSDSSIR ON LINKLIB LIBRARY
 HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON LINKLIB LIBRARY
-HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS153
-HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB - SYSMOD=TUFS153 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSDCLNP - LMOD=UFSDCLNP - LIBRARY=LINKLIB - SYSMOD=TUFS153 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSDSSIR - LMOD=UFSDSSIR - LIBRARY=LINKLIB - SYSMOD=TUFS153 - RETURN CODE=00
-HMA2380    COPY SUCCESSFUL - MOD=UFSFMT - LMOD=UFSFMT - LIBRARY=LINKLIB - SYSMOD=TUFS153 - RETURN CODE=00
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS153
-HMA2461    SYSMOD TUFS152 NOT FOUND ON SMPSCDS LIBRARY
+HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS154
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=LINKLIB - SYSMOD=TUFS154 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSDCLNP - LMOD=UFSDCLNP - LIBRARY=LINKLIB - SYSMOD=TUFS154 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSDSSIR - LMOD=UFSDSSIR - LIBRARY=LINKLIB - SYSMOD=TUFS154 - RETURN CODE=00
+HMA2380    COPY SUCCESSFUL - MOD=UFSFMT - LMOD=UFSFMT - LIBRARY=LINKLIB - SYSMOD=TUFS154 - RETURN CODE=00
+HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS154
+HMA2461    SYSMOD TUFS153 NOT FOUND ON SMPSCDS LIBRARY
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
 
@@ -797,7 +802,7 @@ That is the expected result of a replacement. The install job ends `COND CODE
 upgrade happened are, per module, `HMA2240` (the old module is deleted) and
 `HMA2380` (the new one is copied), as above. In an upgrade, the element reports
 that follow can show `NOT SEL` next to the deleted predecessor, for instance
-`TUFS152 DELETED`. That is normal; what shows that the upgrade happened is the
+`TUFS153 DELETED`. That is normal; what shows that the upgrade happened is the
 pair `HMA2240` and `HMA2380` for each module, and the member list of
 `UFSD.LINKLIB` from step 5, which must show all four modules. A `NOT SEL` *in place of*
 `HMA2380` is the failure described next.
@@ -809,17 +814,25 @@ restart as the final word: it names the version and the commit the running
 module was built from. (`UFSD005I` reports the libc370 it was linked against,
 not the UFSD build -- it will not tell you whether the upgrade took.)
 
-**Programs that use UFSD need no rebuild.** Release 1.5.3 changes the server and
-`UFSFMT` only. The client library `libufs` and the layout of the requests are the
-same as in 1.5.2 (the library of 1.5.1 is the same, too). In a test by the
-maintainers of UFSD, the load modules of HTTPD 4.5.1, FTPD 1.3.4 and mvsMF 1.4.1,
-which were not rebuilt, ran against the server of 1.5.3. The statement about the
-library and the requests was checked against the source.
+**Files that an earlier release changed stay changed.** Releases up to 1.5.3 did
+not refuse a name below a regular file. `mkdir /dir/file/name`, or an open for
+writing of it, wrote the new entry into `file` as if it were a directory, which
+changed the file without a message. A mount point configured below a regular file
+did the same. The upgrade does not repair such a file: write it again. Names that
+were created below it are no longer found. Their inodes and blocks stay
+allocated.
 
-The upgrades from 1.5.2 and from 1.5.0 were run for this guide, each on a test
-container with the previous release installed from its own package. After each,
-the first start showed `UFSD158I` for every file system. The upgrade from 1.5.1
-was not run for this guide. The maintainers of UFSD ran it in a test.
+**Programs that use UFSD need no rebuild.** Release 1.5.4 changes the server only.
+The client library `libufs` and the layout of the requests are the same as in
+1.5.1 to 1.5.3. In a test for this release, the HTTPD 4.3.0 of the TK5 image with
+its mvsMF, neither rebuilt, created and listed files on a 1.5.4 server. The
+statement about the library and the requests was checked against the source.
+
+The upgrades from 1.5.0, 1.5.2 and 1.5.3 were run for this guide, each on a test
+container with the previous release installed from its own package. After the
+upgrades from 1.5.0 and 1.5.2, with free lists that the old release had rebuilt,
+the first start showed `UFSD158I` for every file system. After the upgrade from
+1.5.3 it showed none. The upgrade from 1.5.1 was not run for this guide.
 
 ### Coming from 1.2.x
 
@@ -830,9 +843,9 @@ is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
 **Only 1.3.0 deletes `TUFS120`.** The releases up to 1.5.2 delete the one
-immediately before them, and 1.5.3 deletes the three before it and nothing older,
-so this release (`TUFS153`, `DELETE(TUFS152,TUFS151,TUFS150)`) leaves `TUFS120` owning
-`MOD(UFSD)`. SMP then prints `NOT SEL` for every
+immediately before them, 1.5.3 deletes the three before it and 1.5.4 the four
+before it, and nothing older, so this release (`TUFS154`,
+`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`) leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
 module, copies nothing and ends `RC 00`: the trap described under section 5 of this guide.
 Release the inventory by hand first, in step 2.
 
@@ -889,9 +902,8 @@ this release. The alternative is to walk the releases in order — 1.3.0, 1.4.0,
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes `TUFS152`,
-`TUFS151` and `TUFS150` only, and a system that went from 1.4.0 to 1.5.3 never
-had them. `TUFS140` still owns `MOD(UFSD)`:
+to allocate and no `STEPLIB` to re-point. This release deletes `TUFS150` to
+`TUFS153` only, and a system that went from 1.4.0 to 1.5.4 never had them. `TUFS140` still owns `MOD(UFSD)`:
 
 ```
  LIST CDS  MOD(UFSD) .
@@ -910,18 +922,18 @@ with return code 00, there is no `HMA2380` and no `HMA2240`, and every module
 reads `NOT SEL`:
 
 ```
- APPLY S(TUFS153) DIS(WRITE) .
+ APPLY S(TUFS154) DIS(WRITE) .
 HMA4140    SMPCDS DIRECTORY SUCCESSFULLY LOADED FOR IN-STORAGE UPDATE OPERATIONS
-HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS153
-HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS153
+HMA4180    INLINE JCLIN PROCESSING SUCCESSFUL FOR SYSMOD=TUFS154
+HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS154
 HMA3680    SMPCDS IN STORAGE DIRECTORY SUCCESSFULLY REWRITTEN
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
 ELEM   ELEMENT   ELEM      CURRENT  CURRENT  MAC/SRC   DISTSRC   ASSEM    LOAD MOD  ---LMOD SYSLIB---  SYSMOD   SYSMOD
 TYPE   NAME      STATUS    FMID     RMID     SYSLIB    LIBRARY   NAMES                                 NAME     STATUS
-MOD    UFSD      NOT SEL                                                                               TUFS153  APPLIED
-MOD    UFSDCLNP  NOT SEL                                                                               TUFS153  APPLIED
-MOD    UFSDSSIR  NOT SEL                                                                               TUFS153  APPLIED
-MOD    UFSFMT    NOT SEL                                                                               TUFS153  APPLIED
+MOD    UFSD      NOT SEL                                                                               TUFS154  APPLIED
+MOD    UFSDCLNP  NOT SEL                                                                               TUFS154  APPLIED
+MOD    UFSDSSIR  NOT SEL                                                                               TUFS154  APPLIED
+MOD    UFSFMT    NOT SEL                                                                               TUFS154  APPLIED
 ```
 
 The server that is started afterwards is still 1.4.0: `UFSD000I` names that
@@ -937,7 +949,7 @@ upgrades), or release the inventory by hand:
 **Run the `UCLIN` job before the install job.** If you ran the install job first,
 as shown above, the SYSMOD stays received in SMP, and the fallback removes only
 its entry in the target zone. The install job that you run after the fallback
-then ends RC 08 in the step `RECV`, because SMP says `HMA3862 ** SYSMOD TUFS153
+then ends RC 08 in the step `RECV`, because SMP says `HMA3862 ** SYSMOD TUFS154
 ALREADY RECEIVED`. The steps `APPLYCHK` and `APPLY` do not run, and nothing is
 copied. Take the SYSMOD out of the `SMPPTS` first, as the header of the install
 job says:
@@ -946,11 +958,11 @@ job says:
 //UFSDRJ   JOB (SYS),'REJECT',CLASS=A,MSGCLASS=H
 //REJECT  EXEC SMPAPP
 //SMPCNTL  DD  *
- REJECT S(TUFS153) .
+ REJECT S(TUFS154) .
 /*
 ```
 
-The `REJECT` ends RC 04 with `HMA4081 SYSMOD TUFS153 NOT APPLIED OR NOT
+The `REJECT` ends RC 04 with `HMA4081 SYSMOD TUFS154 NOT APPLIED OR NOT
 ACCEPTED`, then `HMA2270 REJECT PROCESSING SUCCESSFULLY COMPLETED`. The install
 job after it ends `COND CODE 0000` and copies the four modules.
 
@@ -958,17 +970,17 @@ Both orders were run on a throwaway system that had 1.4.0 installed under SMP an
 its server running. The install job came first and did nothing, as shown above.
 The fallback ended RC 08 for the ids that system never had (see uninstall.md). In
 the first system, the second install job ended RC 08 as described, the `REJECT`
-and a third install job followed, and the server came up as 1.5.3. In the second
+and a third install job followed, and the server came up as 1.5.4. In the second
 system, the fallback came first, the install job ended `COND CODE 0000`, and the
-server came up as 1.5.3. In both, the first start rebuilt the free list of each
+server came up as 1.5.4. In both, the first start rebuilt the free list of each
 file system (`UFSD158I`).
 
 ### Coming from 1.3.0
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes `TUFS152`, `TUFS151` and
-`TUFS150` only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints
+1.2.x is the inventory wall — this release deletes `TUFS150` to `TUFS153`
+only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints
 `NOT SEL` and ends `RC 00` with nothing copied.
 
 Either install 1.4.0 and 1.5.0 first and then this release (three ordinary
@@ -1019,7 +1031,7 @@ Because the installation is SMP-managed, there is a defined way back — but it
 is **not** the `RESTORE` followed by `REJECT` that SMP documentation leads you
 to expect. Both are refused once the accept job has run. On a first install, in
 the order install job, accept job, `RESTORE`, SMP answers `HMA2452 ** SYSMOD
-TUFS153 SELECTED FOR RESTORE HAS BEEN ACCEPTED` (return code 12), and a `REJECT`
+TUFS154 SELECTED FOR RESTORE HAS BEEN ACCEPTED` (return code 12), and a `REJECT`
 fails because the SYSMOD is no longer in the `SMPPTS` data set (`HMA2462`). On
 the system where this was measured, the cause of the second is `PURGE=YES` in
 the system entry of the `SMPPTS`; a system with `PURGE=NO` has not been
@@ -1038,7 +1050,7 @@ and left the entry in the target zone as `REC APP`. The accept job then ended RC
 function again. The way back that holds in every case is the next one.
 
 The way back is a **dummy function**, `TUFSDEL`, that deletes every release of
-UFSD up to 1.5.3 and takes the load modules out of both libraries. It carries
+UFSD up to 1.5.4 and takes the load modules out of both libraries. It carries
 no elements and is not a release FMID; the same procedure frees it again. Then
 a `UCLIN` job removes the entries from the two SMP zones, and you read the
 `LIST` and scratch the libraries. A way with `UCLIN` alone is the fallback.
@@ -1064,8 +1076,8 @@ Two of the fixes in 1.5.1 are in `libufs` itself, not in the server: paths of
 256 or more characters are refused, and `ufs_fread` no longer reports
 end-of-file too early (see `CHANGELOG.md`). A client picks them up only when it
 is rebuilt against the `libufs.a` of 1.5.1 or later; installing the server does
-not change a client that is already linked. Releases 1.5.2 and 1.5.3 change the
-server only, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
+not change a client that is already linked. Releases 1.5.2 to 1.5.4 do not change
+the library, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
 
 ---
 
