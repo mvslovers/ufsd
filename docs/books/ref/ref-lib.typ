@@ -48,6 +48,11 @@ value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror"). A call that waits for
 its answer when UFSD ends returns #cmd("UFSD_RC_CORRUPT"), and its request may
 have been carried out (@ref-stc-abend).
 
+#idx("damaged disk")
+From release 2.0.0, a function that reads or writes a file system can also get
+#cmd("UFSD_RC_CORRUPT") when UFSD finds the file system on the disk damaged,
+whether its entry lists the code or not (@ref-lim-rc).
+
 #idx("session", "binding")
 From release 2.0.0, a session belongs to the job that opened it, in the address
 space of that job. A request that carries the token of a session from another
