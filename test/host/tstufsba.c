@@ -1236,7 +1236,8 @@ rmdir_by_name(const char *path)
 {
     UFS     *ufs = start(4096U, 400U, 1);
     UFSDLIST st;
-    unsigned freeinode, freeblock;
+    unsigned freeinode;
+    unsigned freeblock;
     char     msg[160];
 
     snprintf(msg, sizeof msg, "rmdir %s: set up", path);
@@ -1275,9 +1276,8 @@ test_rmdir_dot(void)
         { NULL, ".",       1, UFSD_RC_INVALID },
         { NULL, "/nope/.", 0, UFSD_RC_NOFILE },
     };
-    unsigned i;
 
-    for (i = 0; i < sizeof cases / sizeof cases[0]; i++)
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++)
         rmdir_dot_case(&cases[i]);
 
     rmdir_by_name("/x");
