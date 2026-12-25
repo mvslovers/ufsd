@@ -437,6 +437,63 @@ describes how to size, allocate and format them with the job
 #cmd("UFSD.SAMPLIB(UFSFMT)"). Every disk, the root too, must be of format 2
 (@ug-install-format2).
 
+== Access to the Disks <ug-install-rakf>
+
+#idx("RAKF", "data set rules")
+#idx("IEC150I 913-38")
+#idx("RAKF000A")
+UFSD opens every data set that it mounts for update, also one that it mounts
+read only. So the user under which UFSD runs needs #cmd("UPDATE") access to
+each of them. Without it the mount fails, and the server starts without that
+file system. A root that cannot be mounted ends the start
+(#cmd("UFSD061E")). On the console the refusal looks like this:
+
+#screen(raw(read("../ex/ug-install/rakf-refused.txt")))
+
+*Under which user UFSD runs* depends on the user table of RAKF. If the table
+has no user with the name of the procedure, UFSD runs under the default account
+of the started tasks, and the start shows
+#cmd("RAKF0010I STC name STARTED USING DEFAULT STC ACCOUNT") with the name of
+the procedure.
+
+On the system that was tried, a UFSD under the default account needed no rule
+for its disks.
+
+*TK5 Update 6 has a user #cmd("UFSD")*, so there the message does not appear
+and UFSD runs under that user. Of the data sets that hold disks, the tables of
+TK5 Update 6 let it update these:
+
+- the data sets whose first qualifier is #cmd("UFSD"), for example
+  #cmd("UFSD.ROOT") and #cmd("UFSD.SCRATCH"), because RAKF lets a user work
+  with the data sets under its own user ID;
+- the data sets #cmd("HTTPD.*"), by a rule of TK5.
+
+Every other disk needs a rule of its own, a home disk
+#cmd("HERC01.UFSHOME") for example. These are the lines for it in
+#cmd("SYS1.SECURE.CNTL(PROFILES)"). The user or group starts in column 53, the
+access in column 61:
+
+#screen(raw(read("../ex/ug-install/rakf-rule.txt")))
+
+The third line is the one for UFSD. The rule takes the place of the rule
+#cmd("DATASET *") for the data sets that it covers, so the first two lines
+give everybody and the group #cmd("ADMIN") what #cmd("DATASET *") gives them
+on TK5. A user of the group #cmd("RAKFADM") may change the member,
+#cmd("HERC01") on TK5 for example. Then make RAKF read it again, and stop and
+start UFSD:
+
+#screen(```
+/S RAKF
+/P UFSD
+/S UFSD
+```)
+
+#idx("RAKF", "rule without an asterisk")
+*A name without #cmd("*") covers every data set whose name begins with it.*
+The rule for #cmd("HERC01.UFSHOME") also lets UFSD update
+#cmd("HERC01.UFSHOME2"), but not #cmd("HERC01.HOME2"): the refusal above was
+taken from that run.
+
 == Starting UFSD and Checking the Start <ug-install-start>
 
 #idx("start")
