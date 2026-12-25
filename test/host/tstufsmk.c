@@ -28,6 +28,16 @@
 ** free list, in storage or on the volume, not even after the superblock is
 ** written at unmount.
 **
+** And on a damaged disk, on the same volume and stand-ins:
+**
+**   - a block size too small to hold the superblock is refused before
+**     anything is read; 512 is accepted;
+**   - the last block the superblock names must be readable: a read/write
+**     disk is refused, a read-only disk is accepted with a warning and
+**     still reports its next read error;
+**   - the free inode scan ends at the first block it cannot read and keeps
+**     the inodes it found up to there.
+**
 ** The image and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -40,6 +50,7 @@
 
 #include "ufsd.h"
 #include "ufsfmt.h"
+#include <mvs/wto.h>
 
 #define BLKSIZE     512U
 #define NBLOCKS     300U
@@ -60,6 +71,7 @@ static unsigned g_writes;               /* ufsd_blk_write calls            */
 static unsigned g_fail_rsector;         /* ufsd_blk_read fails here        */
 static unsigned g_reads;                /* ufsd_blk_read calls             */
 static unsigned g_fail_read;            /* this call fails (0 = none)      */
+static unsigned g_last_read;            /* sector of the last read         */
 
 #define MAXMSG 32
 static char     g_msg[MAXMSG][160];
@@ -67,13 +79,23 @@ static unsigned g_nmsg;
 
 static UFSD_DISK g_disk;
 
+/* A failed read sets io_error and is reported once, as src/ufsd#blk.c
+** does it. */
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    (void)disk;
+    g_last_read = sector;
     if (++g_reads == g_fail_read) return UFSD_RC_IO;
-    if (sector >= NBLOCKS || sector == g_fail_rsector) return UFSD_RC_IO;
-    memcpy(buf, g_img[sector], BLKSIZE);
+    if (sector >= NBLOCKS || sector == g_fail_rsector) {
+        if (!disk->io_error) {
+            disk->io_error = 1;
+            wtof("UFSD063E I/O ERROR ON DSN=%s BLOCK=%u (READ)",
+                 disk->dsn, sector);
+        }
+        return UFSD_RC_IO;
+    }
+    memcpy(buf, g_img[sector],
+           disk->blksize < BLKSIZE ? disk->blksize : BLKSIZE);
     return UFSD_RC_OK;
 }
 
@@ -526,6 +548,159 @@ check_one_failed_read(enum path path)
              "runs where REBUILD and allocation fail with the block readable");
 }
 
+/* ============================================================
+** Damaged disk
+** ============================================================ */
+
+static void
+check_block_size(void)
+{
+    UFSD_SB sb;
+
+    printf("-- block size 256: refused, nothing read\n");
+    build(1, 2U);
+    memcpy(&sb, g_img[1], sizeof sb);
+    sb.inodes_per_block = 256U / UFSD_INODE_SIZE;
+    sb.blksize_shift    = 8U;
+    put_sb(&sb);
+    g_disk.blksize = 256U;
+    g_reads = 0;
+    CHECK_EQ(ufsd_sb_read(&g_disk), UFSD_RC_CORRUPT, "refused");
+    CHECK_EQ(g_reads, 0U, "no block was read");
+    CHECK_EQ(msgs("UFSD062E"), 1U, "one UFSD062E");
+
+    printf("-- block size 512: accepted\n");
+    build(1, 2U);
+    g_disk.blksize = BLKSIZE;
+    CHECK_EQ(ufsd_sb_read(&g_disk), UFSD_RC_OK, "accepted");
+    CHECK_EQ(g_disk.sb.volume_size, NBLOCKS, "the superblock is read");
+    CHECK_EQ(g_nmsg, 0U, "no message");
+}
+
+/* The disk as ufsd_disk_mount_dyn() hands it to the check: superblock read,
+** mount mode and read-only flag stored. */
+static int
+size_check(unsigned volume_size, unsigned mode, unsigned flags)
+{
+    UFSD_SB sb;
+
+    build(1, 2U);
+    memcpy(&sb, g_img[1], sizeof sb);
+    sb.volume_size = volume_size;
+    put_sb(&sb);
+    g_disk.blksize = BLKSIZE;
+    if (ufsd_sb_read(&g_disk) != UFSD_RC_OK)
+        return -1;
+    g_disk.mount_mode = mode;
+    g_disk.flags      = flags;
+    g_reads  = 0;
+    g_writes = 0;
+    g_nmsg   = 0;
+    return ufsd_sb_size_check(&g_disk);
+}
+
+static void
+check_last_block_readable(void)
+{
+    int rc;
+
+    printf("-- last block readable, read/write and read-only\n");
+    rc = size_check(NBLOCKS, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_OK, "read/write accepted");
+    CHECK_EQ(g_reads, 1U, "one block read");
+    CHECK_EQ(g_last_read, NBLOCKS - 1U, "it is block volume_size - 1");
+    CHECK_EQ(g_nmsg, 0U, "no message");
+    CHECK_EQ(g_writes, 0U, "nothing written");
+
+    rc = size_check(NBLOCKS, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
+    CHECK_EQ(rc, UFSD_RC_OK, "read-only accepted");
+    CHECK_EQ(g_nmsg, 0U, "no message");
+}
+
+static void
+check_last_block_unreadable(void)
+{
+    UFSD_DINODE d;
+    int         rc;
+
+    printf("-- more blocks than the data set has, read/write: refused\n");
+    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_IO, "refused");
+    CHECK_EQ(g_last_read, NBLOCKS + 9U, "block volume_size - 1 was tried");
+    CHECK_EQ(msgs("UFSD186E"), 1U, "one UFSD186E");
+    CHECK_EQ(msgs("UFSD187W"), 0U, "no UFSD187W");
+    CHECK_EQ(g_disk.flags & UFSD_DISK_RDONLY, 0U,
+             "not turned into a read-only disk");
+    CHECK_EQ(g_writes, 0U, "nothing written");
+
+    printf("-- the same, read-only: accepted with a warning\n");
+    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
+    CHECK_EQ(rc, UFSD_RC_OK, "accepted");
+    CHECK_EQ(msgs("UFSD187W"), 1U, "one UFSD187W");
+    CHECK_EQ(msgs("UFSD186E"), 0U, "no UFSD186E");
+    CHECK_EQ(g_disk.io_error, 0U, "the I/O error flag is clear again");
+    CHECK_EQ(g_writes, 0U, "nothing written");
+
+    printf("-- a later read error on that disk is still reported\n");
+    g_nmsg = 0;
+    g_fail_rsector = UFSD_ILIST_SECTOR;
+    CHECK_EQ(ufsd_ino_read(&g_disk, UFSD_ROOT_INO, &d), UFSD_RC_IO,
+             "the read fails");
+    CHECK_EQ(msgs("UFSD063E"), 1U, "one UFSD063E");
+
+    /* The root disk has mount_mode RO at times but is written to: the
+    ** flag decides, not the mode. */
+    printf("-- no read-only flag, mount mode read-only: refused\n");
+    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RO, 0U);
+    CHECK_EQ(rc, UFSD_RC_IO, "refused");
+    CHECK_EQ(msgs("UFSD186E"), 1U, "one UFSD186E");
+}
+
+/* Allocate an inode with an empty cache while one ilist block cannot be
+** read. */
+static int
+inode_scan(unsigned bad_block, unsigned *ino)
+{
+    build(1, 2U);
+    g_disk.blksize = BLKSIZE;
+    if (ufsd_sb_read(&g_disk) != UFSD_RC_OK)
+        return -1;
+    g_reads        = 0;
+    g_fail_rsector = UFSD_ILIST_SECTOR + bad_block;
+    return ufsd_sb_alloc_inode(&g_disk, ino);
+}
+
+static void
+check_inode_scan(void)
+{
+    /* The blocks before the third one hold the reserved inode 1, the root,
+    ** the file and free inodes. */
+    const unsigned before = 2U * (BLKSIZE / UFSD_INODE_SIZE);
+    unsigned       ino    = 0;
+    unsigned       beyond = 0;
+    unsigned       i;
+    int            rc;
+
+    printf("-- free inode scan, third ilist block unreadable\n");
+    rc = inode_scan(2U, &ino);
+    CHECK_EQ(rc, UFSD_RC_OK, "an inode is handed out");
+    CHECK_EQ(g_reads, 3U, "the scan ends at the block it cannot read");
+    CHECK_EQ(g_disk.sb.nfreeinode + 1U, before - 3U,
+             "the inodes found before it are kept");
+    CHECK_EQ(g_disk.sb.total_freeinode + 1U, before - 3U,
+             "and are the free count");
+    if (ino > before) beyond++;
+    for (i = 0; i < g_disk.sb.nfreeinode; i++)
+        if (g_disk.sb.freeinode[i] > before) beyond++;
+    CHECK_EQ(beyond, 0U, "no inode from behind that block");
+
+    printf("-- free inode scan, first ilist block unreadable\n");
+    rc = inode_scan(0U, &ino);
+    CHECK_EQ(rc, UFSD_RC_NOINODES, "no inode");
+    CHECK_EQ(g_reads, 1U, "one read");
+    CHECK_EQ(g_disk.sb.nfreeinode, 0U, "nothing in the cache");
+}
+
 int
 main(void)
 {
@@ -537,6 +712,10 @@ main(void)
     check_marked_list_left_alone();
     check_empty_list_left_alone();
     check_failed_scan_writes_nothing();
+    check_block_size();
+    check_last_block_readable();
+    check_last_block_unreadable();
+    check_inode_scan();
 
     printf("-- REBUILD, one failed read per run\n");
     check_one_failed_read(BY_REBUILD);
