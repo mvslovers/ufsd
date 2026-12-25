@@ -122,9 +122,9 @@ When #cmd("HELP") is given, UFSMIGR prints a short description, a table of the
 keywords and the DD statements, and an example job, and ends with return code 4.
 It writes nothing to either data set. The text goes to #cmd("SYSPRINT") and is
 not suppressed by #cmd("QUIET"). The banner comes first, unless #cmd("QUIET") is
-given. A statement error counts before #cmd("HELP"): #cmd("HELP BOGUS") ends
-with #cmd("UFSMIG011E"), #cmd("UFSMIG015E") and return code 8, and the help text
-is not printed.
+given. A statement error takes precedence over #cmd("HELP"): #cmd("HELP BOGUS")
+ends with #cmd("UFSMIG011E"), #cmd("UFSMIG015E") and return code 8, and the help
+text is not printed.
 
 #screen(raw(read("../ex/ref-migr/help.txt")))
 
@@ -167,9 +167,10 @@ the first stage that fails. Up to the end of the fifth stage it writes nothing.
   read/write. The program walks the tree a second time and makes every directory,
   file, link and symbolic link, in the order of the source's directories. The
   write goes through the format 2 layer of the server. At the end the program
-  writes the cylinder groups and the superblock, and the superblock says that the
-  disk is clean. It compares what it made with what it counted in stage 5
-  (#cmd("UFSMIG153E")), and reports with #cmd("UFSMIG160I") to #cmd("UFSMIG162I").
+  writes the cylinder groups and the superblock and compares what it made with
+  what it counted in stage 5 (#cmd("UFSMIG153E")). Then it closes the disk: the
+  superblock is written once more and says that the disk is clean. The program
+  reports with #cmd("UFSMIG160I") to #cmd("UFSMIG162I").
 
 The target is mounted read only until the copy begins, so a refusal in the stages 1
 to 5 leaves the data set of the target byte for byte as it was, its clean flag
@@ -399,7 +400,7 @@ issue (#cmd("UFSMIG010I"), #cmd("UFSMIG090I"), #cmd("UFSMIG115I"),
 #cmd("UFSMIG123I"), #cmd("UFSMIG140I") and #cmd("UFSMIG151I")). It does not suppress
 a warning or an error, and not the three lines that end a conversion,
 #cmd("UFSMIG160I") to #cmd("UFSMIG162I"). #cmd("UFSMIG099I") is issued with
-#cmd("VERBOSE") only.
+#cmd("VERBOSE") only, and then also with #cmd("QUIET").
 
 #screen(raw(read("../ex/ref-migr/quiet.txt")))
 
@@ -448,8 +449,9 @@ run again; the target does not need a new #cmd("UFSFMT").
 *Return code 12 from the copy needs a new #cmd("UFSFMT").* A copy that failed
 says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT
 AGAIN"), also when only the last write fails, that of the superblock that marks
-the disk clean. So does a copy whose counts differ from the plan's
-(#cmd("UFSMIG153E")). The target was written to, and it is not a disk to use. A block of a file that
+the disk clean. A copy whose counts differ from the plan's says so with
+#cmd("UFSMIG153E"). In both cases the target was written to, and it is not a disk
+to use. A block of a file that
 cannot be read, or a block pointer of a file outside the volume, ends the copy this
 way (#cmd("UFSMIG111E") with the path of the file), because #cmd("CHECK") does not
 read the data of the files. Format
