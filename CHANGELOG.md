@@ -106,7 +106,8 @@ lists carry the mark and `UFSD158I` does not appear again.
   the other buffer already was. Both cases say so with
   `UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS` before `UFSD164I`:
   give the server a larger `REGION` or smaller `BLKBUF` and `CGBUF` values, and
-  mount again. `UFSMIGR` ends with `UFSMIG026E` in that case.
+  start it again (all three are read at the start). `UFSMIGR` ends with
+  `UFSMIG026E` in that case.
 - **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
   layout of every release before 2.0.0, is refused when it is mounted, as the
   root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH
