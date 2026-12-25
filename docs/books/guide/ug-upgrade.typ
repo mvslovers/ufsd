@@ -402,11 +402,6 @@ disks:
 
 #screen(raw(read("../ex/ug-upgrade/start-back.txt")))
 
-A procedure with a name of its own, such as #cmd("UFSD153"), runs under the
-default account of the started tasks, also on a system with a user
-#cmd("UFSD"). It shows #cmd("RAKF0010I") then, and needed no RAKF rule on the
-system where this was tried (@ug-install-rakf).
-
 The server of 1.5.3 mounts the old disks and the files are as they were: a
 client of 1.5.3 lists them, and the 3 MB file read back with the checksum
 that it had before. On the system of this chapter the three old data sets were
@@ -414,6 +409,11 @@ also downloaded in binary at step 2, and again after the install, the
 conversion and a run of 2.0.0, before the old release was started. The
 checksums of the two copies were the same for all three: neither the install,
 nor #cmd("UFSMIGR"), nor the server of 2.0.0 had written the old disks.
+
+A procedure with a name of its own, such as #cmd("UFSD153"), runs under the
+default account of the started tasks, also on a system with a user
+#cmd("UFSD"). It shows #cmd("RAKF0010I") then, and needed no RAKF rule on the
+system where this was tried (@ug-install-rakf).
 
 No SMP job ran in this way, so the inventory still names #cmd("TUFS200") as the
 owner of the modules of #cmd("UFSD.LINKLIB"), although the server runs from
