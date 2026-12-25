@@ -201,14 +201,18 @@ point in this command; the mount point of a configuration member is created
 at the start, if it is missing (@ref-cfg-mount). The mount is not saved:
 it is gone when UFSD stops.
 
-*UFSD does not check whether the data set is mounted already.* Only the path
-is compared, and a path that differs in any character is a different path. The
-command #cmd("F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW") on a system that
-has this data set on #cmd("/tmp") gives the answer #cmd("UFSD060I MOUNTED
-UFSD.SCRATCH ON /TMP (RW)"), because the console made the path upper case. The
-data set is then open twice for writing. Each mount keeps its own copy of what it
-read from the superblock and of the groups it uses, and writes them back. Check #cmd("MOUNT LIST") before
-you mount, and never mount a read/write data set twice.
+#idx("data set", "mounted twice")
+#idx("catalog alias")
+*A data set that is written is mounted once.* The command is refused with
+#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") when the data set is
+mounted already and that mount is read/write, or the new one is asked for with
+#cmd("MODE=RW"). The mount that is there goes on. Two read-only mounts of one
+data set are allowed. The root counts as read/write, although #cmd("MOUNT LIST") shows it as #cmd("RO"),
+unless UFSD said #cmd("UFSD164I") for it. A catalog alias counts as the same
+data set as the one it stands for. An alias that asks for read/write on a data
+set that is mounted read only is refused only after UFSD has allocated the data
+set with #cmd("DISP=OLD"). Other jobs then wait for it until the read-only
+mount is unmounted or UFSD stops.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
@@ -222,8 +226,8 @@ DISK") comes first, and the mount is made all the same. The causes of failure ar
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
-#cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E") and
-#cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
+#cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"),
+#cmd("UFSD124E") and #cmd("UFSD184E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
 blank between the words; with two blanks the text is read as a mount and ends
 in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose #cmd("OWNER()") and whose owner stored in the
 root directory of the disk are both names or both numbers, and differ, is mounted with the warning
