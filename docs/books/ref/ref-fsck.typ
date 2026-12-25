@@ -341,7 +341,7 @@ cluster maps, one rotational position, tables that fit the group block, and
 cylinders that hold the fragments of a group. Else #cmd("REPAIR") says
 #cmd("UFSFSC151W") and checks only.
 
-A disk of format 1 is not read: #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)").
+A disk of format 1 is not read. The program ends with return code 12 and the message #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)").
 
 #screen(raw(read("../ex/ref-fsck/err-noformat2.txt")))
 
