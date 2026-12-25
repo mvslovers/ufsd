@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,792 bytes (1,592 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 1,776 bytes (1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
@@ -245,7 +245,7 @@ freeing its buffer during the call (below).
   RAKF (FACILITY `SVC244`, the MVS/CE default): measured in a throwaway
   container, a normal user gets return code 4 from `__autask()` and stays
   unauthorized, an ADMIN user gets 0. Whoever holds READ on `SVC244` (ADMIN,
-  STCGROUP) can authorize a program and then call `SETUSER` for any user id, uid
+  STARTED, STCGROUP) can authorize a program and then call `SETUSER` for any user id, uid
   0 included; for UFSD that user is root, as intended. Where SVC 244 is not
   secured (the delivered TK3), any program can do it. The user id of the ACEE is
   as trustworthy as the ACEE RAKF builds; UFSD adds no check of its own. Not
@@ -266,7 +266,7 @@ numbers of `plan-2.0.md` "Memory budget":
 | | `main` before this step | now | limit |
 |---|---|---|---|
 | `code.UFSD` | 232,336 | 235,840 | 233,472 now |
-| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,792 with #288) | 4,096 |
+| `code.UFSDSVC` (CSA) | `UFSDSSIR` 28,552 | **1,592** (1,776 with #288) | 4,096 |
 | `code.libufs` | 26,816 | 27,040 | 29,528 |
 | `csa.reqpool` (32 blocks, 312 -> 320 bytes) | 10,048 | 10,304 | 12,608 |
 | `csa.anchor` | 192 | 192 | 192 |
