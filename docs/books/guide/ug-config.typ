@@ -776,8 +776,11 @@ Some faults in the member make the start fail, and some are only reported.
       says #cmd("USING DEFAULTS"), but there are none. UFSD says
       #cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN"), and the
       step ends with RC 8.],
-    [The member cannot be read to the end (#cmd("UFSD106E")).], [The same:
-      #cmd("UFSD061E") and RC 8. A member that is read in part is not used.],
+    [The member cannot be read to the end (#cmd("UFSD106E")): an input/output
+      error, a spanned record, a block that is longer than the block size (in
+      a concatenation that of the first data set) or a damaged data set.],
+    [The same: #cmd("UFSD061E") and RC 8. A member that is read in part is not
+      used.],
     [There is no #cmd("ROOT") with a #cmd("DSN()") (#cmd("UFSD105W")).], [The
       same: #cmd("UFSD061E") and RC 8.],
     [The root cannot be mounted.], [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") and RC 8. The message before it says why: a

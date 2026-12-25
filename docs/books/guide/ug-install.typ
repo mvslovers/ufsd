@@ -1053,8 +1053,11 @@ That case has not been run.
       (@ug-install-parmlib). The text of #cmd("UFSD100W") says
       #cmd("USING DEFAULTS"), but there are none: the start ends with RC 8.],
     [#cmd("UFSD106E") instead of #cmd("UFSD100W").], [The member was found, but
-      it could not be read to the end. This is a medium or DCB problem, not a
-      question of configuration.],
+      it could not be read to the end: an input/output error, a spanned record,
+      a block that is too long or a damaged data set. In a concatenation, the
+      data set with the largest block size must come first (section "The
+      Member" in the _UFSD Reference_). The statements of the member are not
+      the cause.],
     [#cmd("UFSD105W PARMLIB: ROOT STATEMENT MISSING") and #cmd("UFSD061E").], [The member has
       no #cmd("ROOT") statement.],
     [#cmd("UFSD120E") for the root or a mount.], [The data set cannot be
