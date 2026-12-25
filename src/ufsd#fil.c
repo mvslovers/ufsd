@@ -309,8 +309,9 @@ blk_alloc_at(UFSD_DISK *disk, UFSD_DINODE *dino,
 ** the pointer is what would make them unreachable for good.
 **
 ** Callers report the failure instead of continuing.  The direct blocks
-** freed before the failure are already in the superblock cache, and the
-** disk is left in a state MODIFY REBUILD reconciles. */
+** freed before the failure are already in the superblock cache and their
+** slots in *dino are 0.  Only *dino is changed: an inode on the volume that
+** names these blocks is the caller's to write. */
 static int
 blk_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
 {
@@ -1057,6 +1058,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
+    UFSD_DINODE  old;
     UFSD_GFILE  *gfile;
     const char  *path;
     const char  *mnt_path;
@@ -1099,15 +1101,20 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
-            /* Fail before the inode is stamped as empty: on error the
-            ** file keeps both its blocks and its size. */
-            rc = blk_free_all(disk, &dino);
-            if (rc != UFSD_RC_OK) return rc;
-
+            /* The empty inode goes to the volume before the blocks are
+            ** released: a block must not be free while an inode on the
+            ** volume names it (#461).  If that write fails nothing is
+            ** released.  If the release fails the file is empty, and the
+            ** blocks not released stay unused until MODIFY REBUILD. */
+            old = dino;
+            memset(dino.addr, 0,
+                   (UFSD_NADDR_SINDIRECT + 1U) * sizeof(dino.addr[0]));
             dino.filesize = 0;
             ufsd_stamp(&dino);
             if (ufsd_ino_write(disk, file_ino, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
+            rc = blk_free_all(disk, &old);
+            if (rc != UFSD_RC_OK) return rc;
             if (ufsd_sb_write(disk) != UFSD_RC_OK) return UFSD_RC_IO;
             new_ino = file_ino;
         } else {

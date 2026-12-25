@@ -97,6 +97,22 @@ Earlier releases are described on their GitHub release pages.
 
   The upgrade does not bring back entries that were lost this way.
 
+- **A failed open for writing no longer leaves a file's blocks free for the
+  next file (#461).** Opening an existing file for writing releases its old
+  content. The blocks were released before the empty file was written to disk.
+  If that write then failed, because of an I/O error or because the server got
+  no storage, the open failed with code 52, but the blocks were free while the
+  file still named them. The next files written got them and overwrote the old
+  file. The same happened when the indirect block of a file of more than 16
+  blocks could not be read. Now the empty file is written first and the blocks
+  are released after that. If the write fails, nothing is released. If the
+  release fails, the open fails with code 52, the file is empty, and the blocks
+  that were not released stay unused until `MODIFY UFSD,REBUILD`. The count of
+  free blocks that `MODIFY UFSD,STATS` shows stays lower by that number.
+
+  The upgrade does not repair a file that was overwritten this way: write it
+  again.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

@@ -177,8 +177,10 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 # TSTUFSBA — no block is handed out twice (#169); nothing is created below a
 # regular file (#392); a file removed while open stays for its handles (#398);
 # a directory that cannot be read is neither "no such entry" (#416) nor empty
-# (#432): one failed read or allocation per run (the file, directory and inode
-# layers are compiled through baalloc.c).
+# (#432): one failed read or allocation per run (the file, directory, inode and
+# superblock layers are compiled through baalloc.c); no block an inode names is
+# free after an open for writing that failed (#461), one failed read, write or
+# allocation per run.
 # libufs writes files through the real file, directory, inode, allocator and
 # session layers (src/ufsd#fil.c, #dir.c, #sbl.c, #ino.c, #ses.c) over a RAM
 # volume formatted from ufsfmt_geometry(); only
@@ -188,7 +190,7 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsba.c", "client/libufs.c", "test/host/baalloc.c",
-           "src/ufsd#sbl.c", "src/ufsd#ses.c", "src/ufsfmtg.c"]
+           "src/ufsd#ses.c", "src/ufsfmtg.c"]
 
 # TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
 # real superblock and inode layers over a RAM volume in the state 1.5.2 leaves;
