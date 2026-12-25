@@ -209,7 +209,12 @@ lists carry the mark and `UFSD158I` does not appear again.
   `SETUSER`, which maps a user id through the same files or takes the numbers it is
   given (`ufs_setids`). `ufs_getuser` says who the session is. The files are read
   at start and on `F UFSD,REFRESH` (`UFSD176I`); a file that is not there is said
-  (`UFSD177W`), a line that is not a line is named and skipped (`UFSD178W`). They
+  (`UFSD177W`), a line that is not a line is named and skipped (`UFSD178W`).
+  `F UFSD,REFRESH` replaces the tables only when both files could be read: after
+  a read error it keeps the ones in use and says
+  `UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT` instead of
+  `UFSD176I`; a file that is not there is no read error. At the start there are
+  no older tables, and a file that cannot be read counts as empty (ufsd#421). They
   are found as a client finds them: in the root, which is read-only for clients, or
   in a file system mounted read-write at `/etc`. `UFSFMT` writes both files, with
   `root`, `nobody` and the `OWNER` and `GROUP` of the job, on a new format 2 root, and
