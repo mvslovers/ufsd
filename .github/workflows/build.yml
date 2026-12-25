@@ -32,6 +32,11 @@ jobs:
       - name: Check storage layer
         run: python3 tools/check-storage-layer.py
 
+      # wtof() of libc370 does no floating point and no 64-bit conversion, and
+      # the compiler's format check accepts both.
+      - name: Check the wtof() formats
+        run: python3 tools/check-wtof-formats.py
+
       # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
       # offset; src/ufsd#svc.c asserts the same numbers at compile time.
       - name: Check the SVC routine against the C structures

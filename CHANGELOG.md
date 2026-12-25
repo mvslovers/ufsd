@@ -138,6 +138,12 @@ lists carry the mark and `UFSD158I` does not appear again.
   buffer, the dropping of one cached block, and the C copy of the client's push
   onto the request queue). Only the host tests used them; they carry what they
   need themselves. Nothing a program or an operator sees changes.
+- The load modules `UFSD` and `UFSDCLNP` are 7,752 and 13,560 bytes shorter
+  (ufsd#330): UFSD is built with LIBC/370 2.30.0, whose console formatter does
+  not bring the formatter of `printf` with it. The console messages read the
+  same. `UFSFMT` and `UFSMIGR` are about 4,700 bytes longer, because they keep
+  `printf` for their reports. Building UFSD from source now needs CC/370 1.6.5
+  and LIBC/370 2.30.0 or later.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
