@@ -451,8 +451,8 @@ The lines in order:
       gives 80 (XDEV). A directory gets no second name: #cmd("ufs_link") gives
       84 (PERM).],
     [#cmd("rename over itself")], [#cmd("c.txt") and #cmd("a.txt") are two names
-      of one file. A rename of one onto the other does nothing and succeeds with
-      0. Both names are still there.],
+      of one file. A rename of one onto the other does nothing and succeeds
+      with 0. Both names are still there.],
     [#cmd("stat /tmp/ufsnames")], [The number of links of a directory is 2 plus
       its subdirectories: 2 for the empty directory, 3 while it holds #cmd("sub"),
       2 again after #cmd("ufs_rmdir").],

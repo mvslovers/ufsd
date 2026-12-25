@@ -248,8 +248,9 @@ when a phase fails.
     [Check], [Applies the rules of the format that was asked for to the
       statements and refuses a layout that cannot be written
       (@ref-fmt-formats). Prints the format in #cmd("UFSFMT18I").],
-    [Probe], [Reads block 0, and if that is not a boot block the block at byte
-      8192. If the data set holds a UFSD file system, the program stops with #cmd("UFSFMT05E")
+    [Probe], [Reads block 0, and if that is not a boot block the block at
+      byte 8192. If the data set holds a UFSD file system, the program stops
+      with #cmd("UFSFMT05E")
       unless #cmd("FORCE") is given, in which case it prints #cmd("UFSFMT05W") and
       goes on (@ref-fmt-protect).],
     [Fill], [Opens the data set for output and writes zero blocks into the primary

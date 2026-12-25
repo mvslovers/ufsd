@@ -22,9 +22,9 @@ created and formatted by you before UFSD starts (@ug-disks). UFSD never
 allocates or formats a disk by itself.
 
 Release 2.0.0 and later: a file system is of format 2, the file system UFS of
-4.4BSD (@ug-disks-f2). The earlier releases used the V7 layout, which is format
-1. UFSD 2.0.0 does not mount a disk of format 1: it refuses it and never writes
-it (@ug-config-f1). #cmd("UFSFMT") writes format 2 unless it is told
+4.4BSD (@ug-disks-f2). The earlier releases used the V7 layout, which is
+format 1. UFSD 2.0.0 does not mount a disk of format 1: it refuses it and never
+writes it (@ug-config-f1). #cmd("UFSFMT") writes format 2 unless it is told
 #cmd("FORMAT 1").
 
 All file systems form one tree. The first one is the _root_ and is mounted on
