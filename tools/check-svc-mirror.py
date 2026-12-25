@@ -11,10 +11,14 @@ instead of in a caller's address space.  Host only, no toolchain needed.
 UFSD#SVC copies the loaded module into CSA as it is: it relocates nothing and
 enters the copy at its start.  So the module must hold no relocatable address
 constant and its entry point must be offset 0 (ufsd#339).  The source is read
-for both (no toolchain needed); where build/ufsdsvc.o exists, so are its RLD
-and END records, which also see what a macro generated.
+for both (no toolchain needed), but the reading knows only the usual forms of
+a constant.  What decides is the object deck: the RLD and END records of
+build/ufsdsvc.o show every constant, however it is written, also one a macro
+generated.  The host test TSTUFSOB runs that with --object, after the build,
+so it also runs in CI.
 
   check-svc-mirror.py              check the source, and the object if built
+  check-svc-mirror.py --object     the same, and fail without the object
   check-svc-mirror.py --self-test  the check refuses a bad routine
 
 Exit code 0 when everything agrees, 1 when something does not.
@@ -178,20 +182,40 @@ def relocatable(asm, equ):
 
 
 def relocatable_object(deck):
-    """The same, read from an object deck: its RLD and END records."""
+    """The same, read from an object deck: its RLD and END records.
+
+    A file that is not a whole deck is a finding too: it shows nothing.
+    """
     bad = []
+    kinds = []
+    if len(deck) % 80:
+        bad.append("not an object deck: %d bytes are no number of records"
+                   % len(deck))
     for i in range(0, len(deck), 80):
         card = deck[i:i + 80]
-        kind = card[1:4].decode("cp037")
         if card[0:1] != b"\x02":
+            bad.append("record %d: not an object record" % (i // 80 + 1))
             continue
+        kind = card[1:4].decode("cp037")
+        kinds.append(kind)
         if kind == "RLD":
             bad.append("record %d: an RLD record (a relocatable address "
                        "constant)" % (i // 80 + 1))
         elif kind == "END" and card[5:8] not in (b"\x00\x00\x00",
                                                  b"\x40\x40\x40"):
             bad.append("END record: the entry point is not offset 0")
+    if "TXT" not in kinds or kinds.count("END") != 1 or kinds[-1] != "END":
+        bad.append("not an object deck: TXT records and one END at its end "
+                   "are expected")
     return bad
+
+
+def object_findings(path, required):
+    """What is wrong with the object; without it, only when it is required."""
+    if not os.path.exists(path):
+        return ["is missing: run mbt build --all first"] if required else []
+    with open(path, "rb") as fh:
+        return relocatable_object(fh.read())
 
 
 def equates(asm):
@@ -241,13 +265,22 @@ def self_test():
     # an object deck: a text record, then an RLD record, then END at 4
     card = lambda kind, rest: (b"\x02" + kind.encode("cp037") + rest) \
         .ljust(80, b"\x40")
+    txt, end = card("TXT", b""), card("END", b"\x40" * 4)
     for name, deck, want in (
-            ("a clean object", card("TXT", b"") + card("END", b"\x40" + b"\0" * 3), 0),
-            ("an RLD record", card("RLD", b"") + card("END", b"\x40" * 4), 1),
-            ("END at 4", card("END", b"\x40\x00\x00\x04"), 1)):
+            ("a clean object", txt + card("END", b"\x40" + b"\0" * 3), 0),
+            ("an RLD record", txt + card("RLD", b"") + end, 1),
+            ("END at 4", txt + card("END", b"\x40\x00\x00\x04"), 1),
+            ("an empty file", b"", 1),
+            ("no END", txt, 1),
+            ("a cut record", txt + end[:40], 1),
+            ("another file", b" " * 80, 2)):
         if len(relocatable_object(deck)) != want:
             print("check-svc-mirror: self-test: %s" % name)
             bad += 1
+    nowhere = os.path.join(ROOT, "build", "no-such-object.o")
+    if not object_findings(nowhere, True) or object_findings(nowhere, False):
+        print("check-svc-mirror: self-test: a missing object")
+        bad += 1
     if bad:
         return 1
     print("check-svc-mirror: self-test: %d bad routines refused" % len(cases))
@@ -300,12 +333,9 @@ def main():
             bad += 1
     found = ["asm/ufsdsvc.asm, " + s for s in relocatable(asm, equ)]
     obj = os.path.join(ROOT, "build", "ufsdsvc.o")
-    checked = "source"
-    if os.path.exists(obj):
-        with open(obj, "rb") as fh:
-            found += ["build/ufsdsvc.o, " + s
-                      for s in relocatable_object(fh.read())]
-        checked = "source and object"
+    found += ["build/ufsdsvc.o, " + s
+              for s in object_findings(obj, "--object" in sys.argv[1:])]
+    checked = "source and object" if os.path.exists(obj) else "source"
     for s in found:
         print("check-svc-mirror: %s" % s)
     if bad or found:

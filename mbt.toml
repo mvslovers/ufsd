@@ -320,6 +320,14 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # plays BSAM over the stand-in <mvs/osio.h>, needs fmemopen()
 sources = ["test/host/tstufsci.c"]
 
+# TSTUFSOB -- the object of the SVC routine (#339): UFSD#SVC relocates nothing, so
+# build/ufsdsvc.o must hold no RLD record. Runs tools/check-svc-mirror.py
+# --object and therefore needs `mbt build --all` first and python3. Host-only.
+[test.TSTUFSOB]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # reads a build output of the host
+sources = ["test/host/tstufsob.c"]
+
 # TSTUFSID -- /etc/passwd and /etc/group (plan-2.0 C.3, C.4, #288). src/ufsd#idn.c is
 # included whole and fed from memory: the mapping of a user id, the missing file, the
 # malformed lines named and skipped, the limits and the size of the table. Host-only

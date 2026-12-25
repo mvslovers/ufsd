@@ -39,6 +39,10 @@ structures out), and `tools/check-svc-mirror.py` compares the same numbers with
 the EQUs of the assembler source (CI, job `module-data`). Change a structure and
 both move, or the build or the check says no.
 
+The routine is copied into CSA as it is, so its object must hold no RLD record
+and enter at offset 0. The host test `TSTUFSOB` reads `build/ufsdsvc.o` for both
+(CI, job `build`) and fails when there is no object.
+
 ## 2. What the routine does
 
 Entered by the SVC first-level handler: R1 = the parameter list, R6 = entry

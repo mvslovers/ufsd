@@ -39,7 +39,9 @@ jobs:
 
       # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
       # offset; src/ufsd#svc.c asserts the same numbers at compile time.  It
-      # is copied into CSA unrelocated, so it must have nothing to relocate.
+      # is copied into CSA unrelocated, so it must have nothing to relocate:
+      # here the source is read, and the host test TSTUFSOB of the job `build`
+      # reads the object, which this job does not build.
       - name: Check the SVC routine against the C structures
         run: |
           python3 tools/check-svc-mirror.py --self-test
