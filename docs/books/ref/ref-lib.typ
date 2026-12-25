@@ -320,6 +320,15 @@ int ufs_remove(UFS *ufs, const char *path);
 
 Removes a file. A directory is removed by #cmd("ufs_rmdir").
 
+#idx("removing an open file")
+The name of the file goes at once. A file that is still open keeps its blocks
+and its inode until the last handle on it ends: with #cmd("ufs_fclose"), at the
+end of its session, with #cmd("F UFSD,SESSIONS PRUNE") for an address space
+that is gone, or at #cmd("P UFSD"). Until then #cmd("F UFSD,STATS") shows them
+as used. If UFSD ends by an abend, #cmd("C UFSD") or #cmd("FORCE") while such a
+file is open, they stay in use until #cmd("F UFSD,REBUILD") releases them
+(@ref-cmd-rebuild).
+
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO"), #cmd("UFSD_RC_INVALID") for an empty path, a path of 256
