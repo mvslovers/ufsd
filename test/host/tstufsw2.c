@@ -960,6 +960,7 @@ test_damaged_pointer(const char *gz)
     UFSDLIST       st;
     UFSFILE       *fp;
     unsigned char *finop, *dinop;
+    size_t         finoff, dinoff;
     unsigned       fino, dino, at, nb, i, fsize, fpg, frag, size;
     int            moved, rc;
 
@@ -984,13 +985,13 @@ test_damaged_pointer(const char *gz)
     size = fpg + 16U * frag;
     nb   = (size * fsize + BSZ - 1U) / BSZ;
     CHECK(nb > g_nrec, "the data set is made longer");
-    i    = (unsigned)(finop - g_img);
-    rc   = (int)(dinop - g_img);
+    finoff = (size_t)(finop - g_img);
+    dinoff = (size_t)(dinop - g_img);
     g_img = (unsigned char *)realloc(g_img, (size_t)nb * BSZ);
     memset(g_img + (size_t)g_nrec * BSZ, 0, (size_t)(nb - g_nrec) * BSZ);
     g_nrec = nb;
-    finop = g_img + i;
-    dinop = g_img + rc;
+    finop = g_img + finoff;
+    dinop = g_img + dinoff;
     memcpy(g_img + (size_t)at * fsize,
            g_img + (size_t)f2_get32(finop + DI_DB) * fsize, fsize);
     memcpy(g_img + (size_t)(at + frag) * fsize,
