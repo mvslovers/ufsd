@@ -696,7 +696,8 @@ sources = ["test/host/tstufsfq.c"]
 
 # TSTUFSSE — a session belongs to the address space that opened it (#309): the lookup,
 # SESS_CLOSE and SETUSER refuse a right token from another ASCB or ASID. Links the real
-# src/ufsd#ses.c with the test's own stand-ins for what it calls. Host-only (mvs = false):
+# src/ufsd#ses.c with the test's own stand-ins for what it calls. Also two starts of the
+# server: the second does not issue the token of the first (#467). Host-only (mvs = false):
 # needs the stand-in headers.
 [test.TSTUFSSE]
 rent = false          # mbtcheck.h keeps file-static counters
@@ -718,7 +719,8 @@ sources = ["test/host/tstufspl.c", "src/ufsd#pol.c"]
 # (#290): the fd step of the request, a lock that goes with FCLOSE, a parked
 # request answered by the close that frees it, the same file under two names,
 # a directory handle, a table-less server, a caller from another address space (through
-# the real session lookup, src/ufsd#ses.c, which the test includes). Host-only (mvs = false).
+# the real session lookup, src/ufsd#ses.c, which the test includes), and a handle from
+# before a restart used after the new session is open (#467). Host-only (mvs = false).
 [test.TSTUFSFK]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
