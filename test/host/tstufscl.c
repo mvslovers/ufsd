@@ -1,4 +1,5 @@
-/* TSTUFSCL - the clean mark of a format 2 disk when a write fails
+/* TSTUFSCL - the clean mark of a format 2 disk when a block cannot be written
+** or read
 **
 ** At UNMOUNT and at the stop of the server the storage layer closes the mount
 ** and then detaches the block buffer and the group cache, which write once
@@ -8,7 +9,8 @@
 **
 ** A write that fails earlier counts too: inside a request, after which every
 ** later write works again, and at the mount, when the clean mark is taken off
-** the disk.
+** the disk.  So does a read that fails inside a request: the request ends
+** there, and half of it can be on the disk.
 **
 ** Runs on the host only, over the RAM volume of ufsvol.h.
 */
@@ -280,6 +282,158 @@ test_each_write(int buffered)
     CHECK_EQ(other, 0U, msg);
 }
 
+/* ---- a read that fails before the close -------------------------------- */
+
+static int
+fail_read_nth(unsigned sector)
+{
+    (void)sector;
+    if (++g_seen != g_nth) return 0;
+    g_hits++;
+    return 1;
+}
+
+/* The requests of test_each_write(), one failed read per run.  The mount is
+** taken anew before them, so that the caches are empty and the requests read
+** from the disk; with nbuf = 1 the block buffer and the group cache give up a
+** record for almost every other one. */
+static void
+test_each_read(int buffered, unsigned nbuf)
+{
+    unsigned runs = 0U;
+    unsigned marked = 0U;
+    unsigned broken = 0U;
+    unsigned other = 0U;
+    char     how[60];
+    char     msg[120];
+
+    snprintf(how, sizeof how, "%s block buffer, %s caches",
+             buffered ? "with" : "without", nbuf ? "small" : "usual");
+    for (g_nth = 1U; ; g_nth++) {
+        int rc;
+
+        g_bc_max = g_cg_max = nbuf;
+        start(buffered);
+        CHECK_EQ(stop(), UFSD_RC_OK, "the file is on the disk");
+        CHECK(mount_vol(), "mounted with empty caches");
+        if (!buffered)
+            CHECK(ufsd_bc_detach(&g_stc, &g_disk) == UFSD_RC_OK && !g_disk.bc,
+                  "the mount runs without a block buffer");
+        g_rfail = fail_read_nth;
+        g_seen  = 0U;
+        g_hits  = 0U;
+        requests();
+        g_rfail = NULL;
+        if (g_hits == 0U) break;        /* there is no n-th read */
+        rc = stop();
+        runs++;
+        if (disk_clean() != 0U) {
+            /* stop() gave the mount back; the check needs its geometry */
+            marked++;
+            if (ufsd_fs_mount(&g_disk) == UFSD_RC_OK) {
+                if (check_image(how) != 0U) broken++;
+                ufsd_f2_umount(&g_disk);
+            }
+        }
+        if (rc != UFSD_FS_NOTCLEAN) other++;
+    }
+    CHECK_EQ(stop(), UFSD_RC_OK, "no read failed: the close is ok");
+    CHECK_EQ(disk_clean(), 1U, "no read failed: the disk says clean");
+    g_bc_max = g_cg_max = 0U;
+
+    printf("  %s: %u runs, one failed read each, %u left clean (%u of them "
+           "inconsistent)\n", how, runs, marked, broken);
+    CHECK(runs > 3U, "the requests read");
+    snprintf(msg, sizeof msg, "%s: no run leaves the disk clean", how);
+    CHECK_EQ(marked, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: every close says so", how);
+    CHECK_EQ(other, 0U, msg);
+}
+
+/* The two places a read goes through: a record of the block buffer, with and
+** without one, and a group of the group cache. */
+static void
+test_read_record(int buffered)
+{
+    static unsigned char blk[BSZ];
+
+    start(buffered);
+    g_fail_rrec = NREC - 1U;
+    CHECK_EQ(ufsd_bc_read(&g_disk, NREC - 1U, blk), UFSD_RC_IO,
+             "the read of a record fails");
+    kept_not_clean(buffered ? "a buffered read failed earlier"
+                            : "an unbuffered read failed earlier");
+}
+
+static void
+test_read_group(void)
+{
+    int err = 0;
+
+    start(1);
+    CHECK(g_disk.f2->ncg > 1U, "the volume has two groups");
+    g_fail_rrec = group_rec(1U);
+    CHECK(ufsd_cg_get(&g_disk, 1U, &err) == NULL, "the read of a group fails");
+    CHECK_EQ(err, UFSD_RC_IO, "it says so");
+    kept_not_clean("the read of a group failed earlier");
+}
+
+/* The read fails only because the record that has to give up its slot, one of
+** another disk, cannot be written.  The request breaks off all the same. */
+static void
+test_read_evict(void)
+{
+    static unsigned char blk[BSZ];
+    UFSD_DISK            other;
+
+    g_bc_max = 1U;
+    start(1);
+    CHECK_EQ(ufsd_fs_sync(&g_disk), UFSD_RC_OK, "nothing waits");
+    memset(&other, 0, sizeof other);
+    other.blksize = BSZ;
+    other.flags   = UFSD_DISK_OPEN;
+    CHECK_EQ(ufsd_bc_attach(&g_stc, &other), UFSD_RC_OK, "a second disk");
+    CHECK_EQ(ufsd_bc_update(&other, NREC - 1U, 0U, "x", 1U, 0), UFSD_RC_OK,
+             "its record takes the slot");
+    fail(fail_rec, NREC - 1U, 1U);
+    CHECK_EQ(ufsd_bc_read(&g_disk, NREC - 2U, blk), UFSD_RC_IO,
+             "the read finds no slot");
+    CHECK_EQ(g_hits, 1U, "because the other record cannot be written");
+    g_wfail = NULL;
+    (void)ufsd_bc_detach(&g_stc, &other);
+    kept_not_clean("a read failed for a record of another disk");
+    g_bc_max = 0U;
+}
+
+/* A mount for reading only was never written: a read that fails on it says
+** nothing about the disk, and UNMOUNT does not report it (UFSD182W). */
+static void
+test_read_only(void)
+{
+    static unsigned char blk[BSZ];
+    unsigned             writes;
+
+    format(NREC);
+    unmount_vol();
+    CHECK_EQ(disk_clean(), 1U, "a clean disk");
+
+    memset(&g_disk, 0, sizeof g_disk);
+    g_disk.blksize = BSZ;
+    g_disk.flags   = UFSD_DISK_OPEN | UFSD_DISK_RDONLY;
+    g_disk.format  = (unsigned char)UFSD_FMT_2;
+    CHECK_EQ(ufsd_fs_mount(&g_disk), UFSD_RC_OK, "mounted for reading");
+    writes = g_writes;
+    g_fail_rrec = NREC - 1U;
+    CHECK_EQ(ufsd_bc_read(&g_disk, NREC - 1U, blk), UFSD_RC_IO,
+             "the read of a record fails");
+    g_fail_rrec = 0U;
+    CHECK_EQ(ufsd_fs_close(&g_disk), UFSD_RC_OK,
+             "read-only: the close has nothing to say");
+    CHECK_EQ(g_writes - writes, 0U, "read-only: nothing is written");
+    CHECK_EQ(disk_clean(), 1U, "read-only: the disk still says clean");
+    ufsd_f2_umount(&g_disk);
+}
+
 /* ---- the write of "not clean" at the mount ----------------------------- */
 
 static unsigned g_hit_writes;           /* g_writes when fail_unmark() hit   */
@@ -470,7 +624,13 @@ main(void)
         test_early_whole(buffered);
         test_early_flush(buffered);
         test_each_write(buffered);
+        test_read_record(buffered);
+        test_each_read(buffered, 0U);
+        test_each_read(buffered, 1U);
     }
+    test_read_group();
+    test_read_evict();
+    test_read_only();
     test_attach(0);
     test_attach(1);
     test_early_part();

@@ -126,7 +126,7 @@ slot_write(UFSD_BCACHE *bc, unsigned i)
 
     rc = ufsd_blk_write(s->disk, s->sector, slot_data(bc, i));
     if (rc != UFSD_RC_OK) {
-        s->disk->write_failed = 1U;
+        s->disk->no_clean_mark = 1U;
         return UFSD_RC_IO;
     }
     bc->disk_writes++;
@@ -237,14 +237,21 @@ int
 ufsd_bc_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     unsigned i;
+    int      rc;
 
     if (!disk || !buf) return UFSD_RC_IO;
-    if (!disk->bc) return ufsd_blk_read(disk, sector, buf);
-
-    if (slot_get(disk->bc, disk, sector, 0, &i) != UFSD_RC_OK)
-        return UFSD_RC_IO;
-    memcpy(buf, slot_data(disk->bc, i), disk->bc->blksize);
-    return UFSD_RC_OK;
+    if (!disk->bc) {
+        rc = ufsd_blk_read(disk, sector, buf);
+    } else {
+        rc = slot_get(disk->bc, disk, sector, 0, &i);
+        if (rc == UFSD_RC_OK)
+            memcpy(buf, slot_data(disk->bc, i), disk->bc->blksize);
+    }
+    /* The request ends here, and half of it can be on the disk (ufsd#378).
+    ** The mark goes to the disk that was asked for, also when the error was
+    ** the write of another disk's record that had to give up its slot. */
+    if (rc != UFSD_RC_OK) disk->no_clean_mark = 1U;
+    return rc;
 }
 
 /* ============================================================
@@ -270,7 +277,7 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
         ** and written, one block taken and given back inside the call. */
         rec = (unsigned char *)malloc(disk->blksize);
         if (!rec) {
-            disk->write_failed = 1U;
+            disk->no_clean_mark = 1U;
             return UFSD_RC_IO;
         }
         if (fresh) {
@@ -285,12 +292,12 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
         }
         free(rec);
         /* the change is lost, whether the read or the write failed */
-        if (rc != UFSD_RC_OK) disk->write_failed = 1U;
+        if (rc != UFSD_RC_OK) disk->no_clean_mark = 1U;
         return rc;
     }
 
     if (slot_get(bc, disk, sector, fresh, &i) != UFSD_RC_OK) {
-        disk->write_failed = 1U;
+        disk->no_clean_mark = 1U;
         return UFSD_RC_IO;
     }
     rec = slot_data(bc, i);
@@ -315,13 +322,13 @@ ufsd_bc_write(UFSD_DISK *disk, unsigned sector, void *buf)
     if (!bc) {
         if (ufsd_blk_write(disk, sector, buf) == UFSD_RC_OK)
             return UFSD_RC_OK;
-        disk->write_failed = 1U;
+        disk->no_clean_mark = 1U;
         return UFSD_RC_IO;
     }
 
     f = slot_find(bc, disk, sector);
     if (ufsd_blk_write(disk, sector, buf) != UFSD_RC_OK) {
-        disk->write_failed = 1U;
+        disk->no_clean_mark = 1U;
         /* what is on disk is unknown now; do not keep a copy of it */
         if (f >= 0) { bc->slot[f].disk = NULL; bc->slot[f].dirty = 0; }
         return UFSD_RC_IO;

@@ -735,7 +735,7 @@ static void
 report_writeback(const UFSD_DISK *disk, int rc)
 {
     if (rc == UFSD_FS_NOTCLEAN)
-        wtof("UFSD182W %s: NOT MARKED CLEAN AFTER A WRITE ERROR, RUN UFSFSCK",
+        wtof("UFSD182W %s: NOT MARKED CLEAN AFTER AN I/O ERROR, RUN UFSFSCK",
              disk->dsn);
     else if (rc != UFSD_RC_OK)
         wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s", disk->dsn);
