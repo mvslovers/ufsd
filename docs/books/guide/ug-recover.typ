@@ -350,8 +350,9 @@ Run it on a disk
 #idx("work buffer")
 From release 2.0.0, UFSD does not mark a disk clean when something went wrong
 while it was mounted read/write: a read or a write of its data set failed, or a
-request got no storage for a work buffer. The request that met the error fails,
-and UFSD goes on. The unmount or the stop says in the place of
+request got no storage for a work buffer. The program that made the request
+usually gets an error, but not always, so a run without an error does not say
+that nothing failed. UFSD goes on. The unmount or the stop says in the place of
 #cmd("UFSD131I"):
 
 #screen(```
@@ -364,12 +365,17 @@ not clean, so check it before it is mounted again:
 + Find the cause. After a failed read or write, the console has
   #cmd("UFSD063E"), which names the data set and the block. UFSD gives it only
   for the first error of a mounted disk, so it can be much older than
-  #cmd("UFSD182W"). After a shortage of storage, the console has
+  #cmd("UFSD182W"). The disks share the block buffers, so a request can also
+  fail because a block of another disk cannot be written. Both disks are then
+  not marked clean, and #cmd("UFSD063E") names only the other one. After a
+  shortage of storage, the console has
   #cmd("Out of memory, bytes needed=n") and a traceback, which the C library
   writes. They name no disk.
 + Remove the cause. For an I/O error, check the data set and its volume. For
   storage, give the step a larger #cmd("REGION") (@ug-config-proc), or write
   smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF") (@ug-config-blkbuf).
+  All three are read at the start, so after a change of one of them a new mount
+  is not enough: stop UFSD in the next step and start it again in the last one.
 + Free the disk, if it is still mounted: unmount it, or stop UFSD. The root
   cannot be unmounted, so for the root stop UFSD.
 + Run #cmd("UFSFSCK") with #cmd("CHECK"), then with #cmd("REPAIR")
