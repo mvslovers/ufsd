@@ -9,8 +9,9 @@ UFSMIGR can issue, in the order of the numbers. Each text is
 the one in the code of release 2.0.0. The messages #cmd("UFSD162W"),
 #cmd("UFSD163W"), #cmd("UFSD164W"), #cmd("UFSD164I"), #cmd("UFSD165W"),
 #cmd("UFSD166E"), #cmd("UFSD107E"), #cmd("UFSD167I") to #cmd("UFSD175W")
-(the SVC), #cmd("UFSD176I") to #cmd("UFSD179E") (the identity of a session) and
-#cmd("UFSD180E") (the lock table) are new in release 2.0.0.
+(the SVC), #cmd("UFSD176I") to #cmd("UFSD179E") (the identity of a session),
+#cmd("UFSD180E") (the lock table) and #cmd("UFSD183W") (the disk buffers) are
+new in release 2.0.0.
 In the same release the texts of
 #cmd("UFSD026E"), #cmd("UFSD027E"), #cmd("UFSD035I"),
 #cmd("UFSD036I"), #cmd("UFSD097W"), #cmd("UFSD144I") and #cmd("UFSD146I")
@@ -234,9 +235,9 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Mount and Unmount Problems (120 to 133, 163 and 165) <apx-messages-mnterr>
+=== Mount and Unmount Problems (120 to 133, 163 to 165 and 183) <apx-messages-mnterr>
 
-#tab(caption: [Messages 120 to 133, 163 and 165])[
+#tab(caption: [Messages 120 to 133, 163 to 165 and 183])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
@@ -252,8 +253,9 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
     [#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a block that the block buffer still held for the file system could not be written. The buffer is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD131I") or #cmd("UFSD130W"). Treat the file system as damaged and check it before you use it again.],
-    [#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY")], [Release 2.0.0 and later. The data set holds a file system of format 2, and the mount asked for read/write (#cmd("MODE(RW)") in the member or #cmd("MODE=RW") in the command), but UFSD cannot write it. UFSD mounts it read only. #cmd("UFSD060I") follows with the mode #cmd("RO"). The data set stays allocated with #cmd("DISP=OLD"). The cause is one of these: the block size is not 4096\; the groups do not start on a block of the data set\; the groups have cluster maps (#cmd("fs_contigsumsize") above 0)\; the storage for the buffers is not there (@ref-lim-format2-write). The message is not issued for a mount that asked for read only, nor for a file system of format 2 that was mounted read/write. Action: if the disk should be written, format it with UFSFMT at block size 4096, or take the cluster maps out of the image.],
+    [#cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY")], [Release 2.0.0 and later. The data set holds a file system of format 2, and the mount asked for read/write (#cmd("MODE(RW)") in the member or #cmd("MODE=RW") in the command), but UFSD cannot write it. UFSD mounts it read only. #cmd("UFSD060I") follows with the mode #cmd("RO"). The data set stays allocated with #cmd("DISP=OLD"). The cause is one of these: the block size is not 4096\; the groups do not start on a block of the data set\; the groups have cluster maps (#cmd("fs_contigsumsize") above 0)\; the storage for the buffers is not there, and #cmd("UFSD183W") comes before this message\; a write error keeps UFSD from taking the clean mark off the disk, and #cmd("UFSD181W") comes before this message (@ref-lim-format2-write). The message is not issued for a mount that asked for read only, nor for a file system of format 2 that was mounted read/write. Action: after #cmd("UFSD183W") or #cmd("UFSD181W"), do not format the disk, since its format is not the cause\; for #cmd("UFSD183W"), see that message. Without either of them, and if the disk should be written, format it with UFSFMT at block size 4096, or take the cluster maps out of the image.],
     [#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn")], [Release 2.0.0 and later. At a stop or an unmount, a group block that the group cache still held for the file system could not be written, or an earlier group block of the file system had been dropped unwritten (@ref-cfg-cgbuf). The cache is released all the same, and the changes that were not written are lost. The message comes after #cmd("UFSD163W") if there is one. Treat the file system as damaged and check it before you use it again.],
+    [#cmd("UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS")], [Release 2.0.0 and later. The mount asked for read/write of a file system of format 2, and UFSD could not get the storage for the group cache or for the block buffers. It mounts the file system read only and does not change it. #cmd("UFSD164I") and #cmd("UFSD060I") follow. This applies to the root and to every other file system, at the start and at #cmd("F UFSD,MOUNT"). The disk is not damaged and needs no new format. Action: give the step a larger #cmd("REGION") (see "The Procedure" in the _UFSD User's Guide_), or write smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF") on the #cmd("ROOT") statement (@ref-cfg-blkbuf, @ref-cfg-cgbuf), then stop UFSD and start it again. All three are read at the start, so a new mount alone does not use a change of them.],
   )
 ]
 

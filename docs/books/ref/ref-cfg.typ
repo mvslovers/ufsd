@@ -146,6 +146,15 @@ rounded up to whole pages of 4096 bytes, so n buffers take n + 1 pages:
   )
 ]
 
+#idx("UFSD183W")
+The storage comes out of the region of the step. If a read/write mount of a
+file system of format 2 cannot get the block buffers, or the group cache
+(@ref-cfg-cgbuf), UFSD mounts that file system read only and does not change
+it. It says #cmd("UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS") and
+then #cmd("UFSD164I"). The values of #cmd("BLKBUF"), #cmd("CGBUF") and
+#cmd("REGION") are read at the start: after a change of one of them, stop UFSD
+and start it again.
+
 A change to part of a block is made in the buffer first. The block goes to
 disk when the buffer is flushed or when its place is needed for another block.
 At an unmount and at the stop of UFSD, UFSD writes
@@ -271,9 +280,12 @@ on a file system that was mounted before it. For each one UFSD:
   writes the superblock with the mark "not clean" (the mark of the disk, see
   the chapter "Limits and Disk Format"). If the disk cannot be written (a block
   size other than 4096, groups or group blocks that do not start on a block of
-  the data set, groups with cluster maps, no storage for the buffers), UFSD
-  issues #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read
-  only. The data set stays allocated with #cmd("DISP=OLD");
+  the data set, groups with cluster maps, no storage for the buffers, or a
+  write error on the mark), UFSD issues
+  #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read only.
+  When the storage is the cause, #cmd("UFSD183W") comes before it\; when the
+  write error is the cause, #cmd("UFSD181W") does. The data set stays
+  allocated with #cmd("DISP=OLD");
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded
