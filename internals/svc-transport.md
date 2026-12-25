@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 2,416 bytes (1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded from STEPLIB and copied into CSA unrelocated (subpool 241, key 0; `tools/check-svc-mirror.py` checks that it has nothing to relocate, #339). 2,416 bytes (1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine; take off the in-flight count of blocks whose caller is gone. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |

@@ -38,6 +38,9 @@ jobs:
         run: python3 tools/check-wtof-formats.py
 
       # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
-      # offset; src/ufsd#svc.c asserts the same numbers at compile time.
+      # offset; src/ufsd#svc.c asserts the same numbers at compile time.  It
+      # is copied into CSA unrelocated, so it must have nothing to relocate.
       - name: Check the SVC routine against the C structures
-        run: python3 tools/check-svc-mirror.py
+        run: |
+          python3 tools/check-svc-mirror.py --self-test
+          python3 tools/check-svc-mirror.py

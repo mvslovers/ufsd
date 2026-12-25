@@ -967,6 +967,13 @@ int           ufsd_disk_umount(UFSD_STC *stc,
 int           ufsd_cfg_read(UFSD_CONFIG *cfg)                        asm("UFSD@CFR");
 void          ufsd_cfg_free(UFSD_CONFIG *cfg)                        asm("UFSD@CFF");
 
+/* ufsd#cfi.c -- the line source of ufsd_cfg_read(): a DD read with BSAM */
+typedef struct ufsd_cfi UFSD_CFI;
+UFSD_CFI     *ufsd_cfi_open(const char *ddname)                      asm("UFSD@CIO");
+int           ufsd_cfi_gets(UFSD_CFI *cfi, char *line,
+                            unsigned size)                           asm("UFSD@CIG");
+void          ufsd_cfi_close(UFSD_CFI *cfi)                          asm("UFSD@CIC");
+
 /* ufsd#blk.c (AP-1e) -- BDAM block I/O */
 int  ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)      asm("UFSD@BRD");
 int  ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)     asm("UFSD@BWR");

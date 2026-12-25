@@ -13,7 +13,7 @@
 **   - Pools freed and SSCT deregistered on STOP
 **
 ** SVC transport (plan-2.0 step C, replaces the SSI router of AP-1c):
-**   - UFSDSVC loaded into CSA via __loadhi (ufsd#svc.c)
+**   - UFSDSVC loaded from STEPLIB and copied into CSA (ufsd#svc.c)
 **   - the SVC table slot taken last, once everything else is ready, and
 **     given back at STOP, in the ESTAE and at the reclaim of an orphan
 **   - Main loop drains request queue + dispatches

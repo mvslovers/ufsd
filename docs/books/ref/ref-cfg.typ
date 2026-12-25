@@ -13,7 +13,13 @@ write a member. This chapter is the definition of the statements.
 == The Member <ref-cfg-member>
 
 The DD statement #cmd("UFSDPRM") names a member of a partitioned data set or a
-sequential data set with record length of up to 511 characters. The procedure
+sequential data set with record length of up to 511 characters. The records
+may be fixed (F, FB), variable (V, VB) or of undefined length (U). A spanned
+record, one that a VS or VBS data set splits into segments, is not read and
+ends the start with #cmd("UFSD106E"). Concatenated data sets are read one after another. They must
+have the same record format and record length, and the one with the largest
+block size comes first; otherwise the start ends with #cmd("UFSD106E"). The
+procedure
 in the sample library builds the name from two symbolic parameters:
 
 #tab(caption: [The DD statement UFSDPRM in the sample procedure])[

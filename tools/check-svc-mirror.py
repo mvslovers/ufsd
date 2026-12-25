@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that asm/ufsdsvc.asm and the C structures it mirrors agree.
+"""Check that asm/ufsdsvc.asm agrees with what the C side assumes about it.
 
 The SVC routine is assembler and reads three C structures (UFSD_ANCHOR,
 UFSREQ, UFSCALL) and one more word (UFSBUF) by offset.  src/ufsd#svc.c asserts
@@ -8,7 +8,16 @@ out); this script compares the same numbers with the EQUs of the assembler
 source, so a layout that moved in one place and not the other fails in CI
 instead of in a caller's address space.  Host only, no toolchain needed.
 
-Exit code 0 when every EQU matches, 1 when one does not or is missing.
+UFSD#SVC copies the loaded module into CSA as it is: it relocates nothing and
+enters the copy at its start.  So the module must hold no relocatable address
+constant and its entry point must be offset 0 (ufsd#339).  The source is read
+for both (no toolchain needed); where build/ufsdsvc.o exists, so are its RLD
+and END records, which also see what a macro generated.
+
+  check-svc-mirror.py              check the source, and the object if built
+  check-svc-mirror.py --self-test  the check refuses a bad routine
+
+Exit code 0 when everything agrees, 1 when something does not.
 """
 import os
 import re
@@ -87,11 +96,170 @@ def read(path):
         return fh.read()
 
 
-def main():
-    asm = read("asm/ufsdsvc.asm")
+# An address constant that needs no relocation: a number, or an absolute EQU.
+# The one data word of the module, patched by UFSD after the copy.
+ANCHOR_WORD = ("SVCANCH", "DC", "A(0)")
+ADCON = re.compile(r"(?<![A-Z0-9_$#@])(=?)\d*([AVYQ])(?:L\d+)?\(([^()']*)\)")
+
+
+def statements(asm):
+    """(line number, label, operation, operands) of every statement."""
+    for num_, line in enumerate(asm.splitlines(), 1):
+        if not line.strip() or line.startswith(("*", ".*")):
+            continue
+        label = "" if line[0] == " " else line.split()[0]
+        rest = line[len(label):].lstrip()
+        if not rest:
+            continue
+        op, _, rest = rest.partition(" ")
+        rest = rest.lstrip()
+        # the operand field ends at the first blank outside quotes; L' is
+        # the length attribute, not a quote
+        quoted, end = False, len(rest)
+        for i, c in enumerate(rest):
+            if c == "'" and not (not quoted and i >= 1 and rest[i - 1] == "L"
+                                 and (i < 2 or not rest[i - 2].isalnum())):
+                quoted = not quoted
+            elif c == " " and not quoted:
+                end = i
+                break
+        yield num_, label, op, rest[:end]
+
+
+def csect_labels(asm):
+    """The labels that stand for a place in a CSECT."""
+    labels = set()
+    inside = False
+    for _, label, op, operands in statements(asm):
+        if op in ("CSECT", "START"):
+            inside = True
+        elif op == "DSECT":
+            inside = False
+        if inside and label and (op != "EQU" or operands.startswith("*")):
+            labels.add(label)
+    return labels
+
+
+def relocatable(asm, equ):
+    """What in the source would need relocation or move the entry point."""
+    bad = []
+    labels = csect_labels(asm)
+    sects = []
+    entry_named = False
+    for num_, label, op, operands in statements(asm):
+        if op in ("CSECT", "START"):
+            sects.append((num_, label))
+        elif op in ("ENTRY", "EXTRN", "WXTRN"):
+            bad.append("line %d: %s" % (num_, op))
+        elif op == "END":
+            entry_named = operands == "UFSDSVC"
+        elif not sects and op != "EQU":
+            bad.append("line %d: %s before the CSECT" % (num_, op))
+        if (label, op, operands) == ANCHOR_WORD:
+            continue
+        for m in ADCON.finditer(operands):
+            literal, kind, value = m.groups()
+            value = value.strip()
+            if kind == "A" and literal == "=" \
+                    and (value in equ or re.fullmatch(r"\d+|X'[0-9A-F]+'",
+                                                      value)):
+                continue
+            # the distance between two places of the one CSECT is a number
+            ends = value.split("-")
+            if kind == "A" and len(ends) == 2 and set(ends) <= labels:
+                continue
+            bad.append("line %d: relocatable address constant %s"
+                       % (num_, m.group(0)))
+    if [name for _, name in sects] != ["UFSDSVC"]:
+        bad.append("the one section has to be the CSECT UFSDSVC")
+    if not entry_named:
+        bad.append("END does not name UFSDSVC: the entry point is not offset 0")
+    return bad
+
+
+def relocatable_object(deck):
+    """The same, read from an object deck: its RLD and END records."""
+    bad = []
+    for i in range(0, len(deck), 80):
+        card = deck[i:i + 80]
+        kind = card[1:4].decode("cp037")
+        if card[0:1] != b"\x02":
+            continue
+        if kind == "RLD":
+            bad.append("record %d: an RLD record (a relocatable address "
+                       "constant)" % (i // 80 + 1))
+        elif kind == "END" and card[5:8] not in (b"\x00\x00\x00",
+                                                 b"\x40\x40\x40"):
+            bad.append("END record: the entry point is not offset 0")
+    return bad
+
+
+def equates(asm):
     equ = {}
     for m in re.finditer(r"^(\w+)\s+EQU\s+(X'[0-9A-Fa-f]+'|\d+)", asm, re.M):
         equ[m.group(1)] = num(m.group(2))
+    return equ
+
+
+def self_test():
+    """The check must pass the routine as it is and refuse each of these."""
+    asm = read("asm/ufsdsvc.asm")
+    after = "SVCGO    DS    0H\n"
+    end = "         END   UFSDSVC"
+    cases = {
+        "DC A(label)": (after, after + "BADCON   DC    A(SVCGO)\n"),
+        "DC 2A(label)": (after, after + "         DC    2A(SVCGO)\n"),
+        "DC AL3(label)": (after, after + "         DC    AL3(SVCGO)\n"),
+        "DC V(name)": (after, after + "         DC    V(OTHER)\n"),
+        "DC Y(label)": (after, after + "         DC    Y(SVCGO)\n"),
+        "=A(label)": (after, after + "         L     R1,=A(SVCGO)\n"),
+        "=V(name)": (after, after + "         L     R15,=V(OTHER)\n"),
+        "=A(label+n)": (after, after + "         L     R1,=A(SVCGO+4)\n"),
+        "DC A(label-equate)":
+            (after, after + "         DC    A(SVCGO-DATAMAX)\n"),
+        "a second anchor word": (after, after + "OTHER    DC    A(0,SVCGO)\n"),
+        "code before the CSECT":
+            ("UFSDSVC  CSECT\n", "         DC    F'0'\nUFSDSVC  CSECT\n"),
+        "a second CSECT": (end, "OTHER    CSECT\n" + end),
+        "ENTRY": (end, "         ENTRY SVCGO\n" + end),
+        "END names a label": (end, "         END   SVCGO"),
+        "END names nothing": (end, "         END"),
+    }
+    bad = 0
+    if relocatable(asm, equates(asm)):
+        print("check-svc-mirror: self-test: the routine itself is refused")
+        bad += 1
+    for name, (old, new) in cases.items():
+        if asm.count(old) != 1:
+            print("check-svc-mirror: self-test: %s: cannot be built" % name)
+            bad += 1
+            continue
+        src = asm.replace(old, new)
+        if not relocatable(src, equates(src)):
+            print("check-svc-mirror: self-test: %s is not refused" % name)
+            bad += 1
+    # an object deck: a text record, then an RLD record, then END at 4
+    card = lambda kind, rest: (b"\x02" + kind.encode("cp037") + rest) \
+        .ljust(80, b"\x40")
+    for name, deck, want in (
+            ("a clean object", card("TXT", b"") + card("END", b"\x40" + b"\0" * 3), 0),
+            ("an RLD record", card("RLD", b"") + card("END", b"\x40" * 4), 1),
+            ("END at 4", card("END", b"\x40\x00\x00\x04"), 1)):
+        if len(relocatable_object(deck)) != want:
+            print("check-svc-mirror: self-test: %s" % name)
+            bad += 1
+    if bad:
+        return 1
+    print("check-svc-mirror: self-test: %d bad routines refused" % len(cases))
+    return 0
+
+
+def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
+
+    asm = read("asm/ufsdsvc.asm")
+    equ = equates(asm)
 
     svc = read("src/ufsd#svc.c")
     off = {}
@@ -130,10 +298,21 @@ def main():
             print("check-svc-mirror: %s is %d in the assembler, %d in C (%s %s)"
                   % (name, equ[name], want, a, b))
             bad += 1
-    if bad:
+    found = ["asm/ufsdsvc.asm, " + s for s in relocatable(asm, equ)]
+    obj = os.path.join(ROOT, "build", "ufsdsvc.o")
+    checked = "source"
+    if os.path.exists(obj):
+        with open(obj, "rb") as fh:
+            found += ["build/ufsdsvc.o, " + s
+                      for s in relocatable_object(fh.read())]
+        checked = "source and object"
+    for s in found:
+        print("check-svc-mirror: %s" % s)
+    if bad or found:
         return 1
     print("check-svc-mirror: %d EQUs of asm/ufsdsvc.asm agree with the C "
           "structures" % len(MAP))
+    print("check-svc-mirror: nothing to relocate, entry at 0 (%s)" % checked)
     return 0
 
 

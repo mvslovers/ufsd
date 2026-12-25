@@ -62,6 +62,8 @@ kind = "application"
 # 2.24.1 change (select()/socket() errno, #161) is in code no ufsd module
 # links; the changed @@FPOPN, @@STDLZ and @@ENVLZ add no file-scope data
 # (constraint 7).
+# ufsd#339: UFSD opens no stream and no longer calls __loadhi() (UFSD#CFI,
+# UFSD#SVC), so the floor above no longer concerns the server.
 # cc370: libc370 2.8.0 and later need cc370 >= 1.6.0 (every header
 # #errors below it); 1.6.1 satisfies 2.24.1.
 # 1.6.3: the SVC routine (asm/ufsdsvc.asm) uses MVCK, which as370 1.6.2 and
@@ -93,8 +95,9 @@ exclude = ["src/ufsdclnp.c"]
 # UFSDSVC -- the SVC routine (loaded into CSA, no CRT).  Hand-written S/370
 # assembler (asm/ufsdsvc.asm): type 3, entered by the SVC first-level
 # handler and never as a program, hence startup = false and no main.  UFSD
-# loads it with __loadhi, patches the anchor address into its word at +4 and
-# takes the SVC slot named by SVC NUMBER() (ufsd#svc.c).  CSA is a limit of
+# loads it from STEPLIB, copies it into CSA as it is (no relocation:
+# tools/check-svc-mirror.py), patches the anchor address into its word at +4
+# and takes the SVC slot named by SVC NUMBER() (ufsd#svc.c).  CSA is a limit of
 # the memory budget: under 4 KB (plan-2.0, C.8).
 [module.UFSDSVC]
 rent = true
@@ -303,13 +306,19 @@ sources = ["test/host/tstufs64.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSCF -- the parmlib reader with 63 MOUNT statements (#291). src/ufsd#cfg.c is
-# included whole with fopen() redirected to an in-memory parmlib: the table of statements
-# grows as they come, the 64th mount is refused with UFSD101W, a refused statement takes
-# no entry. Host-only (mvs = false): it redirects fopen() and needs fmemopen().
+# included whole, its line source played from memory: the table of statements grows as
+# they come, the 64th mount is refused with UFSD101W, a refused statement takes no
+# entry. TSTUFSCI tests the line source itself (ufsd#cfi.c, BSAM, #339).
+# Host-only (mvs = false): needs fmemopen().
 [test.TSTUFSCF]
 rent = false          # mbtcheck.h keeps file-static counters
-mvs = false           # redirects fopen(), needs fmemopen()
+mvs = false           # plays the line source from memory, needs fmemopen()
 sources = ["test/host/tstufscf.c"]
+
+[test.TSTUFSCI]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # plays BSAM over the stand-in <mvs/osio.h>, needs fmemopen()
+sources = ["test/host/tstufsci.c"]
 
 # TSTUFSID -- /etc/passwd and /etc/group (plan-2.0 C.3, C.4, #288). src/ufsd#idn.c is
 # included whole and fed from memory: the mapping of a user id, the missing file, the
@@ -509,7 +518,7 @@ sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#
            "src/ufsd#nam.c", "src/ufsd#sym.c", "src/ufsd#prm.c", "src/ufsd#mnt.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",
            "src/ufsd#cgc.c", "src/ufsd#trc.c", "src/ufsd#ses.c", "src/ufsd#gft.c",
-           "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c",
+           "src/ufsd#own.c", "src/ufsd#asv.c", "src/ufsd#rcl.c", "src/ufsd#cfg.c", "src/ufsd#cfi.c",
            "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#csa.c", "src/ufsd#buf.c", "src/ufsd#pol.c",
            "src/ufsd#cds.c", "src/ufsd#svr.c", "src/ufsd#cal.c", "src/ufsfmtg.c",
            "src/ufsd#ids.c", "src/ufsd#idn.c"]
@@ -779,15 +788,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # the includer defines wtof and the calls cmd.c makes
 sources = ["test/host/tstufscm.c"]
 
-# TSTUFSIO — the ferror() guards behind UFSD106E and UFSFMT17E (#69): a read
-# error on DD:UFSDPRM / SYSIN must stop ufsd_cfg_read() and parse_sysin(), not
-# pass for end of file. Builds its own data sets (a wrong-length block) with
+# TSTUFSIO — the read error guards behind UFSD106E and UFSFMT17E (#69): a read
+# error on DD:UFSDPRM / SYSIN must stop ufsd_cfg_read() (BSAM, ufsd#cfi.c) and
+# parse_sysin() (stdio), not pass for end of file. Builds its own data sets (a wrong-length block) with
 # SVC 99 and BSAM, so it needs no fixture. Includes src/ufsfmt.c whole to reach
 # the static parse_sysin().
 [test.TSTUFSIO]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false                                                          # MVS-only: SVC 99, BSAM
-sources = ["test/mvs/tstufsio.c", "src/ufsd#cfg.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
+sources = ["test/mvs/tstufsio.c", "src/ufsd#cfg.c", "src/ufsd#cfi.c", "src/ufsfmtg.c", "src/ufsfmtf.c"]
 
 # The host compiler has no libc370 or IBM macro headers; test/host/include has
 # type-only stand-ins for the ones libufs.c reads. -Dasm(x)= drops the

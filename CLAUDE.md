@@ -111,6 +111,7 @@ in `test/host/include/`.
 | UFSD | `src/ufsd.c` | STC main + main loop + ESTAE |
 | UFSD#CMD | `src/ufsd#cmd.c` | MODIFY command parser |
 | UFSD#CFG | `src/ufsd#cfg.c` | PARMLIB configuration parser |
+| UFSD#CFI | `src/ufsd#cfi.c` | Line source of the parser: `DD:UFSDPRM` with BSAM, lines as `fgets()` gave them (host-tested, TSTUFSCI) |
 | UFSD#CSA | `src/ufsd#csa.c` | CSA pools (request + trace) |
 | UFSD#BUF | `src/ufsd#buf.c` | CSA buffer pool alloc/free |
 | UFSD#POL | `src/ufsd#pol.c` | CDS pool pop/push on head + tag (portable, host-tested) |

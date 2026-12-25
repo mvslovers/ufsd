@@ -1,7 +1,8 @@
 /* TSTUFSCF.C - the parmlib reader with up to 63 MOUNT statements (#291)
 **
-** Host-only.  src/ufsd#cfg.c is included whole, with fopen() redirected to an
-** in-memory parmlib, so that the real parser runs.  What is checked:
+** Host-only.  src/ufsd#cfg.c is included whole, with its line source
+** (ufsd#cfi.c, tested by TSTUFSCI) played by an in-memory parmlib, so that
+** the real parser runs.  What is checked:
 **
 **   UFSD_CONFIG is small: the MOUNT statements are on the heap (188 bytes
 **   each, 11,844 at the limit), not part of a stack local of UFSD
@@ -10,6 +11,7 @@
 **   UFSD101W and do not disturb the ones before
 **   a statement that is refused (no DSN, no PATH) takes no entry
 **   ufsd_cfg_free() gives the table back, also after a failed read
+**   a parmlib that cannot be opened is UFSD100W, one read in part UFSD106E
 **
 ** The counters are file statics: this is a test, not an AC(1) module.
 */
@@ -21,23 +23,46 @@
 
 #include "ufsd.h"
 
-#define fopen(name, mode) cfg_fopen((name), (mode))
-static FILE *cfg_fopen(const char *name, const char *mode);
-
 #include "../../src/ufsd#cfg.c"
-
-#undef fopen
 
 #define TEXT_MAX  16384
 static char     g_text[TEXT_MAX];
 static unsigned g_len;
+static int      g_noopen;           /* the DD cannot be opened */
+static unsigned g_failat;           /* read error at this line, 0: none */
+static unsigned g_open;             /* sources not closed yet */
 
-static FILE *
-cfg_fopen(const char *name, const char *mode)
+struct ufsd_cfi {
+    FILE       *fp;
+    unsigned    line;
+};
+
+UFSD_CFI *
+ufsd_cfi_open(const char *ddname)
 {
-    (void)mode;
-    if (strcmp(name, "DD:UFSDPRM") != 0) return NULL;
-    return fmemopen(g_text, g_len, "r");
+    static UFSD_CFI cfi;
+
+    if (g_noopen || strcmp(ddname, "UFSDPRM") != 0) return NULL;
+    cfi.fp   = fmemopen(g_text, g_len, "r");
+    cfi.line = 0;
+    if (!cfi.fp) return NULL;
+    g_open++;
+    return &cfi;
+}
+
+int
+ufsd_cfi_gets(UFSD_CFI *cfi, char *line, unsigned size)
+{
+    cfi->line++;
+    if (g_failat != 0U && cfi->line >= g_failat) return -1;
+    return fgets(line, (int)size, cfi->fp) ? 1 : 0;
+}
+
+void
+ufsd_cfi_close(UFSD_CFI *cfi)
+{
+    fclose(cfi->fp);
+    g_open--;
 }
 
 #define NMSG 16
@@ -167,6 +192,28 @@ test_refused(void)
     CHECK_EQ(messages("UFSD105W"), 1U, "the message says so");
 }
 
+static void
+test_source(void)
+{
+    UFSD_CONFIG cfg;
+
+    printf("=== a parmlib that cannot be opened\n");
+    parmlib(2);
+    g_noopen = 1;
+    CHECK_EQ(ufsd_cfg_read(&cfg), 8, "it is refused");
+    CHECK_EQ(messages("UFSD100W"), 1U, "the message says so");
+    g_noopen = 0;
+
+    printf("=== a parmlib read in part\n");
+    parmlib(20);
+    g_failat = 12;
+    CHECK_EQ(ufsd_cfg_read(&cfg), 8, "it is refused, the ROOT and ten mounts read");
+    CHECK_EQ(messages("UFSD106E"), 1U, "the message says so");
+    CHECK(cfg.mounts == NULL && cfg.nmounts == 0, "and the table is given back");
+    CHECK_EQ(g_open, 0U, "the source is closed");
+    g_failat = 0;
+}
+
 int
 main(void)
 {
@@ -174,5 +221,7 @@ main(void)
     test_growth();
     test_limit();
     test_refused();
+    test_source();
+    CHECK_EQ(g_open, 0U, "every source was closed");
     return mbt_test_summary("TSTUFSCF");
 }
