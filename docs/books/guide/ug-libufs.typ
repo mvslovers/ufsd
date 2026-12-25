@@ -18,8 +18,7 @@ described in @ug-intro-how, and UFSD does the work.
 The programs in this chapter are real. They were built on a host with CC/370
 (cc370), LIBC/370 (libc370) 2.25.1 and MBT (mbt) 3, with the library of the
 release 1.5.0, and they ran as batch jobs on TK5 in a test system. The server
-there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0
-READY"). So the book covers the functions that were measured, not the server of
+there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0 READY"). So the book covers the functions that were measured, not the server of
 release 1.5.2 (or of 2.0.0, except in the sections named below), and the library of release 1.5.2 (which is the library of
 release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
@@ -451,8 +450,8 @@ The lines in order:
       gives 80 (XDEV). A directory gets no second name: #cmd("ufs_link") gives
       84 (PERM).],
     [#cmd("rename over itself")], [#cmd("c.txt") and #cmd("a.txt") are two names
-      of one file. A rename of one onto the other does nothing and succeeds with
-      0. Both names are still there.],
+      of one file. A rename of one onto the other does nothing and succeeds
+      with 0. Both names are still there.],
     [#cmd("stat /tmp/ufsnames")], [The number of links of a directory is 2 plus
       its subdirectories: 2 for the empty directory, 3 while it holds #cmd("sub"),
       2 again after #cmd("ufs_rmdir").],

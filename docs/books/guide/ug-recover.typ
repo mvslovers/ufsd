@@ -688,8 +688,7 @@ needs a region for it:
 #screen(raw(read("../ex/ug-recover/fsck-work1024.txt")))
 
 The job of this example has #cmd("REGION=4096K"). With the default region of the
-test system the same statement ended with #cmd("UFSFSC150E NO STORAGE FOR 1077256
-BYTES"). A work area is taken from the region of the step, so ask for a larger
+test system the same statement ended with #cmd("UFSFSC150E NO STORAGE FOR 1077256 BYTES"). A work area is taken from the region of the step, so ask for a larger
 region when you ask for a larger area. The statement accepts the numbers 4 to
 1024: #cmd("WORK 1") to #cmd("WORK 3") end with #cmd("UFSFSC024E") and return
 code 12.
