@@ -417,7 +417,8 @@ sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgr
 # writes through the real file, naming, directory and format 2 layers over two RAM
 # volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
 # checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
-# request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# request. Also the directories of the mount points and their link counts (#396).
+# Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs

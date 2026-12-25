@@ -226,10 +226,20 @@ ufsd_mkdir_p(UFSD_DISK *disk, const char *path)
             return UFSD_RC_IO;
         }
 
-        rc = ufsd_fs_dir_add(disk, cur_ino, comp, new_ino);
+        /* The new directory's ".." is a link to its parent: the count goes
+        ** up before the name that needs it (#213, #396). */
+        rc = ufsd_nam_dir_nlink(disk, cur_ino, 1);
         if (rc != UFSD_RC_OK) {
             (void)ufsd_fs_bmap_free_all(disk, &dino);
-            ufsd_fs_ino_free(disk, new_ino, 1);
+            (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+            return rc;
+        }
+
+        rc = ufsd_fs_dir_add(disk, cur_ino, comp, new_ino);
+        if (rc != UFSD_RC_OK) {
+            (void)ufsd_nam_dir_nlink(disk, cur_ino, -1);
+            (void)ufsd_fs_bmap_free_all(disk, &dino);
+            (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
             return rc;
         }
 
