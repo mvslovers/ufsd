@@ -297,14 +297,28 @@ lists carry the mark and `UFSD158I` does not appear again.
   longer part of the product. SVC 238 must be free: UFSD refuses to start when
   the slot holds anything but the system's invalid-SVC entry (`UFSD168E`), and
   `SVC NUMBER(n)` picks another one.
-- **Coming from 1.5.0, 1.5.1 or 1.5.2, the first read/write mount scans the
-  file system, as it does in 1.5.3; you do not run `F UFSD,REBUILD`.** The free
-  list of a disk that those releases wrote has no end mark. It is rebuilt once,
-  `UFSD158I` says so for each such mount, and `UFSD159W` says that the scan
-  failed. Read the bullets of section 1.5.3 below: the scan takes as long as a
-  `REBUILD`, files that already share a block stay damaged, and there is no safe
-  way back to 1.5.2 on a disk that 1.5.3 or this release has written. A system
-  that comes from 1.5.3 does not see this.
+- **Convert every disk of 1.5.x; UFSD 2.0.0 mounts format 2 only.** A disk that
+  release 1.5.x wrote is format 1 and is refused with `UFSD041E`; if it is the
+  root disk, UFSD does not start. With UFSD stopped, make a new data set for
+  each disk, format it with the `UFSFMT` of this release (block size 4096), copy
+  the old disk into it with `UFSMIGR` (see "Added" above and
+  `docs/installation.md`, section 10) and name the new data set in the
+  configuration member. `UFSMIGR` never writes the old disk. Keep it: it is the
+  way back, because release 1.5.x does not mount a disk of format 2
+  (`UFSD044E`). What is written to the new disk is not on the old one.
+- **Releases 1.5.0 to 1.5.2 could give one block to two files, and the
+  conversion does not repair that** (see sections 1.5.3 and 1.5.2 below).
+  `UFSMIGR` does not look for such a block: each file gets its own copy of what
+  the block holds now, so a file whose data was overwritten is still wrong on
+  the new disk. Compare the files with a copy, or write them again.
+  If the block was one that lists the blocks of a larger file (more than 64 KB
+  on a disk with 4096-byte blocks), the copy can end with return code 12 and
+  `UFSMIG111E`, which names the file, although `CHECK` ended with 0. Make a copy
+  of the old data set first. Then delete that file with the release you come from
+  and unmount the disk at once, without writing anything else to it: the delete
+  can put blocks of other files on the free list, and the next write would
+  overwrite them. Format the new disk again with `FORCE` and repeat the
+  conversion. A run stops at the first such file.
 - **A program that is not authorized and `SETUSER`.** A caller that used to say
   `ufs_setuser(ufs, "USER", NULL)` to take on a user gets `UFSD_RC_PERM` unless its job
   step is APF-authorized (or it runs in supervisor state or with a PSW key 0 to
@@ -330,11 +344,6 @@ lists carry the mark and `UFSD158I` does not appear again.
   to the mount point, as any other path does. Nothing changes on disk. A UFSD
   that is started without `/etc/passwd` makes every unauthorized caller `nobody`
   (`UFSD177W`).
-- **`FTRUNCATE` does not change the disk format.** A disk that this release has
-  written with holes in files mounts on release 1.5.x. There a hole inside a
-  file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the
-  first block-map entry of 0, and the rest of the file is not seen. (The books say
-  more about holes in the _UFSD Reference_, chapter "Limits and Disk Format".)
 - **Look for a data set that is mounted twice.** A second `MOUNT` of a data
   set is now refused with `UFSD184E` when one of the two mounts is read/write
   (ufsd#409). Remove the statement you do not need from the configuration
@@ -343,7 +352,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   that is equal. The data set of the `ROOT` statement counts too: a `MOUNT`
   statement that names it again is refused, even with `MODE(RO)`.
 
-## 1.5.3 (not yet released)
+## 1.5.3 (2026-12-23)
 
 A release of fixes. The disk format, the `libufs` interface and the control
 blocks in common storage do not change. Two console messages are new:
