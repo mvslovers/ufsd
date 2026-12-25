@@ -278,7 +278,11 @@ statements, and the 16th failed at the mount with #cmd("UFSD061E") and
 
 After the root, UFSD mounts the other file systems in the order of the
 number of path components, the shallowest first, so that a mount point can be
-on a file system that was mounted before it. For each one UFSD:
+on a file system that was mounted before it. Statements with the same number
+of components keep the order of the member. So when two statements name one
+data set and one of them mounts it read/write, the mount made first stays. The
+other is refused with #cmd("UFSD184E"), followed by #cmd("UFSD123W"). For
+each statement UFSD:
 
 + creates the mount point directory on the file system above it, with all the
   directories on the way. A new directory takes a free inode and a directory
@@ -419,7 +423,8 @@ what is there, the second keeps it, so the table takes what the files hold.
 
 *Messages.* The start and #cmd("REFRESH") say what they found with #cmd("UFSD176I"). A
 file that is missing or cannot be read is #cmd("UFSD177W"), and a line that UFSD skips is #cmd("UFSD178W"), each with the
-file and the number of the line (all in the appendix "Messages"). Not enough storage for the table is
+file and the number of the line (all in the appendix "Messages"). At the start a file that cannot be read
+counts as empty. At #cmd("REFRESH") the table in use stays, and UFSD says #cmd("UFSD185W"). Not enough storage for the table is
 #cmd("UFSD179E"): the start ends with the return code 8, and at #cmd("REFRESH") the table in use stays.
 
 *What the files are worth.* The identity is as trustworthy as the ACEE of the program and the
