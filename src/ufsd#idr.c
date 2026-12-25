@@ -11,7 +11,7 @@
 ** at /etc.  The root is read-only for clients once the server is up; a
 ** filesystem mounted read-write at /etc is how an administrator edits the
 ** files of a running server.  A path that does not lead to a regular file is
-** a missing file.
+** a missing file; a path that cannot be read on the way is UFSD_RC_IO.
 **
 ** ufsd_idr_load   read both files into a new table (UFSD#IDN)
 */
@@ -55,6 +55,7 @@ idr_open(void *ctx, int which)
     idr_close(r);
     rc = ufsd_resolve(r->stc, &r->ufs, NULL, which ? "/etc/group" : "/etc/passwd",
                       0U, &res);
+    if (rc == UFSD_RC_IO) return rc;        /* it may well be there (#393) */
     if (rc != UFSD_RC_OK || res.ino == 0U) return UFSD_RC_NOFILE;
     r->disk = res.disk;
     if ((unsigned)r->disk->blksize > UFSD_ID_BLKMAX) return UFSD_RC_IO;
