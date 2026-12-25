@@ -115,6 +115,47 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
     return given;
 }
 
+/* Has the POST of this block's ECB arrived? */
+static int
+posted(const UFSREQ *req)
+{
+    return (*(const volatile unsigned *)&req->ecb & ECB_POSTED_BIT) != 0;
+}
+
+/* Post the caller of a block that has been claimed for that, if it is still
+** there, and take the mark off: nothing is due any more. */
+static void
+post_caller(UFSREQ *req)
+{
+    if (ufsd_client_alive(req))
+        __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
+    req->post_due = 0;
+}
+
+/* The server ended between claiming this block and posting it (post_due,
+** ECB not posted).  DONE: the answer is there and its caller still waits.
+** The CS to STOP claims the block against the routine's own CS from DONE to
+** FREE, so it cannot go to a new owner, whose ECB a POST that did leave the
+** server after all would hit.  STOP or ORPHANED: claimed already.  Returns 1
+** when the block was posted or claimed here. */
+static unsigned
+post_left_due(UFSREQ *req)
+{
+    unsigned have = req->state;
+
+    if (!req->post_due || posted(req))
+        return 0;
+    if (have == UFSREQ_S_DONE) {
+        if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) != 0)
+            return 0;                   /* collected meanwhile */
+    } else if ((have != UFSREQ_S_STOP && have != UFSREQ_S_ORPHANED)
+               || !ufsd_client_alive(req)) {
+        return 0;
+    }
+    post_caller(req);
+    return 1;
+}
+
 /* ============================================================
 ** ufsd_svc_wake
 **
@@ -144,7 +185,13 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
 ** that POST.  The drain polls, so the block is picked up as soon as the
 ** POST lands; if it never does, the drain times out and the CSA is kept.
 **
-** Returns the number of callers told, i.e. the PARKED blocks moved.
+** A server that ended between a CS and its POST (ufsd_complete, or this
+** walk) left post_due set: that POST is issued here (ufsd#420).  In a stop
+** of a running server no block is in that state: a DONE block with an ECB
+** not yet posted has its POST on the way, and its caller keeps the answer.
+**
+** Returns the number of callers told: the PARKED blocks moved and the POSTs
+** issued for a server that did not get to them.
 ** ============================================================ */
 unsigned
 ufsd_svc_wake(UFSD_ANCHOR *anchor)
@@ -161,23 +208,29 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
     if (n > UFSD_REQ_POOL_COUNT) n = UFSD_REQ_POOL_COUNT;
 
     for (i = 0; i < n; i++, req++) {
+        if (post_left_due(req)) {
+            woken++;
+            continue;
+        }
         have = req->state;
-        if (have == UFSREQ_S_ORPHANED
-            && !(*(volatile unsigned *)&req->ecb & ECB_POSTED_BIT)
+        if (have == UFSREQ_S_ORPHANED && !posted(req)
             && ufsd_client_alive(req))
             continue;                   /* its POST is on the way */
         if (have == UFSREQ_S_ABANDONED || have == UFSREQ_S_ORPHANED) {
+            req->post_due = 0;          /* uncounted below: never post it */
             if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) == 0)
                 __udec(&anchor->inflight);
             continue;
         }
         have = UFSREQ_S_PARKED;
         if (req->state != UFSREQ_S_PARKED) continue;
-        if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) != 0)
+        req->post_due = 1U;             /* before STOP can be seen */
+        if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) != 0) {
+            req->post_due = 0;
             continue;
+        }
         woken++;
-        if (ufsd_client_alive(req))
-            __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
+        post_caller(req);
     }
     return woken;
 }

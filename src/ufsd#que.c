@@ -87,6 +87,11 @@ ufsd_dequeue(UFSD_ANCHOR *anchor)
 ** against the stop's CS to UFSREQ_S_STOP: whoever wins moves the block,
 ** and a block already stopped is not posted -- its caller was told.
 **
+** post_due is set before that CS and cleared after the POST: a server that
+** ends in between leaves a DONE block that says its POST may be missing,
+** and ufsd_svc_wake issues it (ufsd#420).  Without the mark a DONE block
+** whose ECB is not posted is one whose POST is on its way.
+**
 ** The caller is posted only while its address space is there (a POST names
 ** an ASCB, and an ended one may be somebody else's).  When it is not, no
 ** routine is left to collect the answer, so the block goes back to the
@@ -103,7 +108,8 @@ req_release(UFSD_ANCHOR *anchor, UFSREQ *req)
         ufsd_buf_free(anchor, req->buf);
         req->buf = NULL;
     }
-    req->state = UFSREQ_S_FREE;
+    req->post_due = 0;
+    req->state    = UFSREQ_S_FREE;
     ufsd_pool_push(&anchor->req_pool, req, (unsigned)offsetof(UFSREQ, next));
     __uinc(&anchor->free_count);
     __udec(&anchor->inflight);
@@ -124,7 +130,9 @@ ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
 {
     unsigned have = UFSREQ_S_PARKED;
 
+    req->post_due = 1U;                 /* before DONE can be seen */
     if (__cas((unsigned *)&req->state, &have, UFSREQ_S_DONE) != 0) {
+        req->post_due = 0;
         if (take_abandoned(req))
             req_release(anchor, req);
         return;
@@ -132,6 +140,7 @@ ufsd_complete(UFSD_ANCHOR *anchor, UFSREQ *req)
 
     if (ufsd_client_alive(req)) {
         __xmpost(req->client_ascb, (void *)req->client_ecb_ptr, 0);
+        req->post_due = 0;
         return;
     }
     req_release(anchor, req);

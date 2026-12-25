@@ -9,7 +9,9 @@
 **   ufsd_svc_wake      a parked block moves to STOP by a CS and only the one
 **                      that wins is counted; a block that is DONE or FREE is
 **                      not touched; a caller whose address space is gone is
-**                      counted but not posted
+**                      counted but not posted.  A block claimed for a POST
+**                      that may never have been issued (post_due, the server
+**                      ended in between) is posted
 **   ufsd_svc_close     ACTIVE off, the slot back and the callers told, in
 **                      one go
 **
@@ -232,6 +234,114 @@ test_wake_orphan_in_flight(void)
     CHECK_EQ((int)g_posts, 0, "orphan, space gone: nobody posted");
 }
 
+/* The server ended between its CS and its POST (ufsd#420): the block says
+** DONE, or STOP, the ECB says nothing, and post_due says nobody can tell
+** whether the POST was ever issued. */
+static void
+test_wake_answer_unposted(void)
+{
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state    = UFSREQ_S_DONE;
+    g_reqs[0].post_due = 1U;
+
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 1, "unposted: the caller is told");
+    CHECK_EQ((int)g_posts, 1, "unposted: and posted");
+    CHECK(g_posted[0] == (void *)&g_reqs[0].ecb, "unposted: at that block's ECB");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP,
+             "unposted: the block is claimed, it does not go back to the pool");
+    CHECK_EQ((int)g_anchor.inflight, 1, "unposted: the caller takes its own count off");
+
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "unposted: a second call");
+    CHECK_EQ((int)g_posts, 1, "unposted: does not post again");
+
+    /* the normal stop: DONE and not yet posted is a POST on its way, and the
+    ** caller keeps its answer */
+    fixture();
+    g_reqs[0].state = UFSREQ_S_DONE;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "on its way: nobody told");
+    CHECK_EQ((int)g_posts, 0, "on its way: not posted a second time");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_DONE, "on its way: the answer stays");
+
+    /* the POST has arrived, the server ended before it cleared the mark */
+    fixture();
+    g_reqs[0].state    = UFSREQ_S_DONE;
+    g_reqs[0].post_due = 1U;
+    g_reqs[0].ecb      = ECB_POSTED_BIT;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "posted: nobody told");
+    CHECK_EQ((int)g_posts, 0, "posted: not posted a second time");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_DONE, "posted: left to its caller");
+
+    /* the caller has collected: the block is free, or somebody else's */
+    fixture();
+    g_reqs[0].state    = UFSREQ_S_FREE;
+    g_reqs[0].post_due = 1U;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "collected: nobody told");
+    CHECK_EQ((int)g_posts, 0, "collected: nobody posted");
+
+    /* its address space ended */
+    fixture();
+    g_reqs[0].state    = UFSREQ_S_DONE;
+    g_reqs[0].post_due = 1U;
+    g_alive[0] = 0;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_posts, 0, "unposted, space gone: nobody posted");
+
+    /* cancelled after the server ended: the recovery exit made it ORPHANED,
+    ** and no POST is on its way that would ever take the count off */
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state    = UFSREQ_S_ORPHANED;
+    g_reqs[0].post_due = 1U;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_posts, 1, "unposted orphan: posted");
+    CHECK_EQ((int)g_anchor.inflight, 1, "unposted orphan: counted until the ECB says so");
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_posts, 1, "unposted orphan: once");
+    g_reqs[0].ecb = ECB_POSTED_BIT;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_anchor.inflight, 0, "unposted orphan: then the count comes off");
+
+    /* the same window in the stop's own CS and POST */
+    fixture();
+    g_reqs[0].state    = UFSREQ_S_STOP;
+    g_reqs[0].post_due = 1U;
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 1, "stopped, unposted: told");
+    CHECK_EQ((int)g_posts, 1, "stopped, unposted: posted");
+    CHECK_EQ((int)ufsd_svc_wake(&g_anchor), 0, "stopped, unposted: once");
+
+    /* the server ended before its CS and the caller was cancelled before a
+    ** wake ran: the count comes off and nothing may post the block later,
+    ** nothing holds the CSA for that POST any more */
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state    = UFSREQ_S_ABANDONED;
+    g_reqs[0].post_due = 1U;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_anchor.inflight, 0, "marked, abandoned: count off");
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_posts, 0, "marked, abandoned: uncounted block not posted");
+
+    /* the same for an orphan whose space has ended, when the ASCB address
+    ** is in use again by a later wake */
+    fixture();
+    g_anchor.inflight = 1U;
+    g_reqs[0].state    = UFSREQ_S_ORPHANED;
+    g_reqs[0].post_due = 1U;
+    g_alive[0] = 0;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_anchor.inflight, 0, "marked, space gone: count off");
+    g_alive[0] = 1;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_posts, 0, "marked, space gone: uncounted block not posted");
+
+    /* and the wake leaves no mark behind a POST it has issued */
+    fixture();
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    ufsd_svc_wake(&g_anchor);
+    CHECK_EQ((int)g_reqs[0].post_due, 0, "parked: no mark left after the POST");
+}
+
 static void
 test_close(void)
 {
@@ -255,6 +365,7 @@ main(void)
     test_wake();
     test_wake_abandoned();
     test_wake_orphan_in_flight();
+    test_wake_answer_unposted();
     test_close();
     return mbt_test_summary("TSTUFSVR");
 }
