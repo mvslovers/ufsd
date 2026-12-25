@@ -291,11 +291,13 @@ wait for the clients, give the SVC back, free the storage.
       routine refuses new requests (#cmd("UFSD_RC_CORRUPT")), and the clients
       that wait for an answer are told that UFSD is stopping and leave at once.
       The message comes only if there were such clients, and tells their number.],
-    [#cmd("UFSD131I") or #cmd("UFSD130W")], [The superblock of each file system
-      that is not mounted with #cmd("MODE(RO)") is written back, the root included and the data sets are closed. One message
-      for each file system. For a file system of format 2 the write includes
-      the groups, the summaries and the block buffers, and the mark that says
-      the disk is clean.],
+    [#cmd("UFSD131I") or #cmd("UFSD130W")], [Each file system that is not
+      mounted with #cmd("MODE(RO)") is closed, the root included, and the data
+      sets are closed. One message for each file system. For a file system of
+      format 2 the close writes what UFSD still holds of the groups, the
+      summaries, the superblock and the block buffers, and then, with a write of
+      its own, the mark that says the disk is clean. #cmd("UFSD130W") says that
+      a write of the close failed: the disk is not marked clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
       that uses block buffers. What the buffers still held for a file system
       could not be written. One message for each such file system, after its
@@ -353,7 +355,7 @@ before. If none is, everything finished is on the disk already, and the routine
 writes what is still in storage. In both cases the superblock keeps the mark
 #cmd("fs_clean") 0 that the mount wrote. The same holds when the routine could
 not enter supervisor state (#cmd("UFSD097E") below). A stop and #cmd("UNMOUNT")
-write the clean mark as before.
+write the clean mark, when every write of the close went through.
 
 Two other cases exist:
 

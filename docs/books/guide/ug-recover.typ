@@ -67,7 +67,8 @@ UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START
 Superblocks: the abend path tries to write the superblock of every
 file system back, except those mounted with #cmd("MODE(RO)") (#cmd("UFSD131I") for each, or
 #cmd("UFSD130W") when one fails). Treat a #cmd("UFSD130W") as a damaged file
-system and check it before you use it again.
+system and check it with #cmd("UFSFSCK") before you use it again
+(@ug-recover-f2).
 
 A file system of format 2 is not marked clean on this path (release 2.0.0 and
 later). The superblock keeps the mark that the mount wrote, *not clean*
@@ -81,8 +82,8 @@ written yet. What the request had already written to the disk stays. If none
 was in progress, everything finished is on the disk already, and UFSD writes
 what is still in storage. In both cases the disk is not clean. Check it with
 #cmd("UFSFSCK") (@ug-recover-f2). A stop, #cmd("P UFSD") or
-#cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") are unchanged and mark the disk
-clean.
+#cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") mark the disk clean when every
+write of the close goes through (@ug-disks-f2-clean).
 
 The example is a cancel while a disk of format 2 is mounted read/write. The
 messages are those of any abend. The superblock of that disk, downloaded after
@@ -330,7 +331,9 @@ Run it on a disk
   read/write: an abend, a cancel, or a failure of the system (the mark of the
   disk says not clean, @ug-disks-f2-clean),
 - after #cmd("UFSD130W"), #cmd("UFSD163W") or #cmd("UFSD165W") for the disk,
-  which say that something that UFSD held was not written, and
+  which say that something that UFSD held was not written,
+- after an I/O error on the data set of the disk, also when the disk says clean
+  (@ug-disks-f2-clean), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk

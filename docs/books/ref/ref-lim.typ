@@ -477,8 +477,11 @@ wrote. The summaries of the groups (#cmd("fs_cs"), 16 bytes for each group at
 request that changed a counter, at an unmount and at the stop.
 
 *The mark.* #cmd("fs_clean") is 0 while UFSD has the disk mounted
-read/write. The unmount and the stop write it as 1 again, but only if it was 1
-when the mount began. A disk that was 0 at the mount stays 0. An abend of the
+read/write. The unmount and the stop write it as 1 again, with a write of
+its own after everything else, but only if it was 1 when the mount began and
+every write of the close went through. After a failed write of the close
+(#cmd("UFSD130W")) UFSD does not mark the disk clean. A disk that was 0 at the
+mount stays 0. An abend of the
 server and a cancel do not write it: the disk stays 0 (@ref-stc-abend). A mount read only does not write the
 mark.
 
@@ -513,7 +516,8 @@ chunk. The names are stored as UFSD receives them, which is EBCDIC (the section 
 
 *What stays for #cmd("UFSFSCK").* A format 2 disk has no free list to rebuild,
 and #cmd("REBUILD") skips it (#cmd("UFSD072I")). A disk after an abend or a cancel
-of the server is not clean. An inode that lost its last name
+of the server is not clean, and UFSD does not mark a disk clean after
+#cmd("UFSD130W"). An inode that lost its last name
 while a client had the file open, when the server stops before the last close,
 is not freed at the next mount. #cmd("UFSFSCK") (@ref-fsck)
 checks the disk and frees such an inode (@ref-stc-unlinked).

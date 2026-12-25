@@ -644,8 +644,12 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
   writes the superblock at once. The flag stays so as long as the disk is
   mounted.
 - When UFSD unmounts the disk or stops (#cmd("P UFSD") or
-  #cmd("F UFSD,SHUTDOWN")), it sets the flag to *clean* again, in the superblock
-  that it writes then (the #cmd("UFSD131I") of the unmount and of the stop).
+  #cmd("F UFSD,SHUTDOWN")), it first writes what it still holds for the disk.
+  Only when every one of these writes went through does it set the flag to
+  *clean* again, with a write of its own, and say #cmd("UFSD131I").
+- When a write of the unmount or of the stop fails, UFSD says #cmd("UFSD130W")
+  and does not set the flag: the disk stays *not clean*
+  (release 2.0.0 and later). Check it with #cmd("UFSFSCK") (@ug-recover-f2).
 - An abend of the server, and a cancel, which ends in the abend path, do not set
   the flag: the disk stays *not clean* (release 2.0.0 and later). The abend path
   writes a superblock all the same and says #cmd("UFSD131I") for the disk, but
@@ -658,6 +662,16 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
   what it set itself. A disk that was not clean is checked with #cmd("UFSFSCK")
   before it is trusted again (@ug-recover-f2).
 - A mount read only does not write the flag, or anything else.
+
+#note[*A defect* (ufsd\#374): the flag tells how the disk was closed, not
+whether a write ever failed while it was mounted. A write that fails while UFSD
+serves a request is not remembered. When the later writes go through, an unmount
+or a stop marks the disk clean, although the disk can hold only a part of that
+change. The program that made the request does not always get an error. Also,
+when UFSD mounts a disk read/write and cannot write the flag *not clean*, it
+goes on, and the disk says clean until a later write of the superblock
+succeeds. After an I/O error on the data set of a disk, run #cmd("UFSFSCK") on
+it, whatever its flag says.]
 
 === What a Program Sees <ug-disks-f2-see>
 

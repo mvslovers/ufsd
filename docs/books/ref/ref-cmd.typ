@@ -253,13 +253,17 @@ mounted on #cmd("/proj"). The answer for such a path is
 and Unmounting" of the _UFSD User's Guide_ has the example.
 
 The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
-path"), the superblock of a file system that is not read only is written back
-(#cmd("UFSD131I") or #cmd("UFSD130W")), in release 2.0.0 and later what the
-block buffers and the group buffers still hold for the file system is written
-(#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set is freed.
-For a file system of format 2 that is mounted read/write the write of the
-superblock includes the mark that says the disk is clean, and the groups, the
-summaries and the block buffers are written before it. The root
+path"), a file system that is not read only is closed (#cmd("UFSD131I"), or
+#cmd("UFSD130W") when a write of the close failed), in release 2.0.0 and later
+what the block buffers and the group buffers still hold for the file system is
+written (#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set
+is freed. The close of a file system of format 2 writes what UFSD still holds
+of the groups, the summaries, the superblock and the block buffers. Only when
+every one of these writes went through does UFSD write the mark that says the
+disk is clean, with a write of its own, and only for a disk that was clean at
+the mount. After #cmd("UFSD130W") the disk is not marked clean, and the data
+set is freed all the same. Check it with #cmd("UFSFSCK") (@ref-fsck) before you
+mount it again. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
 #cmd("UFSD021E UNMOUNT: PATH IS EMPTY"). UFSD does not check whether a client has a file open on the
