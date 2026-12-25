@@ -620,12 +620,25 @@ does not know:
 Give each a number, with a #cmd("PASSWD") and a #cmd("GROUP") DD statement
 (@ug-disks-migr-names). The numbers below are free numbers that the run chose.
 The lines serve the conversion only: they do not go into the
-#cmd("/etc/passwd") of the new disk. With #cmd("CHECK") in #cmd("SYSIN") the
+#cmd("/etc/passwd") of the new disk (see below). With #cmd("CHECK") in #cmd("SYSIN") the
 job then ends with the condition code 0. Without it, as below, it converts:
 
 #screen(raw(read("../ex/ug-upgrade/tk5-migr-job.txt")))
 
 #screen(raw(read("../ex/ug-upgrade/tk5-convert.txt")))
+
+#idx("upgrade", "owners")
+*A user who is to keep the files needs the same number.* The files of
+#cmd("IBMUSER") and #cmd("A0611") now belong to 1001 and 1002. UFSD 2.0.0 takes
+the identity of a user from #cmd("/etc/passwd") and #cmd("/etc/group") of the
+new root, #cmd("UFSD.ROOT2"), and these hold #cmd("root"), #cmd("nobody") and
+#cmd("HERC01") only. A user ID without a line there is #cmd("nobody")
+(@ug-config-identity), also for the files that it owned before, and UFSD issues
+no message. Give each such name its line with the same numbers
+(@ug-config-idedit). Files that you mount at #cmd("/etc") for this take the
+place of those of the root, so they also need the lines that #cmd("UFSFMT")
+wrote. Do not give 1001 or 1002 to another user later: that user would own
+these files.
 
 The web disk of the run held one directory and two files more than that of
 TK5 Update 6, written under 1.5.2 to have something to compare. The counts and
@@ -663,15 +676,18 @@ does not.
 A program linked with the library of 2.0.0, run under #cmd("HERC01"), then read
 all 28 files. The size and the CRC-32 of each were those that FTP had given
 under 1.5.2. The tree has one directory more, #cmd("/www/etc"), with the files
-#cmd("passwd") and #cmd("group") that #cmd("UFSFMT") wrote.
+#cmd("passwd") and #cmd("group") that #cmd("UFSFMT") wrote. UFSD does not use
+these two: it reads the files of the root, or of a file system mounted at
+#cmd("/etc") (@ug-config-idfiles).
 
 === The Way Back to 1.5.2 <ug-upgrade-tk5-back>
 
 #idx("upgrade", "going back")
 UFSD 1.5.2 comes back with its library and the old disks. The install job
 wrote into a new library, and the old disks of the run were the same, byte for
-byte, as before the install. Stop HTTPD and UFSD, and run this job. It renames the libraries, saves the
-member of 2.0.0 as #cmd("UFSDPRM2") and puts the old member back:
+byte, as before the install. Stop HTTPD and UFSD, and run this job. It renames
+the libraries, saves the member of 2.0.0 as #cmd("UFSDPRM2") and puts the old
+member back:
 
 #screen(raw(read("../ex/ug-upgrade/tk5-back-job.txt")))
 
@@ -759,8 +775,7 @@ releases, and not with #cmd("mbt deps").
 
 @ug-upgrade-tk5 comes from a run of its own, on a throwaway TK5 Update 6
 system as it is delivered, with the minimal configuration of TK5, and a package
-built from the source of the release with #cmd("mbt") 3.0.1 (the FMID is
-#cmd("TUFS200")). The steps were run in the order of that section, the way back
+built from the source of the release (the FMID is #cmd("TUFS200")). The steps were run in the order of that section, the way back
 and the second try before the accept job. The full configuration of TK5 was
 not tried.
 

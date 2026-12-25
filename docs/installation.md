@@ -1030,6 +1030,17 @@ runs under the RAKF user `UFSD`.
    /*
    ```
 
+   **A user who is to keep the files needs the same number.** These lines serve
+   the conversion only. UFSD 2.0.0 takes the identity of a user from `/etc/passwd`
+   and `/etc/group` of the new root (`UFSD.ROOT2`), which hold `root`, `nobody` and
+   `HERC01` only. A user ID without a line there is `nobody`, also for the files
+   that it owned before, and UFSD issues no message. Give each such name its line
+   with the same numbers: see "Changing the Users on a Running Server" in the
+   _UFSD User's Guide_. Files that you mount at `/etc` for this take the place of
+   those of the root, so they also need the lines that `UFSFMT` wrote. Do not give
+   1001 or 1002 to another user later: that user would own these files. The
+   `/etc/passwd` and `/etc/group` that `UFSFMT` wrote on the web disk are not used.
+
 8. Change `UFSD.ROOT` and `HTTPD.WEBROOT.UFS` in `SYS2.SYSINLIB(UFSDPRM0)` to the
    new names. **Do not copy the sample procedure over `SYS2.PROCLIB(UFSD)`**: the
    sample reads `SYS2.PARMLIB`, which TK5 does not have. The procedure that is
