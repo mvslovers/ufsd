@@ -6,7 +6,7 @@
 #idx("upgrade", "from 1.5.3")
 Release 2.0.0 is not a plain replacement of the release before it. The
 server mounts disks of format 2 only, a client reaches the server in a new
-way, and every disk that an earlier release made is a disk of format 1. An
+way, and every disk that a release 1.x made is a disk of format 1. An
 upgrade therefore has more steps than the installation of a new release:
 new disks, a conversion, a new member. This chapter walks the whole way once,
 from release 1.5.3 to release 2.0.0, and the way back.
@@ -44,7 +44,8 @@ data sets are those of that system. Use your own.
 1.5.2 are the same upgrade: release 2.0.0 deletes them as well
 (@ug-install-from15). An older release needs more work with SMP before step 4
 (@ug-install-upgrade). The steps after step 4 were not run from an older
-release.
+release. A system with the release candidate 2.0.0-rc1 has disks of format 2
+already, and needs no conversion (@ug-install-fromrc1).
 
 *The room.* The new data sets are new, so for a time the old and the new disks
 are on the system together. Make each new data set at least as large as the old

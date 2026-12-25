@@ -1009,10 +1009,13 @@ shows each module as `APPLIED` under `TUFS200`, with a second line `NOT SEL` for
 names `TUFS200`, and `TUFS2R1` is left as a mark (`DELBY = TUFS200`) in both
 zones.
 
-This upgrade was run on a TK5 test system over the published package of
-2.0.0-rc1, installed and accepted, with a package of 2.0.0 built from this source
-tree. The server was not started in that run. A candidate that was installed and
-not accepted has not been measured.
+If the candidate was installed but never accepted, the upgrade works the same
+way, but the `APPLY` ends with RC 00 and prints no `HMA2461`. The accept job of
+the candidate is not needed first.
+
+Both cases were run on TK5 test systems over the published package of 2.0.0-rc1,
+with a package of 2.0.0 built from this source tree. Running the server on its
+disks after these upgrades was not part of the runs.
 
 ### Coming from 1.4.0
 
