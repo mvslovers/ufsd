@@ -389,7 +389,7 @@ Start UFSD from the console:
 
 A start that went well ends with #cmd("UFSD001I ... READY"). The set of
 lines depends on your configuration. This is the console of a system with
-three file systems:
+six file systems:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 
