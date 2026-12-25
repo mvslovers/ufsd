@@ -44,6 +44,10 @@
 static int sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight,
                           unsigned keep);
 
+/* BDAM relative block numbers have three bytes: osdread and osdwrite pass
+** only the low 24 bits of a block number on. */
+#define UFSD_MAX_BLOCK  0x00FFFFFFU
+
 /* ============================================================
 ** ufsd_sb_read
 **
@@ -102,7 +106,9 @@ ufsd_sb_read(UFSD_DISK *disk)
 ** Called by ufsd_disk_mount_dyn after ufsd_sb_read and after the mount
 ** mode is stored, before anything may write: read block volume_size - 1,
 ** the last one the superblock names, so that a data set with fewer blocks
-** shows at the mount.
+** shows at the mount.  A block number above UFSD_MAX_BLOCK cannot be
+** passed to BDAM: it would read another block, so it counts as unreadable
+** and nothing is read.
 **
 ** A read/write disk whose last block cannot be read is refused
 ** (UFSD186E).  A read-only disk and the root disk are accepted with
@@ -124,16 +130,18 @@ ufsd_sb_size_check(UFSD_DISK *disk)
     if (!disk) return UFSD_RC_IO;
 
     last = disk->sb.volume_size - 1U;
+    rc   = UFSD_RC_IO;
 
-    buf = (char *)malloc(disk->blksize);
-    if (!buf) {
-        wtof("UFSD188E MOUNT: %s NOT MOUNTED, NO STORAGE FOR A BLOCK BUFFER",
-             disk->dsn);
-        return UFSD_RC_IO;
+    if (last <= UFSD_MAX_BLOCK) {
+        buf = (char *)malloc(disk->blksize);
+        if (!buf) {
+            wtof("UFSD188E MOUNT: %s NOT MOUNTED, "
+                 "NO STORAGE FOR A BLOCK BUFFER", disk->dsn);
+            return UFSD_RC_IO;
+        }
+        rc = ufsd_blk_read(disk, last, buf);
+        free(buf);
     }
-
-    rc = ufsd_blk_read(disk, last, buf);
-    free(buf);
 
     if (rc == UFSD_RC_OK)
         return UFSD_RC_OK;

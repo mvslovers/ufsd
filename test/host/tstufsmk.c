@@ -80,10 +80,12 @@ static unsigned g_nmsg;
 static UFSD_DISK g_disk;
 
 /* A failed read sets io_error and is reported once, as src/ufsd#blk.c
-** does it. */
+** does it.  Of the block number only the low three bytes reach the access
+** method (osdread and osdwrite of libc370), so the stand-ins cut it too. */
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
+    sector &= 0x00FFFFFFU;
     g_last_read = sector;
     if (++g_reads == g_fail_read) return UFSD_RC_IO;
     if (sector >= NBLOCKS || sector == g_fail_rsector) {
@@ -103,6 +105,7 @@ int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
+    sector &= 0x00FFFFFFU;
     if (sector >= NBLOCKS) return UFSD_RC_IO;
     g_writes++;
     memcpy(g_img[sector], buf, BLKSIZE);
@@ -691,6 +694,38 @@ check_root_disk(void)
     CHECK_EQ(g_reads, 0U, "no block was read");
 }
 
+/* A block number above X'FFFFFF' does not fit the three bytes: block
+** volume_size - 1 counts as unreadable and no block is read in its place. */
+static void
+check_last_block_beyond_24_bits(void)
+{
+    const unsigned vol = 0x01000000U + 16U; /* its low bytes name block 15 */
+    int            rc;
+
+    printf("-- last block above X'FFFFFF', read/write: refused\n");
+    rc = size_check("/data", vol, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_IO, "refused");
+    CHECK_EQ(g_reads, 0U, "no block was read");
+    CHECK_EQ(msgs("UFSD186E"), 1U, "one UFSD186E");
+
+    printf("-- the same, read-only: accepted with a warning\n");
+    rc = size_check("/data", vol, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
+    CHECK_EQ(rc, UFSD_RC_OK, "accepted");
+    CHECK_EQ(g_reads, 0U, "no block was read");
+    CHECK_EQ(msgs("UFSD187W"), 1U, "one UFSD187W");
+
+    printf("-- the same, root disk: accepted with a warning\n");
+    rc = size_check("/", vol, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_OK, "accepted");
+    CHECK_EQ(g_reads, 0U, "no block was read");
+    CHECK_EQ(msgs("UFSD187W"), 1U, "one UFSD187W");
+
+    printf("-- last block X'FFFFFF': still read\n");
+    rc = size_check("/data", 0x01000000U, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_IO, "refused");
+    CHECK_EQ(g_reads, 1U, "one block read");
+}
+
 /* Allocate an inode with an empty cache while one ilist block cannot be
 ** read. */
 static int
@@ -750,6 +785,7 @@ main(void)
     check_last_block_readable();
     check_last_block_unreadable();
     check_root_disk();
+    check_last_block_beyond_24_bits();
     check_inode_scan();
 
     printf("-- REBUILD, one failed read per run\n");
