@@ -1217,6 +1217,105 @@ test_dir_link_counts(void)
 }
 
 /* ============================================================
+** The mount makes the directories of its mount points (#396)
+** ============================================================ */
+
+/* The directories and the inodes of the root volume after write n failed. */
+static void
+mkdir_p_audit(unsigned n)
+{
+    AUDIT a;
+    char  msg[160];
+
+    (void)ufsd_fs_sync(&g_disk[0]);
+    audit(0, &a);
+    snprintf(msg, sizeof msg, "mkdir_p: write %u fails: no name points at a "
+             "free inode, none is left without a name", n);
+    CHECK_EQ(a.dangling + a.unlinked, 0, msg);
+    snprintf(msg, sizeof msg, "mkdir_p: write %u fails: every link count is the "
+             "number of names", n);
+    CHECK_EQ(a.miscount, 0, msg);
+}
+
+/* One mkdir_p of two new directories below the root, with no block buffer, so
+** that every write of a directory and of an inode reaches the image at once
+** and can be the one that fails.  Whatever failed, the directories agree with
+** the inodes: every link count is the number of names, and no inode is left
+** without one.  A block or fragment may stay allocated after a failed write;
+** such a disk is not marked clean and is left to UFSFSCK. */
+static void
+mkdir_p_write_errors(void)
+{
+    unsigned n, hits = 0U, refused = 0U;
+
+    for (n = 1U; ; n++) {
+        UFS *ufs = start(0);
+        int  rc, hit;
+
+        CHECK(ufs != NULL, "mkdir_p: session");
+        if (!ufs) return;
+        CHECK_EQ(ufsd_bc_detach(&g_stc, &g_disk[0]), UFSD_RC_OK,
+                 "mkdir_p: the mount runs without a block buffer");
+
+        arm_crash(n);
+        g_fail_once = 1;
+        rc = ufsd_fs_mkdir_p(&g_disk[0], "/x/y");
+        hit = g_writes >= n;
+        g_fail_at   = 0U;
+        g_fail_once = 0;
+
+        if (hit) {
+            hits++;
+            if (rc != UFSD_RC_OK) refused++;
+        } else {
+            CHECK_EQ(rc, UFSD_RC_OK, "mkdir_p: nothing failed");
+        }
+        if (!hit) {
+            check_clean(0, "mkdir_p: after all writes");
+            ufsfree(&ufs);
+            break;
+        }
+        mkdir_p_audit(n);
+        ufsfree(&ufs);
+    }
+    printf("  mkdir_p /x/y: %u writes failed one at a time, %u refused\n",
+           hits, refused);
+    CHECK(refused > 0U, "mkdir_p: a failed write is answered");
+}
+
+static void
+test_mkdir_p(void)
+{
+    static const char *const mounts[] = { "/f2a", "/f2b", "/f2c", "/a/b/c" };
+    UFS     *ufs = start(0);
+    unsigned i;
+
+    printf("\n--- the directories of the mount points (#396) ---\n");
+    CHECK(ufs != NULL, "mkdir_p: session");
+    if (!ufs) return;
+
+    for (i = 0; i < sizeof mounts / sizeof mounts[0]; i++)
+        CHECK_EQ(ufsd_fs_mkdir_p(&g_disk[0], mounts[i]), UFSD_RC_OK, mounts[i]);
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 6, "mkdir_p: root counts four directories");
+    CHECK_EQ(nm_nlink_of(ufs, "/f2a"), 2, "mkdir_p: a mount point counts none");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 3, "mkdir_p: /a counts /a/b");
+    CHECK_EQ(nm_nlink_of(ufs, "/a/b"), 3, "mkdir_p: /a/b counts /a/b/c");
+    CHECK_EQ(nm_nlink_of(ufs, "/a/b/c"), 2, "mkdir_p: /a/b/c counts none");
+    check_clean(0, "mkdir_p: new directories");
+
+    /* the next start of the server: all of them exist */
+    for (i = 0; i < sizeof mounts / sizeof mounts[0]; i++)
+        CHECK_EQ(ufsd_fs_mkdir_p(&g_disk[0], mounts[i]), UFSD_RC_OK, mounts[i]);
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 6, "mkdir_p: existing, root unchanged");
+    CHECK_EQ(nm_nlink_of(ufs, "/a"), 3, "mkdir_p: existing, /a unchanged");
+    CHECK_EQ(nm_nlink_of(ufs, "/a/b"), 3, "mkdir_p: existing, /a/b unchanged");
+    check_clean(0, "mkdir_p: existing directories");
+    ufsfree(&ufs);
+
+    mkdir_p_write_errors();
+}
+
+/* ============================================================
 ** A directory handle whose directory is removed (#397)
 ** ============================================================ */
 
@@ -2574,6 +2673,7 @@ main(void)
     test_open_survives();
     test_rename();
     test_dir_link_counts();
+    test_mkdir_p();
     test_malformed();
     test_symlinks();
     test_removed_directory();

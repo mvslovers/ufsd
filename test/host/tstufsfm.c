@@ -78,6 +78,9 @@ int  ufsd_check_write(UFSD_DISK *d, UFSD_SESSION *s) { (void)d; (void)s; return 
 void ufsd_stamp(UFSD_DINODE *dino) { (void)dino; }
 int  ufsd_inode_release(UFSD_DISK *d, unsigned ino) { (void)d; (void)ino; return UFSD_RC_OK; }
 
+/* what ufsd#dir.c calls in ufsd#nam.c; the test creates no directory */
+int  ufsd_nam_dir_nlink(UFSD_DISK *d, unsigned ino, int delta) { (void)d; (void)ino; (void)delta; return UFSD_RC_OK; }
+
 static int
 io_read(void *arg, unsigned rec, void *buf)
 {
