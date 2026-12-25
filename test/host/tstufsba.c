@@ -949,8 +949,9 @@ inodes_in_use(void)
 
 /* Everything a refused request must leave alone. */
 typedef struct snap {
-    UFSD_DINODE   dino;             /* the regular file                  */
+    unsigned char inode[UFSD_INODE_SIZE];  /* the file's inode, as read  */
     unsigned char block[MAXBLK];    /* its first block, if it has one    */
+    unsigned      filesize;
     unsigned      freeblock;
     unsigned      freeinode;
     unsigned      unreferenced;
@@ -960,10 +961,14 @@ typedef struct snap {
 static void
 snapshot(unsigned ino, SNAP *s)
 {
+    UFSD_DINODE d;
+
     memset(s, 0, sizeof *s);
-    if (ino != 0 && ufsd_ino_read(&g_disk, ino, &s->dino) == UFSD_RC_OK
-        && s->dino.addr[0] != 0)
-        memcpy(s->block, sector(s->dino.addr[0]), g_blk);
+    if (ino != 0 && ufsd_ino_read(&g_disk, ino, &d) == UFSD_RC_OK) {
+        memcpy(s->inode, &d, sizeof s->inode);
+        s->filesize = d.filesize;
+        if (d.addr[0] != 0) memcpy(s->block, sector(d.addr[0]), g_blk);
+    }
     s->freeblock    = g_disk.sb.total_freeblock;
     s->freeinode    = g_disk.sb.total_freeinode;
     s->unreferenced = unreferenced_blocks();
@@ -976,9 +981,9 @@ check_unchanged(const char *label, const SNAP *was, const SNAP *is)
     char msg[160];
 
     snprintf(msg, sizeof msg, "%s: size unchanged", label);
-    CHECK_EQ(is->dino.filesize, was->dino.filesize, msg);
+    CHECK_EQ(is->filesize, was->filesize, msg);
     snprintf(msg, sizeof msg, "%s: inode unchanged", label);
-    CHECK_EQ(memcmp(&is->dino, &was->dino, sizeof is->dino), 0, msg);
+    CHECK_EQ(memcmp(is->inode, was->inode, sizeof is->inode), 0, msg);
     snprintf(msg, sizeof msg, "%s: content unchanged", label);
     CHECK_EQ(memcmp(is->block, was->block, sizeof is->block), 0, msg);
     snprintf(msg, sizeof msg, "%s: free block count unchanged", label);
