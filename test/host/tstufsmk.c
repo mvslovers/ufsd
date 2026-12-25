@@ -713,7 +713,6 @@ check_inode_scan(void)
     const unsigned before = 2U * (BLKSIZE / UFSD_INODE_SIZE);
     unsigned       ino    = 0;
     unsigned       beyond = 0;
-    unsigned       i;
     int            rc;
 
     printf("-- free inode scan, third ilist block unreadable\n");
@@ -725,7 +724,7 @@ check_inode_scan(void)
     CHECK_EQ(g_disk.sb.total_freeinode + 1U, before - 3U,
              "and are the free count");
     if (ino > before) beyond++;
-    for (i = 0; i < g_disk.sb.nfreeinode; i++)
+    for (unsigned i = 0; i < g_disk.sb.nfreeinode; i++)
         if (g_disk.sb.freeinode[i] > before) beyond++;
     CHECK_EQ(beyond, 0U, "no inode from behind that block");
 
