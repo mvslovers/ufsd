@@ -678,6 +678,15 @@ made in the order of the depth of their paths, then in the order of the member\;
 the one made first stays. The upgrade does not repair a file system that two
 mounts have damaged.
 
+#idx("ufs_rmdir")
+*The upgrade does not repair a directory that an earlier release damaged.*
+Before release 1.5.4, #cmd("ufs_rmdir") of a path that ends in #cmd(".")
+returns 0 for an empty directory: it frees the directory and leaves its name in
+the parent, and the next new directory can get the same place on disk, so that
+two names show one directory. On a file system with an empty root directory, a
+path such as #cmd("/.") or #cmd("/..") frees the root directory. Release 1.5.4
+refuses both endings.
+
 *Programs that use UFSD need no rebuild.* Release 1.5.4 changes the server only.
 The client library #cmd("libufs") and the layout of the requests are the same as
 in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image

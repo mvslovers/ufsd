@@ -300,11 +300,15 @@ empty or NULL path or one of 256 characters or more.
 int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
-Removes an empty directory.
+Removes an empty directory. #cmd("path") ends with the name of the directory.
+A path whose last name is #cmd(".") or #cmd("..") is refused with
+#cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing is changed.
+A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
-root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
+characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
 === ufs_remove <ref-lib-remove>

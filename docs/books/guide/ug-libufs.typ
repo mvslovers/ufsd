@@ -220,7 +220,10 @@ failure, except #cmd("ufs_setuser") when it returns -1 or when #cmd("ufs") or
 when the library refuses the call before it sends a request (a NULL argument,
 an empty path, a path of 256 characters or more). #cmd("ufs_chgdir"),
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and #cmd("ufs_remove") store 20 (INVALID)
-for an empty path or a path of 256 characters or more. The calls on
+for an empty path or a path of 256 characters or more.
+#cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
+#cmd(".") or #cmd(".."), with or without a slash at its end, and removes
+nothing. Name the directory as its parent lists it. The calls on
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
