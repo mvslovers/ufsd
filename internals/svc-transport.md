@@ -172,6 +172,13 @@ STOP never goes back to the pool. Either the routine wins and the wake does not
 post, or the wake wins and the block stays until the reclaim frees the pool,
 also when the routine had already read DONE and hands its caller the answer.
 
+**A block that loses its count loses the mark.** The mark can be set on a
+block whose caller has since gone: the server ended before its CS (PARKED) and
+the caller was cancelled before a wake ran (ABANDONED), or the block is
+ORPHANED and the address space has ended. The wake takes such a block to STOP
+and its count off, and clears `post_due` first. A later wake would otherwise
+post a block that nothing counts, so nothing would keep the CSA for that POST.
+
 **A stop of a running server is not affected.** It calls the wake only after
 the server has left `ufsd_complete`, so no DONE block carries the mark, and a
 caller whose POST is still on its way keeps its answer.

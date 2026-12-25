@@ -217,6 +217,7 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
             && ufsd_client_alive(req))
             continue;                   /* its POST is on the way */
         if (have == UFSREQ_S_ABANDONED || have == UFSREQ_S_ORPHANED) {
+            req->post_due = 0;          /* uncounted below: never post it */
             if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) == 0)
                 __udec(&anchor->inflight);
             continue;
