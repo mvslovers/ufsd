@@ -9,6 +9,24 @@
 #include "ufsdmnt.h"
 
 int
+ufsd_mount_dsn_busy(const char *have, int have_ro,
+                    const char *want, int want_ro)
+{
+    if (!have || !want || *have == '\0') return 0;
+    if (have_ro && want_ro) return 0;
+
+    while (*have && *have == *want) {
+        have++;
+        want++;
+    }
+    if (*have) return 0;
+
+    /* What may follow the name and still mean this data set. */
+    while (*want == ' ') want++;
+    return *want == '\0' || *want == '(';
+}
+
+int
 ufsd_mount_child(const UFSD_MOUNTPT *tab, unsigned ntab,
                  int pdisk, unsigned ino)
 {

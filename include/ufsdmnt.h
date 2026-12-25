@@ -110,4 +110,25 @@ int ufsd_mount_child(const UFSD_MOUNTPT *tab, unsigned ntab,
 void ufsd_mount_remove(UFSD_MOUNTPT *tab, unsigned ntab,
                        unsigned removed)          UFSD_MNT_EXTNAME("UFSD@MNR");
 
+/* ============================================================
+** ufsd_mount_dsn_busy
+**
+** May the data set of a new mount join an existing one (#411)?  Two
+** mounts of one data set keep two superblocks in storage, and if one
+** of them writes, the other allocates from a stale free list.
+**
+**   have      data set name of the existing mount, as the JFCB has it
+**   have_ro   the existing mount is read-only (DISP=SHR)
+**   want      data set name of the new mount: the JFCB name, or the
+**             name as written, which may carry "(member)" or trailing
+**             blanks and still allocate the same data set
+**   want_ro   the new mount is read-only
+**
+** Returns 1 when the new mount must be refused: the same data set, and
+** at least one of the two mounts writes.
+** ============================================================ */
+int ufsd_mount_dsn_busy(const char *have, int have_ro,
+                        const char *want, int want_ro)
+                                                  UFSD_MNT_EXTNAME("UFSD@MNB");
+
 #endif /* UFSDMNT_H */

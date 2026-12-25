@@ -209,6 +209,41 @@ check_remove_bounds(void)
     CHECK(1, "a null table does not fault");
 }
 
+/* ============================================================
+** check_dsn_busy
+**
+** A data set that is already mounted may be mounted again only when
+** neither mount writes (#411).
+** ============================================================ */
+static void
+check_dsn_busy(void)
+{
+    const char *have = "IBMUSER.UFSHOME";
+
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, have, 0), 1,
+             "read/write on read/write is refused");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, have, 1), 1,
+             "read-only on read/write is refused");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 1, have, 0), 1,
+             "read/write on read-only is refused");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 1, have, 1), 0,
+             "two read-only mounts are allowed");
+
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, "IBMUSER.UFSHOME ", 0), 1,
+             "a trailing blank names the same data set");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, "IBMUSER.UFSHOME(X", 0), 1,
+             "a member name does not make it another data set");
+
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, "IBMUSER.UFSHOME2", 0), 0,
+             "a longer name is another data set");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, "IBMUSER.UFS", 0), 0,
+             "a shorter name is another data set");
+    CHECK_EQ(ufsd_mount_dsn_busy(have, 0, "IBMUSER.UFSHOME.X", 0), 0,
+             "a further qualifier is another data set");
+    CHECK_EQ(ufsd_mount_dsn_busy("", 0, "", 0), 0,
+             "an unnamed disk matches nothing");
+}
+
 int
 main(void)
 {
@@ -218,6 +253,7 @@ main(void)
     check_remove_reindex();
     check_remove_orphan();
     check_remove_bounds();
+    check_dsn_busy();
 
     return mbt_test_summary("TSTUFSMP");
 }

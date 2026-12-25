@@ -23,6 +23,27 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file that an earlier release changed this
   way: write it again. Names that were created below it are no longer found.
 
+- **A data set can no longer be mounted twice when one of the mounts writes
+  (#411).** Only the mount path was compared, so `MOUNT` could put a data set
+  that was already mounted under a second path. Two read/write mounts keep two
+  superblocks in storage and, from reading the code, can hand out the same free
+  block or inode; that damage has not been reproduced. Such a mount is now
+  refused with `UFSD184E MOUNT: dsn ALREADY MOUNTED ON path` if the existing or
+  the new mount is read/write, for the operator command and for the `MOUNT`
+  statements of the configuration member. A catalog alias of the data set
+  counts as the data set. The root file system counts as read/write, although
+  clients see it read-only. Two read-only mounts stay allowed, and the existing
+  mount keeps working.
+
+  Check the configuration member before the upgrade: if it names a data set
+  twice and one of the two is `MODE(RW)`, or names the root data set again, the
+  second mount is gone after the next start (`UFSD184E`, then `UFSD123W`).
+  Mounts are made in the order of the depth of their paths, then in the order
+  of the member; the one made first stays.
+
+  The upgrade does not repair a file system that two mounts have already
+  damaged.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control
