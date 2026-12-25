@@ -424,6 +424,25 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         }
     }
 
+    /* A data set that is written is mounted once (#409): every mount has a
+    ** superblock of its own in storage, and two of them would hand out the
+    ** same blocks and inodes.  DISP=OLD does not help, the second allocation
+    ** comes from this step.  Refused before the data set is allocated.
+    ** The test is UFSD_DISK_RDONLY, not mount_mode: the root is mounted
+    ** read/write and written back at stop, although clients see it
+    ** read-only. */
+    for (i = 0; i < stc->ndisks; i++) {
+        UFSD_DISK *d = stc->disks[i];
+
+        if (d && ufsd_mount_dsn_conflict(d->dsn,
+                                         !(d->flags & UFSD_DISK_RDONLY),
+                                         dsname, mode == UFSD_MOUNT_RW)) {
+            wtof("UFSD184E MOUNT: DSN=%s ALREADY MOUNTED ON %s",
+                 d->dsn, d->mountpath);
+            return 8;
+        }
+    }
+
     /* Generate DD name: UFD00001, UFD00002, ... */
     ufsd_mount_ddname(ddname, ++stc->ddn_seq);
 

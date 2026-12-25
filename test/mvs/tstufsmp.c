@@ -1,6 +1,7 @@
 /* TSTUFSMP.C - Mount point table tests (issue #52)
 **
-** Covers the table do_dirread crosses a mount with (src/ufsd#mnt.c).
+** Covers the table do_dirread crosses a mount with (src/ufsd#mnt.c), and the
+** other portable decisions of a mount there.
 ** Dual-target: `mbt test` runs it natively, `mbt test --mvs` runs
 ** it as a load module.
 **
@@ -290,6 +291,42 @@ check_owner(void)
              "a null owner does not fault");
 }
 
+/* ============================================================
+** check_dsn
+**
+** The check behind UFSD184E (issue #409): a data set that one of two mounts
+** writes is mounted once, whatever way DYNALLOC lets its name be written.
+** ============================================================ */
+static void
+check_dsn(void)
+{
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME", 1), 1,
+             "read/write twice is refused");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME", 0), 1,
+             "read-only on a read/write mount is refused");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 0, "A.HOME", 1), 1,
+             "read/write on a read-only mount is refused");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 0, "A.HOME", 0), 0,
+             "two read-only mounts stay allowed");
+
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.WORK", 1), 0,
+             "another data set is not the same one");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME.X", 1), 0,
+             "a longer name that begins the same is another data set");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME.X", 1, "A.HOME", 1), 0,
+             "a shorter name that begins the same is another data set");
+
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME ", 1), 1,
+             "a trailing blank names the same data set");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME(M)", 1), 1,
+             "a member names the same data set");
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, "A.HOME (M)", 1), 1,
+             "a blank and a member name the same data set");
+
+    CHECK_EQ(ufsd_mount_dsn_conflict("A.HOME", 1, NULL, 1), 0,
+             "a null name does not fault");
+}
+
 int
 main(void)
 {
@@ -301,6 +338,7 @@ main(void)
     check_remove_bounds();
     check_ddname();
     check_owner();
+    check_dsn();
 
     return mbt_test_summary("TSTUFSMP");
 }
