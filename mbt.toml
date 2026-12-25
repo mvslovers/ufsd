@@ -66,8 +66,18 @@ kind = "application"
 # 1.6.3: the SVC routine (asm/ufsdsvc.asm) uses MVCK, which as370 1.6.2 and
 # before assembled to a different instruction at return code 0 (as370 fixed it
 # in 1.6.3, cc370#947); nothing else in the tree changes with it.
-cc370 = "1.6.3"
-libc370 = "2.24.1"
+# 2.30.0: wtof() formats with a formatter of its own and no longer links the
+# printf engine into a program that only writes console messages (ufsd#330,
+# mvslovers/libc370#902): UFSD is 7,752 bytes shorter, UFSDCLNP 13,560. It
+# does not do %e %f %g %a, %ll, %j, %L or %n any more; no message of ufsd uses
+# one, and tools/check-wtof-formats.py keeps it so. 2.25.0 to 2.29.2 change no
+# prototype ufsd calls and no behaviour of a function its source calls. No
+# member linked into UFSD or UFSDCLNP gains writable data (constraint 7).
+# cc370: libc370 2.30.0 needs cc370 >= 1.6.5 (every header #errors below it);
+# 1.6.5 also fixes an unsigned compare that followed a test against zero
+# (cc370#1031), so the own code changes by a few hundred bytes.
+cc370 = "1.6.5"
+libc370 = "2.30.0"
 mbt = "3.0"
 
 # ── Load modules ─────────────────────────────────────────

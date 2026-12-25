@@ -90,6 +90,8 @@ MVS acceptance, in a throwaway container only: `test/stc/f2root.sh` puts its UFS
 disks on format 2 (the images carry format 1, which the server no longer mounts),
 `test/stc/accept.sh` runs everything from a clean container (`internals/development.md`).
 `python3 tools/check-module-data.py` checks constraint 7 against `mbt.toml`.
+`python3 tools/check-wtof-formats.py` checks that no `wtof()` format uses a
+conversion libc370 does not do there (floating point, `%ll`, `%j`, `%L`, `%n`).
 `python3 tools/check-storage-layer.py` checks that the request files reach the
 disk only through `include/ufsdfs.h`.
 `python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
