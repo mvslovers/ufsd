@@ -1189,12 +1189,11 @@ A long write takes several requests to UFSD. What earlier requests of the call
 have written stays counted. When the data of a request cannot be written, or the
 disk is full, the bytes of that request that were written count too.
 
-It is different when the data is followed by a failure to write the inode or to
-complete the request on the disk (bitmaps, superblock, buffered blocks). The code
-is then #cmd("UFSD_RC_IO"), also if the disk was full, and no byte of that
-request counts, although its data may be on the disk in whole or in part. The
-file position stays where that request began. UFSD releases before 2.0.0 reported
-such a write as successful.
+If UFSD then cannot write the inode, or cannot complete the request on the disk
+(bitmaps, superblock, buffered blocks), the code is #cmd("UFSD_RC_IO"), also if
+the disk was full. No byte of that request counts, although its data may be on
+the disk in whole or in part, and the file position stays where the request
+began. UFSD releases before 2.0.0 reported such a write as successful.
 
 === ufs_fgets <ref-lib-fgets>
 
