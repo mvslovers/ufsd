@@ -1335,14 +1335,18 @@ in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
   than 16 groups, or a length that does not fit the count, is `INVALID`.
 - **`F UFSD,REFRESH`** builds a new table beside the old, replaces the old
   when it is complete (`UFSD176I`), and keeps the old one when there is no
-  storage (`UFSD179E`). A session that is open keeps the identity it was
+  storage (`UFSD179E`) or when one of the two files cannot be read, in either
+  pass (`UFSD185W`, #421); a file that is not there is read as empty. At the
+  start there is no old table, and the server starts with what it could read.
+  A session that is open keeps the identity it was
   given; the next open gets the new one. The server runs one request or one
   command at a time, so no request sees half a table.
 - **What is said.** `UFSD176I` what was read (users, groups, memberships,
   bytes); `UFSD177W` a file that is not there or cannot be read, and every
   unauthorized caller is then `nobody`; `UFSD178W` a line that is skipped, with
   file, line number and the reason (too few fields, bad name, bad number, line
-  over 255 characters, table full, too many memberships); `UFSD179E` no storage.
+  over 255 characters, table full, too many memberships); `UFSD179E` no storage;
+  `UFSD185W` a `REFRESH` that kept the table in use.
 - **UFSFMT** writes `/etc/passwd` and `/etc/group` on a new format 2 root
   (`ufsfmt_f2_write_etc`): `root`, `nobody`, and the `OWNER` and `GROUP` of the
   job with the `UID` and `GID` of the root directory; `fsck_ffs` is clean on the

@@ -1,4 +1,5 @@
-/* TSTUFSCM.C - F UFSD,REBUILD skips a format 2 disk (#272)
+/* TSTUFSCM.C - F UFSD,REBUILD skips a format 2 disk (#272), and F UFSD,REFRESH
+** says REFRESHED only when the table was replaced (#421)
 **
 ** Host-only.  src/ufsd#cmd.c is included whole, so that the real command
 ** parser and the real cmd_rebuild() run; the rest of what it calls is a
@@ -44,8 +45,9 @@ int  ufsd_disk_mount_dyn(UFSD_STC *s, const char *a, const char *b, unsigned c, 
 { (void)s; (void)a; (void)b; (void)c; (void)o; return 0; }
 int  ufsd_disk_umount(UFSD_STC *s, const char *p) { (void)s; (void)p; return 0; }
 unsigned ufsd_sess_cleanup(UFSD_ANCHOR *a) { (void)a; return 0; }
-int  ufsd_idr_load(UFSD_STC *s, UFSD_IDTAB **t, UFSD_IDINFO *i)
-{ (void)s; (void)i; *t = NULL; return 0; }
+static int g_refresh_rc;            /* what ufsd_idr_refresh() answers */
+int  ufsd_idr_refresh(UFSD_STC *s, UFSD_IDTAB **t, UFSD_IDINFO *i)
+{ (void)s; (void)t; (void)i; return g_refresh_rc; }
 void ufsd_sess_list(UFSD_ANCHOR *a) { (void)a; }
 void ufsd_trace_dump(UFSD_ANCHOR *a) { (void)a; }
 int __super(unsigned char k, unsigned char *s) { (void)k; (void)s; return 0; }
@@ -55,10 +57,9 @@ void ufsd_shutdown(UFSD_STC *s, int mode) { (void)s; (void)mode; }
 #include "../../src/ufsd#cmd.c"
 
 static void
-rebuild(UFSD_STC *stc)
+command(UFSD_STC *stc, char *cmd)
 {
     struct cib c;
-    char       cmd[] = "REBUILD";
 
     memset(&c, 0, sizeof c);
     c.cibverb   = CIBMODFY;
@@ -66,6 +67,23 @@ rebuild(UFSD_STC *stc)
     c.cibdata   = cmd;
     g_nmsg  = 0;
     (void)ufsd_process_cib(stc, &c);
+}
+
+static void
+rebuild(UFSD_STC *stc)
+{
+    char cmd[] = "REBUILD";
+
+    command(stc, cmd);
+}
+
+static void
+refresh(UFSD_STC *stc, int rc)
+{
+    char cmd[] = "REFRESH";
+
+    g_refresh_rc = rc;
+    command(stc, cmd);
 }
 
 static int
@@ -119,5 +137,12 @@ main(void)
     rebuild(&stc);
     CHECK(g_nmsg == 1U && said("UFSD072I REBUILD: SKIPPING UFD00001 (FORMAT 2)"),
           "with only a format 2 disk mounted, that one message is all REBUILD says");
+
+    refresh(&stc, UFSD_RC_OK);
+    CHECK(g_nmsg == 1U && said("UFSD176I IDENTITY REFRESHED"),
+          "F UFSD,REFRESH says the identity is refreshed");
+    refresh(&stc, UFSD_RC_IO);
+    CHECK(!said_prefix("UFSD176I"),
+          "and not when the files could not be read");
     return mbt_test_summary("TSTUFSCM");
 }
