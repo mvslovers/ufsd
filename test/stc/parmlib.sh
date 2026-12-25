@@ -8,6 +8,10 @@
 #      comment that ends past column 511, and as a concatenation of two FB
 #      data sets (the first with the larger block size): each start says UFSD040I 2 FILESYSTEM(S) MOUNTED and exactly
 #      one UFSD104W, for the one unknown statement.
+#      U with a block of exactly the block size and with BLKSIZE=32760 reads
+#      the same.  A U block longer than the block size is UFSD106E: one byte
+#      longer, and in a concatenation U 80 + U 800, where it would cut the
+#      OWNER off a MOUNT.
 #   2. An empty member and DD DUMMY: UFSD105W.  A member that is not there:
 #      UFSD100W.  A read error (a concatenation with the smaller block size
 #      first, so that a block of the second data set does not fit): UFSD106E.
@@ -137,12 +141,15 @@ EOF
 
 cleanup() {
     echo "== cleanup"
-    for d in ROOT DATA FB F VB V VBL U CC1 CC2 CC3 CC4; do delete_ds "$q.$d"; done
+    for d in ROOT DATA FB F VB V VBL U CC1 CC2 CC3 CC4 W U1 U2; do delete_ds "$q.$d"; done
     delete_ds "$linklib(UFSD)"
     delete_ds "$linklib(UFSDSVC)"
     delete_ds "SYS2.PROCLIB(UFSDCC)"
     delete_ds "SYS2.PROCLIB(UFSDCCR)"
     delete_ds "SYS2.PROCLIB(UFSDNOSL)"
+    for m in UFSDUU UFSDU100 UFSDU99 UFSDUMAX; do
+        delete_ds "SYS2.PROCLIB($m)"
+    done
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -222,6 +229,54 @@ alloc_pds "$q.CC4" FB 80 3120
 put_member "$q.CC3" P "$tmp/cc1"
 put_member "$q.CC4" P "$tmp/cc4"
 
+# U blocks longer than 80: the records of an FB 100 member, the MOUNT with its
+# OWNER past column 80.  Ahead of them in U1 the ROOT in blocks of 80.
+alloc_pds "$q.W"  FB 100 100
+alloc_pds "$q.U1" U  0 80
+alloc_pds "$q.U2" U  0 800
+printf '%-80s%s\n%s\n' "MOUNT    DSN($q.DATA)   PATH(/data)   MODE(RW)" \
+    "OWNER(IBMUSER)" "FROBNICATE" > "$tmp/wide"
+put_member "$q.W" P "$tmp/wide"
+cat > "$tmp/uu.jcl" <<JCL
+//PRMUU    JOB (ACCT),'U MEMBERS',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+//GEN1     EXEC PGM=IEBGENER
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DISP=SHR,DSN=$q.CC1(P)
+//SYSUT2   DD  DISP=SHR,DSN=$q.U1(P),
+//             DCB=(RECFM=U,BLKSIZE=80)
+//GEN2     EXEC PGM=IEBGENER
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DISP=SHR,DSN=$q.W(P)
+//SYSUT2   DD  DISP=SHR,DSN=$q.U2(P),
+//             DCB=(RECFM=U,BLKSIZE=800)
+//
+JCL
+run_job uu "$tmp/uu.jcl" >/dev/null
+job_ok uu || die "the U member job failed: $(cat "$tmp/uu.job")"
+
+u_proc() {   # u_proc NAME DD-OPERANDS...   each one data set of UFSDPRM
+    local name=$1 dd=UFSDPRM d
+    shift
+    {
+        echo "//$name PROC"
+        echo "//UFSD     EXEC PGM=UFSD,REGION=4M,TIME=1440"
+        echo "//STEPLIB  DD  DISP=SHR,DSN=$loadlib"
+        for d in "$@"; do
+            printf '//%-8s DD  DISP=SHR,%s\n' "$dd" "$d"
+            dd=
+        done
+        echo "//SYSUDUMP DD  SYSOUT=*"
+    } > "$tmp/$name"
+    put_member SYS2.PROCLIB "$name" "$tmp/$name"
+}
+# The block size of the DD overrides the one of the data set.
+u_proc UFSDUU   "DSN=$q.U1(P)" "DSN=$q.U2(P)"
+u_proc UFSDU100 "DSN=$q.U1(P),DCB=BLKSIZE=100" "DSN=$q.U2(P)"
+u_proc UFSDU99  "DSN=$q.U1(P),DCB=BLKSIZE=99" "DSN=$q.U2(P)"
+u_proc UFSDUMAX "DSN=$q.U1(P),DCB=BLKSIZE=32760" "DSN=$q.U2(P)"
+
 concat_proc() {   # concat_proc NAME DSN1 DSN2
     cat > "$tmp/$1" <<EOF
 //$1 PROC
@@ -241,6 +296,8 @@ for d in FB F VB V U VBL; do
     start_ready "$d" "UFSD,M=P,D='$q.$d'"
 done
 start_ready "concatenation" UFSDCC
+start_ready "U, a block of the block size" UFSDU100
+start_ready "U, BLKSIZE=32760" UFSDUMAX
 
 echo "== 2. nothing to read"
 : > "$tmp/empty"
@@ -249,6 +306,8 @@ start_ends "empty member" "UFSD,M=EMPTY,D='$q.FB'" UFSD105W
 start_ends "DD DUMMY" "UFSD,M=P,D='NULLFILE'" UFSD105W
 start_ends "no such member" "UFSD,M=NOSUCH,D='$q.FB'" UFSD100W
 start_ends "read error" UFSDCCR UFSD106E
+start_ends "U, a block one byte too long" UFSDU99 UFSD106E
+start_ends "U 80 + U 800" UFSDUU UFSD106E
 
 echo "== 3. UFSDSVC not in STEPLIB"
 put_member "$q.FB" P "$tmp/base"
