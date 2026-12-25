@@ -517,7 +517,17 @@ walk(CK *c, const unsigned char *di, WALKFN fn, void *arg)
 ** The group block
 ** ============================================================ */
 
-/* The header is sound: magic, number, the sizes, the tables inside the block. */
+/* A table of need bytes at offset off lies behind the header and inside the
+** group block.  off comes from the disk: no sum, it would wrap. */
+static int
+tab_fits(const CK *c, unsigned off, unsigned need)
+{
+    return off >= CG_HDRSIZE && off <= c->cgsize && need <= c->cgsize - off;
+}
+
+/* The header is sound: magic, number, the sizes, the tables inside the block.
+** nrpos comes from the superblock unbounded and is limited before the product;
+** cpg, ipg and fpg are bounded by the time a group is read. */
 static const char *
 cg_bad(const CK *c, unsigned g, const unsigned char *cg)
 {
@@ -528,10 +538,11 @@ cg_bad(const CK *c, unsigned g, const unsigned char *cg)
     if (g32(cg + CG_CGX) != g) return "WRONG GROUP NUMBER";
     if (g16(cg + CG_NIBLK) != c->ipg) return "WRONG NUMBER OF INODES";
     if (g32(cg + CG_NDBLK) != cg_ndblk(c, g)) return "WRONG NUMBER OF FRAGMENTS";
-    if (iu < CG_HDRSIZE || iu + howmany(c->ipg, 8U) > c->cgsize
-        || fr < CG_HDRSIZE || fr + howmany(c->fpg, 8U) > c->cgsize
-        || bt < CG_HDRSIZE || bt + 4U * c->cpg > c->cgsize
-        || bo < CG_HDRSIZE || bo + 2U * c->cpg * c->nrpos > c->cgsize)
+    if (!tab_fits(c, iu, howmany(c->ipg, 8U))
+        || !tab_fits(c, fr, howmany(c->fpg, 8U))
+        || !tab_fits(c, bt, 4U * c->cpg)
+        || c->nrpos > c->cgsize / (2U * c->cpg)
+        || !tab_fits(c, bo, 2U * c->cpg * c->nrpos))
         return "TABLES OUTSIDE THE GROUP BLOCK";
     return NULL;
 }
@@ -1571,11 +1582,15 @@ read_super(CK *c)
         || c->dblkno <= c->iblkno || c->dblkno >= c->fpg
         || c->sblkno >= c->dblkno
         || c->cgsize < CG_HDRSIZE || c->cgsize > c->bsz
-        || c->cssize < c->ncg * CSUM_BYTES
-        || c->size == 0U || c->size > c->ncg * c->fpg
-        || c->size <= (c->ncg - 1U) * c->fpg
-        || c->csaddr == 0U
-        || (c->csaddr + howmany(c->cssize, c->fsize)) > c->size) {
+        /* from here on divide and subtract: a product or a sum of values
+        ** from the disk would wrap */
+        || c->size == 0U
+        || c->ncg != (c->size - 1U) / c->fpg + 1U     /* groups of the size  */
+        || c->ncg > 0xFFFFFFFFU / c->ipg              /* inodes, ncg * ipg   */
+        || c->ncg > c->cssize / CSUM_BYTES            /* a summary a group   */
+        || c->cssize > 0xFFFFFFFFU - c->fsize         /* howmany() below     */
+        || c->csaddr == 0U || c->csaddr >= c->size
+        || howmany(c->cssize, c->fsize) > c->size - c->csaddr) {
         fatal(c, "THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS");
         return 1;
     }
