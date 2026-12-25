@@ -83,7 +83,8 @@ was in progress, everything finished is on the disk already, and UFSD writes
 what is still in storage. In both cases the disk is not clean. Check it with
 #cmd("UFSFSCK") (@ug-recover-f2). A stop, #cmd("P UFSD") or
 #cmd("F UFSD,SHUTDOWN"), and #cmd("UNMOUNT") mark the disk clean when every
-write of the close goes through (@ug-disks-f2-clean).
+write of the close goes through and nothing failed since the mount
+(@ug-disks-f2-clean).
 
 The example is a cancel while a disk of format 2 is mounted read/write. The
 messages are those of any abend. The superblock of that disk, downloaded after
@@ -332,12 +333,68 @@ Run it on a disk
   disk says not clean, @ug-disks-f2-clean),
 - after #cmd("UFSD130W"), #cmd("UFSD163W") or #cmd("UFSD165W") for the disk,
   which say that something that UFSD held was not written,
+- after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
+  (@ug-recover-f2-io),
 - after an I/O error on the data set of the disk, also when the disk says clean
-  (@ug-disks-f2-clean), and
+  (a disk that is mounted read only keeps the mark that it had), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk
   (@ug-recover-f2-unlinked).
+
+=== After a Failed Read or Write <ug-recover-f2-io>
+
+#idx("UFSD182W")
+#idx("UFSD181W")
+#idx("I/O error")
+#idx("work buffer")
+From release 2.0.0, UFSD does not mark a disk clean when something went wrong
+while it was mounted read/write: a read or a write of its data set failed, or a
+request got no storage for a work buffer. The request that met the error fails,
+and UFSD goes on. The unmount or the stop says in the place of
+#cmd("UFSD131I"):
+
+#screen(```
+UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK
+```)
+
+The disk is closed and freed all the same. UFSD does not refuse a disk that is
+not clean, so check it before it is mounted again:
+
++ Find the cause. After a failed read or write, the console has
+  #cmd("UFSD063E"), which names the data set and the block. UFSD gives it only
+  for the first error of a mounted disk, so it can be much older than
+  #cmd("UFSD182W"). After a shortage of storage, the console has
+  #cmd("Out of memory, bytes needed=n") and a traceback, which the C library
+  writes. They name no disk.
++ Remove the cause. For an I/O error, check the data set and its volume. For
+  storage, give the step a larger #cmd("REGION") (@ug-config-proc), or write
+  smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF") (@ug-config-blkbuf).
++ Free the disk, if it is still mounted: unmount it, or stop UFSD. The root
+  cannot be unmounted, so for the root stop UFSD.
++ Run #cmd("UFSFSCK") with #cmd("CHECK"), then with #cmd("REPAIR")
+  (@ug-recover-f2-check, @ug-recover-f2-repair).
++ Mount the disk again, or start UFSD (@ug-recover-f2-mount).
+
+#note[*A defect* (ufsd\#403): #cmd("UFSFSCK") reports such a disk with
+#cmd("UFSFSC101I"), whose text says that the disk was not unmounted, although
+it was.]
+
+The same can happen at the mount. When UFSD cannot write the mark *not clean*
+into the superblock, it mounts the disk read only, so that nothing changes on a
+disk that would still say clean:
+
+#screen(```
+UFSD181W dsn: CANNOT REMOVE THE CLEAN MARK, WRITE ERROR
+UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY
+```)
+
+The disk needs no new format. Find and remove the cause as above, free the disk,
+run #cmd("UFSFSCK") and mount it again.
+
+#note[*A defect* (ufsd\#391): #cmd("UFSD181W") says #cmd("WRITE ERROR") also
+when the mark could not be written because a block could not be read.
+#cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
 
 === Before You Run It <ug-recover-f2-before>
 

@@ -153,13 +153,16 @@ file system of format 2 cannot get the block buffers, or the group cache
 it. It says #cmd("UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS") and
 then #cmd("UFSD164I"). The values of #cmd("BLKBUF"), #cmd("CGBUF") and
 #cmd("REGION") are read at the start: after a change of one of them, stop UFSD
-and start it again.
+and start it again. The work buffers of the requests come out of the same
+region. A request that cannot get one fails, and the file system is not marked
+clean (#cmd("UFSD182W")).
 
 A change to part of a block is made in the buffer first. The block goes to
 disk when the buffer is flushed or when its place is needed for another block.
 At an unmount and at the stop of UFSD, UFSD writes
 what the buffers of that file system hold before it marks the disk clean, and
-says #cmd("UFSD131I"). If a write of this close fails, UFSD says
+says #cmd("UFSD131I"), or #cmd("UFSD182W") when it leaves the disk not clean
+because something failed since the mount. If a write of this close fails, UFSD says
 #cmd("UFSD130W") and does not mark the disk clean. It then tries once more to
 write what the buffers still hold. If a block cannot be written then either,
 UFSD says #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
@@ -242,7 +245,7 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set of the file system. Without it: #cmd("UFSD102W"), and the statement is skipped.],
     [#cmd("PATH")], [127 characters], [Required. The mount point. It must begin with a slash. Without it: #cmd("UFSD103W"), and the statement is skipped.],
-    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system is mounted read/write with #cmd("RW") if UFSD can write it (release 2.0.0 and later). If it cannot, UFSD mounts it read only and says #cmd("UFSD164I") (@ref-cfg-mount-start).],
+    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW")\; anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO"). A file system is mounted read/write with #cmd("RW") if UFSD can write it (release 2.0.0 and later). If it cannot, UFSD mounts it read only and says #cmd("UFSD164I") (@ref-cfg-mount-start).],
     [#cmd("OWNER")], [8 characters], [The user ID that may write to the file system. Without it, any user may write to a read/write mount.],
   )
 ]
@@ -274,18 +277,18 @@ on a file system that was mounted before it. For each one UFSD:
   superblock of format 2. A disk of format 1 is refused with #cmd("UFSD041E")
   and never written. A data set that is neither gets #cmd("UFSD044E"). UFSD
   checks the superblock of a disk of format 2, and one whose superblock is
-  refused gets #cmd("UFSD124E");
+  refused gets #cmd("UFSD124E")\;
 + for a file system that was asked for with #cmd("MODE(RW)"), takes
   the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
   writes the superblock with the mark "not clean" (the mark of the disk, see
   the chapter "Limits and Disk Format"). If the disk cannot be written (a block
   size other than 4096, groups or group blocks that do not start on a block of
-  the data set, groups with cluster maps, no storage for the buffers, or a
-  write error on the mark), UFSD issues
+  the data set, groups with cluster maps, no storage for the buffers, or an
+  I/O error on the mark), UFSD issues
   #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read only.
   When the storage is the cause, #cmd("UFSD183W") comes before it\; when the
-  write error is the cause, #cmd("UFSD181W") does. The data set stays
-  allocated with #cmd("DISP=OLD");
+  I/O error is the cause, #cmd("UFSD181W") does. The data set stays
+  allocated with #cmd("DISP=OLD")\;
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded
@@ -429,7 +432,7 @@ SVC  NUMBER(n)
     [#cmd("NUMBER")], [200 to 255], [Required in the statement. The SVC number
       that UFSD takes for the transport of its clients. Without an #cmd("SVC")
       statement the number is 238. A value outside the range is
-      #cmd("UFSD172E SVC n IS NOT IN 200-255 -- NOT STARTING"); a statement without
+      #cmd("UFSD172E SVC n IS NOT IN 200-255 -- NOT STARTING")\; a statement without
       #cmd("NUMBER") is #cmd("UFSD174E PARMLIB: SVC MISSING NUMBER()"). The
       start goes on to read the member, then ends with
       #cmd("UFSD061E") and return code 8. If the member has more than one #cmd("SVC")
