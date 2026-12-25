@@ -26,13 +26,12 @@ job taken from an earlier release) needs
 `HMA2833 ** UFSLINK DDCARD MISSING`: read the section on that message there
 before you submit anything again.
 
-**Already released in 1.5.3.** Release 1.5.3 carries the fixes of #171 (a
-rebuilt free list ends with an end mark and no longer names a block in use),
-#201 (the first read/write mount rebuilds a list without the mark, and says so
-with `UFSD158I` or `UFSD159W`) and #195 (`UFSFMT` refuses a block size that is
-not a power of two). They are described in the section 1.5.3 below, and they
-are not new in 2.0.0. A system that comes from 1.5.3 has them already: its free
-lists carry the mark and `UFSD158I` does not appear again.
+**Already released in 1.5.3.** The check of #195, by which `UFSFMT` refuses a
+block size that is not a power of two, is not new in 2.0.0; format 2 takes 4096
+or 8192 only. The other fixes of 1.5.3 (#171, #201) concern the free block list
+of format 1. The server of 2.0.0 does not use that list: it mounts format 2
+only, and a disk of 1.x has to be converted with `UFSMIGR` before it can be
+mounted. All three are described in the section 1.5.3 below.
 
 ### Added
 
