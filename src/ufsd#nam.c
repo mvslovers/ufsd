@@ -152,15 +152,13 @@ ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 ** anything is freed.
 ** ============================================================ */
 void
-ufsd_nam_dir_gone(UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
+ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 {
-    UFSD_GFILE *g;
-    unsigned    i;
-
     if (!anchor || !anchor->gfiles) return;
 
-    for (i = 0; i < anchor->max_gfiles; i++) {
-        g = &anchor->gfiles[i];
+    for (unsigned i = 0; i < anchor->max_gfiles; i++) {
+        UFSD_GFILE *g = &anchor->gfiles[i];
+
         if (!(g->flags & UFSD_GF_USED) || !(g->flags & UFSD_GF_DIR)) continue;
         if (g->disk_idx == disk_idx && g->ino == ino) g->flags |= UFSD_GF_GONE;
     }

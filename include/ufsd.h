@@ -1077,7 +1077,7 @@ int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                      unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
 int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
-void ufsd_nam_dir_gone(UFSD_ANCHOR *anchor, int disk_idx,
+void ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx,
                        unsigned ino)                                  asm("UFSD@NMG");
 
 /* The storage layer interface: everything above the disk goes through it. */
