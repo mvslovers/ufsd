@@ -318,6 +318,7 @@ TUFS150  DELETED   FUNCTION
 TUFS151  DELETED   FUNCTION
 TUFS152  DELETED   FUNCTION
 TUFS153  DELETED   FUNCTION
+TUFS2R1  DELETED   FUNCTION
 TUFS200  APPLIED   FUNCTION  TUFS200
 ```
 
@@ -355,8 +356,9 @@ from 1.5.x `UFSDSSIR` is gone, because the SYSMOD deletes it (`HMA2240`, see
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
 the SMP inventory. A release deletes **only the FMIDs of its `DELETE` list**
-(for 2.0.0: `TUFS153` to `TUFS150`), so the owner is cleared as part of the
-install only when you come from one of them. The usual cause is skipping a release: a
+(for 2.0.0: `TUFS153` to `TUFS150`, and `TUFS2R1` of the release candidate
+2.0.0-rc1), so the owner is cleared as part of the install only when you come
+from one of them. The usual cause is skipping a release: a
 system still on 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
 installing 2.0.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
@@ -703,7 +705,8 @@ Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
 SMP part of it, for every starting point.
 
 **First ask SMP which FMID owns the modules**, because a release deletes only
-the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
+the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line and
+the release candidate 2.0.0-rc1:
 
 ```
 //LIST    EXEC SMPAPP
@@ -713,6 +716,8 @@ the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
 /*
 ```
 
+- **`TUFS2R1`:** the release candidate 2.0.0-rc1. See [Coming from
+  2.0.0-rc1](#coming-from-200-rc1).
 - **`TUFS153`:** an upgrade from 1.5.3. Run `/P UFSD`, the install job, then `/S UFSD`.
 - **`TUFS152`, `TUFS151`, `TUFS150`:** 1.5.2, 1.5.1 and 1.5.0 — this release
   deletes them as well, so the upgrade is direct: no 1.5.3 first. Run `/P UFSD`,
@@ -728,12 +733,13 @@ the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
   latter. Run the allocation job, then the install job.
 
 Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS153`
-(1.5.3) and the FMIDs of the releases before it in the 1.5.x line: `TUFS152`,
-`TUFS151` and `TUFS150`. An owner of `MOD(UFSD)` that is not in that list (1.4.0
-and older) is left in place, and then SMP installs nothing.
+(1.5.3), the FMIDs of the releases before it in the 1.5.x line (`TUFS152`,
+`TUFS151` and `TUFS150`), and `TUFS2R1`, the FMID of the release candidate
+2.0.0-rc1. An owner of `MOD(UFSD)` that is not in that list (1.4.0 and older) is
+left in place, and then SMP installs nothing.
 
 **Release 2.0.0 mounts disks of format 2 only.** An upgrade changes nothing on the
-disks you have, but every disk of the earlier releases is a disk of format 1, and
+disks you have, but every disk of a release 1.x is a disk of format 1, and
 UFSD 2.0.0 refuses it, as the root and as a mount. It reads such a data set only to
 tell what it is, and it never writes it. The root gives
 
@@ -806,12 +812,12 @@ harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
 deletes the ones it replaces — 2.0.0 is `TUFS200` and its `++VER` reads
-`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes the predecessor's load modules from the target
-library and copies the new ones in, and the module entries in its inventory
-become this release's. The removal in
-[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
-is for **removing** UFSD, not for replacing it — its dummy function would empty
-and its last step would scratch the datasets you are installing into.
+`DELETE(TUFS2R1,TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes the predecessor's
+load modules from the target library and copies the new ones in, and the module
+entries in its inventory become this release's. The removal in
+[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md) is
+for **removing** UFSD, not for replacing it — its dummy function would empty and
+its last step would scratch the datasets you are installing into.
 
 **Install `UFSD`, `UFSDSVC` and `UFSDCLNP` together.** The three modules use
 the same layout of the control blocks in common storage, so all three must come
@@ -902,10 +908,11 @@ is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
 **Only 1.3.0 deletes `TUFS120`.** A release deletes only the FMIDs of its
-`DELETE` list, so this release (`TUFS200`, `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`)
-leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
-module that `TUFS120` owns, does not copy it and ends `RC 00`: the trap described under
-section 5 of this guide. Release the inventory by hand first, in step 2.
+`DELETE` list, so this release (`TUFS200`,
+`DELETE(TUFS2R1,TUFS153,TUFS152,TUFS151,TUFS150)`) leaves `TUFS120` owning
+`MOD(UFSD)`. SMP then prints `NOT SEL` for every module that `TUFS120` owns,
+does not copy it and ends `RC 00`: the trap described under section 5 of this
+guide. Release the inventory by hand first, in step 2.
 
 1. `/P UFSD`.
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
@@ -980,12 +987,39 @@ job, as these releases have it) and the package of 2.0.0: the `APPLY` ended RC 0
 `TUFS200` as owner, and both libraries listed the six modules of 2.0.0 and no
 `UFSDSSIR`. The server was not started in these runs.
 
+### Coming from 2.0.0-rc1
+
+The release candidate (`TUFS2R1`) installs into `UFSD.*` through the DD name
+`UFSLINK`, like this release, and this release deletes it. Run `/P UFSD`, the
+install job (steps 3 and 5) and the accept job, then `/S UFSD`, and read
+`UFSD000I` (step 8): it must name the version and commit you just installed.
+There is nothing to allocate, and the candidate's disks are of format 2 already,
+so there is nothing to convert. The `APPLY` ends with RC 04, and both the delete
+and the copy name `UFSLINK`:
+
+```
+HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON UFSLINK LIBRARY
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2461    SYSMOD TUFS2R1 NOT FOUND ON SMPSCDS LIBRARY
+```
+
+The first two lines come once for each of the six modules. The element report
+shows each module as `APPLIED` under `TUFS200`, with a second line `NOT SEL` for
+`TUFS2R1 DELETED` below it, which is normal. Afterwards `LIST CDS MOD(UFSD)`
+names `TUFS200`, and `TUFS2R1` is left as a mark (`DELBY = TUFS200`) in both
+zones.
+
+This upgrade was run on a TK5 test system over the published package of
+2.0.0-rc1, installed and accepted, with a package of 2.0.0 built from this source
+tree. The server was not started in that run. A candidate that was installed and
+not accepted has not been measured.
+
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x
-FMIDs (`TUFS150` to `TUFS153`) only, and a system that went from 1.4.0 straight
-to 2.0.0 never had any of them. `TUFS140` still owns `MOD(UFSD)`:
+to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x FMIDs
+(`TUFS150` to `TUFS153`) and `TUFS2R1` only, and a system that went from 1.4.0
+straight to 2.0.0 never had any of them. `TUFS140` still owns `MOD(UFSD)`:
 
 ```
  LIST CDS  MOD(UFSD) .
@@ -1058,9 +1092,9 @@ The removal of UFSD then lists it once more (uninstall.md, step 2).
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs only, so
-`TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` for the
-modules it owns and ends `RC 00` without installing the server.
+1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs and `TUFS2R1`
+only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL`
+for the modules it owns and ends `RC 00` without installing the server.
 
 Either install 1.4.0 and 1.5.0 first and then this release (three
 ordinary upgrades), or release the inventory by hand:
