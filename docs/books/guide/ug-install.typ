@@ -610,9 +610,10 @@ stays, and then SMP installs nothing.
 Up to release 1.5.3, #cmd("ufs_rmdir") of a path that ends in #cmd(".")
 returns 0 for an empty directory: it frees the directory and leaves its name in
 the parent, and the next new directory can get the same place on disk, so that
-two names show one directory. On a file system with an empty root directory, a
-path such as #cmd("/.") or #cmd("/..") frees the root directory. Release 2.0.0
-refuses both endings.
+two names show one directory. If a file system that is mounted read/write is
+empty, the path of its mount point with #cmd("/.") or #cmd("/..") at the end,
+such as #cmd("/tmp/."), frees its root directory. Release 2.0.0 refuses both
+endings.
 
 === After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
 
