@@ -250,6 +250,15 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
   )
 ]
 
+#idx("data set", "mounted twice")
+*One mount for a data set that is written.* A data set may stand in two
+statements, or in a statement and in #cmd("ROOT"), only if both mounts are
+read only. #cmd("ROOT") counts as read/write, unless UFSD said
+#cmd("UFSD164I") for it. A catalog alias counts as the same data set. UFSD
+refuses the later mount with #cmd("UFSD184E"), says #cmd("UFSD123W") and
+starts without it. Which statement is the later one follows from the order of
+the mounts (@ref-cfg-mount-start).
+
 *At most 64 file systems.* The table of mounted file systems has 64 slots, and
 the root takes one. The member may therefore hold 63 #cmd("MOUNT") statements,
 and all of them can be mounted. The 64th and later statements are not read:
