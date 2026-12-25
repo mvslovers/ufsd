@@ -21,9 +21,8 @@ S UFSD,D='SYS1.PARMLIB'
 
 At the start, UFSD checks and sets up its surroundings, and then it reads
 the configuration. A good start looks like this on the console. The example
-is a system with six file systems; the banner reads 2.0.0-DEV because the
-screens of this section come from the build of the source tree that became
-release 2.0.0:
+is a system with six file systems. Its banner reads 2.0.0-RC1, because the
+screen comes from a build of the source tree before release 2.0.0:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 
@@ -137,7 +136,9 @@ fails for the group buffers, or a group block was dropped unwritten earlier,
 
 A clean stop frees all common storage. If clients were still at work when the
 time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with
-#cmd("UFSD099I"). The next start frees it.
+#cmd("UFSD099I"). The next start frees it. The stop also waits for an answer
+that is still on its way to a client that has been cancelled, detached or
+abended meanwhile, and ends the same way if it does not arrive in that time.
 
 Stop the programs that use UFSD, such as HTTPD or FTPD, before you stop
 UFSD. A request that UFSD has not answered when it stops is not completed.
@@ -509,8 +510,9 @@ that is not authorized is #cmd("nobody").
   behind: a cancelled batch job or TSO command, a task that is detached, or a
   program that abends there. The request block, the transfer buffer and the
   count of requests in flight come back, so #cmd("STATS") shows the same free
-  request blocks and buffers as before (@ug-ops-stats), for a request UFSD is
-  still working on as soon as it has finished it. A request that UFSD has not
+  request blocks and buffers as before (@ug-ops-stats). What belongs to a
+  request that UFSD is still working on comes back when UFSD has finished it. A
+  request that UFSD has not
   started is not carried out, and a lock the client waited for is not given to
   it. A request that UFSD was already carrying out is completed, although nobody
   receives the answer.

@@ -210,7 +210,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START")], [The last message after an abend. The storage is kept on purpose and the next start frees it. In release 2.0.0 and later this form means that UFSD had not taken its SVC yet.],
     [#cmd("UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN")], [The first message after an abend. UFSD writes back what it can and stops. It does not mark a file system of format 2 clean (release 2.0.0 and later).],
     [#cmd("UFSD098I UFSD SHUTTING DOWN")], [A stop begins (P UFSD or SHUTDOWN). It is not issued after an abend.],
-    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the SVC routine when the time of about 10 seconds ran out. The storage is kept and the next start frees it. UFSD099I follows.],
+    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the SVC routine when the time of about 10 seconds ran out, or an answer that was on its way to a client that had been cancelled, detached or abended had still not arrived. The storage is kept and the next start frees it. UFSD099I follows.],
     [#cmd("UFSD099I UFSD SHUTDOWN COMPLETE")], [The stop is over. It is not issued after an abend or after UFSD097E.],
   )
 ]
