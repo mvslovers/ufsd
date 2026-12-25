@@ -629,6 +629,10 @@ buffers, UFSD mounts that file system read only and does not change it. It says
 #cmd("REGION"), or write smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF"),
 and start UFSD again.
 
+A request takes its work buffers from the same region while it runs. When one
+cannot be had, the request fails, and the disk is not marked clean at its
+unmount or at the stop (#cmd("UFSD182W"), @ug-recover-f2-io).
+
 When UFSD unmounts a file system or stops, it writes what the buffers hold for
 that file system before it marks the disk clean. If a write of this close
 fails, the console shows #cmd("UFSD130W"), the disk is not marked clean, and

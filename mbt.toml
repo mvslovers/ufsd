@@ -2,12 +2,13 @@ schema = 3
 
 [project]
 name = "ufsd"
-version = "2.0.0-dev"
+version = "2.0.0-rc1"
 kind = "application"
 
 [toolchain]
-# mbt: the mbt 3 release line this project is built with; a newer installed
-# mbt switches to a matching 3.0.x by itself.
+# mbt: the mbt 3 release line this project is built with; another installed
+# mbt switches to a matching 3.2.x by itself. 3.2.0 is the floor: it is the
+# first with [smp.predecessor] (mvslovers/mbt#100).
 #
 # cc370 and libc370 pin what release.yml (mbt's release3.yml) builds the
 # published artifacts against; build.yml deliberately keeps floating on main
@@ -66,9 +67,19 @@ kind = "application"
 # 1.6.3: the SVC routine (asm/ufsdsvc.asm) uses MVCK, which as370 1.6.2 and
 # before assembled to a different instruction at return code 0 (as370 fixed it
 # in 1.6.3, cc370#947); nothing else in the tree changes with it.
-cc370 = "1.6.3"
-libc370 = "2.24.1"
-mbt = "3.0"
+# 2.30.0: wtof() formats with a formatter of its own and no longer links the
+# printf engine into a program that only writes console messages (ufsd#330,
+# mvslovers/libc370#902): UFSD is 7,752 bytes shorter, UFSDCLNP 13,560. It
+# does not do %e %f %g %a, %ll, %j, %L or %n any more; no message of ufsd uses
+# one, and tools/check-wtof-formats.py keeps it so. 2.25.0 to 2.29.2 change no
+# prototype ufsd calls and no behaviour of a function its source calls. No
+# member linked into UFSD or UFSDCLNP gains writable data (constraint 7).
+# cc370: libc370 2.30.0 needs cc370 >= 1.6.5 (every header #errors below it);
+# 1.6.5 also fixes an unsigned compare that followed a test against zero
+# (cc370#1031), so the own code changes by a few hundred bytes.
+cc370 = "1.6.5"
+libc370 = "2.30.0"
+mbt = "3.2"
 
 # ── Load modules ─────────────────────────────────────────
 # UFSD — main daemon
@@ -413,7 +424,8 @@ mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c", "src/ufsd#ids.c",
+           "src/ufsd#idn.c", "src/ufsfsckf.c"]
 
 # TSTUFSNV -- the same requests against a running server (#213): RENAME, LINK, UTIME and
 # STATFS with their error codes, and an open file that outlives its last name, on the
@@ -663,6 +675,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: needs the running server
 sources = ["test/mvs/tstufsab.c"]
 
+# TSTUFSCN -- a caller that goes away while it is in the SVC routine (#307): a
+# DETACHed subtask, storage freed by a second task, and the modes test/stc/abandon.sh
+# cancels. MVS-only, unauthorized.
+[test.TSTUFSCN]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SVC
+parm = { batch = "run", tso = "skip" }   # under TSO the TMP ends the command for a subtask's abend
+sources = ["test/mvs/tstufscn.c", "client/libufs.c"]
+
 # TSTUFSFQ — ufsd_dispatch's end of the FREAD staging-buffer hand-off (#137).
 # Includes src/ufsd#que.c whole and stubs the key-0 window, the CSA pool and
 # ufsd_fil_dispatch; counts malloc/free. Host-only (mvs = false): needs the
@@ -859,6 +880,10 @@ readme = "docs/installation.md"
 # install needs a throwaway id *and* throwaway module names -- a throwaway id
 # alone just measures the ownership wall above.
 prefix = "TUFS"  # the FMID follows from the version
+# For 2.0.0-rc1 only: the candidate has an id of its own, so that TUFS200 stays
+# free for the release. Remove this line before 2.0.0 and add TUFS2R1 to
+# `delete` below (ufsd#418).
+fmid = "TUFS2R1"
 # 2.0.0 is the first release after 1.5.3 (1.6.0 and 1.7.0 are not released on
 # their own, ufsd#258). The derivation would delete TUFS190, a level that never
 # existed, so this line names what 2.0.0 replaces: every 1.5.x, so that the
@@ -873,6 +898,20 @@ prereq = []                     # no [dependencies]; RAKF is a *runtime* one
 accept_fmid = true              # accept the FMID once so a PTF can be RESTOREd
 lklib = "UFSD.UFSDLOAD"         # staging: what the load XMIT is received into
 target = "UFSD.LINKLIB"         # where the load modules end up
+# The DD name SMP installs through, and records with every element. It is not
+# the default, the last qualifier LINKLIB: the SMPAPP procedures use that name
+# for SYS1.LINKLIB, so a later SMP run with the standard procedures and no
+# override would write UFSD's modules there (ufsd#413).
+target_dd = "UFSLINK"
+
+# The library that the levels in `delete` were installed through. The DELETE of
+# the 1.5.x modules goes by the DD name SMP has recorded for them, LINKLIB, so
+# the install job overrides it with UFSD's own library; without this it reaches
+# SYS1.LINKLIB and UFSDSSIR stays behind in UFSD.LINKLIB. The table is for the
+# move of the DD name only: it stays while `delete` names a 1.x FMID and goes
+# once the list names none (internals/releasing.md).
+[smp.predecessor]
+LINKLIB = "UFSD.LINKLIB"
 
 [distribution.library.samplib]
 target = "UFSD.SAMPLIB"

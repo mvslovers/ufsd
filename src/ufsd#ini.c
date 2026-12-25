@@ -263,6 +263,38 @@ close_disk(UFSD_DISK *disk)
 }
 
 /* ============================================================
+** refuse_mounted_dsn
+**
+** A data set that is written is mounted once (#409): every mount has a
+** superblock of its own in storage, and two of them would hand out the
+** same blocks and inodes.  DISP=OLD does not help, the second allocation
+** comes from this step.  Says UFSD184E and returns 1 when the mount of
+** dsname has to be refused.
+**
+** The test is UFSD_DISK_RDONLY, not mount_mode: the root is mounted
+** read/write and written back at stop, although clients see it
+** read-only.
+** ============================================================ */
+static int
+refuse_mounted_dsn(const UFSD_STC *stc, const char *dsname, unsigned mode)
+{
+    unsigned i;
+
+    for (i = 0; i < stc->ndisks; i++) {
+        const UFSD_DISK *d = stc->disks[i];
+
+        if (d && ufsd_mount_dsn_conflict(d->dsn,
+                                         !(d->flags & UFSD_DISK_RDONLY),
+                                         dsname, mode == UFSD_MOUNT_RW)) {
+            wtof("UFSD184E MOUNT: %s ALREADY MOUNTED ON %s",
+                 d->dsn, d->mountpath);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ============================================================
 ** ufsd_disk_mount_dyn
 **
 ** AP-3a: Mount a BDAM dataset via DYNALLOC (SVC 99).
@@ -302,6 +334,10 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         }
     }
 
+    /* The same data set again, before anything is allocated */
+    if (refuse_mounted_dsn(stc, dsname, mode))
+        return 8;
+
     /* Generate DD name: UFD00001, UFD00002, ... */
     ufsd_mount_ddname(ddname, ++stc->ddn_seq);
 
@@ -312,6 +348,17 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     /* Open BDAM dataset */
     disk = open_disk(ddname);
     if (!disk) {
+        __dsfree(ddname);
+        return 8;
+    }
+
+    /* Checked again with the name in the JFCB: a catalog alias allocates
+    ** the data set it stands for, under that data set's name.  Before the
+    ** superblock is read, so nothing is written.  A read/write request by
+    ** an alias of a read-only mount has had its DISP=OLD by now, and the
+    ** step keeps the data set exclusive until that mount is gone. */
+    if (refuse_mounted_dsn(stc, disk->dsn, mode)) {
+        close_disk(disk);
         __dsfree(ddname);
         return 8;
     }

@@ -146,8 +146,7 @@ of #cmd("/etc/passwd").
 A value that is not valid gets the error that belongs to its keyword
 (#cmd("UFSFMT01E") to #cmd("UFSFMT04E") and #cmd("UFSFMT100E") to
 #cmd("UFSFMT103E")). UFSFMT goes on reading, reports every
-error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT
-FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
+error it finds, ends the scan with #cmd("UFSFMT15E PARAMETER ERRORS -- DATASET NOT FORMATTED") and returns 8. An unknown word is #cmd("UFSFMT11E"). A value
 keyword with nothing after it at the end of #cmd("SYSIN") is
 #cmd("UFSFMT13E"), and a read error on #cmd("SYSIN") is #cmd("UFSFMT17E").
 Without a #cmd("SYSIN") DD, as with a #cmd("DUMMY") one, the defaults apply and
@@ -248,8 +247,9 @@ when a phase fails.
     [Check], [Applies the rules of the format that was asked for to the
       statements and refuses a layout that cannot be written
       (@ref-fmt-formats). Prints the format in #cmd("UFSFMT18I").],
-    [Probe], [Reads block 0, and if that is not a boot block the block at byte
-      8192. If the data set holds a UFSD file system, the program stops with #cmd("UFSFMT05E")
+    [Probe], [Reads block 0, and if that is not a boot block the block at
+      byte 8192. If the data set holds a UFSD file system, the program stops
+      with #cmd("UFSFMT05E")
       unless #cmd("FORCE") is given, in which case it prints #cmd("UFSFMT05W") and
       goes on (@ref-fmt-protect).],
     [Fill], [Opens the data set for output and writes zero blocks into the primary
@@ -321,8 +321,7 @@ end of the extent is not reached after 1048575 blocks, the program stops
 with #cmd("UFSFMT24E"), which names 1048576 as the count. The count is a
 safeguard against a loop that never ends, not a limit of the file system. In
 practice it means that an extent of 1048576 blocks or more (4 GB at the block
-size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO
-BLOCKS COULD BE WRITTEN").
+size 4096) is refused and not cut. If not even the first block can be written, the message is #cmd("UFSFMT24E NO BLOCKS COULD BE WRITTEN").
 
 A data set that is too small is refused with #cmd("UFSFMT27E"). On format 1
 that is a data set of fewer than 8 blocks, or one in which the boot block, the
@@ -436,7 +435,7 @@ inodes, its own table of free fragments and a copy of the superblock.
       used.],
     [Bytes for an inode], [8192, when #cmd("INODES") is not given. Else 12800
       divided by the percentage _p_, rounded to the nearest integer. An inode
-      is 128 bytes. The result is at least #cmd("FRAGSIZE"); with less than
+      is 128 bytes. The result is at least #cmd("FRAGSIZE")\; with less than
       that the layout is refused.],
     [Inodes in a group], [The bytes of a group divided by the bytes for an
       inode, rounded up to a whole number of inode blocks (_b_ / 128 inodes in
@@ -488,7 +487,7 @@ refuses the layout before the fill phase has written a byte. A file system that
 was on the data set is still there, the run ends with return code 8, and there
 is no #cmd("UFSFMT15E"). The blocks it asks for are numbered in the block size
 the data set was allocated with, as the guide says it has to be the same as
-#cmd("BLKSIZE"); if it is not, #cmd("UFSFMT") measures the data set in its own
+#cmd("BLKSIZE")\; if it is not, #cmd("UFSFMT") measures the data set in its own
 blocks and converts the size to blocks of #cmd("BLKSIZE"), so that the number in
 the message is an estimate. Only when the data set cannot be read this way (it
 has no block size, or the read ends in an error other than a block that is not
@@ -514,10 +513,10 @@ which:
 #tab(caption: [Where the messages of UFSFMT go])[
   #table(columns: (0.9in, 1.1in, 1fr),
     [File], [Case], [Messages],
-    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I"); #cmd("UFSFMT18I"),
+    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I")\; #cmd("UFSFMT18I"),
       #cmd("UFSFMT26I"), #cmd("UFSFMT51I"), #cmd("UFSFMT52I"),
-      #cmd("UFSFMT71I"), #cmd("UFSFMT72I"); the report #cmd("UFSFMT80I") to #cmd("UFSFMT89I") and
-      #cmd("UFSFMT92I"); #cmd("UFSFMT90I") and #cmd("UFSFMT91I"). #cmd("QUIET")
+      #cmd("UFSFMT71I"), #cmd("UFSFMT72I")\; the report #cmd("UFSFMT80I") to #cmd("UFSFMT89I") and
+      #cmd("UFSFMT92I")\; #cmd("UFSFMT90I") and #cmd("UFSFMT91I"). #cmd("QUIET")
       suppresses all of them. The messages
       of #cmd("VERBOSE") (#cmd("UFSFMT16I"), #cmd("UFSFMT19I"),
       #cmd("UFSFMT20I"), #cmd("UFSFMT39I"), #cmd("UFSFMT40I"),

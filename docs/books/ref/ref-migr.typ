@@ -443,14 +443,15 @@ directory that it meets twice, or for lack of storage (#cmd("UFSMIG023E"),
 #cmd("UFSMIG028E"), #cmd("UFSMIG100E"), #cmd("UFSMIG110E"), or #cmd("UFSMIG111E")
 without #cmd("UFSMIG152E") after it), the target was only read. The same holds when
 the copy cannot open the target again (#cmd("UFSMIG021E ... FOR UPDATE")) or mount it
-for writing (#cmd("UFSMIG026E ... FOR WRITING")): nothing was written, and
+for writing (#cmd("UFSMIG026E ... FOR WRITING")): nothing was copied, and
 #cmd("UFSMIG152E") does not follow. Correct the cause and
 run again; the target does not need a new #cmd("UFSFMT").
 
 *Return code 12 from the copy needs a new #cmd("UFSFMT").* A copy that failed
-says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT
-AGAIN"), also when only the last write fails, that of the superblock that marks
-the disk clean. A copy whose counts differ from the plan's says so with
+says so with #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN"), also when only the last write fails, that of the superblock that marks
+the disk clean. It says so, too, when a read or a write of the target failed at
+any time during the copy, or a work buffer for the target could not be had,
+although the copy went on. A copy whose counts differ from the plan's says so with
 #cmd("UFSMIG153E"). In both cases the target was written to, and it is not a disk
 to use. A block of a file that
 cannot be read, or a block pointer of a file outside the volume, ends the copy this

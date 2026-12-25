@@ -10,6 +10,7 @@
 ** ufsd_nam_close      release a file table entry; the last close of an inode
 **                     without a name frees it
 ** ufsd_nam_dir_nlink  a directory's link count, one subdirectory more or less
+** ufsd_nam_dir_gone   mark the handles of a directory that loses its inode
 **
 ** Request/response data marshalling: see include/ufsd.h (RENAME and LINK
 ** carry two NUL-terminated paths, UTIME its times first, STATFS answers
@@ -65,12 +66,6 @@ is_dir(const UFSD_DINODE *d)
     return (d->mode & UFSD_IFMT) == UFSD_IFDIR;
 }
 
-static int
-is_dot(const char *name)
-{
-    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
-}
-
 /* Same filesystem, same inode: is it the directory a filesystem is mounted
 ** on?  The mount table keys on that pair, and a relative path reaches the
 ** covered directory itself. */
@@ -120,7 +115,8 @@ ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)
 **
 ** The global file table is the one record of what is open: every FOPEN adds
 ** an entry, every close, session end and abend cleanup takes it out.  An
-** entry of a directory handle does not keep an inode alive.
+** entry of a directory handle does not keep an inode alive (see
+** ufsd_nam_dir_gone).
 ** ============================================================ */
 unsigned
 ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
@@ -138,6 +134,28 @@ ufsd_nam_open_count(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
         if (g->disk_idx == disk_idx && g->ino == ino) n++;
     }
     return n;
+}
+
+/* ============================================================
+** ufsd_nam_dir_gone
+**
+** Directory `ino` of disk `disk_idx` has lost its name.  Its inode is freed
+** without waiting for the handles that are open on it and can be anything
+** next, so each of them is marked: a marked handle reads nothing from the
+** disk again (ufsd#fil.c).  Call it as soon as the name is gone and before
+** anything is freed.
+** ============================================================ */
+void
+ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
+{
+    if (!anchor || !anchor->gfiles) return;
+
+    for (unsigned i = 0; i < anchor->max_gfiles; i++) {
+        UFSD_GFILE *g = &anchor->gfiles[i];
+
+        if (!(g->flags & UFSD_GF_USED) || !(g->flags & UFSD_GF_DIR)) continue;
+        if (g->disk_idx == disk_idx && g->ino == ino) g->flags |= UFSD_GF_GONE;
+    }
 }
 
 /* ============================================================
@@ -578,10 +596,10 @@ rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
     int rc;
 
     if (r->p.opar == 0) return root_rc(r->p.odidx, r->p.oino);
-    if (is_dot(r->p.oname)) return UFSD_RC_INVALID;
+    if (ufsd_is_dot(r->p.oname)) return UFSD_RC_INVALID;
     if (r->p.nino != 0 && r->p.npar == 0)
         return root_rc(r->p.ndidx, r->p.nino);
-    if (r->p.nino != 0 && is_dot(r->p.nname)) return UFSD_RC_INVALID;
+    if (r->p.nino != 0 && ufsd_is_dot(r->p.nname)) return UFSD_RC_INVALID;
     if (r->p.odidx != r->p.ndidx) return UFSD_RC_XDEV;
 
     rc = ufsd_check_write(r->p.odisk, sess);
@@ -679,6 +697,10 @@ rename_settle(UFSD_ANCHOR *anchor, NAM_REN *r)
 {
     const NAM_PAIR *p = &r->p;
     int             rc;
+
+    /* A directory that was under the new name has lost it. */
+    if (p->nino != 0 && is_dir(&r->ndino))
+        ufsd_nam_dir_gone(anchor, p->ndidx, p->nino);
 
     rc = ufsd_fs_dir_remove(p->odisk, p->opar, p->oname);
     if (rc != UFSD_RC_OK) return rc;

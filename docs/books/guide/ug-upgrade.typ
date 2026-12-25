@@ -190,7 +190,9 @@ system of this chapter:
 The return code 4 is the message #cmd("HMA2461"): SMP finds no backup entry of
 #cmd("TUFS153") in the #cmd("SMPSCDS"), and a deleted release never has one
 (@ug-install-from153). The pairs #cmd("HMA2240") and #cmd("HMA2380") show that the old modules
-are gone and the new ones are in, six of them. Check the members of
+are gone and the new ones are in, six of them. #cmd("HMA2240") names
+#cmd("LINKLIB") and #cmd("HMA2380") names #cmd("UFSLINK"), two DD names for the
+same library (@ug-install-ddname). Check the members of
 #cmd("UFSD.LINKLIB") (@ug-install-verify). Do not submit the accept job yet.
 It comes after you have tried the release (@ug-upgrade-clients).
 
@@ -449,6 +451,11 @@ distribution zone as well, but that case was not run.
     [#cmd("UFSD041E") and #cmd("UFSD123W"), the server starts],
       [A mount in the member is a disk of format 1, and the server starts
       without it.],
+    [#cmd("UFSD184E") and #cmd("UFSD123W"), the server starts],
+      [The member names a data set twice, or names the data set of the root
+      again, and one of the two mounts is read/write. Release 1.5.3 made both
+      mounts. Remove the #cmd("MOUNT") statement that you do not need
+      (@ug-ops-mount).],
     [#cmd("UFSMIG121E") and #cmd("UFSMIG122E")],
       [The old disk has names that the new one does not know (step 6).],
     [#cmd("UFSMIG131E")],

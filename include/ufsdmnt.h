@@ -149,4 +149,30 @@ void ufsd_mount_ddname(char *out, unsigned seq)   UFSD_MNT_EXTNAME("UFSD@MDN");
 int ufsd_owner_differs(const char *root_owner,
                        const char *mount_owner)   UFSD_MNT_EXTNAME("UFSD@MOD");
 
+/* ============================================================
+** ufsd_mount_dsn_conflict
+**
+** May a data set be mounted while a mount already holds one (issue #409)?
+** Each mount has a superblock of its own in storage, so two mounts of one
+** data set, one of them written, would overwrite each other's blocks and
+** inodes.
+**
+**   mounted_dsn  the data set name of the mount that is there, as the JFCB
+**                has it
+**   mounted_rw   that mount writes its data set
+**   dsname       the name the new MOUNT asks for, as given
+**   want_rw      the new mount asks for read/write
+**
+** Returns 1 when the new mount has to be refused: the same data set, and one
+** of the two writes.  Two read-only mounts return 0.
+**
+** Trailing blanks and a "(member)" of dsname do not count, because DYNALLOC
+** allocates "A.B ", "A.B(M)" and "A.B (M)" as A.B.  It takes no lower case
+** and no leading blank, so neither is folded here.  A catalog alias can not
+** be seen in a name: the caller asks again with the name in the JFCB.
+** ============================================================ */
+int ufsd_mount_dsn_conflict(const char *mounted_dsn, int mounted_rw,
+                            const char *dsname,
+                            int want_rw)          UFSD_MNT_EXTNAME("UFSD@MDS");
+
 #endif /* UFSDMNT_H */

@@ -32,12 +32,13 @@ behaviour.
 == Conventions <ref-lib-conv>
 
 The declarations are in #cmd("libufs.h"), which includes #cmd("ufsdrc.h"). The
-return codes of UFSD are named #cmd("UFSD_RC_*"); the numbers are in
+return codes of UFSD are named #cmd("UFSD_RC_*")\; the numbers are in
 @ref-lim-rc. A code that is not 0 is a failure.
 
 Any function that sends a request can also get four codes from the SVC routine
 and the session, whatever its entry lists: #cmd("UFSD_RC_NOREQ") (no free
-request block), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing
+request block, or, from release 2.0.0, MVS cannot set up the recovery of the
+call\; the call then does nothing), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing
 or not active, or UFSD is going away), #cmd("UFSD_RC_BADSESS") (UFSD does not
 know the session) and #cmd("UFSD_RC_INVALID") (the request block has no valid
 eye catcher, or its length or the address of its buffer is not valid). The
@@ -69,7 +70,7 @@ function says which one it uses.
     or -1 if the request did not reach UFSD. The value is also stored for
     #cmd("ufs_last_rc").],
   [NULL], [The function returns a null pointer. #cmd("ufs_fopen") stores the
-    code for #cmd("ufs_last_rc"); #cmd("ufsnew") does not. #cmd("ufs_diropen")
+    code for #cmd("ufs_last_rc")\; #cmd("ufsnew") does not. #cmd("ufs_diropen")
     does so only for one failure (see its entry).],
   [Handle error], [The function on an open file returns fewer items than asked
     for, NULL or #cmd("UFS_EOF"), and stores the code in the handle.
@@ -483,7 +484,7 @@ block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
       cut a path of 256 characters or more to 255 and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
     [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set (a path of 256 characters or more is refused before a request is sent).],
-    [#cmd("ufs_stat"), #cmd("ufs_lstat")], [255], [Return #cmd("UFSD_RC_INVALID");
+    [#cmd("ufs_stat"), #cmd("ufs_lstat")], [255], [Return #cmd("UFSD_RC_INVALID")\;
       the code is not stored for #cmd("ufs_last_rc").],
     [#cmd("ufs_readlink")], [255], [Returns #cmd("UFSD_RC_INVALID") before a
       request is sent; the code is stored for #cmd("ufs_last_rc").],
@@ -597,7 +598,7 @@ int ufs_chgdir(UFS *ufs, const char *path);
 
 Changes the working directory of the session. On success the library copies
 #cmd("path") as it is, not as a resolved path, into the field #cmd("path") of
-#cmd("ufs_get_cwd"); after #cmd("ufs_chgdir(ufs, \"..\")") that field reads
+#cmd("ufs_get_cwd")\; after #cmd("ufs_chgdir(ufs, \"..\")") that field reads
 #cmd("..").
 
 *Return value:* 0, or a return code, or -1 (NULL #cmd("ufs") or no delivery).
@@ -636,13 +637,19 @@ int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
 Removes an empty directory. A symbolic link is not removed by this call, not
-even one that leads to a directory: use #cmd("ufs_remove").
+even one that leads to a directory: use #cmd("ufs_remove"). #cmd("path") ends
+with the name of the directory.
+Release 2.0.0 and later: a path whose last name is #cmd(".") or #cmd("..") is
+refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
+is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
-not below 2.
+not below 2. A handle that is open on the directory does not stop the removal
+(@ref-lib-diropen).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
-root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
+characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
 === ufs_remove <ref-lib-remove>
@@ -708,6 +715,19 @@ full, and the buffer of the names starts with 512 bytes and doubles in the same
 way. While one grows, the old and the new one exist together, which is one
 and a half times the size of the new one. An open directory takes one of the 64
 files of the session (@ref-lim-limits).
+
+#idx("directory", "removed while open")
+An open handle does not keep a directory: #cmd("ufs_rmdir"), or a
+#cmd("ufs_rename") onto an empty directory, removes it at once. Release 2.0.0
+and later: UFSD then reads nothing more for the handle. The request
+#cmd("DIRREAD") reports the end of the directory, and #cmd("DIRNAME") ends with
+#cmd("UFSD_RC_NOFILE") (28). The handle stays open, and counts as a file of
+the session, until #cmd("ufs_dirclose"). A listing that #cmd("ufs_diropen") has
+returned does not change. If the directory goes while #cmd("ufs_diropen") is still
+reading, the listing ends there, without an error. The exception is a name of
+more than 59 characters that was read, but whose rest was not yet asked for:
+then #cmd("DIRNAME") fails, and #cmd("ufs_diropen") returns NULL with
+#cmd("UFSD_RC_IO").
 
 *Return value:* the handle, or NULL if the path is 256 characters or longer, the
 directory cannot be read or the program has no memory for the handle or the
@@ -801,7 +821,7 @@ From release 2.0.0. Creates the symbolic link #cmd("path") with the content
 #cmd("target"). The target is any text of at least one character. It is stored
 as given and is not looked at: it need not exist, and it may name the link
 itself. The parent directory of #cmd("path") has to exist. A link has the mode
-#cmd("rwxrwxrwx"); its owner and its group are those of the session, as for a
+#cmd("rwxrwxrwx")\; its owner and its group are those of the session, as for a
 file. It takes one inode and one data block of the file system, whatever the
 length of the target. The last name of #cmd("path") is not followed: a name that
 exists, a file, a directory, a link, a link that leads nowhere, the root or a
@@ -1516,6 +1536,10 @@ table gives the code of each request and the functions that send it.
     [0066], [CHOWN], [#cmd("ufs_chown") (from release 2.0.0)],
   )
 ]
+
+Release 2.0.0 and later: FREAD on the handle of a directory, which only a
+program that builds its own requests can send, ends with
+#cmd("UFSD_RC_ISDIR") (40).
 
 The codes 0001 (a round trip without work), 0024 (seek), and 0050 (the working
 directory) are known to the header, but no function of #cmd("libufs") sends

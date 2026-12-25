@@ -226,8 +226,7 @@ are not touched, except that a lost file is named in #cmd("/lost+found").
 The mark of the superblock is set after the passes. When #cmd("REPAIR") ends with
 nothing left, the mark is set to clean and the program says
 #cmd("UFSFSC102I SUPERBLOCK MARKED CLEAN") if it was not. When something is left,
-the mark is set to not clean and the program says #cmd("UFSFSC102I SUPERBLOCK
-MARKED NOT CLEAN") if it was clean. #cmd("CHECK") never writes the mark. A
+the mark is set to not clean and the program says #cmd("UFSFSC102I SUPERBLOCK MARKED NOT CLEAN") if it was clean. #cmd("CHECK") never writes the mark. A
 repair writes the superblock only when a count of it or the mark changed, and
 the other blocks only when they changed. A repair that finds nothing and need not
 set the mark writes nothing.
@@ -342,8 +341,7 @@ cluster maps, one rotational position, tables that fit the group block, and
 cylinders that hold the fragments of a group. Else #cmd("REPAIR") says
 #cmd("UFSFSC151W") and checks only.
 
-A disk of format 1 is not read: #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2
-FILE SYSTEM (NO SUPERBLOCK)").
+A disk of format 1 is not read. The program ends with return code 12 and the message #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)").
 
 #screen(raw(read("../ex/ref-fsck/err-noformat2.txt")))
 
@@ -374,7 +372,7 @@ The messages of UFSFSCK go to one of two files:
 #cmd("UFSFSC150E") of the checker goes to both files. A message of the checker
 has the identifier in its first ten characters, the seventh to ninth give the
 number and the tenth the severity, as in all messages of UFSD. The text is in
-upper case, except the name #cmd("lost+found"); the version in the banner is
+upper case, except the name #cmd("lost+found")\; the version in the banner is
 written as built, and the mode of an inode is in octal. A finding ends with one of three verdicts:
 #cmd("REPAIRED"), #cmd("NOT REPAIRED"), and #cmd("NOT REPAIRED (CHECK)") for a run
 of #cmd("CHECK"). The complete list with the exact texts is in
@@ -394,8 +392,7 @@ the findings, in the order of the passes; #cmd("UFSFSC101I") or
 #cmd("UFSFSC090I") with the records and the storage. The counts of
 #cmd("UFSFSC190I") are: findings, of them repaired, of them left, the passes over
 the directories and the passes over the blocks. Each line
-#cmd("UFSFSC220W") counts as one finding, also the one that says #cmd("AND n MORE
-FRAGMENT(S)"). The lines #cmd("UFSFSC221I") are not findings. A run of #cmd("REPAIR") counts what the repair found: freeing an
+#cmd("UFSFSC220W") counts as one finding, also the one that says #cmd("AND n MORE FRAGMENT(S)"). The lines #cmd("UFSFSC221I") are not findings. A run of #cmd("REPAIR") counts what the repair found: freeing an
 inode makes the maps and the counts of its group wrong, and these are findings of
 the same run (_UFSD User's Guide_, "An Inode Without a Name").
 

@@ -14,8 +14,8 @@ in the package.
 **The release is accepted on the package the CI builds, never on one built
 locally.** `release.yml` runs mbt's reusable `release3.yml`, which installs
 the newest mbt 3 release at the time of the run and packages with it. The
-pin `[toolchain] mbt = "3.0"` is satisfied by any 3.0.x, so an older local
-mbt does not switch and builds a package of its own. That is how it went
+pin `[toolchain] mbt = "3.2"` is satisfied by any 3.2.x, so an older local
+3.2.x does not switch and builds a package of its own. That is how it went
 wrong twice: the candidates were packaged locally by an mbt whose install
 job still ran the `ACCEPT`; the published packages (mbt 3.0.1,
 mvslovers/mbt#328) have an install job that ends after the `APPLY` and a
@@ -62,8 +62,11 @@ Current: **`TUFS153`** for 1.5.3, deleting `TUFS152`, `TUFS151` and `TUFS150`
 (board, 2026-12-23); it is a patch, cut on
 the branch `release-1.5.x`, whose `mbt.toml` sets `fmid` and `delete` explicitly
 (1.5.2: `fmid = "TUFS152"`, `delete = ["TUFS151"]`). `main` carries
-`2.0.0-dev` (there is no 1.6.0 and no 1.7.0, ufsd#258). Its FMID is derived
-(`TUFS200`), its `delete` is explicit:
+`2.0.0-rc1` (there is no 1.6.0 and no 1.7.0, ufsd#258). The release candidate
+is packaged as **`TUFS2R1`** (board, 2026-12-25), set as `fmid` in `[smp]`, so
+that `TUFS200` stays free for the release. Before 2.0.0 that line goes, so that
+the FMID is derived again, and `TUFS2R1` joins the `delete` list and the lists
+named below (ufsd#418). The `delete` of `main` is explicit:
 `delete = ["TUFS153", "TUFS152", "TUFS151", "TUFS150"]`, the one place that says
 what 2.0.0 replaces (board, 2026-12-23): every 1.5.x, so that the upgrade is
 direct from any of them. An FMID that is not in the list is not replaced, and
@@ -87,10 +90,11 @@ mbt 3.0.0-dev 6db906e):
   `fmid`. A successor that does not delete the installed owner of
   `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not
-  measured. A prerelease (`2.0.0-dev`) does not package at all unless `fmid` is
-  set to a throwaway id as well; to look at the install job of `main`, set one
-  in a copy of `mbt.toml`, run `mbt package`, and read `++VER ... DELETE(...)`
-  in `ufsd-<version>-inst.jcl` (it names the four FMIDs when the line above is in).
+  measured. A prerelease (`2.0.0-dev`, `2.0.0-rc1`) does not package at all
+  unless `fmid` is set to an id other than the release's; to look at the install
+  job of such a version, set one, run `mbt package`, and read
+  `++VER ... DELETE(...)` in `ufsd-<version>-inst.jcl` (it names the four FMIDs
+  when the line above is in).
 - **A release deletes only the FMIDs of its `delete` list**: the one before it
   by derivation, whatever is named otherwise. A system that skipped a release
   that is not in the list still has an older owner of `MOD(UFSD)` and takes the
@@ -110,7 +114,8 @@ Burned here: `TUFS110` (1.1.x, never released but accepted on a test system),
 released 2026-09-14), `TUFS140` (1.4.0, released 2026-10-13), `TUFS150` (1.5.0,
 released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
 `release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`)
-and `TUFS153` (assigned to 1.5.3; spent once it is released). `TUFS160` and
+and `TUFS153` (assigned to 1.5.3; spent once it is released). `TUFS2R1` is
+assigned to 2.0.0-rc1 and spent once it is released (ufsd#418). `TUFS160` and
 `TUFS170` go to no release: 1.6.0 and 1.7.0 are not released, `main` ships as
 2.0.0 (`TUFS200`). (A development build of `main` as 1.6.0-dev carried
 `TUFS160`; see the development-build section of `docs/uninstall.md`.)
@@ -124,6 +129,31 @@ test needs a throwaway id **and** throwaway module names, because SMP keys
 element ownership on `MOD(name)`, not on the target library. See
 `~/repos/mvs/.workspace/context/smp.md` for the full rule and the measurements
 behind it.
+
+## The DD name of the target library
+
+From 2.0.0 SMP installs `UFSD.LINKLIB` through the DD name `UFSLINK`
+(`[smp] target_dd`). The releases 1.x used the default, `LINKLIB`, which the
+SMPAPP procedures use for `SYS1.LINKLIB` (ufsd#413). SMP stores the DD name
+with every module it installs, so the DELETE of a 1.x level still goes by
+`LINKLIB`:
+
+```toml
+[smp.predecessor]
+LINKLIB = "UFSD.LINKLIB"
+```
+
+mbt writes it as a `//HMASMP.LINKLIB` statement ahead of the others into the
+`APPLY CHECK`, `APPLY` and `ACCEPT` steps (mbt 3.2.0 or later). **This table is
+for the release that moves the DD name and is removed after it.** It stays for
+as long as the `delete` list names a 1.x FMID, because only those levels were
+installed through `LINKLIB`; a release whose list names none of them drops it.
+Without the table and with a 1.x FMID in the list, the DELETE goes to
+`SYS1.LINKLIB`, SMP still prints `HMA2240`, and `UFSDSSIR` stays behind in
+`UFSD.LINKLIB`.
+
+The DD name itself does not change again. The removal jobs in
+`docs/uninstall.md` carry both statements, because they delete any release.
 
 ## The manuals (ML05-0001, ML05-0002)
 

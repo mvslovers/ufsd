@@ -13,6 +13,18 @@ ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
 `TUFS153`) upgrades directly: 2.0.0 deletes these four functions and nothing
 older (see `docs/installation.md`, section 10).
 
+**SMP installs the load library through a DD name of its own** (ufsd#413).
+`UFSD.LINKLIB` keeps its name, but SMP now knows it as `UFSLINK` instead of
+`LINKLIB`, the name the SMP procedures use for `SYS1.LINKLIB`. With the old
+name a later SMP run of those procedures, without a statement for the library,
+acted on the system library. The shipped install and accept jobs need no edit.
+An SMP job of your own for release 2.0.0 (`RESTORE`, for example, or a removal
+job taken from an earlier release) needs
+`//HMASMP.UFSLINK DD DISP=SHR,DSN=UFSD.LINKLIB`; the removal jobs of
+`docs/uninstall.md` carry it. A removal job that lacks it ends with
+`HMA2833 ** UFSLINK DDCARD MISSING`: read the section on that message there
+before you submit anything again.
+
 **Already released in 1.5.3.** Release 1.5.3 carries the fixes of #171 (a
 rebuilt free list ends with an end mark and no longer names a block in use),
 #201 (the first read/write mount rebuilds a list without the mark, and says so
@@ -138,6 +150,12 @@ lists carry the mark and `UFSD158I` does not appear again.
   buffer, the dropping of one cached block, and the C copy of the client's push
   onto the request queue). Only the host tests used them; they carry what they
   need themselves. Nothing a program or an operator sees changes.
+- The load modules `UFSD` and `UFSDCLNP` are 7,752 and 13,560 bytes shorter
+  (ufsd#330): UFSD is built with LIBC/370 2.30.0, whose console formatter does
+  not bring the formatter of `printf` with it. The console messages read the
+  same. `UFSFMT` and `UFSMIGR` are about 4,700 bytes longer, because they keep
+  `printf` for their reports. Building UFSD from source now needs CC/370 1.6.5
+  and LIBC/370 2.30.0 or later.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
@@ -255,11 +273,15 @@ lists carry the mark and `UFSD158I` does not appear again.
 
 | Before | Now |
 |---|---|
+| A client that was cancelled, detached or abended while its call was in the SVC routine left its request block, its transfer buffer and its count of requests in flight behind for the life of the server, and the server posted an ECB that no one waited on any more. Any program could use up the 32 request blocks that way, and a later `P UFSD` ended with `UFSD098W` and kept the common storage (ufsd#307). | The routine establishes a recovery before it takes anything. The block, the buffer and the count come back, either at once or when the server has finished with the request; a request it has not started is not carried out, and a waiting `FLOCK` is not granted. The routine is 2,416 bytes (1,776 before), and each call establishes and removes its recovery. A call for which MVS cannot establish it returns `UFSD_RC_NOREQ` (4) and does nothing. `UFSREQ`, `UFSCALL` and the `libufs` interface are unchanged. |
 | `F UFSD,SESSIONS PRUNE` asked only whether the address space of the session's owner still existed. A batch job runs in the address space of its initiator, and the initiator keeps it when the job ends. So the session of a job that was cancelled, and of a program that ended normally without `ufs_fclose()` and `ufsfree()`, looked alive: `PRUNE` answered `0 STALE SESSION(S) RELEASED`, and the blocks of a file that had lost its last name stayed held until UFSD was restarted and the file system mounted again (ufsd#228; a 40 KB file held 10 blocks). | The session open records, besides the ASID, the ASCB, the job and step name of the job that runs in the initiator, and the JES job id. `PRUNE` releases a session whose address space is gone, whose ASID another address space has taken, or whose job or step no longer runs in the initiator. A job of the same name in the same initiator is told apart by its job id: the open of a session from the same address space under another job id releases the sessions of the job before it (`UFSD052I` for each). A session of a job that still runs is never released. A started task or TSO user is judged by its address space as before. |
 | A session was found by its token alone: a request with the token of another address space's session was answered as if it came from the session's owner. | A session belongs to the address space that opened it (ufsd#309). The lookup that every request, `SESS_CLOSE` and `SETUSER` goes through compares the ASCB and the ASID of the request with those the open recorded, and a request from another address space is answered `UFSD_RC_BADSESS` (16) with trace entry `UFSD_T_BADSESS`, as for an unknown token. Nothing changes for a program that uses its own session, which is every program that goes through `libufs`. |
 | A session was bound to the address space that opened it, which names the address space and not the job: an address space can run more than one job over its lifetime. | A session is bound to the job as well (ufsd#313). The SVC routine stamps the JES job id of the caller on every request, not only on `SESS_OPEN`, and the session lookup answers `UFSD_RC_BADSESS` (16) with trace entry `UFSD_T_BADSESS` when the id of the request and the id recorded at the open are both known and differ. When either is unknown, the address space alone decides, as before. Refused requests are counted per address space; the fifth, and each time the count has doubled, writes trace entry `UFSD_T_BADREPT` (`0x00F3`, token field = ASID, return code field = count). Nothing changes for a program that uses its own session. |
 | When the data of a write was on the disk but the inode of the file, or the bitmaps and the superblock at the end of the request, could not be written, the write was answered as successful: `ufs_fwrite` counted every byte, although the file on the disk might not have them (ufsd#376). | The request ends with `UFSD_RC_IO` (52), counts no byte and leaves the file position where it was. `ufs_fwrite` returns a short count and `ufs_ferror` gives 52; bytes that earlier requests of the same call wrote stay counted. Data and blocks already written are not taken back. A write that stops because the data itself cannot be written, or because the disk is full, counts what it wrote, as before. |
 | A directory that could not be read, because of an I/O error or for want of storage, counted as a directory without the name. `mkdir` or an open for writing of a name that was there created it a second time and could answer success; `symlink` and `rename` did the same with the new name (ufsd#393). | The request ends with `UFSD_RC_IO` (52) and creates no name; "not found" is answered only after the whole directory has been read. This holds for every request that takes a path, so one of them can now answer 52 where it answered "no such file". At a mount, a mount point that cannot be read is reported as `UFSD126W MOUNT POINT path CANNOT BE READ ON PARENT DISK`, and nothing is made below a directory that cannot be read (`UFSD122W`). At the start and at `F UFSD,REFRESH`, an `/etc/passwd` or `/etc/group` that cannot be looked up is reported as `UFSD177W /ETC/PASSWD CANNOT BE READ` (or `/ETC/GROUP`), not as `NOT FOUND`. A name that such an error has already added twice stays; `UFSFSCK` does not look for it. |
+| A directory removed while a handle was open on it (`ufs_rmdir`, or `ufs_rename` onto an empty directory) left the handle usable. The inode is freed at once, and once it was used again, directory reads on the old handle were answered with the entries of the new directory, or with the content of the new file taken as entries (ufsd#397). `libufs` takes the whole listing in `ufs_diropen`, so a `libufs` program met this only while that call was running. | UFSD reads nothing for such a handle any more: a directory read reports the end of the directory, and a request for the rest of a long name ends with `UFSD_RC_NOFILE` (28). A listing that `ufs_diropen` already holds is not affected; one it is still taking when the directory goes ends there. Closing works as before. A read of bytes (`FREAD`) on any directory handle, which only a program that builds its own requests can send, now ends with `UFSD_RC_ISDIR` (40). |
+| The same data set could be mounted a second time under another path, read/write too, because `MOUNT` compared only the path. Each mount keeps a superblock of its own in storage, so two mounts of which one writes could overwrite each other's data (ufsd#409). | A second mount of a data set is refused with `UFSD184E`, which names the data set and the path it is mounted at, when the mount that is there or the new one is read/write. This holds for `F UFSD,MOUNT` and for a `MOUNT` statement of the configuration member, after which `UFSD123W` follows and UFSD starts without that mount. The root data set counts as read/write. Two read-only mounts of one data set stay allowed. |
+| `ufs_rmdir` of a path that ends in `.` (`.`, `/x/.`, `/x/./`) succeeded and damaged the file system: the directory was freed while its name stayed, so the next new directory or file could get the same inode, and the two names were then one object. The root of a file system with nothing in it could be freed the same way (`/.`, `/..`, or `/m/.` where a file system is mounted on `/m`). A path that ends in `..` otherwise ended with `UFSD_RC_NOTEMPTY` (60) (ufsd#402). | A path whose last component is `.` or `..` ends with `UFSD_RC_INVALID` (20), and nothing is changed. `ufs_rmdir` of the directory by its name, with or without a slash at the end, works as before. |
 
 ### Read this first
 
@@ -309,6 +331,13 @@ lists carry the mark and `UFSD158I` does not appear again.
   file ends the read, as the end of the file does: 1.5.x `FREAD` stops at the
   first block-map entry of 0, and the rest of the file is not seen. (The books say
   more about holes in the _UFSD Reference_, chapter "Limits and Disk Format".)
+- **Look for a data set that is mounted twice.** A second `MOUNT` of a data
+  set is now refused with `UFSD184E` when one of the two mounts is read/write
+  (ufsd#409). Remove the statement you do not need from the configuration
+  member. The mount that is made first stays: `MOUNT` statements are taken by
+  the number of levels in their paths, and in the order of the member where
+  that is equal. The data set of the `ROOT` statement counts too: a `MOUNT`
+  statement that names it again is refused, even with `MODE(RO)`.
 
 ## 1.5.3 (not yet released)
 

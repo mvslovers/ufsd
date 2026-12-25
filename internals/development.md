@@ -165,6 +165,15 @@ holds on a format 1 and a format 2 disk both must not assume a name length (59 o
 end of a file), the owner of a file (a name or a number), or a time that only
 format 1 keeps byte for byte.
 
+**A caller that goes away: `test/stc/abandon.sh` (#307).** It cancels several jobs
+at once, three rounds of jobs that wait for a lock and three of jobs that call the
+SVC in a loop, and checks after each that the pools are full and nothing is in
+flight, then that `/P UFSD` is clean. MVS/CE now and then does not take up an
+operator command that follows another closely (no `IEE301I`, seen with jobs that
+never call UFSD), so the script sends such a cancel again; a cancel that was
+accepted and whose job does not end fails the run. `MVSCE_NUMCPU=2` at `up` gives
+the container a second CPU.
+
 **The SVC slot after a stop, a cancel, an abend and an orphan:
 `test/stc/svcslot.sh`.** It reads the SVC table back with `TSTUFSSV
 PARM='PEEK 238'` (an unauthorized batch job) before and after each end of the
@@ -205,6 +214,13 @@ and ends, the next job in the same initiator presents that token and file
 descriptor (`TSTUFSSO` with `LEFT` and `STOLEN`), and every request must be
 answered `UFSD_RC_BADSESS` (16) and change nothing in the session. Throwaway
 container only, run as `sesbind.sh`.
+
+**Test on the started task: `test/stc/dupmount.sh`.** A data set that is written
+is mounted once (#409). `TSTUFSMP` covers the rule
+(`ufsd_mount_dsn_conflict()`) on the host; `dupmount.sh` starts UFSD with a
+configuration member of its own and four small disks, tries the second mounts from
+that member and by `F UFSD,MOUNT`, and then writes and reads through the mount
+that was there first. Throwaway container only, run as `sesbind.sh`.
 
 After several deploys the DEV library's directory is full and `mbt deploy`
 says so without failing: add `--reallocate`, and check the commit in the

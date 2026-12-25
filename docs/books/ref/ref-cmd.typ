@@ -201,14 +201,18 @@ point in this command; the mount point of a configuration member is created
 at the start, if it is missing (@ref-cfg-mount). The mount is not saved:
 it is gone when UFSD stops.
 
-*UFSD does not check whether the data set is mounted already.* Only the path
-is compared, and a path that differs in any character is a different path. The
-command #cmd("F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW") on a system that
-has this data set on #cmd("/tmp") gives the answer #cmd("UFSD060I MOUNTED
-UFSD.SCRATCH ON /TMP (RW)"), because the console made the path upper case. The
-data set is then open twice for writing. Each mount keeps its own copy of what it
-read from the superblock and of the groups it uses, and writes them back. Check #cmd("MOUNT LIST") before
-you mount, and never mount a read/write data set twice.
+#idx("data set", "mounted twice")
+#idx("catalog alias")
+*A data set that is written is mounted once.* The command is refused with
+#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") when the data set is
+mounted already and that mount is read/write, or the new one is asked for with
+#cmd("MODE=RW"). The mount that is there goes on. Two read-only mounts of one
+data set are allowed. The root counts as read/write, although #cmd("MOUNT LIST") shows it as #cmd("RO"),
+unless UFSD said #cmd("UFSD164I") for it. A catalog alias counts as the same
+data set as the one it stands for. An alias that asks for read/write on a data
+set that is mounted read only is refused only after UFSD has allocated the data
+set with #cmd("DISP=OLD"). Other jobs then wait for it until the read-only
+mount is unmounted or UFSD stops.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
@@ -217,13 +221,12 @@ system asked for with #cmd("MODE=RW") that UFSD cannot write,
 in #cmd("UFSD060I") is #cmd("RO"). When there is no storage for the disk
 buffers, #cmd("UFSD183W") comes before #cmd("UFSD164I"). If the mount point
 does not exist
-in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
-DISK") comes first, and the mount is made all the same. The causes of failure are the
+in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
-#cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E") and
-#cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
+#cmd("UFSD041E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"),
+#cmd("UFSD124E") and #cmd("UFSD184E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
 blank between the words; with two blanks the text is read as a mount and ends
 in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose #cmd("OWNER()") and whose owner stored in the
 root directory of the disk are both names or both numbers, and differ, is mounted with the warning
@@ -254,17 +257,18 @@ mounted on #cmd("/proj"). The answer for such a path is
 #cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON /PROJ"). The section "Mounting
 and Unmounting" of the _UFSD User's Guide_ has the example.
 
-The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
-path"), a file system that is not read only is closed (#cmd("UFSD131I"), or
-#cmd("UFSD130W") when a write of the close failed), in release 2.0.0 and later
+The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM path"), a file system that is not read only is closed (#cmd("UFSD131I")\;
+#cmd("UFSD182W") when something failed since the mount; or #cmd("UFSD130W")
+when a write of the close failed), in release 2.0.0 and later
 what the block buffers and the group buffers still hold for the file system is
 written (#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set
 is freed. The close of a file system of format 2 writes what UFSD still holds
 of the groups, the summaries, the superblock and the block buffers. Only when
 every one of these writes went through does UFSD write the mark that says the
 disk is clean, with a write of its own, and only for a disk that was clean at
-the mount. After #cmd("UFSD130W") the disk is not marked clean, and the data
-set is freed all the same. Check it with #cmd("UFSFSCK") (@ref-fsck) before you
+the mount and had no failed read or write, and no request without storage for a
+work buffer, since then. After #cmd("UFSD130W") or #cmd("UFSD182W") the disk is
+not marked clean, and the data set is freed all the same. Check it with #cmd("UFSFSCK") (@ref-fsck) before you
 mount it again. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
@@ -351,10 +355,10 @@ one line, and changes nothing on the disk:
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A file system that is mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING
-ddname (READ-ONLY)"), every other one #cmd("UFSD072I REBUILD: SKIPPING ddname
-(FORMAT 2)"). The root is among the others: #cmd("MOUNT LIST") shows it as
+A file system that is mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)"), every other one #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"). The root is among the others: #cmd("MOUNT LIST") shows it as
 #cmd("RO"), but it is not flagged read only, and the line says #cmd("FORMAT 2").
+Only a root that got #cmd("UFSD164I") is flagged, and gets the
+#cmd("READ-ONLY") line.
 Without a mounted file system, the answer is #cmd("UFSD071W"). The ddname in the
 messages is the name that UFSD allocated for the data set, not the data set
 name. The lines are no sign of a fault.

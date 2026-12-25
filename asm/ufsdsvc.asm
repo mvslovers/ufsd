@@ -29,6 +29,9 @@
 *      no TCBSENV (its TCB ends at X'128'), so the task has no ACEE of
 *      its own to look at first. Both go into the block as the
 *      routine's own stamp; the caller supplies none of it.
+*   1c. Puts a recovery exit (ESTAE, TERM=YES) under this SVRB, before
+*      anything is claimed (#307): see "When the caller does not come
+*      back" below.
 *   2. Counts itself in (inflight), pops a request block from the pool
 *      and copies the rest of the parameter list into it with MVCK in
 *      the caller's key -- never a key 0 fetch of a caller address.
@@ -37,18 +40,25 @@
 *      WAITs on the ECB inside the block (CSA: a caller-supplied ECB
 *      would be a key 0 store at an address the caller picks).
 *   4. Copies the answer back to the caller's storage under SPKA with
-*      the caller's key; gives the block back; counts itself out.
+*      the caller's key; gives the block back; counts itself out; takes
+*      the recovery exit away again, on every way out.
 *
 * R15 on return: 0 = the server answered (rc in the parameter list is
 * its), else UFSD_RC_CORRUPT (no server / going away), UFSD_RC_NOREQ
-* (no free block) or UFSD_RC_INVALID (eye, length or range);
+* (no free block, or no storage for the recovery exit) or
+* UFSD_RC_INVALID (eye, length or range);
 * R0, R1 = 0.
 *
-* Known and accepted (the PR names them for the security review): a
-* program check INSIDE the routine after the claim -- a second task of
-* the caller releasing a buffer between the checks and the copy --
-* leaves its request block and its in-flight count behind; a caller
-* cancelled while parked leaves its block parked.
+* When the caller does not come back (#307): its job is cancelled, its
+* subtask is DETACHed, or the routine takes a program check (a second
+* task freed the storage of the call). The exit ESTEXIT gives back what
+* the call holds and percolates, so the caller keeps its abend. It is
+* told what that is by one word (RBXHELD), and every claim and release
+* changes the word together with the pool under the LOCAL lock: a
+* CANCEL or a DETACH needs that lock to abnormally end a task, so it
+* cannot come between the two. A block the server still has is not
+* given back here but handed over to it (UFSREQ_S_ABANDONED, and
+* UFSREQ_S_ORPHANED for an answer whose POST is still on its way).
 *
 * The layouts mirror include/ufsd.h; UFSD#SVC asserts every offset
 * below at compile time and tools/check-svc-mirror.py compares them.
@@ -124,6 +134,9 @@ CFAUTH   EQU   X'80'
 * request states, UFSREQ_S_*
 SPARKED  EQU   1
 SDONE    EQU   2
+SSTOP    EQU   3
+SABAND   EQU   4
+SORPHAN  EQU   5
 
 * function codes, UFSREQ_SESS_OPEN, UFSREQ_FREAD and UFSREQ_FWRITE
 FSOPEN   EQU   X'10'
@@ -140,7 +153,6 @@ BUFMAX   EQU   4096
 PIECE    EQU   255                 largest MVCK
 
 * MVS control blocks
-PSATOLD  EQU   540                 PSA+X'21C' -> caller TCB
 TCBRBP   EQU   0                   TCB+0 -> current SVRB
 TCBPKF   EQU   28                  TCB+X'1C' -> task storage key
 ASCBASID EQU   36                  ASCB+X'24'
@@ -159,8 +171,7 @@ ACEEUSRL EQU   20                  ACEE+X'14', length of the user id
 ACEEUSRI EQU   21                  ACEE+X'15', the user id, 8 bytes
 
 * What is kept in the SVRB extended save area (12 words)
-RBXR14   EQU   0                   saved around the POST
-RBXR2    EQU   4
+RBXR2    EQU   4                   saved around the POST
 RBXR6    EQU   8
 RBXR8    EQU   12
 RBXR7    EQU   16
@@ -169,11 +180,24 @@ RBXBUFP  EQU   24                  buf_ptr, 0 = none
 RBXBUFL  EQU   28                  buf_len
 RBXFUNC  EQU   32                  func, as read before the claim
 RBXDLEN  EQU   36                  data_len, likewise
-RBXEYE   EQU   40                  the eye catcher; later a word
-* Before the claim the first three words hold who the caller is, until
-* the request block takes it; the POST is the only other user of them.
+RBXRET   EQU   40                  the return address, R14 at entry
+* What this call holds, for the recovery exit: 0 = nothing, else
+* HELDCNT (it is counted in inflight), plus the address of the request
+* block once one is popped. A pool buffer is found in the block.
+RBXHELD  EQU   44
+HELDCNT  EQU   X'80'               high byte of RBXHELD
+* The first four words have several lives, one after the other: the
+* eye catcher, then the list of ESTAE, then who the caller is until the
+* request block takes it, then the registers of the POST, and last the
+* length of the answer.
+RBXTMP   EQU   0
 RBXUSER  EQU   0                   the ACEE user id, 8 bytes
 RBXAUTH  EQU   8                   the caller is authorized, X'80'
+* The same words in the recovery exit, when the routine is over
+XR14     EQU   0
+XSAVE    EQU   4                   RTM's save area, 0 = no SDWA
+XR2      EQU   8
+XR6      EQU   12
 * CVT0PT01 (CVT+X'98') comes from the CVT mapping macro at the end of
 * this file; an EQU of it here collides with the macro's own symbol.
 *---------------------------------------------------------------------*
@@ -184,9 +208,14 @@ SVCANCH  DC    A(0)                +4: anchor address, patched by UFSD
 SVCGO    DS    0H
          LR    R8,R1               caller's parameter list
          SLR   R10,R10
-         L     R10,PSATOLD(,R10)   caller TCB
+         L     R10,PSATOLD-FLC(,R10)   caller TCB
          SLR   R9,R9
          IC    R9,TCBPKF(,R10)     caller key, bits 24-27
+* R14 goes away first: SETLOCK and ESTAE use it.
+         BAL   R15,GETRBX
+         ST    R14,RBXRET(,R13)
+         SLR   R3,R3
+         ST    R3,RBXHELD(,R13)    nothing claimed
 *---------------------------------------------------------------------*
 * BEFORE anything is claimed: look at what the caller handed over. A
 * refusal now costs nothing, and the 0C4 of a pointer the caller's key
@@ -206,10 +235,10 @@ SVCGO    DS    0H
          BAL   R15,GETRBX            R13 = our SVRB extended save area
          ST    R9,RBXKEY(,R13)
          LA    R1,4
-         LA    R4,RBXEYE(,R13)
+         LA    R4,RBXTMP(,R13)
          LA    R5,PLEYE(,R8)
          MVCK  0(R1,R4),0(R5),R9
-         CLC   RBXEYE(4,R13),=C'UFSC'
+         CLC   RBXTMP(4,R13),=C'UFSC'
          BNE   INVNC
          LA    R1,4
          LA    R4,RBXFUNC(,R13)
@@ -258,13 +287,28 @@ NOBUF    BAL   R15,GETRBX
          ST    R3,RBXBUFL(,R13)
 BUFOK    DS    0H
 *---------------------------------------------------------------------*
+* The recovery exit, before anything is claimed. The SCB belongs to
+* this SVRB; ESTAE 0 takes it away again on every way out (OUTE). TERM=
+* YES is what runs it for a CANCEL, a time limit and a DETACH. Without
+* storage for it there is no call: a call that cannot be recovered is
+* the leak this is here to close.
+         BAL   R15,GETRBX
+         MVC   RBXTMP(16,R13),ESTLIST
+         LA    R2,ESTEXIT
+         LR    R3,R13              PARAM= this save area
+         LA    R4,RBXTMP(,R13)
+         ESTAE (2),CT,PARAM=(3),PURGE=NONE,ASYNCH=YES,TERM=YES,        X
+               MF=(E,(4))
+         LTR   R15,R15
+         BNZ   NOEXIT
+*---------------------------------------------------------------------*
 * WHO is calling. Nothing is claimed yet and no caller storage is
 * touched: the pointers followed are the system's own control blocks of
 * the caller's task and address space.
          BAL   R15,GETRBX
          XC    RBXUSER(12,R13),RBXUSER(R13)   no user, not authorized
          SLR   R10,R10
-         L     R10,PSATOLD(,R10)     caller TCB
+         L     R10,PSATOLD-FLC(,R10)     caller TCB
 * The PSW the SVC was issued with is in the RB of the program that
 * issued it (RBOPSW of the RB our SVRB links back to), not in our SVRB.
          L     R11,TCBRBP(,R10)      our SVRB
@@ -328,19 +372,31 @@ IDDONE   DS    0H
 * Count this call in before anything is claimed. The stop clears
 * ACTIVE, wakes the parked callers and drains this count before it
 * frees CSA.
+         BAL   R10,LOCK
          LA    R1,ANCINFL(,R2)
          BAL   R15,UINC
+         BAL   R15,GETRBX
+         MVI   RBXHELD(R13),HELDCNT
+         BAL   R10,UNLOCK
          TM    ANCFLAG(R2),X'80'
          BNO   DOWNDEC
 *---------------------------------------------------------------------*
 * One request block.
+         BAL   R10,LOCK
          BAL   R15,POPREQ
          LTR   R4,R4
-         BZ    NOREQ
+         BZ    NOREQL
          LR    R3,R7                 the caller's ASCB
          LR    R7,R4                 the block
          LA    R1,ANCFREEC(,R2)
          BAL   R15,UDEC
+         SLR   R4,R4                 nothing in it yet, then it is ours
+         ST    R4,REQBUF(,R7)
+         ST    R4,REQSTATE(,R7)
+         BAL   R15,GETRBX
+         ST    R7,RBXHELD(,R13)
+         MVI   RBXHELD(R13),HELDCNT
+         BAL   R10,UNLOCK
          ST    R3,REQASCB(,R7)
          LH    R4,ASCBASID(,R3)
          N     R4,=X'0000FFFF'
@@ -351,8 +407,6 @@ IDDONE   DS    0H
          ST    R4,REQECB(,R7)
          ST    R4,REQRC(,R7)
          ST    R4,REQERRNO(,R7)
-         ST    R4,REQBUF(,R7)
-         ST    R4,REQSTATE(,R7)
          XC    REQJOBID(8,R7),REQJOBID(R7)
          BAL   R15,GETRBX
          MVC   REQUSER(8,R7),RBXUSER(R13)   who the caller is
@@ -373,7 +427,7 @@ IDDONE   DS    0H
 * missing link leaves the id zero: the server then judges by the ASCB
 * and the CSCB alone.
          SLR   R4,R4
-         L     R4,PSATOLD(,R4)       caller TCB
+         L     R4,PSATOLD-FLC(,R4)       caller TCB
          L     R4,TCBJSCB(,R4)
          N     R4,=X'00FFFFFF'
          BZ    JOBDONE
@@ -410,12 +464,14 @@ JOBDONE  BAL   R15,GETRBX
          L     R0,RBXBUFL(,R13)
          LTR   R0,R0
          BZ    QUEUE                 no buffer was offered
+         BAL   R10,LOCK
          BAL   R15,POPBUF
          LTR   R4,R4
-         BZ    QUEUE
+         BZ    NOPOOL
          ST    R4,REQBUF(,R7)
          LA    R1,ANCBUFC(,R2)
          BAL   R15,UDEC
+         BAL   R10,UNLOCK
          BAL   R15,GETRBX
          L     R0,RBXBUFL(,R13)
          ST    R0,REQDATA+4(,R7)     the count is what was moved
@@ -425,25 +481,30 @@ JOBDONE  BAL   R15,GETRBX
          LA    R4,BUFDATA(,R4)
          L     R5,RBXBUFP(,R13)
          BAL   R15,MOVIN
+         B     QUEUE
+NOPOOL   BAL   R10,UNLOCK
 *---------------------------------------------------------------------*
 * Publish and queue. The ECB is zero and the state is set before the
 * block is visible to the server. One CS pushes it; only a push that
 * found the queue empty posts the server, which looks at req_head
 * again after it resets its own ECB.
+* PARKED and on the queue, or neither: the exit hands a PARKED block to
+* the server, which must be able to find it.
 QUEUE    DS    0H
+         BAL   R10,LOCK
          LA    R3,SPARKED
          ST    R3,REQSTATE(,R7)
          L     R3,ANCRQHD(,R2)
 PUSHLP   ST    R3,REQNEXT(,R7)
          CS    R3,R7,ANCRQHD(R2)
          BNE   PUSHLP
+         BAL   R10,UNLOCK
          LTR   R3,R3
          BNZ   NOPOST
 *---------------------------------------------------------------------*
 * Cross-address-space branch POST of the server's ECB. R9, R14 survive
 * it; the rest is saved in this invocation's SVRB extended save area.
          BAL   R15,GETRBX
-         ST    R14,RBXR14(,R13)
          ST    R2,RBXR2(,R13)
          ST    R6,RBXR6(,R13)
          ST    R8,RBXR8(,R13)
@@ -464,7 +525,6 @@ PUSHLP   ST    R3,REQNEXT(,R7)
 POSTERR  DS    0H
 * A failed POST changes nothing: the block is queued and the server
 * looks at the queue whenever it wakes. Both ways in come here.
-         L     R14,RBXR14(,R9)
          L     R2,RBXR2(,R9)
          L     R6,RBXR6(,R9)
          L     R8,RBXR8(,R9)
@@ -515,12 +575,14 @@ FRLEN    LA    R4,BUFDATA(,R4)
          LR    R5,R4                 source
          LR    R4,R3
          BAL   R15,MOVOUT
-BUFBACK  L     R4,REQBUF(,R7)
+BUFBACK  BAL   R10,LOCK
+         L     R4,REQBUF(,R7)
          BAL   R15,PUSHBUF
          LA    R1,ANCBUFC(,R2)
          BAL   R15,UINC
          SLR   R3,R3
          ST    R3,REQBUF(,R7)
+         BAL   R10,UNLOCK
 *---------------------------------------------------------------------*
 * The answer into the parameter list: rc and errno, the length (cut to
 * the inline size), the data.
@@ -529,26 +591,27 @@ ANSWER   L     R0,REQDLEN(,R7)
          BNH   ANSLEN
          LA    R0,DATAMAX
 ANSLEN   BAL   R15,GETRBX
-         ST    R0,RBXEYE(,R13)       the length, as a word to copy
+         ST    R0,RBXTMP(,R13)       the length, as a word to copy
          LA    R4,PLRC(,R8)
          LA    R5,REQRC(,R7)
          LA    R0,8
          BAL   R15,MOVOUT
          BAL   R15,GETRBX
          LA    R4,PLDLEN(,R8)
-         LA    R5,RBXEYE(,R13)
+         LA    R5,RBXTMP(,R13)
          LA    R0,4
          BAL   R15,MOVOUT
          BAL   R15,GETRBX
-         L     R0,RBXEYE(,R13)
+         L     R0,RBXTMP(,R13)
          LA    R4,PLDATA(,R8)
          LA    R5,REQDATA(,R7)
          BAL   R15,MOVOUT
          SLR   R11,R11               R15 = 0: answered
 *---------------------------------------------------------------------*
 * RELSE: the pool buffer (if any) and the block back to their pools,
-* then the count down.
-RELSE    L     R4,REQBUF(,R7)
+* then the count down, all in one hold of the lock.
+RELSE    BAL   R10,LOCK
+         L     R4,REQBUF(,R7)
          LTR   R4,R4
          BZ    RLBLK
          BAL   R15,PUSHBUF
@@ -561,30 +624,202 @@ RLBLK    SLR   R3,R3
          BAL   R15,PUSHREQ
          LA    R1,ANCFREEC(,R2)
          BAL   R15,UINC
-         LA    R1,ANCINFL(,R2)       the count goes down last
-         BAL   R15,UDEC
-         B     OUT
+         B     UNCOUNT               the count goes down last
 *---------------------------------------------------------------------*
-* Exits. R11 carries the return code to OUT.
-STOPPED  LA    R11,RCDOWN
-         LA    R1,ANCINFL(,R2)
-         BAL   R15,UDEC
+* Exits. R11 carries the return code. UNCOUNT: the lock is held.
+STOPPED  LA    R11,RCDOWN            the block stays, the server has it
+         B     DOWNCNT
+INVNC    LA    R11,RCINV             nothing claimed, no exit set yet
          B     OUT
-INVNC    LA    R11,RCINV             nothing claimed yet
+NOEXIT   LA    R11,RCNOREQ           likewise
          B     OUT
-NOREQ    LA    R11,RCNOREQ
-         LA    R1,ANCINFL(,R2)
-         BAL   R15,UDEC
-         B     OUT
+NOREQL   LA    R11,RCNOREQ
+         B     UNCOUNT
 DOWNDEC  LA    R11,RCDOWN
-         LA    R1,ANCINFL(,R2)
+DOWNCNT  BAL   R10,LOCK
+UNCOUNT  LA    R1,ANCINFL(,R2)
          BAL   R15,UDEC
-         B     OUT
+         BAL   R15,GETRBX
+         SLR   R3,R3
+         ST    R3,RBXHELD(,R13)
+         BAL   R10,UNLOCK
+         B     OUTE
 DOWN     LA    R11,RCDOWN
-OUT      LR    R15,R11
+* The return code of ESTAE 0 is not looked at: the call is over, the
+* caller gets its result, and there is nothing here to repair.
+OUTE     ESTAE 0
+OUT      BAL   R15,GETRBX
+         L     R14,RBXRET(,R13)
+         LR    R15,R11
          SLR   R0,R0
          SLR   R1,R1
          BR    R14
+*---------------------------------------------------------------------*
+* The LOCAL lock of the caller's address space. It is what a CANCEL or
+* a DETACH needs to abnormally end a task, so between LOCK and UNLOCK a
+* claim and the note of it are one step. No SVC is issued and no
+* storage of the caller is touched in between. Link R10. Clobbers R0,
+* R1, R14, R15.
+LOCK     SETLOCK OBTAIN,TYPE=LOCAL,MODE=UNCOND,REGS=USE,RELATED=UNLOCK
+         BR    R10
+UNLOCK   SETLOCK RELEASE,TYPE=LOCAL,REGS=USE,RELATED=LOCK
+         BR    R10
+*---------------------------------------------------------------------*
+* ESTEXIT: the recovery exit, entered by RTM when the task ends while
+* this invocation of the routine is under it: a CANCEL, a time limit, a
+* DETACH, a program check. Supervisor state, the task of the call. It
+* needs no SDWA (R0 = 12: none, and R2 is the PARAM address), it does
+* not retry and it does not wait, so a CANCEL is not held up by a
+* server that is slow or gone. It always percolates.
+ESTEXIT  DS    0H
+         USING ESTEXIT,R15
+         CH    R0,EXNOWA             no SDWA?
+         BE    EXNOSDWA
+         STM   R14,R12,12(R13)       RTM's save area
+         LR    R4,R13
+         L     R5,0(,R1)             SDWAPARM, the PARAM address
+         B     EXBASE
+EXNOSDWA SLR   R4,R4
+         LR    R5,R2                 the PARAM address
+EXBASE   LR    R6,R15
+         S     R6,EXOFF              the routine's base
+         B     EXGO
+EXOFF    DC    A(ESTEXIT-UFSDSVC)
+EXNOWA   DC    H'12'
+         DROP  R15
+EXGO     DS    0H
+         SPKA  0                     the fault may have been under SPKA
+         LR    R13,R5                the save area of the dead call
+         ST    R14,XR14(,R13)
+         ST    R4,XSAVE(,R13)
+         SLR   R8,R8                 1 = post the server
+         L     R2,SVCANCH
+         L     R7,RBXHELD(,R13)
+         LTR   R7,R7
+         BZ    EXRET                 nothing held
+         BAL   R10,LOCK
+         N     R7,=X'00FFFFFF'
+         BZ    EXCNT                 counted, no block yet
+EXSTATE  L     R3,REQSTATE(,R7)
+         LTR   R3,R3
+         BZ    EXFREE                popped and not queued: it is ours
+         C     R3,=A(SDONE)
+         BE    EXDONE
+         C     R3,=A(SPARKED)
+         BE    EXPARKED
+* STOP: the server is going and posts this caller. With that POST here
+* the count comes down. Still on its way: a stop that saw the count
+* gone would free the CSA under the POST, so the block becomes
+* ORPHANED, keeps its count, and ufsd_svc_wake takes it off when the
+* ECB says posted. The server is not posted: it is going.
+         BAL   R15,QUIET
+         TM    REQECB(R7),X'40'
+         BO    EXCNT
+         LA    R3,SSTOP
+         LA    R4,SORPHAN
+         CS    R3,R4,REQSTATE(R7)
+         BNE   EXSTATE
+         B     EXCLEAR
+* PARKED: queued, in service or waiting for a lock. The server gives
+* block, buffer and count back when it next has the block in its hands;
+* it is not posting anybody for it.
+* From a handover on, the count of the block is the server's, and the
+* exit still reads the anchor and posts the server. It counts itself in
+* before the CS, so that no stop frees the CSA under it.
+EXPARKED BAL   R15,QUIET
+         LA    R1,ANCINFL(,R2)
+         BAL   R15,UINC
+         LA    R3,SPARKED
+         LA    R4,SABAND
+         CS    R3,R4,REQSTATE(R7)
+         BNE   EXLOST                answered or stopped meanwhile
+         B     EXGIVEN
+* DONE: answered. If the POST has arrived nobody will touch the block
+* again and it goes back here. If it is still on its way, giving the
+* block back now would let it post the next owner's ECB: the server
+* gets the block, and gives it back once the ECB says posted.
+EXDONE   BAL   R15,QUIET
+         TM    REQECB(R7),X'40'
+         BO    EXFREE
+         LA    R1,ANCINFL(,R2)
+         BAL   R15,UINC
+         LA    R3,SDONE
+         LA    R4,SORPHAN
+         CS    R3,R4,REQSTATE(R7)
+         BNE   EXLOST
+EXGIVEN  LA    R8,1                  counted in: post, then count out
+         B     EXCLEAR
+* The CS lost: the exit's own count off again, and look once more.
+EXLOST   LA    R1,ANCINFL(,R2)
+         BAL   R15,UDEC
+         B     EXSTATE
+EXFREE   LR    R9,R13                the pushes clobber R13
+         L     R4,REQBUF(,R7)
+         LTR   R4,R4
+         BZ    EXBLK
+         BAL   R15,PUSHBUF
+         LA    R1,ANCBUFC(,R2)
+         BAL   R15,UINC
+EXBLK    SLR   R3,R3
+         ST    R3,REQBUF(,R7)
+         ST    R3,REQSTATE(,R7)
+         LR    R4,R7
+         BAL   R15,PUSHREQ
+         LA    R1,ANCFREEC(,R2)
+         BAL   R15,UINC
+         LR    R13,R9
+EXCNT    LA    R1,ANCINFL(,R2)
+         BAL   R15,UDEC
+EXCLEAR  SLR   R3,R3
+         ST    R3,RBXHELD(,R13)
+         BAL   R10,UNLOCK
+*---------------------------------------------------------------------*
+* Wake the server: it has a block to give back. It also has one to
+* serve if the caller ended between queueing it on an empty queue and
+* posting, when nobody else would post for it.
+         LTR   R8,R8
+         BZ    EXRET
+         TM    ANCFLAG(R2),X'80'
+         BNO   EXCNTOUT
+         ST    R2,XR2(,R13)
+         ST    R6,XR6(,R13)
+         LR    R9,R13
+         LA    R11,ANCSECB(,R2)
+         O     R11,=X'80000000'
+         LA    R12,EXPOSTED
+         L     R13,ANCSASCB(,R2)
+         L     R10,=X'40000000'
+         SLR   R15,R15
+         L     R15,16(,R15)          CVT
+         L     R15,CVT0PT01-CVTMAP(,R15)
+         BALR  R14,R15
+EXPOSTED DS    0H
+         L     R2,XR2(,R9)
+         L     R6,XR6(,R9)
+         LR    R13,R9
+* The exit has finished with the anchor.
+EXCNTOUT LA    R1,ANCINFL(,R2)
+         BAL   R15,UDEC
+EXRET    L     R14,XR14(,R13)
+         L     R4,XSAVE(,R13)
+         LTR   R4,R4
+         BZ    EXOUT
+         LR    R13,R4
+         LM    R14,R12,12(R13)
+EXOUT    SLR   R15,R15               percolate
+         BR    R14
+*---------------------------------------------------------------------*
+* QUIET: R7 = the block of a call that will not WAIT again. Take the
+* wait bit off its ECB, unless it is posted already: a POST still on
+* its way then finds no RB to ready; the SVRB it named is going away.
+* Clobbers R3, R4. Link R15.
+QUIET    L     R3,REQECB(,R7)
+QUIETLP  TM    REQECB(R7),X'40'
+         BOR   R15
+         SLR   R4,R4
+         CS    R3,R4,REQECB(R7)
+         BCR   8,R15
+         B     QUIETLP
 *---------------------------------------------------------------------*
 * The pools. A pop reads the successor of the block at the head, which
 * may be someone else's by then: only the CDS on head AND tag decides.
@@ -639,7 +874,7 @@ UDECLP   LR    R5,R4
 *---------------------------------------------------------------------*
 * GETRBX: R13 = the extended save area of this SVRB. Clobbers R13.
 GETRBX   SLR   R13,R13
-         L     R13,PSATOLD(,R13)
+         L     R13,PSATOLD-FLC(,R13)
          L     R13,TCBRBP(,R13)
          LA    R13,RBEXSAVE(,R13)
          BR    R15
@@ -778,5 +1013,7 @@ TCHNXT   LA    R1,2048(,R1)
          BR    R15
 *---------------------------------------------------------------------*
          LTORG ,
+ESTLIST  ESTAE MF=L
          CVT   DSECT=YES,LIST=NO
+         IHAPSA
          END   UFSDSVC

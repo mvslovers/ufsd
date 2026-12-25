@@ -18,6 +18,7 @@
 #include "ufsd.h"
 #include <string.h>
 #include <mvs/apf.h>
+#include <mvs/ecb.h>
 #include <mvs/xmem.h>
 #include <ibm/mvs/ihascvt.h>
 #include <s370/atomic.h>
@@ -128,8 +129,22 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
 ** UFSREQ_S_PARKED; the CS to UFSREQ_S_STOP decides against the server's
 ** own CS to UFSREQ_S_DONE, and only the winner posts.  A caller that is
 ** not there any more (its address space ended) is not posted: the POST
-** would go to an ASCB that may belong to somebody else by now.  Returns the
-** number of blocks it moved to UFSREQ_S_STOP.
+** would go to an ASCB that may belong to somebody else by now.
+**
+** A block the recovery exit handed to the server (ABANDONED, ORPHANED,
+** #307) has no caller to tell, but it still holds its in-flight count,
+** which the drain waits for and which nobody else will take off once the
+** server has stopped serving.  It moves to STOP as well and the count comes
+** down here.  The block does not go back to the pool: it may still be on
+** the queue, and the pools go with the CSA.
+**
+** An ORPHANED block is one whose POST may still be on its way: its count
+** stays until the ECB says posted, or the address space is gone and the
+** POST with it.  A drain that saw it counted down would free the CSA under
+** that POST.  The drain polls, so the block is picked up as soon as the
+** POST lands; if it never does, the drain times out and the CSA is kept.
+**
+** Returns the number of callers told, i.e. the PARKED blocks moved.
 ** ============================================================ */
 unsigned
 ufsd_svc_wake(UFSD_ANCHOR *anchor)
@@ -146,6 +161,16 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
     if (n > UFSD_REQ_POOL_COUNT) n = UFSD_REQ_POOL_COUNT;
 
     for (i = 0; i < n; i++, req++) {
+        have = req->state;
+        if (have == UFSREQ_S_ORPHANED
+            && !(*(volatile unsigned *)&req->ecb & ECB_POSTED_BIT)
+            && ufsd_client_alive(req))
+            continue;                   /* its POST is on the way */
+        if (have == UFSREQ_S_ABANDONED || have == UFSREQ_S_ORPHANED) {
+            if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) == 0)
+                __udec(&anchor->inflight);
+            continue;
+        }
         have = UFSREQ_S_PARKED;
         if (req->state != UFSREQ_S_PARKED) continue;
         if (__cas((unsigned *)&req->state, &have, UFSREQ_S_STOP) != 0)

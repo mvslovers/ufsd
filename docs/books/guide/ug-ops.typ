@@ -21,9 +21,8 @@ S UFSD,D='SYS1.PARMLIB'
 
 At the start, UFSD checks and sets up its surroundings, and then it reads
 the configuration. A good start looks like this on the console. The example
-is a system with six file systems; the banner reads 2.0.0-DEV because the
-screens of this section come from the build of the source tree that became
-release 2.0.0:
+is a system with six file systems. Its banner reads 2.0.0-RC1, because the
+screen comes from a build of the source tree before release 2.0.0:
 
 #screen(raw(read("../ex/ug-ops/start.txt")))
 
@@ -106,10 +105,20 @@ still inside its SVC routine, and gives the SVC back, which it says with
 
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
-The line #cmd("UFSD131I") appears once for each file system that is written back.
+When nothing failed, the line #cmd("UFSD131I") appears once for each file system
+that is written back.
 The stop also writes what the buffers hold, and only then marks the disk clean,
-if it was clean at the mount (@ug-disks-f2-clean). A stop is therefore a proper
-end for a disk, with or without an unmount before it.
+if it was clean at the mount and nothing failed since then
+(@ug-disks-f2-clean). A stop is therefore a proper end for a disk, with or
+without an unmount before it.
+
+#idx("UFSD182W")
+From release 2.0.0 there is
+#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")
+in the place of #cmd("UFSD131I") for a disk on which a read or a write failed,
+or on which a request got no storage for a work buffer, at any time since the
+mount. UFSD has written what it held, but the disk stays not clean. Check it
+with #cmd("UFSFSCK") before the next start (@ug-recover-f2-io).
 
 If one of these writes fails, there is
 #cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=...") in the place of
@@ -127,7 +136,9 @@ fails for the group buffers, or a group block was dropped unwritten earlier,
 
 A clean stop frees all common storage. If clients were still at work when the
 time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with
-#cmd("UFSD099I"). The next start frees it.
+#cmd("UFSD099I"). The next start frees it. The stop also waits for an answer
+that is still on its way to a client that has been cancelled, detached or
+abended meanwhile, and ends the same way if it does not arrive in that time.
 
 Stop the programs that use UFSD, such as HTTPD or FTPD, before you stop
 UFSD. A request that UFSD has not answered when it stops is not completed.
@@ -277,7 +288,7 @@ mounts of the configuration member, which keep their case:
 
 #screen(raw(read("../ex/ug-ops/mount-list-case.txt")))
 
-Four rules apply:
+Five rules apply:
 
 - The path must be absolute (#cmd("UFSD065E")), and nothing may be mounted
   on it already (#cmd("UFSD067E")).
@@ -293,6 +304,9 @@ Four rules apply:
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
   the member creates the directory (@ug-config-points).
+- A data set that is written is mounted once. If it is mounted already, and
+  that mount or the new one is read/write, the command ends with
+  #cmd("UFSD184E") (see below).
 
 A file system that is asked for read/write is mounted read/write and
 answered with the mode #cmd("RW") in #cmd("UFSD060I") (@ug-disks-f2-mount has
@@ -311,17 +325,37 @@ add it to the member.
 
 A data set that holds a file system of format 1 is refused (@ug-ops-f1).
 
-#note[UFSD does not check whether the data set is mounted already. It compares
-only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
-mounts a data set a second time on the upper case form of its path:]
+#idx("UFSD184E")
+#idx("data set", "mounted twice")
+#idx("catalog alias")
+A second mount of a data set under another path is refused when one of the
+two mounts is read/write. In the example the data set of #cmd("/tmp") is asked
+for again, on the upper case form of its path:
+
+#screen(```
+F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW
+```)
 
 #screen(raw(read("../ex/ug-ops/mount-dup.txt")))
 
-The data set is now open twice for writing. Each mount reads the superblock of
-the disk into storage of its own and keeps its own copy of the groups that it
-uses, and each writes its copy back. The two mounts do not know of each other.
-Run #cmd("MOUNT LIST") before you mount, and never mount a read/write data set
-twice.
+The message names the data set and the path on which it is mounted. That mount
+goes on. A #cmd("MOUNT") statement of the member is refused in the same way:
+#cmd("UFSD123W") follows the #cmd("UFSD184E"), and UFSD starts without that
+mount.
+
+To have the data set at another path or with another mode, unmount it first.
+The console cannot unmount every mount. The root cannot be unmounted
+(#cmd("UFSD132E")). Nor can the console unmount a mount that the member made
+with lower case letters in its path, such as #cmd("/tmp") here
+(#cmd("UFSD133E"), see the end of this section). In these two cases change the
+member and start UFSD again.
+
+Two read-only mounts of one data set are allowed. The root counts as
+read/write, although #cmd("MOUNT LIST") shows it as #cmd("RO"), unless UFSD said
+#cmd("UFSD164I") for it. A catalog alias counts as the same data set. An alias
+that asks for read/write on a data set that is mounted read only leaves the
+data set allocated with #cmd("DISP=OLD") after the refusal. Other jobs then
+wait for it until the read-only mount is unmounted or UFSD stops.
 
 #cmd("UNMOUNT PATH=/path") (or just #cmd("UNMOUNT /path")) writes the
 superblock back, closes the data set and frees it. The answer is
@@ -336,6 +370,10 @@ the mark that says the disk is clean, if the disk was clean at the mount
 #cmd("UFSD130W") in the place of #cmd("UFSD131I") (@ug-ops-stop). The data set
 is closed and freed all the same, but the disk is not marked clean: check it
 with #cmd("UFSFSCK") before you mount it again (@ug-recover-f2).
+From release 2.0.0 there is #cmd("UFSD182W") in the place of #cmd("UFSD131I")
+when a read or a write of the disk had failed, or a request had got no storage
+for a work buffer, since the mount. Check this disk in the same way
+(@ug-recover-f2-io).
 The example is the disk of @ug-disks-report:
 
 #screen(raw(read("../ex/ug-ops/unmount-f2.txt")))
@@ -437,7 +475,8 @@ place of the file system in the table. In the example the first disk is the
 root, the second one is #cmd("/www") that is mounted with #cmd("MODE(RO)"), and
 the others are mounted read/write. #cmd("MOUNT LIST") shows the root as #cmd("RO"),
 but UFSD does not count it as read only, so the root gets
-#cmd("(FORMAT 2)"):
+#cmd("(FORMAT 2)") (a root that got #cmd("UFSD164I") is read only and gets
+#cmd("(READ-ONLY)")):
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
@@ -467,15 +506,16 @@ that is not authorized is #cmd("nobody").
 == Things to Know <ug-ops-know>
 
 - UFSD handles one request at a time. A slow disk delays all clients.
-- #note[*A defect* (ufsd\#307): a client that is cancelled while it waits in the SVC
-  routine for UFSD's answer (a cancelled batch job, a cancelled TSO command, a task
-  that is detached) leaves its request block, and the count of requests in flight,
-  behind. The 32 request blocks are one pool for every client. In a test of the
-  security review, five jobs that called the SVC in a loop and were cancelled left 30
-  of the 32 blocks gone. When the pool is used up, every call gets 4 (NOREQ) until
-  UFSD is restarted. A #cmd("P UFSD") then waits for the count and says
-  #cmd("UFSD098W"), and keeps the common storage, which the next start frees.
-  #cmd("STATS") shows the free request blocks (@ug-ops-stats).]
+- A client that ends while its call waits for UFSD's answer leaves nothing
+  behind: a cancelled batch job or TSO command, a task that is detached, or a
+  program that abends there. The request block, the transfer buffer and the
+  count of requests in flight come back, so #cmd("STATS") shows the same free
+  request blocks and buffers as before (@ug-ops-stats). What belongs to a
+  request that UFSD is still working on comes back when UFSD has finished it. A
+  request that UFSD has not
+  started is not carried out, and a lock the client waited for is not given to
+  it. A request that UFSD was already carrying out is completed, although nobody
+  receives the answer.
 - UFSD writes the superblock of a read/write file system back at the stop
   and at an unmount. Use #cmd("P UFSD") to stop it, and cancel it only when
   it does not react (@ug-recover).

@@ -18,8 +18,7 @@ described in @ug-intro-how, and UFSD does the work.
 The programs in this chapter are real. They were built on a host with CC/370
 (cc370), LIBC/370 (libc370) 2.25.1 and MBT (mbt) 3, with the library of the
 release 1.5.0, and they ran as batch jobs on TK5 in a test system. The server
-there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0
-READY"). So the book covers the functions that were measured, not the server of
+there was the one of the TK5 image, whose banner is #cmd("UFSD001I UFSD 1.4.0 READY"). So the book covers the functions that were measured, not the server of
 release 1.5.2 (or of 2.0.0, except in the sections named below), and the library of release 1.5.2 (which is the library of
 release 1.5.1) differs from the one measured in two places (a path of 256
 characters or more, and a read answered inline in #cmd("ufs_fread")); those
@@ -257,8 +256,8 @@ release 2.0.0 or later and a server of release 2.0.0 or later.
 The program below makes four links in a directory, lists the directory, reads
 a target, follows the links, and removes them again. It is built and deployed
 as the first program was (@ug-libufs-build). The library and the server were
-built from the source tree of release 2.0.0, with CC/370 (cc370) 1.6.3
-and LIBC/370 (libc370) 2.29.2. The banner of that server reads
+built from the source tree of release 2.0.0, with CC/370 (cc370) 1.6.5
+and LIBC/370 (libc370) 2.30.0. The banner of that server reads
 #cmd("UFSD 2.0.0-DEV"). The program ran as a batch job in a test system whose
 #cmd("/tmp") is a file system of format 2, with the same JCL as the first
 program.
@@ -451,8 +450,8 @@ The lines in order:
       gives 80 (XDEV). A directory gets no second name: #cmd("ufs_link") gives
       84 (PERM).],
     [#cmd("rename over itself")], [#cmd("c.txt") and #cmd("a.txt") are two names
-      of one file. A rename of one onto the other does nothing and succeeds with
-      0. Both names are still there.],
+      of one file. A rename of one onto the other does nothing and succeeds
+      with 0. Both names are still there.],
     [#cmd("stat /tmp/ufsnames")], [The number of links of a directory is 2 plus
       its subdirectories: 2 for the empty directory, 3 while it holds #cmd("sub"),
       2 again after #cmd("ufs_rmdir").],
@@ -504,7 +503,15 @@ not count them. Close every file and the session in every path out of a batch
 program.]
 
 #note[Only open files count, those of all sessions together. An open directory
-(#cmd("ufs_diropen")) does not keep a removed directory.]
+(#cmd("ufs_diropen")) does not keep a removed directory. #cmd("ufs_rmdir"), or
+a #cmd("ufs_rename") onto an empty directory, removes it at once.
+
+#cmd("ufs_diropen") has read the whole listing when it returns, so a listing
+that your program holds does not change, and #cmd("ufs_dirread") goes on
+returning its entries. If the directory goes while #cmd("ufs_diropen") is still
+reading, the listing ends there, without an error (the _UFSD Reference_ names
+one rare exception under #cmd("ufs_diropen")). Close the handle with
+#cmd("ufs_dirclose") as usual.]
 
 === The Number of Links <ug-libufs-nlink>
 
@@ -749,7 +756,10 @@ and #cmd("ufs_lstat") when the library refuses the call before it sends a
 request (a NULL argument, an empty path, a path of 256 characters or more).
 #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
 #cmd("ufs_symlink") and #cmd("ufs_readlink") store 20 (INVALID) for an empty path
-or a path of 256 characters or more. #cmd("ufs_rename"), #cmd("ufs_link"),
+or a path of 256 characters or more. Release 2.0.0 and later:
+#cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
+#cmd(".") or #cmd(".."), with or without a slash at its end, and removes
+nothing. Name the directory as its parent lists it. #cmd("ufs_rename"), #cmd("ufs_link"),
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case, also 20
 (INVALID) for a NULL or empty path and for paths that do not fit one request
 (@ug-libufs-limits), and -1 if the request did not reach UFSD\; only a NULL
@@ -1385,7 +1395,7 @@ It ended with the condition code 0 and printed:
 The program writes the line without a line end, so that #cmd("puts") makes
 one. If the session fails it ends with the code 12, and if
 the file cannot be opened with 8, in both cases after a message. Otherwise it
-ends with 0. It does not check the return value of #cmd("ufs_mkdir"); a
+ends with 0. It does not check the return value of #cmd("ufs_mkdir")\; a
 program of your own should.
 
 *Do not leave out #cmd("CCTERM").* It writes what the C runtime has buffered and

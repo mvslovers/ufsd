@@ -12,13 +12,13 @@ consistency check UFSFSCK have a chapter each (@ref-fmt, @ref-fsck).
 == The Load Modules <ref-stc-modules>
 
 #idx("load modules")
-The install job puts five load modules into #cmd("UFSD.LINKLIB"):
+The install job puts six load modules into #cmd("UFSD.LINKLIB"):
 
 #tab(caption: [The load modules of UFSD 2.0.0])[
   #table(columns: (1.1in, 0.7in, 1fr),
     [Module], [AC], [Use],
     [#cmd("UFSD")], [1], [The server. It runs as the started task #cmd("UFSD").],
-    [#cmd("UFSDSVC")], [0], [The SVC routine, 1,776 bytes of assembler, loaded
+    [#cmd("UFSDSVC")], [0], [The SVC routine, 2,416 bytes of assembler, loaded
       as type 3 into the common storage (CSA) with no C runtime. It is not a job
       step. UFSD loads it at the start, points an SVC at it, and frees it at the
       end. Clients reach it with that SVC. It replaces the router #cmd("UFSDSSIR")
@@ -27,11 +27,13 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
     [#cmd("UFSFMT")], [0], [The format utility (@ref-fmt).],
     [#cmd("UFSFSCK")], [0], [The consistency check and repair of a disk of
       format 2 (@ref-fsck). Release 2.0.0 and later.],
+    [#cmd("UFSMIGR")], [0], [The conversion of a disk of format 1 into a disk of
+      format 2 (@ref-migr). Release 2.0.0 and later.],
   )
 ]
 
-The first three modules are reentrant. #cmd("UFSFMT") and #cmd("UFSFSCK") are
-serially reusable only. The client library #cmd("libufs") is not a load module. It is linked into the
+The first three modules are reentrant. #cmd("UFSFMT"), #cmd("UFSFSCK") and
+#cmd("UFSMIGR") are serially reusable only. The client library #cmd("libufs") is not a load module. It is linked into the
 programs that use UFSD and is described in @ref-lib.
 
 == The Subsystem <ref-stc-subsys>
@@ -64,11 +66,18 @@ be registered. A second start is refused (@ref-stc-start).
 The SVC routine answers a call without bothering UFSD in these cases, and the
 client's call returns the code as its result: #cmd("UFSD_RC_CORRUPT") when
 there is no server or it is going away, #cmd("UFSD_RC_NOREQ") when all 32
-request blocks are in use, and #cmd("UFSD_RC_INVALID") when the eye catcher,
-a length or a range is wrong. Releases before 2.0.0 reached UFSD through the
-subsystem interface of MVS (#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and
-needed an authorised caller. A program of such a release does not find #cmd("UFS2")
-(section "Linking Again After an Upgrade" of the _UFSD User's Guide_).
+request blocks are in use or MVS has no storage for the recovery of the call,
+and #cmd("UFSD_RC_INVALID") when the eye catcher, a length or a range is wrong.
+
+A task that is cancelled, detached or abends while its call is in the SVC
+routine leaves no request block, buffer or count behind: the routine's recovery
+gives them back, or hands them to the server, which does so when it has finished
+with the request.
+
+Releases before 2.0.0 reached UFSD through the subsystem interface of MVS
+(#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and needed an authorised caller.
+A program of such a release does not find #cmd("UFS2") (section "Linking Again
+After an Upgrade" of the _UFSD User's Guide_).
 
 == Authority <ref-stc-auth>
 
@@ -92,8 +101,11 @@ authority that UFSD itself needs comes in two ways:
   )
 ]
 
-Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
-(STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
+Without either, the start fails with return code 8 and this message:
+
+#cmd("UFSD091E APF SETUP FAILED RC=n (STEPLIB NOT APF AUTHORIZED?)")
+
+UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
 tested on neither route again.
@@ -253,7 +265,7 @@ chapter on recovery of the _UFSD User's Guide_. In short:
   anchor and was left alone). The callers that wait for an answer are told that
   UFSD is gone (#cmd("UFSD171I"));
 - an anchor of a running server is not touched, and the start ends with
-  #cmd("UFSD155W") and #cmd("UFSD002E");
+  #cmd("UFSD155W") and #cmd("UFSD002E")\;
 - an anchor that cannot be checked is not touched by the start either
   (#cmd("UFSD156W"), #cmd("UFSD002E")). #cmd("UFSDCLNP") frees it
   (@ref-stc-clnp);
@@ -293,29 +305,34 @@ wait for the clients, give the SVC back, free the storage.
       routine refuses new requests (#cmd("UFSD_RC_CORRUPT")), and the clients
       that wait for an answer are told that UFSD is stopping and leave at once.
       The message comes only if there were such clients, and tells their number.],
-    [#cmd("UFSD131I") or #cmd("UFSD130W")], [Each file system that is not
+    [#cmd("UFSD131I"), #cmd("UFSD182W") or #cmd("UFSD130W")], [Each file system that is not
       mounted with #cmd("MODE(RO)") is closed, the root included, and the data
       sets are closed. One message for each file system. For a file system of
       format 2 the close writes what UFSD still holds of the groups, the
       summaries, the superblock and the block buffers, and then, with a write of
-      its own, the mark that says the disk is clean. #cmd("UFSD130W") says that
-      a write of the close failed: the disk is not marked clean.],
+      its own, the mark that says the disk is clean. #cmd("UFSD182W") says that
+      the close went through, but that since the mount a read or a write of the
+      disk failed, or a request got no storage for a work buffer.
+      #cmd("UFSD130W") says that a write of the close failed. After either one
+      the disk is not marked clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
       that uses block buffers. What the buffers still held for a file system
       could not be written. One message for each such file system, after its
-      #cmd("UFSD131I") or #cmd("UFSD130W").],
+      #cmd("UFSD130W").],
     [#cmd("UFSD165W")], [Release 2.0.0 and later, and only for a file system
       that uses group buffers. What the group buffers still held for a file
       system could not be written. One message for each such file system,
-      after its #cmd("UFSD163W") if there is one.],
+      after its #cmd("UFSD130W"), and after its #cmd("UFSD163W") if there is
+      one.],
     [#cmd("UFSD169I")], [The SVC slot is given back: the entry was written back
       and read again, and it reads as it did when UFSD took the slot. The server
       gives the slot back also when the wait for the clients ran out. If it
       cannot, #cmd("UFSD170W") says so and keeps the common storage; the next
       step is #cmd("UFSD099I").],
     [#cmd("UFSD098W")], [Only if clients were still in the SVC routine after about
-      10 seconds. The common storage is kept, and the next step is
-      #cmd("UFSD099I").],
+      10 seconds, or an answer on its way to a client that had been cancelled,
+      detached or abended had not arrived by then. The common storage is kept,
+      and the next step is #cmd("UFSD099I").],
     [#cmd("UFSD095I")], [The subsystem entry is deregistered.],
     [#cmd("UFSD036I")], [The SVC routine is unloaded.],
     [#cmd("UFSD048I")], [The table of open files is freed.],
@@ -346,7 +363,11 @@ start's reclaim then gives it back, or says #cmd("UFSD175W")). A message without
 the SVC says that UFSD had not taken the slot yet.
 
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
-system that is written back.
+system that is written back. #cmd("UFSD182W") is not issued on this path.
+#cmd("UFSD163W") and #cmd("UFSD165W") can follow a #cmd("UFSD130W") here\; no
+request was in progress then. #cmd("UFSD165W") can also follow a
+#cmd("UFSD131I"): a request was in progress, and a group block of the file
+system had been dropped unwritten earlier.
 
 *A file system of format 2* is not marked clean on this path (release 2.0.0 and
 later), and #cmd("UFSD131I") does not say that it is. UFSD records in the control
@@ -357,7 +378,8 @@ before. If none is, everything finished is on the disk already, and the routine
 writes what is still in storage. In both cases the superblock keeps the mark
 #cmd("fs_clean") 0 that the mount wrote. The same holds when the routine could
 not enter supervisor state (#cmd("UFSD097E") below). A stop and #cmd("UNMOUNT")
-write the clean mark, when every write of the close went through.
+write the clean mark, when every write of the close went through and nothing
+failed since the mount.
 
 Two other cases exist:
 
