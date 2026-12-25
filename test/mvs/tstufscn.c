@@ -217,7 +217,7 @@ test_detach(const UFSD_ANCHOR *a)
     CHECK_EQ(ufs_flock(fa, UFS_LOCK_EX), UFSD_RC_OK, "A: the lock is held");
 
     snap(a, &was);
-    th = cthread_create_ex((void *)waiter_task, fb, NULL, 64U * 1024U);
+    th = cthread_create_ex((void *)&waiter_task, fb, NULL, 64U * 1024U);
     CHECK(th != NULL, "A: the subtask is attached");
     if (!th) goto out;
 
@@ -293,7 +293,7 @@ test_list_freed(const UFSD_ANCHOR *a)
     *(unsigned *)(u->data + 4) = UFS_LOCK_EX;
 
     snap(a, &was);
-    th = cthread_create_ex((void *)raw_task, u, &r15, 64U * 1024U);
+    th = cthread_create_ex((void *)&raw_task, u, &r15, 64U * 1024U);
     CHECK(th != NULL, "B: the subtask is attached");
     if (!th) goto out;
     for (i = 0; i < 500 && !parked(a, UFSREQ_FLOCK); i++) pause_hs(1);
@@ -393,7 +393,7 @@ test_buffer_freed(const UFSD_ANCHOR *a)
 
     memset(&f, 0, sizeof f);
     f.a = a;
-    th = cthread_create_ex((void *)freer_task, &f, NULL, 64U * 1024U);
+    th = cthread_create_ex((void *)&freer_task, &f, NULL, 64U * 1024U);
     CHECK(th != NULL, "C: the second task is attached");
     if (!th) goto out;
 
@@ -518,6 +518,7 @@ timing(const UFSD_ANCHOR *a, unsigned n)
 
     (void)a;
     if (!ufs) return 8;
+    if (n < 10U) n = 10U;       /* the write rounds run n / 10 times */
     for (round = 1; round <= 5; round++) {
         t0 = microseconds();
         for (i = 0; i < n; i++) {
