@@ -834,8 +834,9 @@ stays. The upgrade does not repair a file system that two mounts have damaged.
 Before release 1.5.4, `ufs_rmdir` of a path that ends in `.` returns 0 for an
 empty directory: it frees the directory and leaves its name in the parent, and
 the next new directory can get the same place on disk, so that two names show
-one directory. On a file system with an empty root directory, a path such as
-`/.` or `/..` frees the root directory. Release 1.5.4 refuses both endings.
+one directory. If a file system that is mounted read/write is empty, the path of
+its mount point with `/.` or `/..` at the end, such as `/tmp/.`, frees its root
+directory. Release 1.5.4 refuses both endings.
 
 **An open file that was removed.** The upgrade does not repair a file or
 directory that an earlier release damaged when an open file was removed. Write
