@@ -234,8 +234,8 @@ provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
 one in the source.
 
 #idx("UFSD184E")
-UFSD refuses a data set that is mounted already with #cmd("UFSD184E MOUNT: dsn
-ALREADY MOUNTED ON path"), unless both mounts are read-only. The message names
+#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") refuses a data set that is
+mounted already, unless both mounts are read-only. The message names
 the existing mount, which keeps working. To mount the data set on another path,
 enter #cmd("F UFSD,UNMOUNT") for the existing one first. #cmd("/tmp") and
 #cmd("/TMP") are two paths, so this also catches the upper case form of a path

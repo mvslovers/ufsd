@@ -163,8 +163,8 @@ never mounted a second time, because the root counts as read/write.
 
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded
 by the message that says why, and the start goes on with the next statement.
-Only a failure of the root ends the start (#cmd("UFSD061E CANNOT MOUNT ROOT
-FILESYSTEM -- SHUTTING DOWN")).
+Only a failure of the root ends the start
+(#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")).
 
 === Who May Write <ref-cfg-access>
 

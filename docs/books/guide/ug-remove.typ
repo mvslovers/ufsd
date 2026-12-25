@@ -98,15 +98,16 @@ Three things in the job matter:
   right after the receive.
 - The #cmd("++VER") statement is on two lines, and it has to stay so. SMP reads
   columns 1 to 72 of a card and nothing after them. With all nine ids on one
-  line, the ids from the seventh on cross column 72, and the #cmd("RECEIVE") ends with return
-  code 08 and the messages #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT
-  COL 68") and #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL
-  STATEMENT"). The #cmd("APPLY") step is then flushed, and the #cmd("ACCEPT")
-  step runs all the same and ends with return code 12 (#cmd("HMA4012 ** SYSMOD
-  TUFSDEL SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY")). Nothing is
-  removed. A statement with six ids, as in the earlier releases of this
-  chapter, fitted on the line. The messages were seen with the eight ids of
-  release 1.5.3 on one line.
+  line, the ids from the seventh on cross column 72, and nothing is removed:
+  - The #cmd("RECEIVE") ends with return code 08 and these messages\: \
+    #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68") \
+    #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT")
+  - The #cmd("APPLY") step is then flushed.
+  - The #cmd("ACCEPT") step runs all the same and ends with return code 12\: \
+    #cmd("HMA4012 ** SYSMOD TUFSDEL SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY")
+  A statement with six ids, as in the earlier releases of this chapter, fitted
+  on the line. The messages were seen with the eight ids of release 1.5.3 on one
+  line.
 
 Submit this job:
 
@@ -429,11 +430,11 @@ to 1.5.4, so that #cmd("TUFS120") and #cmd("TUFS110") were never in its zone and
 The step #cmd("UCLACDS") gives the same, without the #cmd("LMOD") statements.
 Any other message is not expected.
 
-The two zones have a step each for a reason. After a step has ended with
-return code 08, SMP does not execute the next #cmd("UCLIN") of the same
-step: it answers #cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS
-ERROR") and does nothing. With both blocks in one step, the ids that the
-system never had would leave the ACDS untouched.
+#cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR") is why the
+two zones have a step each. After a step has ended with return code 08, SMP
+does nothing with the next #cmd("UCLIN") of the same step and says so with
+that message. With both blocks in one step, the ids that the system never had
+would leave the ACDS untouched.
 
 Then read the #cmd("LIST") as in step 4, here eighteen statements without
 #cmd("TUFSDEL"), and, if you remove UFSD for good, scratch the libraries as in
@@ -507,8 +508,8 @@ replaced:
   #cmd("HMA4081 ... NOT APPLIED OR NOT ACCEPTED") and ended with RC 4. It took
   the function out of the #cmd("SMPPTS") and left the entry in the target zone
   with the status #cmd("REC APP"). The accept job then ended with RC 12
-  (#cmd("HMA4012 ** SYSMOD TUFS154 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS
-  LIBRARY")), and a new install job
+  (#cmd("HMA4012 ** SYSMOD TUFS154 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY")),
+  and a new install job
   received the function again and ended with #cmd("COND CODE 0000"). Do not use
   #cmd("REJECT") to go back.
 

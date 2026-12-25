@@ -745,8 +745,9 @@ SMPPTS first, as the header of the install job says:
 /*
 ```)
 
-The #cmd("REJECT") ends with RC 04 and #cmd("HMA4081 SYSMOD TUFS154 NOT APPLIED
-OR NOT ACCEPTED"), then #cmd("HMA2270 REJECT PROCESSING SUCCESSFULLY COMPLETED").
+#cmd("HMA4081 SYSMOD TUFS154 NOT APPLIED OR NOT ACCEPTED") is what the
+#cmd("REJECT") says, with RC 04, before
+#cmd("HMA2270 REJECT PROCESSING SUCCESSFULLY COMPLETED").
 The install job after it ends with #cmd("COND CODE 0000") and copies the four
 modules.
 

@@ -178,8 +178,9 @@ and a batch job that asks for it with #cmd("DISP=SHR") waits
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
-in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
-DISK") comes first, and the mount is made all the same. The causes of failure are the
+in the file system above it,
+#cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is
+made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD184E"),
@@ -201,8 +202,9 @@ characters. It looks for #cmd("PATH=") in the text; if it is there, the path
 begins after it. Otherwise the whole text is the path. The path is upper case
 (@ref-cmd-read).
 
-The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
-path"), the superblock of a file system that is not read only is written back
+The file system is unmounted in these steps:
+#cmd("UFSD064I UNMOUNTING dsn FROM path"), the superblock of a file system that is not
+read only is written back
 (#cmd("UFSD131I") or #cmd("UFSD130W")), and the data set is freed. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
@@ -277,10 +279,12 @@ UFSD073I REBUILD: SCANNING ddname ...
 UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n
 ```)
 
-A file system mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname
-(READ-ONLY)") and is not scanned. The root is the exception: #cmd("MOUNT LIST")
-shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets #cmd("UFSD075E ... FAILED
-RC=n") and the command goes on with the next file system. The scan messages
+A file system mounted read only gets
+#cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)") and is not scanned. The root is
+the exception: #cmd("MOUNT LIST")
+shows it as #cmd("RO"), but REBUILD scans it all the same. A failed scan gets
+#cmd("UFSD075E ... FAILED RC=n") and the command goes on with the next file system. The
+scan messages
 #cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
 mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages
 is the name that UFSD allocated for the data set, not the data set name.
