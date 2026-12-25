@@ -331,21 +331,25 @@ typedef struct freer {
 } FREER;
 
 static int
+soon_parked(const UFSD_ANCHOR *a, unsigned func)
+{
+    int left = SPINS;
+
+    while (left > 0 && !parked(a, func)) left--;
+    return left > 0;
+}
+
+static int
 freer_task(void *arg1, void *arg2)
 {
     FREER *f = (FREER *)arg1;
-    int    seen;
-    int    i;
 
     (void)arg2;
     for (;;) {
         cthread_wait(&f->go);
         f->go = 0;
         if (f->over) break;
-        seen = parked(f->a, UFSREQ_FREAD);
-        for (i = 0; i < SPINS && !seen; i++)
-            seen = parked(f->a, UFSREQ_FREAD);
-        if (seen) {
+        if (soon_parked(f->a, UFSREQ_FREAD)) {
             page_free(f->page);
             f->freed = 1;
         }
