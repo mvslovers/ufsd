@@ -90,14 +90,20 @@ lists carry the mark and `UFSD158I` does not appear again.
   disk mounted read/write is written last and on its own, after everything else
   is on the disk. When such a write fails, `UFSD130W` is issued and the disk stays
   not clean: check it with `UFSFSCK`.
-- **A write that failed before the unmount is not forgotten** (ufsd#374). When
-  a change to a disk mounted read/write does not reach it (a write fails, or the
-  block that is to be changed cannot be read), the request it belonged to may be
-  half on the disk. The disk is then not marked clean at `UNMOUNT` or at the
-  stop, however well the later writes go, and `UFSD182W` is issued in the place
-  of `UFSD131I`: check the disk with `UFSFSCK`. When the clean mark cannot be
-  taken off at the mount, the disk is mounted read-only, with `UFSD181W` and
-  `UFSD164I`; before, it was mounted read/write and still said "clean".
+- **A request that failed half way is not forgotten at the unmount**
+  (ufsd#374, ufsd#378, ufsd#390). A request on a disk mounted read/write can
+  end half done: a change does not reach the disk (a write fails, or the block
+  that is to be changed cannot be read), a block cannot be read, or the server
+  gets no storage for a work buffer of the request. Half of the request may
+  then be on the disk. The disk is not marked clean at `UNMOUNT` or at the
+  stop, however well the later requests go, and `UFSD182W`
+  (`NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR`) is issued in the place of
+  `UFSD131I`: check the disk with `UFSFSCK`. A read error or a shortage of
+  storage counts also when the request only read, or had not written anything
+  yet: it costs one run of `UFSFSCK`. A disk mounted read-only is not
+  affected. When the clean mark cannot be taken off at the mount, the disk is
+  mounted read-only, with `UFSD181W` and `UFSD164I`; before, it was mounted
+  read/write and still said "clean".
 - **A disk that gets no storage for its buffers is mounted read-only**
   (ufsd#381). A disk mounted read/write is written through two buffers in the
   storage of the server. Without the block buffer it was mounted read/write all
@@ -132,6 +138,12 @@ lists carry the mark and `UFSD158I` does not appear again.
   buffer, the dropping of one cached block, and the C copy of the client's push
   onto the request queue). Only the host tests used them; they carry what they
   need themselves. Nothing a program or an operator sees changes.
+- The load modules `UFSD` and `UFSDCLNP` are 7,752 and 13,560 bytes shorter
+  (ufsd#330): UFSD is built with LIBC/370 2.30.0, whose console formatter does
+  not bring the formatter of `printf` with it. The console messages read the
+  same. `UFSFMT` and `UFSMIGR` are about 4,700 bytes longer, because they keep
+  `printf` for their reports. Building UFSD from source now needs CC/370 1.6.5
+  and LIBC/370 2.30.0 or later.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
@@ -254,6 +266,7 @@ lists carry the mark and `UFSD158I` does not appear again.
 | A session was found by its token alone: a request with the token of another address space's session was answered as if it came from the session's owner. | A session belongs to the address space that opened it (ufsd#309). The lookup that every request, `SESS_CLOSE` and `SETUSER` goes through compares the ASCB and the ASID of the request with those the open recorded, and a request from another address space is answered `UFSD_RC_BADSESS` (16) with trace entry `UFSD_T_BADSESS`, as for an unknown token. Nothing changes for a program that uses its own session, which is every program that goes through `libufs`. |
 | A session was bound to the address space that opened it, which names the address space and not the job: an address space can run more than one job over its lifetime. | A session is bound to the job as well (ufsd#313). The SVC routine stamps the JES job id of the caller on every request, not only on `SESS_OPEN`, and the session lookup answers `UFSD_RC_BADSESS` (16) with trace entry `UFSD_T_BADSESS` when the id of the request and the id recorded at the open are both known and differ. When either is unknown, the address space alone decides, as before. Refused requests are counted per address space; the fifth, and each time the count has doubled, writes trace entry `UFSD_T_BADREPT` (`0x00F3`, token field = ASID, return code field = count). Nothing changes for a program that uses its own session. |
 | When the data of a write was on the disk but the inode of the file, or the bitmaps and the superblock at the end of the request, could not be written, the write was answered as successful: `ufs_fwrite` counted every byte, although the file on the disk might not have them (ufsd#376). | The request ends with `UFSD_RC_IO` (52), counts no byte and leaves the file position where it was. `ufs_fwrite` returns a short count and `ufs_ferror` gives 52; bytes that earlier requests of the same call wrote stay counted. Data and blocks already written are not taken back. A write that stops because the data itself cannot be written, or because the disk is full, counts what it wrote, as before. |
+| A directory removed while a handle was open on it (`ufs_rmdir`, or `ufs_rename` onto an empty directory) left the handle usable. The inode is freed at once, and once it was used again, directory reads on the old handle were answered with the entries of the new directory, or with the content of the new file taken as entries (ufsd#397). `libufs` takes the whole listing in `ufs_diropen`, so a `libufs` program met this only while that call was running. | UFSD reads nothing for such a handle any more: a directory read reports the end of the directory, and a request for the rest of a long name ends with `UFSD_RC_NOFILE` (28). A listing that `ufs_diropen` already holds is not affected; one it is still taking when the directory goes ends there. Closing works as before. A read of bytes (`FREAD`) on any directory handle, which only a program that builds its own requests can send, now ends with `UFSD_RC_ISDIR` (40). |
 
 ### Read this first
 

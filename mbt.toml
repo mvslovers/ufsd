@@ -66,8 +66,18 @@ kind = "application"
 # 1.6.3: the SVC routine (asm/ufsdsvc.asm) uses MVCK, which as370 1.6.2 and
 # before assembled to a different instruction at return code 0 (as370 fixed it
 # in 1.6.3, cc370#947); nothing else in the tree changes with it.
-cc370 = "1.6.3"
-libc370 = "2.24.1"
+# 2.30.0: wtof() formats with a formatter of its own and no longer links the
+# printf engine into a program that only writes console messages (ufsd#330,
+# mvslovers/libc370#902): UFSD is 7,752 bytes shorter, UFSDCLNP 13,560. It
+# does not do %e %f %g %a, %ll, %j, %L or %n any more; no message of ufsd uses
+# one, and tools/check-wtof-formats.py keeps it so. 2.25.0 to 2.29.2 change no
+# prototype ufsd calls and no behaviour of a function its source calls. No
+# member linked into UFSD or UFSDCLNP gains writable data (constraint 7).
+# cc370: libc370 2.30.0 needs cc370 >= 1.6.5 (every header #errors below it);
+# 1.6.5 also fixes an unsigned compare that followed a test against zero
+# (cc370#1031), so the own code changes by a few hundred bytes.
+cc370 = "1.6.5"
+libc370 = "2.30.0"
 mbt = "3.0"
 
 # ── Load modules ─────────────────────────────────────────
@@ -212,14 +222,17 @@ sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
 # a group block, a group lost earlier, the summaries, a record in the block buffer
 # and the mark itself, over the RAM volume of ufsvol.h; the superblock is read from
 # the image after the detach. Also a write that failed earlier (#374): inside a
-# request, and the one that takes the mark off at the mount. Host-only (mvs = false).
+# request, and the one that takes the mark off at the mount. And a read that failed,
+# one per run over a few requests (#378), and a work buffer that cannot be
+# allocated, one per run (#390; format 2 is compiled through clalloc.c).
+# Host-only (mvs = false).
 [test.TSTUFSCL]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufscl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSNB -- a mount for writing that gets no storage for the block buffer or
 # the group cache is refused and nothing on the disk changes (#381). libufs
@@ -398,7 +411,8 @@ mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c", "src/ufsd#ids.c",
+           "src/ufsd#idn.c", "src/ufsfsckf.c"]
 
 # TSTUFSNV -- the same requests against a running server (#213): RENAME, LINK, UTIME and
 # STATFS with their error codes, and an open file that outlives its last name, on the

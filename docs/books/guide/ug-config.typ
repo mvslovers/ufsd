@@ -620,6 +620,15 @@ is unmounted. With 8 buffers it is 36,864 bytes, with 64 buffers 266,240 bytes
 If you write a number above 64, UFSD says #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
 start.
 
+#idx("UFSD183W")
+The storage comes out of the region of the step (@ug-config-proc). If a
+read/write mount cannot get the storage for the block buffers or for the group
+buffers, UFSD mounts that file system read only and does not change it. It says
+#cmd("UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS") and
+#cmd("UFSD164I"). The disk needs no new format. Ask for a larger
+#cmd("REGION"), or write smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF"),
+and start UFSD again.
+
 When UFSD unmounts a file system or stops, it writes what the buffers hold for
 that file system before it marks the disk clean. If a write of this close
 fails, the console shows #cmd("UFSD130W"), the disk is not marked clean, and
@@ -661,7 +670,8 @@ buffers and one
 more buffer for indirect blocks. With 8 group buffers it is 40,960 bytes, with
 1 buffer 12,288 bytes and with 64 buffers 270,336 bytes (section "The Group
 Cache" in the _UFSD Reference_). The storage for the block buffers comes in
-addition (@ug-config-blkbuf).
+addition (@ug-config-blkbuf). Without the storage for the group buffers, a
+file system is mounted read only with #cmd("UFSD183W"), as described there.
 
 If you write a number above 64, UFSD says #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"), uses 64 and goes on. A change of the member takes effect at the next
 start.

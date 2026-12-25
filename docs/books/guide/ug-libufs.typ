@@ -257,8 +257,8 @@ release 2.0.0 or later and a server of release 2.0.0 or later.
 The program below makes four links in a directory, lists the directory, reads
 a target, follows the links, and removes them again. It is built and deployed
 as the first program was (@ug-libufs-build). The library and the server were
-built from the source tree of release 2.0.0, with CC/370 (cc370) 1.6.3
-and LIBC/370 (libc370) 2.29.2. The banner of that server reads
+built from the source tree of release 2.0.0, with CC/370 (cc370) 1.6.5
+and LIBC/370 (libc370) 2.30.0. The banner of that server reads
 #cmd("UFSD 2.0.0-DEV"). The program ran as a batch job in a test system whose
 #cmd("/tmp") is a file system of format 2, with the same JCL as the first
 program.

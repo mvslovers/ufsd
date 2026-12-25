@@ -104,7 +104,7 @@ dw_open(DWALK *d, UFSD_DISK *disk, unsigned dir_ino)
     if (ufsd_f2_ino_read(disk, dir_ino, &d->dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
     if ((d->dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
-    d->buf = (unsigned char *)malloc(F2_BSZ);
+    d->buf = (unsigned char *)f2_workbuf(disk, F2_BSZ);
     if (!d->buf) return UFSD_RC_IO;
     ufsd_bmap_init(&d->w, disk, &d->dino);
     return UFSD_RC_OK;
@@ -367,9 +367,10 @@ ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
     if (rc != UFSD_RC_OK) return rc;
     dino->filesize = tlen;
     if (fresh) {
-        blk = (char *)calloc(1U, bsz);
+        blk = (char *)f2_workbuf(disk, bsz);
         if (!blk) rc = UFSD_RC_IO;
         else {
+            memset(blk, 0, bsz);
             memcpy(blk, target, tlen);
             rc = ufsd_f2_data_write(disk, phys, blk);
             free(blk);

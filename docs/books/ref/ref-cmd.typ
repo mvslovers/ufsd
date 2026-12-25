@@ -214,7 +214,9 @@ you mount, and never mount a read/write data set twice.
 #cmd(", OWNER=owner") if an owner was given. Release 2.0.0 and later: for a file
 system asked for with #cmd("MODE=RW") that UFSD cannot write,
 #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") comes first, and the mode
-in #cmd("UFSD060I") is #cmd("RO"). If the mount point does not exist
+in #cmd("UFSD060I") is #cmd("RO"). When there is no storage for the disk
+buffers, #cmd("UFSD183W") comes before #cmd("UFSD164I"). If the mount point
+does not exist
 in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
 DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),

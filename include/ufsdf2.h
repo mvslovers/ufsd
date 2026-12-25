@@ -23,6 +23,22 @@
 
 #include "ufsdcg.h"
 #include "ufsdbc.h"
+#include <stdlib.h>
+
+/* ---- work buffers ------------------------------------------------------ */
+/* A buffer that a call of the format 2 modules takes and frees again.  A
+** request that gets none ends where it is, and half of what it writes can be
+** on the disk, as after a failed read or write: the disk is then not marked
+** clean (ufsd#390).  The buffers of the mount are not taken here: a mount
+** that fails has written nothing. */
+static inline void *
+f2_workbuf(UFSD_DISK *disk, size_t len)
+{
+    void *p = malloc(len);
+
+    if (!p) disk->no_clean_mark = 1U;
+    return p;
+}
 
 /* ---- big-endian access ------------------------------------------------ */
 /* On MVS the machine is big-endian and every field of a superblock, inode,

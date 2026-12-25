@@ -144,7 +144,7 @@ slot_write(UFSD_CGCACHE *cg, unsigned i)
     rec = d->rec(s->disk, s->cgx);
     if (rec == UFSD_CG_NOREC
         || ufsd_blk_write(s->disk, rec, slot_data(cg, i)) != UFSD_RC_OK) {
-        s->disk->write_failed = 1U;
+        s->disk->no_clean_mark = 1U;
         return UFSD_RC_IO;
     }
     cg->writes++;
@@ -330,6 +330,7 @@ ufsd_cg_get(UFSD_DISK *disk, unsigned cgx, int *err)
     if (i < 0) { *err = UFSD_RC_IO; return NULL; }
 
     if (ufsd_blk_read(disk, rec, slot_data(cg, (unsigned)i)) != UFSD_RC_OK) {
+        disk->no_clean_mark = 1U;        /* the request ends here (ufsd#378) */
         *err = UFSD_RC_IO;
         return NULL;                    /* the slot is free (disk == NULL) */
     }

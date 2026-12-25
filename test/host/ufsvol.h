@@ -45,6 +45,9 @@ static unsigned       g_fail_rrec;      /* ufsd_blk_read fails here, 0 never */
 static unsigned       g_fail_wrec;      /* ufsd_blk_write fails here, 0 never */
 /* asked about every write when set: non-zero fails it */
 static int          (*g_wfail)(unsigned sector, const void *buf);
+/* asked about every read when set: non-zero fails it */
+static int          (*g_rfail)(unsigned sector);
+static unsigned       g_bc_max;         /* records buffered at mount, 0 = 8  */
 static unsigned       g_cg_max;         /* groups cached at mount, 0 = 4     */
 static int            g_attach_rc;      /* ufsd_fs_attach() of the last mount */
 
@@ -61,6 +64,7 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
     g_reads++;
     if (sector >= g_nrec || (g_fail_rrec != 0U && sector == g_fail_rrec))
         return UFSD_RC_IO;
+    if (g_rfail && g_rfail(sector)) return UFSD_RC_IO;
     memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
 }
@@ -93,7 +97,8 @@ int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 static UFSD_DISK    g_disk;
 
 /* Mounts the image that is in storage as the writable root, over a block
-** buffer of 8 records and a group cache of 4 groups, and starts the session. */
+** buffer of 8 records and a group cache of 4 groups (g_bc_max and g_cg_max say
+** otherwise), and starts the session. */
 static inline int
 mount_vol(void)
 {
@@ -108,7 +113,7 @@ mount_vol(void)
     memset(&g_stc, 0, sizeof g_stc);
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk;
-    g_stc.bc_max   = 8U;
+    g_stc.bc_max   = g_bc_max ? g_bc_max : 8U;
     g_stc.cg_max   = g_cg_max ? g_cg_max : 4U;
     g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
     g_attach_rc = ufsd_fs_attach(&g_stc, &g_disk);
@@ -139,6 +144,7 @@ format(unsigned nrec)
     g_nrec = nrec;
     g_fail_rrec = g_fail_wrec = 0U;
     g_wfail     = NULL;
+    g_rfail     = NULL;
 
     rc = rig_format2(g_img, nrec, BSZ, 8192U);
     CHECK_EQ(rc, 0, "the test volume is formatted");
