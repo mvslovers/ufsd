@@ -23,6 +23,23 @@ Earlier releases are described on their GitHub release pages.
   The upgrade does not repair a file that an earlier release changed this
   way: write it again. Names that were created below it are no longer found.
 
+- **A file that is removed while it is open stays until its last close
+  (#398).** The file was released at once although handles on it stayed open,
+  and its space could go to the next file or directory created. A write
+  through an old handle then changed that new object. One session removing a
+  file that another was still writing was enough. Now the name goes at once,
+  as before, and the file is released when the last handle on it ends: with
+  `fclose`, at the end of its session, with `MODIFY UFSD,SESSIONS PRUNE` for
+  an address space that is gone, or at `P UFSD`. Until then its blocks and its
+  inode are not free.
+
+  If the server ends otherwise (abend, `FORCE`) while such a file is open,
+  nothing is handed out twice, but the file's space stays in use.
+  `MODIFY UFSD,REBUILD` releases it.
+
+  The upgrade does not repair a file or directory that an earlier release
+  changed this way: write it again.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

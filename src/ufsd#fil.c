@@ -379,6 +379,303 @@ inode_release(UFSD_DISK *disk, unsigned ino)
 }
 
 /* ============================================================
+** file_release
+**
+** Give back the blocks and the inode of a regular file that has no name
+** any more, and persist the superblock.  No handle may be open on it.
+**
+** When the indirect block cannot be read the inode stays, without a name
+** and without the direct blocks freed so far, so that a later release does
+** not free those a second time.  MODIFY REBUILD tries again.
+** ============================================================ */
+static int
+file_release(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino)
+{
+    int rc;
+
+    rc = blk_free_all(disk, dino);
+    if (rc != UFSD_RC_OK) {
+        dino->nlink = 0;
+        /* already failing: keep rc */
+        (void)ufsd_ino_write(disk, ino, dino);
+        (void)ufsd_sb_write(disk);
+        return rc;
+    }
+
+    rc = inode_release(disk, ino);
+    if (rc != UFSD_RC_OK) return rc;
+
+    return ufsd_sb_write(disk);
+}
+
+/* ============================================================
+** Open handles of a file
+** ============================================================ */
+
+/* Is gfile an open handle on the regular file (disk_idx, ino)? */
+static int
+handle_on(const UFSD_GFILE *gfile, int disk_idx, unsigned ino)
+{
+    return (gfile->flags & (UFSD_GF_USED | UFSD_GF_DIR)) == UFSD_GF_USED
+        && gfile->disk_idx == disk_idx
+        && gfile->ino == ino;
+}
+
+/* Number of open handles on the file.  With UFSD_GF_REMOVED in 'mark' every
+** one of them learns that the file has no name any more. */
+static unsigned
+open_handles(UFSD_ANCHOR *anchor, int disk_idx, unsigned ino, unsigned mark)
+{
+    unsigned i;
+    unsigned n = 0;
+
+    for (i = 0; i < anchor->max_gfiles; i++) {
+        if (!handle_on(&anchor->gfiles[i], disk_idx, ino)) continue;
+        anchor->gfiles[i].flags |= mark;
+        n++;
+    }
+    return n;
+}
+
+/* Take the handle off its file; the slot stays allocated.  The last handle
+** of a removed file releases it. */
+static int
+handle_detach(UFSD_ANCHOR *anchor, UFSD_GFILE *gfile)
+{
+    UFSD_STC    *stc = (UFSD_STC *)anchor->server_stc;
+    UFSD_DISK   *disk;
+    UFSD_DINODE  dino;
+    int          didx = gfile->disk_idx;
+    int          rc;
+
+    gfile->disk_idx = -1;
+    if (didx < 0 || !(gfile->flags & UFSD_GF_REMOVED)) return UFSD_RC_OK;
+    if (open_handles(anchor, didx, gfile->ino, 0U) > 0) return UFSD_RC_OK;
+
+    disk = stc->disks[didx];
+    if (!disk) return UFSD_RC_IO;
+    rc = ufsd_ino_read(disk, gfile->ino, &dino);
+    if (rc != UFSD_RC_OK) return rc;
+    if (dino.nlink != 0 || (dino.mode & UFSD_IFMT) != UFSD_IFREG)
+        return UFSD_RC_OK;
+
+    return file_release(disk, gfile->ino, &dino);
+}
+
+/* ============================================================
+** ufsd_fil_close
+**
+** End one open handle: fclose, the end of a session, shutdown.  The slot is
+** free afterwards in any case.  An error from releasing a removed file
+** leaves it on disk without a name; MODIFY REBUILD releases it.
+** ============================================================ */
+int
+ufsd_fil_close(UFSD_ANCHOR *anchor, unsigned gidx)
+{
+    int rc;
+
+    if (!anchor || !anchor->gfiles || gidx >= anchor->max_gfiles)
+        return UFSD_RC_OK;
+    if (!(anchor->gfiles[gidx].flags & UFSD_GF_USED))
+        return UFSD_RC_OK;
+
+    rc = handle_detach(anchor, &anchor->gfiles[gidx]);
+    ufsd_gft_release(anchor, gidx);
+    return rc;
+}
+
+/* All handles at once: before the disks are closed at shutdown. */
+void
+ufsd_fil_close_all(UFSD_ANCHOR *anchor)
+{
+    unsigned i;
+
+    if (!anchor) return;
+    for (i = 0; i < anchor->max_gfiles; i++)
+        (void)ufsd_fil_close(anchor, i);    /* see ufsd_fil_close */
+}
+
+/* ============================================================
+** ufsd_fil_drop_disk
+**
+** The open file table holds indexes into disks[].  Called before disks[]
+** loses entry disk_idx: the handles on that disk are taken off their files
+** (their slots stay with their sessions until closed) and the indexes above
+** move down with the table.
+** ============================================================ */
+void
+ufsd_fil_drop_disk(UFSD_ANCHOR *anchor, unsigned disk_idx)
+{
+    UFSD_GFILE *gfile;
+    unsigned    i;
+
+    if (!anchor || !anchor->gfiles) return;
+
+    for (i = 0; i < anchor->max_gfiles; i++) {
+        gfile = &anchor->gfiles[i];
+        if (!(gfile->flags & UFSD_GF_USED)) continue;
+        if (gfile->disk_idx == (int)disk_idx)
+            (void)handle_detach(anchor, gfile);  /* see ufsd_fil_close */
+    }
+    for (i = 0; i < anchor->max_gfiles; i++) {
+        gfile = &anchor->gfiles[i];
+        if ((gfile->flags & UFSD_GF_USED) && gfile->disk_idx > (int)disk_idx)
+            gfile->disk_idx--;
+    }
+}
+
+/* ============================================================
+** Removed files left behind (MODIFY REBUILD)
+**
+** A server that ends without closing its handles (abend, FORCE) leaves the
+** removed files on disk: mode set, nlink 0, no directory entry.  The free
+** block scan counts them as used, so nothing is handed out twice.
+** ============================================================ */
+
+/* Clear, in 'unnamed', every inode one directory block has an entry for. */
+static int
+unmark_block(UFSD_DISK *disk, unsigned sector, unsigned char *unnamed,
+             unsigned max_ino, char *buf)
+{
+    const UFSD_DIRENT *de;
+    unsigned           j;
+
+    if (sector == 0) return UFSD_RC_OK;
+    if (ufsd_blk_read(disk, sector, buf) != UFSD_RC_OK) return UFSD_RC_IO;
+
+    de = (const UFSD_DIRENT *)buf;
+    for (j = 0; j < (unsigned)disk->blksize / UFSD_DIRENT_SIZE; j++, de++) {
+        if (de->ino != 0 && de->ino <= max_ino)
+            unnamed[de->ino / 8U] &= (unsigned char)~(1U << (de->ino % 8U));
+    }
+    return UFSD_RC_OK;
+}
+
+/* The same for all blocks of one directory. */
+static int
+unmark_directory(UFSD_DISK *disk, const UFSD_DINODE *dir,
+                 unsigned char *unnamed, unsigned max_ino)
+{
+    unsigned *ind;
+    char     *buf;
+    char     *ibuf;
+    unsigned  i;
+    int       rc = UFSD_RC_OK;
+
+    buf  = (char *)malloc(disk->blksize);
+    ibuf = (char *)malloc(disk->blksize);
+    if (!buf || !ibuf) rc = UFSD_RC_IO;
+
+    for (i = 0; rc == UFSD_RC_OK && i < UFSD_NADDR_DIRECT; i++)
+        rc = unmark_block(disk, dir->addr[i], unnamed, max_ino, buf);
+
+    if (rc == UFSD_RC_OK && dir->addr[UFSD_NADDR_SINDIRECT] != 0) {
+        rc = ufsd_blk_read(disk, dir->addr[UFSD_NADDR_SINDIRECT], ibuf);
+        ind = (unsigned *)ibuf;
+        for (i = 0; rc == UFSD_RC_OK && i < (unsigned)disk->blksize / 4U; i++)
+            rc = unmark_block(disk, ind[i], unnamed, max_ino, buf);
+    }
+
+    free(ibuf);
+    free(buf);
+    return rc;
+}
+
+/* Release every regular file with nlink 0 that no directory names and no
+** handle has open.  The directories are read as well because nlink alone is
+** no proof: a named file must never be released.  When an inode or a
+** directory cannot be read, nothing is released. */
+/* Mark in 'unnamed' every regular file with nlink 0, one read per block of
+** the inode list.  *found is their number. */
+static int
+mark_unnamed(UFSD_DISK *disk, unsigned char *unnamed, unsigned max_ino,
+             unsigned *found)
+{
+    const UFSD_DINODE *dip;
+    char              *buf;
+    unsigned           ipb = (unsigned)disk->blksize / UFSD_INODE_SIZE;
+    unsigned           ino;
+    int                rc = UFSD_RC_OK;
+
+    buf = (char *)malloc(disk->blksize);
+    if (!buf) return UFSD_RC_IO;
+
+    for (ino = 1U; ino <= max_ino; ino++) {
+        if ((ino - 1U) % ipb == 0U) {
+            rc = ufsd_blk_read(disk, disk->sb.ilist_sector + (ino - 1U) / ipb,
+                               buf);
+            if (rc != UFSD_RC_OK) break;
+        }
+        dip = (const UFSD_DINODE *)(buf + (ino - 1U) % ipb * UFSD_INODE_SIZE);
+        if (ino >= 2U && dip->nlink == 0
+            && (dip->mode & UFSD_IFMT) == UFSD_IFREG) {
+            unnamed[ino / 8U] |= (unsigned char)(1U << (ino % 8U));
+            (*found)++;
+        }
+    }
+
+    free(buf);
+    return rc;
+}
+
+static int
+release_unnamed(UFSD_ANCHOR *anchor, unsigned disk_idx, UFSD_DISK *disk)
+{
+    UFSD_DINODE    dino;
+    unsigned char *unnamed;
+    unsigned       max_ino;
+    unsigned       found = 0;
+    unsigned       ino;
+    int            rc;
+
+    max_ino = (disk->sb.datablock_start - disk->sb.ilist_sector)
+              * ((unsigned)disk->blksize / UFSD_INODE_SIZE);
+    unnamed = (unsigned char *)calloc(1U, max_ino / 8U + 1U);
+    if (!unnamed) return UFSD_RC_IO;
+
+    rc = mark_unnamed(disk, unnamed, max_ino, &found);
+
+    /* The directories, only if there is anything to release. */
+    for (ino = 2U; found > 0 && rc == UFSD_RC_OK && ino <= max_ino; ino++) {
+        rc = ufsd_ino_read(disk, ino, &dino);
+        if (rc == UFSD_RC_OK && (dino.mode & UFSD_IFMT) == UFSD_IFDIR)
+            rc = unmark_directory(disk, &dino, unnamed, max_ino);
+    }
+
+    for (ino = 2U; found > 0 && rc == UFSD_RC_OK && ino <= max_ino; ino++) {
+        if (!(unnamed[ino / 8U] & (1U << (ino % 8U)))) continue;
+        if (open_handles(anchor, (int)disk_idx, ino, 0U) > 0) continue;
+        rc = ufsd_ino_read(disk, ino, &dino);
+        if (rc == UFSD_RC_OK)
+            rc = file_release(disk, ino, &dino);
+    }
+
+    free(unnamed);
+    return rc;
+}
+
+int
+ufsd_fil_rebuild(UFSD_ANCHOR *anchor, unsigned disk_idx)
+{
+    UFSD_STC  *stc;
+    UFSD_DISK *disk;
+    int        rc;
+    int        frc;
+
+    if (!anchor || !anchor->server_stc) return UFSD_RC_CORRUPT;
+    stc  = (UFSD_STC *)anchor->server_stc;
+    disk = stc->disks[disk_idx];
+    if (!disk) return UFSD_RC_IO;
+
+    /* First, so that the scan below sees the released blocks as free.  The
+    ** scan runs even if this fails: it is safe either way. */
+    rc  = release_unnamed(anchor, disk_idx, disk);
+    frc = ufsd_sb_rebuild_free(disk);
+
+    return frc != UFSD_RC_OK ? frc : rc;
+}
+
+/* ============================================================
 ** ufsd_stamp
 **
 ** Set ctime/mtime/atime on a UFSD_DINODE to current wallclock.
@@ -682,10 +979,11 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
 /* ============================================================
 ** do_remove
 **
-** Remove a regular file.
+** Remove a regular file.  The name goes at once; a file that is still open
+** keeps its inode and blocks until the last handle ends.
 ** ============================================================ */
 static int
-do_remove(UFSD_STC *stc, UFSD_SESSION *sess,
+do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
           UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
     UFSD_UFS    *ufs;
@@ -733,19 +1031,17 @@ do_remove(UFSD_STC *stc, UFSD_SESSION *sess,
     if (rc != UFSD_RC_OK) return rc;
 
     if (dino.nlink > 0) dino.nlink--;
-    if (dino.nlink == 0) {
-        /* The directory entry is already gone at this point.  Report the
-        ** failure anyway rather than claiming a clean unlink: the blocks
-        ** we could not release stay attributed to the inode until a
-        ** MODIFY REBUILD runs. */
-        rc = blk_free_all(disk, &dino);
-        if (rc != UFSD_RC_OK) return rc;
 
-        rc = inode_release(disk, file_ino);
-        if (rc != UFSD_RC_OK) return rc;
-    } else {
-        ufsd_ino_write(disk, file_ino, &dino);
-    }
+    /* The directory entry is already gone at this point.  Report a failure
+    ** anyway rather than claiming a clean unlink: what could not be released
+    ** stays attributed to the inode until a MODIFY REBUILD runs. */
+    if (dino.nlink == 0
+        && open_handles(anchor, didx, file_ino, UFSD_GF_REMOVED) == 0)
+        return file_release(disk, file_ino, &dino);
+
+    /* Another name is left, or the file is open: only the count changes. */
+    rc = ufsd_ino_write(disk, file_ino, &dino);
+    if (rc != UFSD_RC_OK) return rc;
 
     return ufsd_sb_write(disk);
 }
@@ -898,7 +1194,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 /* ============================================================
 ** do_fclose
 **
-** Release GFT entry and mark fd as unused.
+** End the open handle and mark fd as unused.
 ** ============================================================ */
 static int
 do_fclose(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
@@ -918,11 +1214,10 @@ do_fclose(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
 
     gidx = sess->fd_table[fd].gfile_idx;
-    ufsd_gft_release(anchor, gidx);
     sess->fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
     sess->fd_table[fd].flags     = 0;
 
-    return UFSD_RC_OK;
+    return ufsd_fil_close(anchor, gidx);
 }
 
 /* ============================================================
@@ -962,6 +1257,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->open_mode & UFSD_OPEN_READ)) return UFSD_RC_INVALID;
 
+    if (gfile->disk_idx < 0) return UFSD_RC_BADFD;
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
 
@@ -1110,6 +1406,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->open_mode & UFSD_OPEN_WRITE)) return UFSD_RC_INVALID;
 
+    if (gfile->disk_idx < 0) return UFSD_RC_BADFD;
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
     wrc = ufsd_check_write(disk, sess);
@@ -1319,6 +1616,7 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
 
+    if (gfile->disk_idx < 0) return UFSD_RC_BADFD;
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
 
@@ -1577,7 +1875,7 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         return do_chgdir(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_REMOVE:
-        return do_remove(stc, sess, req, resp_data, resp_data_len);
+        return do_remove(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_FOPEN:
         return do_fopen(stc, anchor, sess, req, resp_data, resp_data_len);

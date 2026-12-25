@@ -812,6 +812,9 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     disk = stc->disks[found];
     wtof("UFSD064I UNMOUNTING %s FROM %s", disk->dsn, disk->mountpath);
 
+    /* Before the writeback: this may release blocks on this disk. */
+    ufsd_fil_drop_disk(stc->anchor, (unsigned)found);
+
     /* Write superblock back to disk for RW filesystems */
     if ((disk->flags & UFSD_DISK_OPEN) &&
         !(disk->flags & UFSD_DISK_RDONLY)) {

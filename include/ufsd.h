@@ -518,11 +518,15 @@ struct ufsd_session {
 /* Global file flags */
 #define UFSD_GF_USED        0x80000000U
 #define UFSD_GF_DIR         0x20000000U  /* AP-1f: directory handle */
+/* The file was removed while this handle was open: its inode has no name
+** (nlink 0) and is released when the last handle on it ends (#398). */
+#define UFSD_GF_REMOVED     0x10000000U
 
 struct ufsd_gfile {
     char            eye[8];         /* "UFSDGFIL"                  */
     unsigned        flags;          /* UFSD_GF_*                   */
-    int             disk_idx;       /* index into stc->disks[]     */
+    int             disk_idx;       /* index into stc->disks[],
+                                       -1: the handle has no file  */
     unsigned        ino;            /* UFS inode number            */
     unsigned        position;       /* current file offset (bytes) */
     unsigned        open_mode;      /* UFSD_OPEN_* flags           */
@@ -719,6 +723,10 @@ void          ufsd_sess_list(UFSD_ANCHOR *anchor)                    asm("UFSD@S
 UFSD_SESSION *ufsd_sess_find(UFSD_ANCHOR *anchor, unsigned token)    asm("UFSD@SFN");
 int           ufsd_sess_setuser(UFSD_ANCHOR *anchor, UFSREQ *req)  asm("UFSD@SSU");
 unsigned      ufsd_sess_cleanup(UFSD_ANCHOR *anchor)               asm("UFSD@SCU");
+/* The same against a given ASVT entry table (entry asid-1, high bit =
+** not assigned). */
+unsigned      ufsd_sess_reap(UFSD_ANCHOR *anchor, const unsigned *asvt,
+                             unsigned maxasid)                       asm("UFSD@SRP");
 
 /* ufsd#ini.c (AP-1d Step 2) */
 int           ufsd_ufs_init(UFSD_STC *stc)                          asm("UFSD@UNI");
@@ -776,5 +784,13 @@ void ufsd_gft_release(UFSD_ANCHOR *anchor, unsigned idx)             asm("UFSD@G
 int  ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                        UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@FDS");
+/* Every way an open file ends goes through these three: the last handle of
+** a removed file releases it. */
+int  ufsd_fil_close(UFSD_ANCHOR *anchor, unsigned gidx)              asm("UFSD@FCL");
+void ufsd_fil_close_all(UFSD_ANCHOR *anchor)                         asm("UFSD@FCA");
+void ufsd_fil_drop_disk(UFSD_ANCHOR *anchor, unsigned disk_idx)      asm("UFSD@FDD");
+/* MODIFY REBUILD of one disk: release removed files nothing has open, then
+** rebuild the free caches. */
+int  ufsd_fil_rebuild(UFSD_ANCHOR *anchor, unsigned disk_idx)        asm("UFSD@FRB");
 
 #endif /* UFSD_H */

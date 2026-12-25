@@ -57,21 +57,31 @@ static unsigned       g_scans;          /* UFSD070I: free block scans run   */
 ** Stand-ins below the file layer
 ** ============================================================ */
 
+/* Two further volumes, mounted only by the test of the disk table. */
+static UFSD_DISK      g_more[2];
+static unsigned char *g_more_img[2];
+
+static unsigned char *
+image_of(const UFSD_DISK *disk)
+{
+    if (disk == &g_more[0]) return g_more_img[0];
+    if (disk == &g_more[1]) return g_more_img[1];
+    return g_img;
+}
+
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    (void)disk;
     if (sector >= g_nblk) return UFSD_RC_IO;
-    memcpy(buf, g_img + (size_t)sector * g_blk, g_blk);
+    memcpy(buf, image_of(disk) + (size_t)sector * g_blk, g_blk);
     return UFSD_RC_OK;
 }
 
 int
 ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
-    (void)disk;
     if (sector >= g_nblk) return UFSD_RC_IO;
-    memcpy(g_img + (size_t)sector * g_blk, buf, g_blk);
+    memcpy(image_of(disk) + (size_t)sector * g_blk, buf, g_blk);
     return UFSD_RC_OK;
 }
 
@@ -87,6 +97,12 @@ void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 void __64_add_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
+
+/* What src/ufsd#ses.c needs and these tests do not reach, or do not check. */
+int __super(unsigned char k, unsigned char *s) { (void)k; (void)s; return 0; }
+int __prob(unsigned char k, unsigned char *s)  { (void)k; (void)s; return 0; }
+void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short r)
+{ (void)a; (void)f; (void)x; (void)r; }
 
 /* The real ufsd#gft.c enters supervisor state for its init; these two are
 ** its plain table walk. */
@@ -558,62 +574,126 @@ test_libufs_calls(void)
 ** ============================================================ */
 
 static unsigned unreferenced_blocks(void);
+/* The request calls below, for a session of the test's choice. */
+static int
+srv_call(UFSD_SESSION *sess, unsigned func, const void *data, unsigned len,
+         UFSBUF *buf, char *resp)
+{
+    UFSREQ  *req = (UFSREQ *)calloc(1, sizeof *req);
+    unsigned rlen = 0;
+    int      rc;
+
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = func;
+    req->session_token = sess->token;
+    req->data_len      = len;
+    memcpy(req->data, data, len);
+    req->buf = buf;
+
+    memset(resp, 0, UFSREQ_MAX_INLINE);
+    rc = ufsd_fil_dispatch(&g_anchor, sess, req, resp, &rlen);
+    free(req);
+    return rc;
+}
+
+static int
+srv_open_as(UFSD_SESSION *sess, const char *path, unsigned mode)
+{
+    char data[64];
+    char resp[UFSREQ_MAX_INLINE];
+    int  rc;
+
+    memcpy(data, &mode, sizeof mode);
+    strcpy(data + 4, path);
+    rc = srv_call(sess, UFSREQ_FOPEN, data, 4U + (unsigned)strlen(path) + 1U,
+                  NULL, resp);
+    return rc == UFSD_RC_OK ? *(int *)resp : -1;
+}
+
 static int
 srv_open(const char *path)
 {
-    UFSSSOB u;
+    return srv_open_as(&g_sess, path, UFSD_OPEN_WRITE);
+}
 
-    memset(&u, 0, sizeof u);
-    u.func = UFSREQ_FOPEN;
-    u.token = TOKEN;
-    *(unsigned *)u.data = UFSD_OPEN_WRITE;
-    strcpy(u.data + 4, path);
-    u.data_len = 4U + (unsigned)strlen(path) + 1U;
-    serve(&u);
-    return u.rc == UFSD_RC_OK ? *(int *)u.data : -1;
+static int
+srv_close_as(UFSD_SESSION *sess, int fd)
+{
+    unsigned data = (unsigned)fd;
+    char     resp[UFSREQ_MAX_INLINE];
+
+    return srv_call(sess, UFSREQ_FCLOSE, &data, sizeof data, NULL, resp);
 }
 
 static void
 srv_close(int fd)
 {
-    UFSSSOB u;
-
-    memset(&u, 0, sizeof u);
-    u.func = UFSREQ_FCLOSE;
-    u.token = TOKEN;
-    *(unsigned *)u.data = (unsigned)fd;
-    u.data_len = 4U;
-    serve(&u);
+    srv_close_as(&g_sess, fd);
 }
 
 /* One FWRITE of `count` bytes; the request buffer holds 4096.  Returns the
 ** rc; *written is the byte count the server answers. */
 static int
+srv_write_as(UFSD_SESSION *sess, int fd, const unsigned char *data,
+             unsigned count, unsigned *written)
+{
+    UFSBUF  *buf = (UFSBUF *)calloc(1, sizeof *buf);
+    unsigned hdr[2];
+    char     resp[UFSREQ_MAX_INLINE];
+    int      rc;
+
+    hdr[0] = (unsigned)fd;
+    hdr[1] = count;
+    memcpy(buf->data, data,
+           count < sizeof buf->data ? count : sizeof buf->data);
+    rc = srv_call(sess, UFSREQ_FWRITE, hdr, sizeof hdr, buf, resp);
+    *written = *(unsigned *)resp;
+    free(buf);
+    return rc;
+}
+
+static int
 srv_write(int fd, const unsigned char *data, unsigned count,
           unsigned *written)
 {
-    UFSREQ  *req = (UFSREQ *)calloc(1, sizeof *req);
+    return srv_write_as(&g_sess, fd, data, count, written);
+}
+
+/* One FREAD into `data`; returns the number of bytes read. */
+static unsigned
+srv_read_as(UFSD_SESSION *sess, int fd, unsigned char *data, unsigned count)
+{
     UFSBUF  *buf = (UFSBUF *)calloc(1, sizeof *buf);
+    unsigned hdr[2];
     char     resp[UFSREQ_MAX_INLINE];
-    unsigned rlen = 0;
-    int      rc;
+    unsigned n = 0;
 
-    memcpy(req->eye, "UFSREQ__", 8);
-    req->func          = UFSREQ_FWRITE;
-    req->session_token = TOKEN;
-    req->data_len      = 8U;
-    *(unsigned *)req->data       = (unsigned)fd;
-    *(unsigned *)(req->data + 4) = count;
-    memcpy(buf->data, data,
-           count < sizeof buf->data ? count : sizeof buf->data);
-    req->buf = buf;
+    hdr[0] = (unsigned)fd;
+    hdr[1] = count;
+    if (srv_call(sess, UFSREQ_FREAD, hdr, sizeof hdr, buf, resp)
+        == UFSD_RC_OK) {
+        n = *(unsigned *)resp;
+        if (count > UFSREQ_MAX_INLINE - 4U) {
+            char *stg = *(char **)(resp + 4);
 
-    memset(resp, 0, sizeof resp);
-    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, &rlen);
-    *written = *(unsigned *)resp;
+            memcpy(data, stg, n);
+            free(stg);
+        } else {
+            memcpy(data, resp + 4, n);
+        }
+    }
     free(buf);
-    free(req);
-    return rc;
+    return n;
+}
+
+/* One path request (MKDIR, REMOVE). */
+static int
+srv_path(UFSD_SESSION *sess, unsigned func, const char *path)
+{
+    char resp[UFSREQ_MAX_INLINE];
+
+    return srv_call(sess, func, path, (unsigned)strlen(path) + 1U, NULL,
+                    resp);
 }
 
 /* Blocks no inode references, not counting the boot, super and inode list
@@ -1170,10 +1250,492 @@ test_names_in_directories(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** A file removed while it is open (#398)
+**
+** The name is gone at once; the file itself stays for the handles that are
+** open, nothing written through them reaches anything else, and the last of
+** them to end releases it.
+** ============================================================ */
+
+/* Sessions from the real session table, on the volume of start(). */
+#define NSESS 3U
+static UFSD_SESSION g_table[NSESS];
+
+static UFSD_SESSION *
+open_session(unsigned asid)
+{
+    UFSREQ   req;
+    unsigned token = 0;
+
+    memset(&req, 0, sizeof req);
+    req.client_asid = asid;
+    if (ufsd_sess_open(&g_anchor, &req, &token) != UFSD_RC_OK) return NULL;
+    return ufsd_sess_find(&g_anchor, token);
+}
+
+static int
+close_session(UFSD_SESSION *sess)
+{
+    UFSREQ req;
+
+    memset(&req, 0, sizeof req);
+    req.session_token = sess->token;
+    return ufsd_sess_close(&g_anchor, &req);
+}
+
+typedef struct rm {
+    UFS          *ufs;          /* for stat and mkdir                      */
+    UFSD_SESSION *a;            /* holds the file open                     */
+    UFSD_SESSION *b;            /* removes it                              */
+    unsigned      freeblock;    /* counts before the file existed          */
+    unsigned      freeinode;
+    unsigned      ino;          /* of the file                             */
+} RM;
+
+static unsigned char g_data[200U * 512U];   /* what is written to victim */
+
+/* Volume of 512-byte blocks, two sessions, and /w/victim written with 'len'
+** bytes through a write handle of session a, which is returned. */
+static int
+victim(RM *r, const char *label, unsigned len)
+{
+    UFSDLIST st;
+    UFS     *ufs;
+    unsigned done, n, chunk;
+    int      fd;
+
+    ufs = start(512U, 600U, 1);
+    CHECK(ufs != NULL, label);
+    if (!ufs) return -1;
+    memset(g_table, 0, sizeof g_table);
+    g_anchor.sessions     = g_table;
+    g_anchor.max_sessions = NSESS;
+
+    r->ufs       = ufs;
+    r->a         = open_session(1U);
+    r->b         = open_session(2U);
+    r->freeblock = g_disk.sb.total_freeblock;
+    r->freeinode = g_disk.sb.total_freeinode;
+
+    fill(g_data, sizeof g_data, 1, 1);
+    fd = srv_open_as(r->a, "/w/victim", UFSD_OPEN_WRITE);
+    CHECK(fd >= 0, label);
+    for (done = 0; done < len; done += n) {
+        chunk = len - done < 4096U ? len - done : 4096U;
+        if (srv_write_as(r->a, fd, g_data + done, chunk, &n) != UFSD_RC_OK
+            || n == 0)
+            break;
+    }
+    CHECK_EQ(done, len, label);
+    CHECK_EQ(ufs_stat(ufs, "/w/victim", &st), UFSD_RC_OK, label);
+    r->ino = st.inode_number;
+    return fd;
+}
+
+static void
+check_released(const RM *r, const char *label)
+{
+    UFSD_DINODE d;
+    char        msg[120];
+
+    snprintf(msg, sizeof msg, "%s: the inode is free", label);
+    CHECK(ufsd_ino_read(&g_disk, r->ino, &d) == UFSD_RC_OK && d.mode == 0, msg);
+    snprintf(msg, sizeof msg, "%s: free blocks as before the file", label);
+    CHECK_EQ(g_disk.sb.total_freeblock, r->freeblock, msg);
+    snprintf(msg, sizeof msg, "%s: free inodes as before the file", label);
+    CHECK_EQ(g_disk.sb.total_freeinode, r->freeinode, msg);
+}
+
+static void
+check_kept(const RM *r, const char *label)
+{
+    UFSD_DINODE d;
+    char        msg[120];
+
+    snprintf(msg, sizeof msg, "%s: the file is still there, without a name",
+             label);
+    CHECK(ufsd_ino_read(&g_disk, r->ino, &d) == UFSD_RC_OK
+          && d.mode != 0 && d.nlink == 0, msg);
+}
+
+static void
+check_sound(const char *label)
+{
+    AUDIT a;
+    char  msg[120];
+
+    audit(&a);
+    snprintf(msg, sizeof msg, "%s: no block used twice or cached while used",
+             label);
+    CHECK_EQ(a.shared + a.cache_used + a.cache_twice, 0, msg);
+}
+
+/* Session a writes, session b removes the file and creates something new;
+** a goes on writing. */
+static void
+removed_then_created(int directory, const char *name)
+{
+    unsigned char fresh[200], back[300];
+    UFSDLIST      st;
+    SNAP          was, is;
+    RM            r;
+    unsigned      n;
+    char          label[80];
+    int           wfd, rfd, nfd;
+
+    snprintf(label, sizeof label, "removed, then %s %s",
+             directory ? "mkdir" : "file", name);
+    wfd = victim(&r, label, 100U);
+    if (wfd < 0) return;
+    fill(fresh, sizeof fresh, 2, 2);
+
+    rfd = srv_open_as(r.a, "/w/victim", UFSD_OPEN_READ);
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK, label);
+    CHECK_EQ(ufs_stat(r.ufs, "/w/victim", &st), UFSD_RC_NOFILE,
+             "removed while open: the name is gone");
+
+    if (directory) {
+        CHECK_EQ(srv_path(r.b, UFSREQ_MKDIR, name), UFSD_RC_OK, label);
+    } else {
+        nfd = srv_open_as(r.b, name, UFSD_OPEN_WRITE);
+        CHECK_EQ(srv_write_as(r.b, nfd, fresh, sizeof fresh, &n),
+                 UFSD_RC_OK, label);
+        srv_close_as(r.b, nfd);
+    }
+    CHECK_EQ(ufs_stat(r.ufs, name, &st), UFSD_RC_OK, label);
+    snapshot(st.inode_number, &was);
+
+    CHECK_EQ(srv_write_as(r.a, wfd, g_data + 100, 200U, &n), UFSD_RC_OK,
+             "removed while open: write through the old handle");
+    CHECK_EQ(n, 200U, "removed while open: all of it written");
+
+    snapshot(st.inode_number, &is);
+    CHECK_EQ(memcmp(is.inode, was.inode, sizeof is.inode), 0,
+             "removed while open: the new inode is unchanged");
+    CHECK_EQ(memcmp(is.block, was.block, sizeof is.block), 0,
+             "removed while open: the new content is unchanged");
+    CHECK_EQ(srv_read_as(r.a, rfd, back, sizeof back), sizeof back,
+             "removed while open: the removed file is complete");
+    CHECK_EQ(memcmp(back, g_data, sizeof back), 0,
+             "removed while open: with its own bytes");
+
+    srv_close_as(r.a, wfd);
+    check_kept(&r, "one of two handles closed");
+    srv_close_as(r.a, rfd);
+    CHECK_EQ(srv_path(r.b, directory ? UFSREQ_RMDIR : UFSREQ_REMOVE, name),
+             UFSD_RC_OK, label);
+    check_released(&r, label);
+    check_sound(label);
+    ufsfree(&r.ufs);
+}
+
+/* Handles in two sessions; the file grows past its direct blocks after the
+** remove. */
+static void
+test_last_of_two_sessions(void)
+{
+    unsigned n, done;
+    RM       r;
+    int      wfd, bfd;
+
+    wfd = victim(&r, "two sessions", 1000U);
+    if (wfd < 0) return;
+    bfd = srv_open_as(r.b, "/w/victim", UFSD_OPEN_READ);
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "two sessions: remove");
+
+    /* 16 direct blocks of 512 bytes, then the indirect block. */
+    for (done = 1000U; done < 40U * 512U; done += n)
+        if (srv_write_as(r.a, wfd, g_data + done, 4096U, &n) != UFSD_RC_OK
+            || n == 0)
+            break;
+    CHECK(done >= 40U * 512U, "two sessions: grown into the indirect block");
+    check_sound("two sessions, grown");
+
+    srv_close_as(r.a, wfd);
+    check_kept(&r, "writer closed, reader open");
+    srv_close_as(r.b, bfd);
+    check_released(&r, "last handle closed");
+    ufsfree(&r.ufs);
+}
+
+/* The other ways a handle ends. */
+enum how { SESSION_END, ADDRESS_SPACE_GONE, SHUTDOWN };
+
+static void
+test_ends_without_close(enum how how, const char *label)
+{
+    /* ASID 1 is gone (entry marked available), ASID 2 is there. */
+    static const unsigned asvt[2] = { 0x80000000U, 0x00001000U };
+    RM r;
+
+    if (victim(&r, label, 20U * 512U) < 0) return;
+    CHECK(srv_open_as(r.a, "/w/victim", UFSD_OPEN_READ) >= 0, label);
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK, label);
+    check_kept(&r, label);
+
+    switch (how) {
+    case SESSION_END:
+        CHECK_EQ(close_session(r.a), UFSD_RC_OK, label);
+        break;
+    case ADDRESS_SPACE_GONE:
+        CHECK_EQ(ufsd_sess_reap(&g_anchor, asvt, 2U), 1U, label);
+        break;
+    case SHUTDOWN:
+        ufsd_fil_close_all(&g_anchor);
+        break;
+    }
+    check_released(&r, label);
+    check_sound(label);
+    ufsfree(&r.ufs);
+}
+
+/* Without an open handle the remove releases at once, as before. */
+static void
+test_remove_closed_file(void)
+{
+    RM  r;
+    int fd = victim(&r, "closed file", 20U * 512U);
+
+    if (fd < 0) return;
+    srv_close_as(r.a, fd);
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "closed file: remove");
+    check_released(&r, "closed file, released by the remove");
+    ufsfree(&r.ufs);
+}
+
+/* The server ends without closing anything and starts again.  Nothing of the
+** removed file is handed out again until MODIFY REBUILD releases it. */
+static void
+test_restart_then_rebuild(void)
+{
+    unsigned char block[512];
+    UFSD_DINODE   d;
+    unsigned      n;
+    RM            r;
+    int           fd;
+
+    if (victim(&r, "restart", 40U * 512U) < 0) return;
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "restart: remove");
+    memcpy(block, (ufsd_ino_read(&g_disk, r.ino, &d), sector(d.addr[0])),
+           sizeof block);
+
+    memset(g_gfiles, 0, sizeof g_gfiles);       /* the restart */
+    memset(g_table, 0, sizeof g_table);
+    memcpy(&g_disk.sb, sector(1U), sizeof g_disk.sb);
+    r.a = open_session(1U);
+
+    fd = srv_open_as(r.a, "/w/after", UFSD_OPEN_WRITE);
+    CHECK_EQ(srv_write_as(r.a, fd, g_data + 4096, 4096U, &n), UFSD_RC_OK,
+             "restart: a new file");
+    srv_close_as(r.a, fd);
+    check_kept(&r, "restart");
+    CHECK_EQ(memcmp(block, sector(d.addr[0]), sizeof block), 0,
+             "restart: the removed file's block is not handed out");
+    check_sound("restart");
+    CHECK_EQ(srv_path(r.a, UFSREQ_REMOVE, "/w/after"), UFSD_RC_OK,
+             "restart: remove the new file");
+
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK, "restart: REBUILD");
+    check_released(&r, "restart, after REBUILD");
+    check_sound("restart, after REBUILD");
+    ufsfree(&r.ufs);
+}
+
+/* MODIFY REBUILD on a running server leaves an open file alone. */
+static void
+test_rebuild_with_open_file(void)
+{
+    unsigned char back[300];
+    unsigned      freeblock;
+    RM            r;
+    int           wfd, rfd;
+
+    wfd = victim(&r, "REBUILD, open", 20U * 512U);
+    if (wfd < 0) return;
+    rfd = srv_open_as(r.a, "/w/victim", UFSD_OPEN_READ);
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "REBUILD, open: remove");
+    freeblock = g_disk.sb.total_freeblock;
+
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK, "REBUILD, open");
+    check_kept(&r, "REBUILD, open");
+    CHECK_EQ(g_disk.sb.total_freeblock, freeblock,
+             "REBUILD, open: no block released");
+    check_sound("REBUILD, open");
+    CHECK_EQ(srv_read_as(r.a, rfd, back, sizeof back), sizeof back,
+             "REBUILD, open: still complete");
+    CHECK_EQ(memcmp(back, g_data, sizeof back), 0, "REBUILD, open: its bytes");
+
+    srv_close_as(r.a, wfd);
+    srv_close_as(r.a, rfd);
+    check_released(&r, "REBUILD, open: closed afterwards");
+    ufsfree(&r.ufs);
+}
+
+/* A link count of 0 alone does not make a file releasable: it has a name. */
+static void
+test_rebuild_keeps_named_files(void)
+{
+    UFSD_DINODE d;
+    SNAP        was, is;
+    RM          r;
+    int         fd = victim(&r, "named", 20U * 512U);
+
+    if (fd < 0) return;
+    srv_close_as(r.a, fd);
+    ufsd_ino_read(&g_disk, r.ino, &d);
+    d.nlink = 0;
+    ufsd_ino_write(&g_disk, r.ino, &d);
+    snapshot(r.ino, &was);
+
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK, "named: REBUILD");
+    snapshot(r.ino, &is);
+    CHECK_EQ(memcmp(is.inode, was.inode, sizeof is.inode), 0,
+             "named: inode unchanged");
+    CHECK_EQ(memcmp(is.block, was.block, sizeof is.block), 0,
+             "named: content unchanged");
+    CHECK_EQ(is.freeblock, was.freeblock, "named: no block released");
+    ufsfree(&r.ufs);
+}
+
+/* The indirect block cannot be read at the last close: the close says so, the
+** file stays without a name, and REBUILD releases it once it can, without
+** counting a block twice. */
+static void
+test_release_fails(void)
+{
+    UFSD_DINODE d;
+    unsigned    ind;
+    RM          r;
+    int         fd = victim(&r, "unreadable", 40U * 512U);
+
+    if (fd < 0) return;
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/w/victim"), UFSD_RC_OK,
+             "unreadable: remove");
+    ufsd_ino_read(&g_disk, r.ino, &d);
+    ind = d.addr[16];
+    d.addr[16] = g_nblk + 1U;           /* a read of this block fails */
+    ufsd_ino_write(&g_disk, r.ino, &d);
+
+    CHECK_EQ(srv_close_as(r.a, fd), UFSD_RC_IO, "unreadable: close");
+    check_kept(&r, "unreadable");
+
+    ufsd_ino_read(&g_disk, r.ino, &d);
+    d.addr[16] = ind;
+    ufsd_ino_write(&g_disk, r.ino, &d);
+    CHECK_EQ(ufsd_fil_rebuild(&g_anchor, 0U), UFSD_RC_OK,
+             "unreadable: REBUILD");
+    check_released(&r, "unreadable, after REBUILD");
+    ufsfree(&r.ufs);
+}
+
+/* Three volumes; disks[] loses the middle one while files are open on it and
+** on the one above. */
+static void
+test_disk_table_shrinks(void)
+{
+    static const char *path[2] = { "/m", "/n" };
+    unsigned char      back[100];
+    UFSD_DINODE        d;
+    UFSDLIST           st;
+    unsigned           i, n, gone;
+    unsigned           blocks[2], inodes[2];
+    RM                 r;
+    int                fd, mfd, nfd, dfd;
+    char               resp[UFSREQ_MAX_INLINE];
+
+    fd = victim(&r, "disk table", 100U);
+    if (fd < 0) return;
+    srv_close_as(r.a, fd);
+    for (i = 0; i < 2U; i++) {
+        free(g_more_img[i]);
+        g_more_img[i] = (unsigned char *)malloc((size_t)g_nblk * g_blk);
+        memcpy(g_more_img[i], g_img, (size_t)g_nblk * g_blk);
+        g_more[i] = g_disk;
+        strcpy(g_more[i].mountpath, path[i]);
+        g_stc.disks[1U + i] = &g_more[i];
+    }
+    g_stc.ndisks = 3U;
+
+    mfd = srv_open_as(r.a, "/m/gone", UFSD_OPEN_WRITE);
+    CHECK_EQ(srv_write_as(r.a, mfd, g_data, 100U, &n), UFSD_RC_OK,
+             "disk table: write on /m");
+    CHECK_EQ(ufs_stat(r.ufs, "/m/gone", &st), UFSD_RC_OK, "disk table: stat");
+    gone = st.inode_number;
+    CHECK_EQ(srv_path(r.b, UFSREQ_REMOVE, "/m/gone"), UFSD_RC_OK,
+             "disk table: remove on /m");
+    nfd = srv_open_as(r.a, "/n/stays", UFSD_OPEN_WRITE);
+    CHECK_EQ(srv_write_as(r.a, nfd, g_data, 100U, &n), UFSD_RC_OK,
+             "disk table: write on /n");
+    CHECK(srv_open_as(r.a, "/m/gone2", UFSD_OPEN_WRITE) >= 0, "disk table");
+    dfd = srv_call(r.a, UFSREQ_DIROPEN, "/m", 3U, NULL, resp) == UFSD_RC_OK
+          ? *(int *)resp : -1;
+    CHECK(dfd >= 0, "disk table: a directory handle on /m");
+
+    ufsd_fil_drop_disk(&g_anchor, 1U);
+    g_stc.disks[1] = &g_more[1];
+    g_stc.disks[2] = NULL;
+    g_stc.ndisks   = 2U;
+
+    CHECK(ufsd_ino_read(&g_more[0], gone, &d) == UFSD_RC_OK && d.mode == 0,
+          "disk table: the removed file is released with its disk");
+
+    blocks[0] = g_disk.sb.total_freeblock;
+    inodes[0] = g_disk.sb.total_freeinode;
+    blocks[1] = g_more[1].sb.total_freeblock;
+    inodes[1] = g_more[1].sb.total_freeinode;
+
+    CHECK_EQ(srv_write_as(r.a, mfd, g_data, 100U, &n), UFSD_RC_BADFD,
+             "disk table: a handle without a disk is refused");
+    CHECK_EQ(srv_call(r.a, UFSREQ_DIRREAD, &dfd, sizeof dfd, NULL, resp),
+             UFSD_RC_BADFD, "disk table: so is a directory read");
+    CHECK_EQ(srv_write_as(r.a, nfd, g_data + 100, 100U, &n), UFSD_RC_OK,
+             "disk table: the handle above moved with its disk");
+    CHECK_EQ(srv_close_as(r.a, mfd), UFSD_RC_OK, "disk table: close");
+    CHECK_EQ(srv_close_as(r.a, nfd), UFSD_RC_OK, "disk table: close");
+    CHECK_EQ(g_disk.sb.total_freeblock, blocks[0],
+             "disk table: close releases no block of /");
+    CHECK_EQ(g_disk.sb.total_freeinode, inodes[0],
+             "disk table: close releases no inode of /");
+    CHECK_EQ(g_more[1].sb.total_freeblock, blocks[1],
+             "disk table: close releases no block of /n");
+    CHECK_EQ(g_more[1].sb.total_freeinode, inodes[1],
+             "disk table: close releases no inode of /n");
+    nfd = srv_open_as(r.a, "/n/stays", UFSD_OPEN_READ);
+    CHECK_EQ(srv_read_as(r.a, nfd, back, sizeof back), sizeof back,
+             "disk table: /n reads");
+    CHECK_EQ(memcmp(back, g_data, sizeof back), 0, "disk table: its bytes");
+
+    ufsfree(&r.ufs);
+}
+
+static void
+test_removed_while_open(void)
+{
+    removed_then_created(1, "/w/new");
+    removed_then_created(0, "/w/new");
+    removed_then_created(0, "/w/victim");       /* the same name again */
+    test_last_of_two_sessions();
+    test_ends_without_close(SESSION_END, "session ends");
+    test_ends_without_close(ADDRESS_SPACE_GONE, "address space gone");
+    test_ends_without_close(SHUTDOWN, "shutdown");
+    test_remove_closed_file();
+    test_restart_then_rebuild();
+    test_rebuild_with_open_file();
+    test_rebuild_keeps_named_files();
+    test_release_fails();
+    test_disk_table_shrinks();
+}
+
 int
 main(void)
 {
-    printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392)\n");
+    printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
+           "removed while open (#398)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -1182,5 +1744,6 @@ main(void)
     test_below_a_file();
     test_removed_cwd();
     test_names_in_directories();
+    test_removed_while_open();
     return mbt_test_summary("TSTUFSBA");
 }

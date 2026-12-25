@@ -219,6 +219,12 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
 
     anchor = ufsd->anchor;
 
+    /* Open files end while the disks are still open, so that a file removed
+    ** while open is released now.  Not under RTM: MODIFY REBUILD releases it
+    ** later. */
+    if (anchor && mode != UFSD_SHUT_ABEND)
+        ufsd_fil_close_all(anchor);
+
     if (anchor) {
         /* --- Step 1: close the door -------------------------------
         ** Null the SSVT function entry BEFORE anything is freed.  Until
