@@ -25,6 +25,8 @@
 **     before those of the target's /etc;
 **   - a target that holds something besides UFSFMT's /etc is refused, and so
 **     is one that is too small, and a source /etc/passwd that would collide;
+**   - a target whose root directory or /etc cannot be read stops the run, a
+**     passwd or group of it that cannot be read is left out with a warning;
 **   - an object that is not a directory, file or link is left out with a warning.
 */
 
@@ -47,6 +49,7 @@ static unsigned char *g_img;    /* the target */
 static unsigned       g_nrec;
 static unsigned       g_writes;
 static unsigned       g_wfail;      /* every write of the target fails     */
+static unsigned       g_rfail;      /* this read of the target fails, 0 none */
 
 #include "ufsf2chk.h"
 
@@ -58,6 +61,7 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
     if (sector >= g_nrec) return UFSD_RC_IO;
+    if (g_rfail != 0U && --g_rfail == 0U) return UFSD_RC_IO;
     memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
 }
@@ -1485,6 +1489,71 @@ check_close(void)
     mig_ids_free(ids);
 }
 
+/* A block of the target that cannot be read, each read of the plan in turn.
+** The check for an empty target reads the root directory, /etc and the inodes
+** of passwd and group: a failure there ends the run (UFSMIG100E).  After it the
+** two files are looked up and read: a failure there leaves the file out
+** (UFSMIG104W) and the run goes on.  Nothing is written in either case. */
+static void
+check_target_unreadable(void)
+{
+    MIG_IDS *ids = ids_all();
+    TV       t = V1(1100000000U, 0U);
+    unsigned n;
+    unsigned stopped = 0U;      /* runs that ended with UFSMIG100E           */
+    unsigned passwd = 0U;       /* runs that left out /etc/passwd            */
+    unsigned group = 0U;        /* ... and /etc/group                        */
+    unsigned other = 0U;        /* runs that did neither, or in another order */
+    unsigned left = 0U;
+
+    s_format(1024U, 4096U, 8U);
+    s_file(2U, "f", 0644U, 3000U, 5U, "IBMUSER", "STAFF", t, t, t, 0U, 0U);
+    t_format(TNREC, 8192U, 1, "IBMUSER", "STAFF", 1001U, 200U);
+    g_writes = 0U;
+
+    for (n = 1U; n < 200U && left == 0U; n++) {
+        MIG_SRC *src;
+        MIG_CTX *c;
+        MIG_RES  res;
+        int      rc;
+
+        g_nline = 0U;
+        memset(&res, 0, sizeof res);
+        CHECK_EQ(migs_open(&src, s_read, NULL, s_bs), MIGS_OK, "the source opens");
+        c = mig_new(src, ids, 0U, say, NULL, &res);
+        CHECK(t_mount(0), "mounts read-only");
+        g_rfail = n;
+        rc = mig_plan(c, &g_disk);
+        left = g_rfail;                 /* not 0: the plan has fewer reads */
+        g_rfail = 0U;
+
+        if (left != 0U) {
+            CHECK_EQ(rc, MIG_RC_OK, "no read failed: the plan goes through");
+            CHECK_EQ(said("UFSMIG100E") + said("UFSMIG104W"), 0U, "and neither message comes");
+        } else if (rc == MIG_RC_FAILED && said("UFSMIG100E") == 1U
+                   && said("UFSMIG104W") == 0U && passwd + group == 0U) {
+            stopped++;
+        } else if (rc == MIG_RC_OK && said("UFSMIG100E") == 0U
+                   && said("UFSMIG104W") == 1U) {
+            if (said_text("UFSMIG104W", "/etc/passwd")) passwd++;
+            else if (said_text("UFSMIG104W", "/etc/group")) group++;
+            else other++;
+        } else {
+            other++;
+        }
+        t_unmount(0);
+        mig_free(c);
+        migs_close(src);
+    }
+    CHECK(left != 0U, "every read of the plan had its turn");
+    CHECK(stopped >= 6U, "the check stops for the inode and the entries of / and /etc, and the inodes of passwd and group");
+    CHECK(passwd != 0U, "a later read leaves /etc/passwd out");
+    CHECK(group != 0U, "and /etc/group");
+    CHECK_EQ(other, 0U, "no failed read passes without its message");
+    CHECK_EQ(g_writes, 0U, "nothing was written to the target");
+    mig_ids_free(ids);
+}
+
 int
 main(void)
 {
@@ -1497,6 +1566,7 @@ main(void)
     check_check_writes_nothing();
     check_target_names_and_precedence();
     check_target_not_empty();
+    check_target_unreadable();
     check_collision();
     check_too_small();
     check_skipped();
