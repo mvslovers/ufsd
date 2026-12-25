@@ -749,7 +749,10 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 **
 ** Write 'count' bytes to the file at the current position,
 ** allocating new data blocks as needed.
-** Response: resp_data[0..3]=bytes_written.
+** Response: resp_data[0..3]=bytes_written.  A write of the data that stops
+** part way answers with the bytes written so far (#72).  When the inode or
+** the sync at the end cannot be written, none of the bytes count: UFSD_RC_IO,
+** 0 bytes, and the position stays where it was (#376).
 ** ============================================================ */
 static int
 do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
@@ -763,9 +766,11 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned        count;
     unsigned        bytes_written;
     unsigned        gidx;
+    unsigned        start;
     int             rc;
     int             sb_dirty;
     int             wrc;
+    int             meta_rc;
 
     /* Every return below answers with a byte count.  The early ones are
     ** rejections, so it is 0 -- without this the response is empty and
@@ -820,6 +825,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 
     bytes_written = 0;
     sb_dirty      = 0;
+    start         = gfile->position;
     rc = ufsd_fs_file_write(disk, gfile->ino, &dino, &gfile->position, src,
                             count, &bytes_written, &sb_dirty);
 
@@ -828,9 +834,15 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         if (gfile->position > dino.filesize)
             dino.filesize = gfile->position;
         ufsd_stamp(&dino);
-        ufsd_fs_ino_write(disk, gfile->ino, &dino);
-        if (sb_dirty)
-            ufsd_fs_sync(disk);
+        meta_rc = ufsd_fs_ino_write(disk, gfile->ino, &dino);
+        /* the sync runs after a failed inode write too, as in ftr_f2 */
+        if (sb_dirty && ufsd_fs_sync(disk) != UFSD_RC_OK)
+            meta_rc = UFSD_RC_IO;
+        if (meta_rc != UFSD_RC_OK) {
+            gfile->position = start;
+            bytes_written   = 0;
+            rc              = UFSD_RC_IO;
+        }
     }
 
     *(unsigned *)resp_data = bytes_written;
