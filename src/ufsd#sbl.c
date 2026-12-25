@@ -105,9 +105,12 @@ ufsd_sb_read(UFSD_DISK *disk)
 ** shows at the mount.
 **
 ** A read/write disk whose last block cannot be read is refused
-** (UFSD186E).  A read-only disk is accepted with UFSD187W; the io_error
-** flag the failed read set is cleared, so that the next read error is
-** still reported.  Read-only means UFSD_DISK_RDONLY, not mount_mode.
+** (UFSD186E).  A read-only disk and the root disk are accepted with
+** UFSD187W; the io_error flag the failed read set is cleared, so that the
+** next read error is still reported.  Read-only means UFSD_DISK_RDONLY,
+** not mount_mode.  The root disk is the one on mount path "/": it is
+** mounted read/write and the server does not start without it.
+** UFSD_DISK_ROOT is not set yet, the caller does that after the mount.
 **
 ** Returns UFSD_RC_OK when the disk may be mounted, else UFSD_RC_IO.
 ** ============================================================ */
@@ -123,7 +126,11 @@ ufsd_sb_size_check(UFSD_DISK *disk)
     last = disk->sb.volume_size - 1U;
 
     buf = (char *)malloc(disk->blksize);
-    if (!buf) return UFSD_RC_IO;
+    if (!buf) {
+        wtof("UFSD188E MOUNT: %s NOT MOUNTED, NO STORAGE FOR A BLOCK BUFFER",
+             disk->dsn);
+        return UFSD_RC_IO;
+    }
 
     rc = ufsd_blk_read(disk, last, buf);
     free(buf);
@@ -131,8 +138,9 @@ ufsd_sb_size_check(UFSD_DISK *disk)
     if (rc == UFSD_RC_OK)
         return UFSD_RC_OK;
 
-    if (disk->flags & UFSD_DISK_RDONLY) {
-        wtof("UFSD187W MOUNT: READ-ONLY %s, LAST BLOCK %u CANNOT BE READ",
+    if ((disk->flags & UFSD_DISK_RDONLY)
+        || strcmp(disk->mountpath, "/") == 0) {
+        wtof("UFSD187W MOUNT: %s LAST BLOCK %u CANNOT BE READ",
              disk->dsn, last);
         disk->io_error = 0;
         return UFSD_RC_OK;

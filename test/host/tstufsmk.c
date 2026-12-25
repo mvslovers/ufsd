@@ -33,8 +33,8 @@
 **   - a block size too small to hold the superblock is refused before
 **     anything is read; 512 is accepted;
 **   - the last block the superblock names must be readable: a read/write
-**     disk is refused, a read-only disk is accepted with a warning and
-**     still reports its next read error;
+**     disk is refused; a read-only disk and the root disk are accepted with
+**     a warning and still report their next read error;
 **   - the free inode scan ends at the first block it cannot read and keeps
 **     the inodes it found up to there.
 **
@@ -578,9 +578,10 @@ check_block_size(void)
 }
 
 /* The disk as ufsd_disk_mount_dyn() hands it to the check: superblock read,
-** mount mode and read-only flag stored. */
+** mount path, mount mode and read-only flag stored. */
 static int
-size_check(unsigned volume_size, unsigned mode, unsigned flags)
+size_check(const char *path, unsigned volume_size, unsigned mode,
+           unsigned flags)
 {
     UFSD_SB sb;
 
@@ -591,6 +592,7 @@ size_check(unsigned volume_size, unsigned mode, unsigned flags)
     g_disk.blksize = BLKSIZE;
     if (ufsd_sb_read(&g_disk) != UFSD_RC_OK)
         return -1;
+    strcpy(g_disk.mountpath, path);
     g_disk.mount_mode = mode;
     g_disk.flags      = flags;
     g_reads  = 0;
@@ -605,14 +607,14 @@ check_last_block_readable(void)
     int rc;
 
     printf("-- last block readable, read/write and read-only\n");
-    rc = size_check(NBLOCKS, UFSD_MOUNT_RW, 0U);
+    rc = size_check("/data", NBLOCKS, UFSD_MOUNT_RW, 0U);
     CHECK_EQ(rc, UFSD_RC_OK, "read/write accepted");
     CHECK_EQ(g_reads, 1U, "one block read");
     CHECK_EQ(g_last_read, NBLOCKS - 1U, "it is block volume_size - 1");
     CHECK_EQ(g_nmsg, 0U, "no message");
     CHECK_EQ(g_writes, 0U, "nothing written");
 
-    rc = size_check(NBLOCKS, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
+    rc = size_check("/data", NBLOCKS, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
     CHECK_EQ(rc, UFSD_RC_OK, "read-only accepted");
     CHECK_EQ(g_nmsg, 0U, "no message");
 }
@@ -624,7 +626,7 @@ check_last_block_unreadable(void)
     int         rc;
 
     printf("-- more blocks than the data set has, read/write: refused\n");
-    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RW, 0U);
+    rc = size_check("/data", NBLOCKS + 10U, UFSD_MOUNT_RW, 0U);
     CHECK_EQ(rc, UFSD_RC_IO, "refused");
     CHECK_EQ(g_last_read, NBLOCKS + 9U, "block volume_size - 1 was tried");
     CHECK_EQ(msgs("UFSD186E"), 1U, "one UFSD186E");
@@ -634,7 +636,7 @@ check_last_block_unreadable(void)
     CHECK_EQ(g_writes, 0U, "nothing written");
 
     printf("-- the same, read-only: accepted with a warning\n");
-    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
+    rc = size_check("/data", NBLOCKS + 10U, UFSD_MOUNT_RO, UFSD_DISK_RDONLY);
     CHECK_EQ(rc, UFSD_RC_OK, "accepted");
     CHECK_EQ(msgs("UFSD187W"), 1U, "one UFSD187W");
     CHECK_EQ(msgs("UFSD186E"), 0U, "no UFSD186E");
@@ -648,12 +650,45 @@ check_last_block_unreadable(void)
              "the read fails");
     CHECK_EQ(msgs("UFSD063E"), 1U, "one UFSD063E");
 
-    /* The root disk has mount_mode RO at times but is written to: the
+    /* A disk with mount_mode RO but without the flag is written to: the
     ** flag decides, not the mode. */
     printf("-- no read-only flag, mount mode read-only: refused\n");
-    rc = size_check(NBLOCKS + 10U, UFSD_MOUNT_RO, 0U);
+    rc = size_check("/data", NBLOCKS + 10U, UFSD_MOUNT_RO, 0U);
     CHECK_EQ(rc, UFSD_RC_IO, "refused");
     CHECK_EQ(msgs("UFSD186E"), 1U, "one UFSD186E");
+}
+
+/* The root disk is mounted read/write and is accepted all the same: without
+** it the server does not start. */
+static void
+check_root_disk(void)
+{
+    UFSD_DINODE d;
+    int         rc;
+
+    printf("-- root disk, last block unreadable: accepted with a warning\n");
+    rc = size_check("/", NBLOCKS + 10U, UFSD_MOUNT_RW, 0U);
+    CHECK_EQ(rc, UFSD_RC_OK, "accepted");
+    CHECK_EQ(msgs("UFSD187W"), 1U, "one UFSD187W");
+    CHECK_EQ(msgs("UFSD186E"), 0U, "no UFSD186E");
+    CHECK_EQ(g_disk.io_error, 0U, "the I/O error flag is clear again");
+    CHECK_EQ(g_disk.flags & UFSD_DISK_RDONLY, 0U,
+             "not turned into a read-only disk");
+    CHECK_EQ(g_writes, 0U, "nothing written");
+
+    g_nmsg = 0;
+    g_fail_rsector = UFSD_ILIST_SECTOR;
+    CHECK_EQ(ufsd_ino_read(&g_disk, UFSD_ROOT_INO, &d), UFSD_RC_IO,
+             "a later read fails");
+    CHECK_EQ(msgs("UFSD063E"), 1U, "one UFSD063E");
+
+    printf("-- root disk, block size 256: refused\n");
+    build(1, 2U);
+    strcpy(g_disk.mountpath, "/");
+    g_disk.blksize = 256U;
+    g_reads = 0;
+    CHECK_EQ(ufsd_sb_read(&g_disk), UFSD_RC_CORRUPT, "refused");
+    CHECK_EQ(g_reads, 0U, "no block was read");
 }
 
 /* Allocate an inode with an empty cache while one ilist block cannot be
@@ -715,6 +750,7 @@ main(void)
     check_block_size();
     check_last_block_readable();
     check_last_block_unreadable();
+    check_root_disk();
     check_inode_scan();
 
     printf("-- REBUILD, one failed read per run\n");
