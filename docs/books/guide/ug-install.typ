@@ -697,6 +697,17 @@ holds a name twice, and it does not bring back entries that were lost this way.
 From release 1.5.4, such a request ends with the code 52 (IO)
 (@ug-libufs-trouble).
 
+#idx("failed open for writing")
+*A file that was overwritten after a failed open.* Before release 1.5.4, an open
+for writing that failed with the code 52 (IO) could leave the blocks of the file
+free while the file still named them. Files written later got these blocks and
+overwrote it. The upgrade does not repair such a file. It must be written again,
+and in this order, because it names blocks that belong to other files. Remove
+the file, enter #cmd("F UFSD,REBUILD") (@ug-ops-rebuild), and only then write it
+again. Let no program write to the file system between the removal and the end
+of #cmd("REBUILD"). Do not open the damaged file for writing\: the new text
+could overwrite the other files.
+
 #idx("removing an open file")
 *An open file that was removed.* The upgrade does not repair a file or directory
 that an earlier release damaged when an open file was removed. Write it again.

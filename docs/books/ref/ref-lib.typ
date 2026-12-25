@@ -445,9 +445,17 @@ directory holds 1024 entries already), #cmd("UFSD_RC_NOREQ") (the session
 has 64 files open, open directories included, or all sessions together have
 256), #cmd("UFSD_RC_INVALID"), #cmd("UFSD_RC_NOTDIR") (an open for writing of
 a name directly below a regular file, from release 1.5.4), and
-#cmd("UFSD_RC_IO") if the file system cannot be read or the program has no
-memory for the handle. A path of 252 characters or more,
+#cmd("UFSD_RC_IO") if the file system cannot be read or written or the program
+has no memory for the handle. A path of 252 characters or more,
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was.
+
+#idx("failed open for writing")
+*A failed open for writing.* From release 1.5.4, if an open for writing of an
+existing file fails with #cmd("UFSD_RC_IO"), the file has either its old content
+or it is empty. If it is empty and UFSD could not release all of its old blocks,
+the remaining blocks stay unused until #cmd("F UFSD,REBUILD") releases them
+(@ref-cmd-rebuild). Releases up to 1.5.3 could leave the blocks free while the
+file still named them, and files written later overwrote it.
 
 === ufs_fclose <ref-lib-fclose>
 

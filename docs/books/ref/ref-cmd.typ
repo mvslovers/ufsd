@@ -94,6 +94,10 @@ for inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
 that you can measure. After a scan, one entry of the list of blocks is the end
 mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list from the disk when it runs empty
 (#cmd("UFSD070I"), #cmd("UFSD076I")). Read the free space from #cmd("b").
+UFSD counts #cmd("b") up and down as it releases and uses blocks; a scan does
+not count it again. From release 1.5.4, blocks that a failed open for writing did
+not release (@ref-lib-fopen) are missing from #cmd("b"), also after
+#cmd("REBUILD").
 
 == SESSIONS <ref-cmd-sessions>
 
@@ -289,6 +293,10 @@ releases only a regular file that has no name, whose link count is 0 and that
 no handle has open. If it
 cannot read an inode or a directory, it releases none, and the answer for that
 file system is #cmd("UFSD075E").
+
+From release 1.5.4, REBUILD also makes available the blocks that a failed open
+for writing left unused (@ref-lib-fopen). It does not correct the second number
+of #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-cmd-stats).
 
 For each file system REBUILD answers:
 

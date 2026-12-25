@@ -658,6 +658,9 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       path does not exist, or the name is longer than 59 characters.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of
       the program is exhausted (@ug-libufs-limits).],
+    [#cmd("ufs_fopen") for writing gives 52 and the file exists], [From release
+      1.5.4, the file has its old content or it is empty. Look at it before you
+      use it. If it is empty, write it again (@ug-ops-rebuild).],
     [A function that takes a path gives 52; #cmd("ufs_diropen") returns NULL],
       [UFSD could not read or write the disk, or got no storage for a work
       buffer. From release 1.5.4, this includes a directory on the path that
