@@ -705,6 +705,8 @@ struct ufsd_session {
 #define UFSD_GF_LSHARED     0x08000000U  /* holds a shared lock (ufsdflk.h)    */
 #define UFSD_GF_LEXCL       0x04000000U  /* holds an exclusive lock            */
 #define UFSD_GF_LOCKED      (UFSD_GF_LSHARED | UFSD_GF_LEXCL)
+#define UFSD_GF_GONE        0x02000000U  /* directory handle whose directory is
+                                         ** removed: ino is no longer it      */
 
 struct ufsd_gfile {
     char            eye[8];         /* "UFSDGFIL"                  */
@@ -1063,7 +1065,9 @@ int  ufsd_sym_readlink(UFSD_STC *stc, UFSD_SESSION *sess, UFSREQ *req,
 ** ufsd_nam_close      release a global file table entry; the last close of
 **                     an inode with no name frees its blocks and the inode
 ** ufsd_nam_dir_nlink  one subdirectory more (delta > 0) or less in a
-**                     directory's link count */
+**                     directory's link count
+** ufsd_nam_dir_gone   a directory has lost its name: the handles open on it
+**                     get UFSD_GF_GONE */
 int  ufsd_nam_dispatch(UFSD_ANCHOR *anchor, UFSD_STC *stc,
                        UFSD_SESSION *sess, const UFSREQ *req,
                        char *resp_data, unsigned *resp_data_len)      asm("UFSD@NMD");
@@ -1073,6 +1077,8 @@ int  ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                      unsigned ino, UFSD_DINODE *dino)                 asm("UFSD@NMU");
 int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@NMC");
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
+void ufsd_nam_dir_gone(UFSD_ANCHOR *anchor, int disk_idx,
+                       unsigned ino)                                  asm("UFSD@NMG");
 
 /* The storage layer interface: everything above the disk goes through it. */
 #include "ufsdbc.h"
