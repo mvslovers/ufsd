@@ -13,8 +13,9 @@
 **
 ** Record formats: F/FB, V/VB and U; a DCB that names no record format is
 ** read as U.  Spanned records (VS, VBS) are not read.  A data set read in
-** part is not a parmlib: an I/O error, and a block or record descriptor that
-** does not describe what was read, both end in -1.
+** part is not a parmlib: an I/O error, a block or record descriptor that
+** does not describe what was read, and a U block longer than the block size
+** all end in -1.
 **
 ** ufsd_cfi_open    open the DD
 ** ufsd_cfi_gets    the next line
@@ -34,7 +35,7 @@
 struct ufsd_cfi {
     DCB                 *dcb;
     DECB                 decb;
-    unsigned char       *buf;       /* one block */
+    unsigned char       *buf;       /* one block, and one byte more for U */
     unsigned             size;      /* its size, the block size at open */
     const unsigned char *next;      /* what of the block is not taken yet */
     unsigned             left;
@@ -61,6 +62,8 @@ static int
 read_block(UFSD_CFI *c)
 {
     const IOB   *iob;
+    unsigned     recfm;
+    unsigned     ask;
     unsigned     residual;
     unsigned     len;
     unsigned     bdw;
@@ -70,7 +73,14 @@ read_block(UFSD_CFI *c)
     ** says: a block size that grew (a concatenation) has no room here. */
     if ((unsigned)c->dcb->dcbblksi > c->size) return -1;
 
-    osread(&c->decb, c->dcb, c->buf, (int)c->size);
+    /* A U block is read with the length asked for here.  A longer one is cut
+    ** and CHECK says nothing: the residual count is 0.  So ask for one byte
+    ** more than the block size; a block that uses it does not fit. */
+    recfm = c->dcb->dcbrecfm & (DCBRECU);
+    ask = c->size;
+    if (recfm != DCBRECF && recfm != DCBRECV) ask++;
+
+    osread(&c->decb, c->dcb, c->buf, (int)ask);
     rc = oscheck(&c->decb);
     if (rc == OSIO_EOD) return 0;
     if (rc != 0) return -1;
@@ -78,13 +88,14 @@ read_block(UFSD_CFI *c)
     /* what was read is what was asked for less the residual count */
     iob      = (const IOB *)c->decb.deciobpt;
     residual = be16((const unsigned char *)iob->iobcsw + 5);
-    if (residual >= c->size) return -1;
-    len = c->size - residual;
+    if (residual >= ask) return -1;
+    len = ask - residual;
+    if (len > c->size) return -1;
 
     c->next = c->buf;
     c->left = len;
 
-    if ((c->dcb->dcbrecfm & (DCBRECU)) == DCBRECV) {
+    if (recfm == DCBRECV) {
         /* block descriptor word: length of the block, two zero bytes */
         if (len < 4U) return -1;
         bdw = be16(c->buf);
@@ -166,7 +177,7 @@ ufsd_cfi_open(const char *ddname)
     }
 
     c->size = c->dcb->dcbblksi ? (unsigned)c->dcb->dcbblksi : CFI_NOBLKSI;
-    c->buf  = (unsigned char *)malloc(c->size);
+    c->buf  = (unsigned char *)malloc(c->size + 1U);
     if (!c->buf) {
         ufsd_cfi_close(c);
         return NULL;

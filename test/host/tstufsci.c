@@ -92,17 +92,24 @@ osread(DECB *decb, DCB *dcb, void *buf, int length)
 int
 oscheck(DECB *decb)
 {
-    unsigned    n, residual;
+    unsigned    n, len, residual;
+    int         undefined;
 
     (void)decb;
     g_reads++;
     if (g_next >= g_nblk) return OSIO_EOD;
     n = g_next++;
     if (g_blk[n].rc) return g_blk[n].rc;
-    /* BSAM stores at most what was asked for; a longer block is an error */
-    if (g_blk[n].len > (unsigned)g_buflen) return OSIO_IOERR;
-    memcpy(g_buf, g_blk[n].data, g_blk[n].len);
-    residual = (unsigned)g_buflen - g_blk[n].len;
+    /* BSAM stores at most what was asked for.  A longer F or V block is an
+    ** error; a longer U block is cut and CHECK says nothing. */
+    len = g_blk[n].len;
+    undefined = (g_recfm & 0xC0) == 0xC0 || (g_recfm & 0xC0) == 0;
+    if (len > (unsigned)g_buflen) {
+        if (!undefined) return OSIO_IOERR;
+        len = (unsigned)g_buflen;
+    }
+    memcpy(g_buf, g_blk[n].data, len);
+    residual = (unsigned)g_buflen - len;
     g_iob.iobcsw[5] = (char)(residual >> 8);
     g_iob.iobcsw[6] = (char)residual;
     return 0;
@@ -344,6 +351,36 @@ test_undefined(void)
           "the X'00' inside stays in the record, the text ends there");
 }
 
+/* U: a block longer than the block size (a concatenation, the smaller block
+** size first) is cut by BSAM without an error.  The reader has to see it. */
+static void
+test_undefined_long(void)
+{
+    static const unsigned char recfm[] = { DCBRECF | DCBRECV, 0 };
+    static const unsigned lens[] = { 81, 82, 200 };
+    static char     rec[200];
+    unsigned        i, k;
+
+    printf("=== U: a block of the block size, and longer ones\n");
+    memset(rec, 'A', sizeof rec);
+    for (i = 0; i < sizeof recfm; i++) {
+        dataset(recfm[i], 80, 0);
+        block(rec, 80);
+        CHECK_EQ(read_all(512), 0, "a block of the block size is read");
+        CHECK_EQ(strlen(g_out), 82U, "all of it");
+
+        for (k = 0; k < sizeof lens / sizeof lens[0]; k++) {
+            dataset(recfm[i], 80, 0);
+            block("ROOT DSN(A.B)", 13);
+            block(rec, lens[k]);
+            block("MOUNT", 5);
+            CHECK_EQ(read_all(512), -1, "a longer block is a read error");
+            CHECK(strcmp(g_out, "ROOT DSN(A.B)\n|") == 0,
+                  "nothing of it is given out");
+        }
+    }
+}
+
 static void
 test_empty(void)
 {
@@ -354,7 +391,7 @@ test_empty(void)
 
     dataset(0, 0, 0);
     CHECK_EQ(read_all(512), 0, "end of data");
-    CHECK_EQ(g_buflen, 80, "there is a buffer");
+    CHECK_EQ(g_buflen, 81, "there is a buffer, one byte more for U");
 }
 
 static void
@@ -477,6 +514,19 @@ test_parser(void)
     CHECK(cfg.mounts == NULL && cfg.nmounts == 0, "nothing is kept");
     CHECK_EQ(g_open, 0U, "the DCB is closed");
 
+    printf("=== the parser: a U block longer than the block size\n");
+    dataset(DCBRECF | DCBRECV, 80, 0);
+    block("ROOT DSN(TEST.ROOT)", 19);
+    memset(rec, ' ', sizeof rec);
+    memcpy(rec, "MOUNT DSN(TEST.C) PATH(/c)", 26);
+    memcpy(rec + 70, "MODE(RW) OWNER(X)", 17);
+    block(rec, 87);
+    g_nmsg = 0;
+    CHECK_EQ(ufsd_cfg_read(&cfg), 8, "the start is refused");
+    CHECK_EQ(messages("UFSD106E"), 1U, "with UFSD106E");
+    CHECK(cfg.mounts == NULL && cfg.nmounts == 0,
+          "no MOUNT without its OWNER");
+
     printf("=== the parser: OPEN fails\n");
     dataset(DCBRECF, 80, 80);
     g_openrc = 8;
@@ -492,6 +542,7 @@ main(void)
     test_variable();
     test_damaged();
     test_undefined();
+    test_undefined_long();
     test_empty();
     test_errors();
     test_long();
