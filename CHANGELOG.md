@@ -88,8 +88,16 @@ lists carry the mark and `UFSD158I` does not appear again.
 - **A disk is marked clean only when every write at the close went through**
   (ufsd#370). At `UNMOUNT` and at the stop of the server, the clean mark of a
   disk mounted read/write is written last and on its own, after everything else
-  is on the disk. When a write fails, `UFSD130W` is issued and the disk stays
+  is on the disk. When such a write fails, `UFSD130W` is issued and the disk stays
   not clean: check it with `UFSFSCK`.
+- **A write that failed before the unmount is not forgotten** (ufsd#374). When
+  a change to a disk mounted read/write does not reach it (a write fails, or the
+  block that is to be changed cannot be read), the request it belonged to may be
+  half on the disk. The disk is then not marked clean at `UNMOUNT` or at the
+  stop, however well the later writes go, and `UFSD182W` is issued in the place
+  of `UFSD131I`: check the disk with `UFSFSCK`. When the clean mark cannot be
+  taken off at the mount, the disk is mounted read-only, with `UFSD181W` and
+  `UFSD164I`; before, it was mounted read/write and still said "clean".
 - **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
   layout of every release before 2.0.0, is refused when it is mounted, as the
   root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH

@@ -905,7 +905,10 @@ ufsd_f2_sync(UFSD_DISK *disk)
 }
 
 /* The mount is closed cleanly: the superblock says so if it did when the
-** mount began, and only when everything else is on the disk.  The mark has a
+** mount began, and only when everything else is on the disk.  A write that
+** failed at any time since the mount leaves the disk not clean
+** (UFSD_FS_NOTCLEAN): the request it belonged to may be half on the disk,
+** however well the later writes went.  The mark has a
 ** write of its own after a sync that went through: the block buffer writes
 ** slot by slot and goes on after an error, so a mark that went with the rest
 ** could reach the disk while another record did not. */
@@ -917,8 +920,9 @@ ufsd_f2_close(UFSD_DISK *disk)
 
     rc = ufsd_f2_sync(disk);
     if (rc != UFSD_RC_OK) return rc;
-    if (!f || (disk->flags & UFSD_DISK_RDONLY) || !f->wasclean || f->clean)
-        return UFSD_RC_OK;
+    if (!f || (disk->flags & UFSD_DISK_RDONLY)) return UFSD_RC_OK;
+    if (disk->write_failed) return UFSD_FS_NOTCLEAN;
+    if (!f->wasclean || f->clean) return UFSD_RC_OK;
 
     f->clean = 1U;
     if (f2_write_sb(disk) == UFSD_RC_OK && ufsd_bc_flush(disk) == UFSD_RC_OK)
@@ -959,7 +963,8 @@ ufsd_f2_abort(UFSD_DISK *disk, int inflight)
 ** The block buffer (a mount that cannot get it runs without) and the group
 ** cache; the answer of the cache, UFSD_RC_NOSPACE for a volume it cannot
 ** hold, makes the mount read-only (the caller decides).  The superblock says
-** "not clean" until the mount is closed.
+** "not clean" until the mount is closed; when that cannot be written the
+** answer is UFSD_RC_IO, and the disk must not be written (ufsd#374).
 ** ============================================================ */
 static unsigned
 f2_cg_rec(UFSD_DISK *disk, unsigned cgx)
@@ -996,7 +1001,18 @@ ufsd_f2_attach(UFSD_STC *stc, UFSD_DISK *disk)
         f->wasclean = 1U;
         f->clean    = 0U;
         f->dirty    = 1U;
-        (void)ufsd_f2_sync(disk);
+        /* Nothing but the mark has changed.  When it cannot be written,
+        ** what is left of it in storage is dropped: the detach must not
+        ** write it after all. */
+        if (ufsd_f2_sync(disk) != UFSD_RC_OK) {
+            ufsd_bc_discard(disk);
+            (void)ufsd_cg_detach(stc, disk);
+            (void)ufsd_bc_detach(stc, disk);
+            f->clean    = 1U;
+            f->wasclean = 0U;
+            f->dirty    = 0U;
+            return UFSD_RC_IO;
+        }
     }
     return UFSD_RC_OK;
 }
