@@ -1,5 +1,5 @@
 /* TSTUFSCL - the clean mark of a format 2 disk when a block cannot be written
-** or read
+** or read, or a request gets no work buffer
 **
 ** At UNMOUNT and at the stop of the server the storage layer closes the mount
 ** and then detaches the block buffer and the group cache, which write once
@@ -10,7 +10,8 @@
 ** A write that fails earlier counts too: inside a request, after which every
 ** later write works again, and at the mount, when the clean mark is taken off
 ** the disk.  So does a read that fails inside a request: the request ends
-** there, and half of it can be on the disk.
+** there, and half of it can be on the disk.  So does a work buffer a request
+** cannot get.
 **
 ** Runs on the host only, over the RAM volume of ufsvol.h.
 */
@@ -434,6 +435,184 @@ test_read_only(void)
     ufsd_f2_umount(&g_disk);
 }
 
+/* ---- a work buffer that cannot be allocated ---------------------------- */
+
+/* format 2 takes its buffers through these (clalloc.c): the n-th allocation
+** from here on gets none, 0 is never. */
+static unsigned g_anth;
+static unsigned g_aseen;
+static unsigned g_ahits;
+
+static void
+no_storage_at(unsigned n)
+{
+    g_anth  = n;
+    g_aseen = 0U;
+    g_ahits = 0U;
+}
+
+static int
+no_storage(void)
+{
+    if (++g_aseen != g_anth) return 0;
+    g_ahits++;
+    return 1;
+}
+
+void *cl_malloc(size_t n);
+void *cl_calloc(size_t n, size_t size);
+
+void *
+cl_malloc(size_t n)
+{
+    return no_storage() ? NULL : malloc(n);
+}
+
+void *
+cl_calloc(size_t n, size_t size)
+{
+    return no_storage() ? NULL : calloc(n, size);
+}
+
+/* A symbolic link too long for its inode (60 bytes and more), and requests
+** that write through it, so that its target is read inside them. */
+static void
+link_requests(void)
+{
+    static const char dir[] =
+        "/a-directory-with-a-name-long-enough-that-the-link-to-it-needs-a-block";
+    char  target[120];
+    UFS  *ufs = ufsnew();
+
+    CHECK(ufs != NULL, "session");
+    if (!ufs) return;
+    (void)ufs_mkdir(ufs, dir);
+    (void)ufs_symlink(ufs, dir, "/s");
+    (void)put_file(ufs, "/s/f", 3000U, 4);
+    (void)ufs_readlink(ufs, "/s", target, sizeof target);
+    (void)ufs_remove(ufs, "/s/f");
+    (void)ufs_remove(ufs, "/s");
+    ufsfree(&ufs);
+}
+
+/* A file cut inside its indirect block: the only write here that reads one
+** into a buffer of its own. */
+static void
+cut_requests(void)
+{
+    static unsigned char data[60000];
+    UFS     *ufs = ufsnew();
+    UFSFILE *fp;
+
+    CHECK(ufs != NULL, "session");
+    if (!ufs) return;
+    fp = ufs_fopen(ufs, "/c", "w");
+    if (fp) {
+        (void)ufs_fwrite(data, 1, sizeof data, fp);
+        (void)ufs_ftruncate(fp, 50000U);
+        ufs_fclose(&fp);
+    }
+    ufsfree(&ufs);
+}
+
+/* One allocation of the requests fails per run.  As test_each_read(). */
+static void
+test_each_alloc(void (*reqs)(void), const char *what, unsigned nbuf)
+{
+    unsigned runs = 0U;
+    unsigned marked = 0U;
+    unsigned broken = 0U;
+    unsigned other = 0U;
+    unsigned n;
+    char     how[60];
+    char     msg[120];
+
+    snprintf(how, sizeof how, "%s, %s caches", what, nbuf ? "small" : "usual");
+    for (n = 1U; ; n++) {
+        unsigned hits;
+        int      rc;
+
+        g_bc_max = g_cg_max = nbuf;
+        start(1);
+        CHECK_EQ(stop(), UFSD_RC_OK, "the file is on the disk");
+        CHECK(mount_vol(), "mounted with empty caches");
+        no_storage_at(n);
+        reqs();
+        hits = g_ahits;
+        no_storage_at(0U);
+        if (hits == 0U) break;          /* there is no n-th allocation */
+        rc = stop();
+        runs++;
+        if (disk_clean() != 0U) {
+            marked++;
+            if (ufsd_fs_mount(&g_disk) == UFSD_RC_OK) {
+                if (check_image(how) != 0U) broken++;
+                ufsd_f2_umount(&g_disk);
+            }
+        }
+        if (rc != UFSD_FS_NOTCLEAN) other++;
+    }
+    CHECK_EQ(stop(), UFSD_RC_OK, "no allocation failed: the close is ok");
+    CHECK_EQ(disk_clean(), 1U, "no allocation failed: the disk says clean");
+    g_bc_max = g_cg_max = 0U;
+
+    printf("  %s: %u runs, one failed allocation each, %u left clean (%u of "
+           "them inconsistent)\n", how, runs, marked, broken);
+    CHECK(runs > 3U, "the requests allocate");
+    snprintf(msg, sizeof msg, "%s: no run leaves the disk clean", how);
+    CHECK_EQ(marked, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: every close says so", how);
+    CHECK_EQ(other, 0U, msg);
+}
+
+/* The buffer of a link that takes a whole new block.  No request carries a
+** target that long, so the storage layer is called directly. */
+static void
+test_alloc_long_link(void)
+{
+    static char target[3501];
+    UFSD_DINODE dino;
+
+    memset(target, 'x', sizeof target - 1U);
+    memset(&dino, 0, sizeof dino);
+    dino.mode = UFSD_IFLNK | 0777U;
+    start(1);
+    no_storage_at(1U);
+    CHECK_EQ(ufsd_fs_link_make(&g_disk, target,
+                               (unsigned)(sizeof target - 1U), &dino),
+             UFSD_RC_IO, "no storage for the block of a long link");
+    CHECK_EQ(g_ahits, 1U, "because the allocation failed");
+    no_storage_at(0U);
+    kept_not_clean("the buffer of a long link");
+}
+
+/* As test_read_only(): a mount that is never written has nothing to report. */
+static void
+test_alloc_read_only(void)
+{
+    UFSD_DINODE dino;
+    unsigned    writes;
+
+    format(NREC);
+    unmount_vol();
+
+    memset(&g_disk, 0, sizeof g_disk);
+    g_disk.blksize = BSZ;
+    g_disk.flags   = UFSD_DISK_OPEN | UFSD_DISK_RDONLY;
+    g_disk.format  = (unsigned char)UFSD_FMT_2;
+    CHECK_EQ(ufsd_fs_mount(&g_disk), UFSD_RC_OK, "mounted for reading");
+    writes = g_writes;
+    no_storage_at(1U);
+    CHECK_EQ(ufsd_fs_ino_read(&g_disk, UFSD_ROOT_INO, &dino), UFSD_RC_IO,
+             "no storage to read an inode");
+    no_storage_at(0U);
+    CHECK_EQ(ufsd_fs_close(&g_disk), UFSD_RC_OK,
+             "read-only: the close has nothing to say");
+    CHECK_EQ(g_writes - writes, 0U, "read-only: nothing is written");
+    CHECK_EQ(disk_clean(), 1U, "read-only: the disk still says clean");
+    ufsd_f2_umount(&g_disk);
+}
+
 /* ---- the write of "not clean" at the mount ----------------------------- */
 
 static unsigned g_hit_writes;           /* g_writes when fail_unmark() hit   */
@@ -631,6 +810,14 @@ main(void)
     test_read_group();
     test_read_evict();
     test_read_only();
+    test_each_alloc(requests, "files", 0U);
+    test_each_alloc(requests, "files", 1U);
+    test_each_alloc(link_requests, "symbolic link", 0U);
+    test_each_alloc(link_requests, "symbolic link", 1U);
+    test_each_alloc(cut_requests, "truncate", 0U);
+    test_each_alloc(cut_requests, "truncate", 1U);
+    test_alloc_long_link();
+    test_alloc_read_only();
     test_attach(0);
     test_attach(1);
     test_early_part();

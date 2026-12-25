@@ -142,7 +142,7 @@ ufsd_f2_ino_write(UFSD_DISK *disk, unsigned ino, const UFSD_DINODE *in)
 
     if (!f || ino == 0U || ino / f->ipg >= f->ncg) return UFSD_RC_IO;
     f2_ino_at(f, F2_BSZ, ino, &rec, &off);
-    buf = (unsigned char *)malloc(F2_BSZ);
+    buf = (unsigned char *)f2_workbuf(disk, F2_BSZ);
     if (!buf) return UFSD_RC_IO;
     if (off + DI_INODE_SIZE > F2_BSZ
         || ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) {
@@ -778,7 +778,7 @@ ufsd_f2_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
     int      rc = UFSD_RC_OK;
 
     *written = 0U;
-    blk = (char *)malloc(bsz);
+    blk = (char *)f2_workbuf(disk, bsz);
     if (!blk) return UFSD_RC_IO;
     while (*written < count) {
         lbn   = *pos / bsz;
@@ -915,11 +915,11 @@ ufsd_f2_sync(UFSD_DISK *disk)
 
 /* The mount is closed cleanly: the superblock says so if it did when the
 ** mount began, and only when everything else is on the disk.  A write or a
-** read that failed at any time since the mount leaves the disk not clean
-** (UFSD_FS_NOTCLEAN): the request it belonged to may be half on the disk,
-** however well the later writes went.  A read-only mount is asked first: it
-** was never written.  The mark has a
-** write of its own after a sync that went through: the block buffer writes
+** read that failed at any time since the mount, or a work buffer that could
+** not be had (f2_workbuf), leaves the disk not clean (UFSD_FS_NOTCLEAN): the
+** request it belonged to may be half on the disk, however well the later
+** writes went.  A read-only mount is asked first: it was never written.  The
+** mark has a write of its own after a sync that went through: the block buffer writes
 ** slot by slot and goes on after an error, so a mark that went with the rest
 ** could reach the disk while another record did not. */
 int

@@ -213,14 +213,16 @@ sources = ["test/host/tstufsin.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd
 # and the mark itself, over the RAM volume of ufsvol.h; the superblock is read from
 # the image after the detach. Also a write that failed earlier (#374): inside a
 # request, and the one that takes the mark off at the mount. And a read that failed,
-# one per run over a few requests (#378). Host-only (mvs = false).
+# one per run over a few requests (#378), and a work buffer that cannot be
+# allocated, one per run (#390; format 2 is compiled through clalloc.c).
+# Host-only (mvs = false).
 [test.TSTUFSCL]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufscl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
-           "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSNB -- a mount for writing that gets no storage for the block buffer or
 # the group cache is refused and nothing on the disk changes (#381). libufs
