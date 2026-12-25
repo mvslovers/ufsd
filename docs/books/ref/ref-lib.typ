@@ -638,7 +638,8 @@ int ufs_rmdir(UFS *ufs, const char *path);
 Removes an empty directory. A symbolic link is not removed by this call, not
 even one that leads to a directory: use #cmd("ufs_remove").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
-not below 2.
+not below 2. A handle that is open on the directory does not stop the removal
+(@ref-lib-diropen).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
@@ -708,6 +709,19 @@ full, and the buffer of the names starts with 512 bytes and doubles in the same
 way. While one grows, the old and the new one exist together, which is one
 and a half times the size of the new one. An open directory takes one of the 64
 files of the session (@ref-lim-limits).
+
+#idx("directory", "removed while open")
+An open handle does not keep a directory: #cmd("ufs_rmdir"), or a
+#cmd("ufs_rename") onto an empty directory, removes it at once. Release 2.0.0
+and later: UFSD then reads nothing more for the handle. The request
+#cmd("DIRREAD") reports the end of the directory, and #cmd("DIRNAME") ends with
+#cmd("UFSD_RC_NOFILE") (28). The handle stays open, and counts as a file of
+the session, until #cmd("ufs_dirclose"). A listing that #cmd("ufs_diropen") has
+returned does not change. If the directory goes while #cmd("ufs_diropen") is still
+reading, the listing ends there, without an error. The exception is a name of
+more than 59 characters that was read, but whose rest was not yet asked for:
+then #cmd("DIRNAME") fails, and #cmd("ufs_diropen") returns NULL with
+#cmd("UFSD_RC_IO").
 
 *Return value:* the handle, or NULL if the path is 256 characters or longer, the
 directory cannot be read or the program has no memory for the handle or the
@@ -1516,6 +1530,10 @@ table gives the code of each request and the functions that send it.
     [0066], [CHOWN], [#cmd("ufs_chown") (from release 2.0.0)],
   )
 ]
+
+Release 2.0.0 and later: FREAD on the handle of a directory, which only a
+program that builds its own requests can send, ends with
+#cmd("UFSD_RC_ISDIR") (40).
 
 The codes 0001 (a round trip without work), 0024 (seek), and 0050 (the working
 directory) are known to the header, but no function of #cmd("libufs") sends

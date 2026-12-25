@@ -504,7 +504,15 @@ not count them. Close every file and the session in every path out of a batch
 program.]
 
 #note[Only open files count, those of all sessions together. An open directory
-(#cmd("ufs_diropen")) does not keep a removed directory.]
+(#cmd("ufs_diropen")) does not keep a removed directory. #cmd("ufs_rmdir"), or
+a #cmd("ufs_rename") onto an empty directory, removes it at once.
+
+#cmd("ufs_diropen") has read the whole listing when it returns, so a listing
+that your program holds does not change, and #cmd("ufs_dirread") goes on
+returning its entries. If the directory goes while #cmd("ufs_diropen") is still
+reading, the listing ends there, without an error (the _UFSD Reference_ names
+one rare exception under #cmd("ufs_diropen")). Close the handle with
+#cmd("ufs_dirclose") as usual.]
 
 === The Number of Links <ug-libufs-nlink>
 
