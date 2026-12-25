@@ -636,14 +636,19 @@ int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
 Removes an empty directory. A symbolic link is not removed by this call, not
-even one that leads to a directory: use #cmd("ufs_remove").
+even one that leads to a directory: use #cmd("ufs_remove"). #cmd("path") ends
+with the name of the directory.
+Release 2.0.0 and later: a path whose last name is #cmd(".") or #cmd("..") is
+refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
+is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
 (@ref-lib-diropen).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
-root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
+characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
 === ufs_remove <ref-lib-remove>
