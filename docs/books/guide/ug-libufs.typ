@@ -1215,7 +1215,19 @@ ones that were measured in the output of @ug-libufs-errors (the program
     [Relative paths], [Work. After #cmd("ufs_chgdir") a path without a leading
       slash starts in that directory. #cmd("ufs_get_cwd") returns the text
       that you gave to #cmd("ufs_chgdir"), as you gave it, and not a clean
-      path.],
+      path.
+
+      #idx("directory", "current, removed")
+      Release 2.0.0 and later: the current directory can be removed, by
+      #cmd("ufs_rmdir") or, while it is empty, by a #cmd("ufs_rename") onto it,
+      also from another session. After that, a call with a relative path fails
+      with 28 (NOFILE) and changes nothing, also for #cmd(".") and
+      #cmd(".."). Absolute paths work. To use relative paths again, change to a
+      directory that exists, with #cmd("ufs_chgdir") and an absolute path.
+      #cmd("ufs_get_cwd") still returns the old text. A current directory that
+      is renamed or moved stays the current one. Releases before 2.0.0 went on
+      using the removed directory: once a new directory had taken its place on
+      the disk, relative paths started in the new one.],
     [Long paths], [Keep a path to 255 characters. The library refuses a longer
       path before it sends a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path

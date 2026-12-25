@@ -63,9 +63,9 @@ ufsd_f2_trunc(UFSD_DISK *d, unsigned i, UFSD_DINODE *n, unsigned l)
 { (void)d; (void)i; (void)n; (void)l; return UFSD_RC_IO; }
 #endif
 #ifndef F2STUB_OWN_ufsd_f2_dir_lookup
-unsigned
-ufsd_f2_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name)
-{ (void)d; (void)dir; (void)name; return 0; }
+int
+ufsd_f2_dir_lookup(UFSD_DISK *d, unsigned dir, const char *name, unsigned *ino)
+{ (void)d; (void)dir; (void)name; *ino = 0; return UFSD_RC_IO; }
 #endif
 #ifndef F2STUB_OWN_ufsd_f2_dir_add
 int

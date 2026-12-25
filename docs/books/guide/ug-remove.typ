@@ -27,6 +27,8 @@ first.]
     [Load modules], [#cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
       #cmd("UFSFSCK"), #cmd("UFSMIGR")],
     [Target library], [#cmd("UFSD.LINKLIB")],
+    [DD name SMP knows the target library by], [#cmd("UFSLINK") (releases 1.x:
+      #cmd("LINKLIB"))],
     [Distribution library], [#cmd("UFSD.AUFSDLOD")],
     [Sample library], [#cmd("UFSD.SAMPLIB")],
   )
@@ -89,26 +91,37 @@ use it for anything else, and do not keep it on the system.
 Three things in the job matter:
 
 - The #cmd("APPLY") and the #cmd("ACCEPT") step each carry a
-  #cmd("HMASMP.LINKLIB") and a #cmd("HMASMP.AUFSDLOD") statement. SMP deletes
-  the modules from the libraries that these DD names point to. Without
-  #cmd("HMASMP.AUFSDLOD"), the #cmd("ACCEPT") ends with return code 12 and the
-  message #cmd("HMA2833 ** AUFSDLOD DDCARD MISSING"). Without
-  #cmd("HMASMP.LINKLIB"), the #cmd("APPLY") still ends with return code 04 and
-  prints the same #cmd("HMA2240") lines, but it deletes from the library that
-  the procedure names itself (#cmd("SYS1.LINKLIB") on the systems measured),
-  and #cmd("UFSD.LINKLIB") keeps its members. The member list of the last step
-  is the only proof. The statements come after the #cmd("EXEC") statement and
-  before #cmd("SMPCNTL"), as in the install job. (Measured with release 1.5.2\;
-  the behaviour is SMP's.)
+  #cmd("HMASMP.LINKLIB"), a #cmd("HMASMP.UFSLINK") and a
+  #cmd("HMASMP.AUFSDLOD") statement. SMP deletes a module through the DD name
+  that it recorded when it installed it: #cmd("UFSLINK") for release 2.0.0,
+  #cmd("LINKLIB") for every release before it (@ug-install-ddname). Submit the
+  job with all three\; a statement that the installed release does not use does
+  no harm. The statements come after the #cmd("EXEC") statement and before
+  #cmd("SMPCNTL"), in this order, as in the install job:
+  #cmd("HMASMP.LINKLIB") overrides a statement of the SMP procedure and has to
+  stand first. What happens without one of them:
+  - #cmd("HMASMP.LINKLIB"), on a release 1.x: the #cmd("APPLY") still ends with
+    return code 04 and prints the same #cmd("HMA2240") lines, but it deletes
+    from the library that the procedure names itself (#cmd("SYS1.LINKLIB") on
+    the systems measured), and #cmd("UFSD.LINKLIB") keeps its members. The
+    member list of the last step is the only proof. (Measured with release
+    1.5.2\; the behaviour is SMP's.)
+  - #cmd("HMASMP.UFSLINK"), on release 2.0.0: the #cmd("APPLY") ends with return
+    code 12 and #cmd("HMA2833 ** UFSLINK DDCARD MISSING"), and no load module is
+    deleted. Do not just correct the job and submit it again
+    (@ug-remove-2833).
+  - #cmd("HMASMP.AUFSDLOD"): the #cmd("ACCEPT") ends with return code 12 and
+    #cmd("HMA2833 ** AUFSDLOD DDCARD MISSING").
 - The later steps run only on #cmd("COND=(4,LT,...)"). The #cmd("RECEIVE") ends
   with return code 04, because a function without elements raises
   #cmd("HMA3971"). With the usual #cmd("COND=(0,NE,...)") the job would stop
-  right after the receive.
+  right after the receive. The #cmd("ACCEPT") names the #cmd("RECEIVE") as well
+  as the #cmd("APPLY"): when the #cmd("RECEIVE") fails, the #cmd("APPLY") is not
+  run, and a condition on a step that was not run holds nothing back.
 - The #cmd("++VER") statement is on two lines, and it has to stay so. SMP reads
   columns 1 to 72 of a card and nothing after them. With all nine ids on one
   line the card is 93 characters long, and the #cmd("RECEIVE") ends with return
-  code 08 and the messages #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68") and #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT"). The #cmd("APPLY") step is then flushed, and the #cmd("ACCEPT")
-  step runs all the same and ends with return code 12 (#cmd("HMA4012 ** SYSMOD TUFSDEL SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY")). Nothing is
+  code 08 and the messages #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68") and #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT"). The #cmd("APPLY") and the #cmd("ACCEPT") step are then not run, and nothing is
   removed. The first line of the job below is 59 characters long, the second 37.
 
 Submit this job:
@@ -129,12 +142,14 @@ Submit this job:
 /*
 //APPLY   EXEC SMPAPP,COND=(4,LT,RECV.HMASMP)
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  APPLY S(TUFSDEL) DIS(WRITE) .
 /*
-//ACCEPT  EXEC SMPAPP,COND=(4,LT,APPLY.HMASMP)
+//ACCEPT  EXEC SMPAPP,COND=((4,LT,RECV.HMASMP),(4,LT,APPLY.HMASMP))
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  ACCEPT S(TUFSDEL) DIS(WRITE) .
@@ -157,6 +172,9 @@ accept job it also ends with return code 04, because SMP does not find
 #cmd("TUFS200") in the restore data set (#cmd("HMA2461")):
 
 #screen(raw(read("../ex/ug-remove/dummy-apply.txt")))
+
+On a system with a release 1.x the same messages name #cmd("LINKLIB"), and the
+modules are those of that release.
 
 The accept deletes the six copies from the distribution library and ends
 with return code 00:
@@ -186,17 +204,51 @@ release 2.0.0 loads it. The last step then lists it:
 The last step of the chapter scratches both libraries and the member with them.
 If the libraries stay (@ug-remove-dev), so does the member.
 
-*What has been measured.* The job was run on a test system with a fresh
+*What has been measured.* The job was run on TK5 test systems: with a fresh
 installation of release 2.0.0 as the only SMP product with UFSD on it (the
-screens of this step), on one that went from 1.5.3 to 2.0.0 by the upgrade of
-the installation guide, on one where the install job had run and the accept job
-had not, and on one that was moved from 1.4.0 by the fallback (the leftover
-member above). In the state before the accept job the #cmd("APPLY") ends with
-return code 00 and prints no #cmd("HMA2461") line, and #cmd("UFSD.UFSDLOAD") is
-still there afterwards. A system with
-more than one product in the same zones, and a dummy function with a
-#cmd("++MAC") element instead of none have not been measured. Whatever the
-system, the #cmd("LIST") in step 4 is the proof.
+screens of this step), after the upgrades from 1.5.0, 1.5.1, 1.5.2 and 1.5.3 to
+2.0.0, with release 1.5.3 alone, with release 2.0.0 installed and not accepted,
+and on a system that was moved from 1.4.0 by the fallback (the leftover member
+above). In the state before the accept job the #cmd("APPLY") ends with return
+code 00 and prints no #cmd("HMA2461") line. A system with more than one product
+in the same zones, and a dummy function with a #cmd("++MAC") element instead of
+none have not been measured. Whatever the system, the #cmd("LIST") in step 4 is
+the proof.
+
+=== If the APPLY Ends With HMA2833 <ug-remove-2833>
+
+#idx("HMA2833")
+#idx("UFSLINK", "missing statement")
+A job without the #cmd("HMASMP.UFSLINK") statement, such as one that was written
+for a release 1.x, ends like this on release 2.0.0:
+
+#screen(raw(read("../ex/ug-remove/dummy-nocard.txt")))
+
+The return code of the #cmd("APPLY") is 12 and the #cmd("ACCEPT") does not run.
+No load module was deleted, but the module entries of UFSD are gone from the
+target zone: #cmd("LIST CDS MOD(UFSD)") no longer finds the module. Submitting
+a corrected job again does not help. Its #cmd("RECEIVE") ends with return code
+08 (#cmd("HMA3862 ** SYSMOD TUFSDEL ALREADY RECEIVED")). After a #cmd("REJECT")
+of #cmd("TUFSDEL") the job runs, but its #cmd("APPLY") ends with return code 04
+and deletes nothing from #cmd("UFSD.LINKLIB"), while its #cmd("ACCEPT") empties
+#cmd("UFSD.AUFSDLOD"). Leave the dummy function and take the other way:
+
++ Take #cmd("TUFSDEL") out of the #cmd("SMPPTS"):
+
+#screen(```
+//UFSDREJ  JOB (SYS),'UFSD REJECT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+//REJECT  EXEC SMPAPP
+//SMPCNTL  DD  *
+ REJECT S(TUFSDEL) .
+/*
+//
+```)
+
+2. Submit the job of the fallback (@ug-remove-uclin). It ends with return code
+  08, because the module entries that the failed #cmd("APPLY") removed are
+  reported as not existing. Its #cmd("LIST") is the result: every id must be
+  not found.
+3. Scratch the libraries (@ug-remove-scratch). The load modules go with them.
 
 == Step 3: Free the Ids <ug-remove-free>
 
@@ -308,8 +360,9 @@ what the statements #cmd("LIST CDS SYSMOD(TUFS200)") and
 == Step 5: Scratch the Libraries <ug-remove-scratch>
 
 After step 2 the two libraries are empty, but they still exist. The allocation
-job of the installation creates both with #cmd("DISP=(NEW,CATLG)"), so it would
-fail against either of them. Delete them in a job of your own:
+job of the installation looks for both in the catalog first and allocates
+nothing when one of them exists (@ug-install-alloc). Delete them in a job of
+your own:
 
 #screen(```
   DELETE UFSD.LINKLIB  NONVSAM SCRATCH PURGE
@@ -569,12 +622,14 @@ second line, with #cmd("TUFS160") on it, is 45 characters long.
 /*
 //APPLY   EXEC SMPAPP,COND=(4,LT,RECV.HMASMP)
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  APPLY S(TUFSDEL) DIS(WRITE) .
 /*
-//ACCEPT  EXEC SMPAPP,COND=(4,LT,APPLY.HMASMP)
+//ACCEPT  EXEC SMPAPP,COND=((4,LT,RECV.HMASMP),(4,LT,APPLY.HMASMP))
 //HMASMP.LINKLIB  DD  DISP=SHR,DSN=UFSD.LINKLIB
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
 //HMASMP.AUFSDLOD DD  DISP=SHR,DSN=UFSD.AUFSDLOD
 //SMPCNTL  DD  *
  ACCEPT S(TUFSDEL) DIS(WRITE) .
@@ -592,13 +647,16 @@ The receive ends with return code 04 and echoes the card:
 
 #screen(raw(read("../ex/ug-remove/dev-recv.txt")))
 
-The apply deletes the five load modules of the development build and ends with return code 04. The
-#cmd("HMA2461") line names #cmd("TUFS160"), the id that the system had applied,
-and not #cmd("TUFS200") as in step 2:
+The apply deletes the six load modules of the development build and ends with
+return code 04. The #cmd("HMA2461") line names #cmd("TUFS160"), the id that the
+system had applied, and not #cmd("TUFS200") as in step 2. A build that was
+packaged before release 2.0.0 changed the DD name of the target library was
+installed through #cmd("LINKLIB"), and its lines name #cmd("LINKLIB")\; the job
+has the statements for both.
 
 #screen(raw(read("../ex/ug-remove/dev-apply.txt")))
 
-The accept prints the five #cmd("HMA2240") lines for #cmd("AUFSDLOD") of the
+The accept prints the six #cmd("HMA2240") lines for #cmd("AUFSDLOD") of the
 development build, as step 2 does for the modules of the release, and ends with
 return code 00. Both member lists must be empty, as in
 step 2. If the receive ended with 08, the job removed nothing: do not run
@@ -630,18 +688,16 @@ release installs into #cmd("UFSD.LINKLIB") and #cmd("UFSD.AUFSDLOD"), which are
 empty now.
 
 *Step 5.* Install the release as in @ug-install-job, with the install job of
-the release package. *Do not run the allocation job.* It allocates both
-libraries #cmd("NEW"), and they exist. That the job fails on them has not been
-measured: the test runs skipped it. The receive, the apply
-check, the apply and the accept end with return code 00. The apply copies each
-of the modules of the release into #cmd("UFSD.LINKLIB"), and the accept into
-#cmd("UFSD.AUFSDLOD"). There is no #cmd("HMA2461") line. These are the lines of
-the apply, from the package that the run used, which had five load modules (a
-package with #cmd("UFSMIGR") has a sixth line):
+the release package. *Do not run the allocation job:* both libraries exist, and
+it would end with return code 8 and allocate nothing. The steps of the install
+job end with return code 00. The apply copies each of the modules of the release
+into #cmd("UFSD.LINKLIB"), and there is no #cmd("HMA2461") line. These are the
+lines of the apply:
 
 #screen(raw(read("../ex/ug-remove/dev-install-apply.txt")))
 
-The accept prints the same lines with #cmd("LIBRARY=AUFSDLOD").
+Then submit the accept job (@ug-install-accept). It copies the modules into
+#cmd("UFSD.AUFSDLOD"), with the same lines and #cmd("LIBRARY=AUFSDLOD").
 
 *Step 6.* List the members of both libraries: #cmd("UFSD"), #cmd("UFSDCLNP"),
 #cmd("UFSDSVC"), #cmd("UFSFMT"), #cmd("UFSFSCK") and #cmd("UFSMIGR") must be in both. The two
@@ -650,12 +706,11 @@ the module, and not #cmd("TUFS160"):
 
 #screen(raw(read("../ex/ug-remove/dev-owner.txt")))
 
-#cmd("TUFS160") and #cmd("TUFSDEL") are not found in either zone, and
-#cmd("TUFS140") is not found in the target zone. #cmd("TUFS150"),
-#cmd("TUFS151"), #cmd("TUFS152") and #cmd("TUFS153") are there, in both zones,
-with #cmd("DELBY = TUFS200"): that is the mark which the release leaves for the
-ids of its #cmd("DELETE") list, as described in @ug-remove-what, and not a rest
-of the development build. Start
+#cmd("TUFS160"), #cmd("TUFSDEL") and #cmd("TUFS140") are not found in either
+zone. #cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152") and #cmd("TUFS153") are
+there, in both zones, with #cmd("DELBY = TUFS200"): that is the mark which the
+release leaves for the ids of its #cmd("DELETE") list, as described in
+@ug-remove-what, and not a rest of the development build. Start
 UFSD and read the banner; it must name the release, and must not end in
 #cmd("-DEV"):
 
@@ -672,28 +727,25 @@ and start the server again. This has not been measured for UFSD; it was measured
 another product built the same way.
 
 *What happens without this section.* The 2.0.0 install job ends with return code
-00 in all its steps, and prints no warning. In the apply check, the apply and
-the accept, each of the five modules of the development build is #cmd("NOT SEL"):
+00 in all its steps, and prints no warning. The accept job does the same. In
+the apply check, the apply and the accept, each of the six modules of the development build is #cmd("NOT SEL"):
 #cmd("TUFS160") still owns it, and #cmd("TUFS200") is installed but owns none of them.
 Their copies in both libraries are the old ones, the #cmd("LIST") statements still
 show #cmd("TUFS160") as #cmd("FMID") and #cmd("RMID"), and the server starts as the
-development build. A module that the development build did not have, as
-#cmd("UFSMIGR") was not in the one of this run, has no owner and is copied
-(@ug-install-from14):
+development build. A module that the development build does not have has no
+owner, and SMP copies it (@ug-install-from14):
 
 #screen(raw(read("../ex/ug-remove/dev-banner-control.txt")))
 
 The return codes do not tell you this. The banner and the #cmd("FMID") do.
 
-*What has been measured.* The section was followed on one TK5 test system, and
-the control run, without the section, on a second one. On both, the development
-build (this tree, built with #cmd("mbt") 3.0.1 under the throwaway id
-#cmd("TUFS160")) was installed and accepted by SMP first. The first system then
-followed this section, installed release 2.0.0 and started it, with the results
-shown above. On the second, the install job of release 2.0.0 was run as it is,
-and the server was started afterwards. The image of both systems carried a UFSD
-of its own under SMP (1.4.0), which was removed before. The server was stopped
-on both before the libraries were changed.
+*What has been measured.* The section was followed on a TK5 test system, and
+then, with everything removed again, the control run without the section on the
+same system. In both runs the development build (this source tree, packaged
+under the throwaway id #cmd("TUFS160")) was installed and accepted by SMP
+first, and release 2.0.0 was then installed and accepted. The server was started
+only to read its banner\; the disks of the test system were of format 1, so the
+start ended after the banner.
 
 *What has not been measured.* A system that really went through the earlier
 releases, a second development build installed over the first (#cmd("TUFS160"),
@@ -752,8 +804,12 @@ and not accepted. What #cmd("RESTORE") does then depends on what the function
 replaced:
 
 - *First install.* #cmd("RESTORE") works. It deletes the six load modules from
-  #cmd("UFSD.LINKLIB") (with the #cmd("HMASMP.LINKLIB") statement of step 2 in
-  the job) and takes the function out of the target zone, and ends with RC 0:
+  #cmd("UFSD.LINKLIB") (with the three #cmd("HMASMP") statements of step 2 in
+  the job) and takes the function out of the target zone, and ends with return
+  code 00. Without the #cmd("HMASMP.UFSLINK") statement it ends with return code
+  12 and #cmd("HMA2832 ** UFSLINK DDCARD MISSING FOR LOAD MODULE UFSD IN SYSMOD TUFS200")
+  and deletes nothing\; the same job with the statement then works. These are
+  the messages of the job with the statements:
 
   #screen(raw(read("../ex/ug-remove/restore-early.txt")))
 
@@ -808,7 +864,10 @@ removes the FMID in ways that do not need the PTS.
 *What this was measured with.* The statements about the two states were
 measured on a TK5 test container (HMASMP LVL 04.48) with a package of release
 2.0.0 built locally with mbt 3.0.1 (FMID #cmd("TUFS200"),
-#cmd("DELETE(TUFS153,TUFS152,TUFS151,TUFS150)")). The #cmd("HMA2452") and
+#cmd("DELETE(TUFS153,TUFS152,TUFS151,TUFS150)")). The #cmd("RESTORE") of a
+first install, with and without the #cmd("HMASMP.UFSLINK") statement, was
+measured again with the package as it installs through #cmd("UFSLINK"). The
+#cmd("HMA2452") and
 #cmd("HMA2462") lines above and the #cmd("PURGE=YES") entry are from this
 system. The refusal on an upgrade was measured over an accepted 1.5.3 that had
 been installed from its published package.

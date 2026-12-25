@@ -76,6 +76,27 @@ The fourth file of the release, #cmd("ufsd-2.0.0-lib.tar.gz"), is not part of
 the package and is not needed to install UFSD. It holds #cmd("libufs") and
 its headers for programs that want to use UFSD (@ug-libufs-get).
 
+=== The DD Name of the Load Library <ug-install-ddname>
+
+#idx("UFSLINK")
+#idx("DD name", "load library")
+SMP does not record data set names. It records the DD name that it installed a
+module through. For #cmd("UFSD.LINKLIB") that name is #cmd("UFSLINK") from
+release 2.0.0 on, and the messages show it (#cmd("LIBRARY=UFSLINK")). Releases
+1.x used #cmd("LINKLIB"), which the SMP procedures use for
+#cmd("SYS1.LINKLIB"): an SMP run with those procedures and no statement of its
+own acted on the system library.
+
+The jobs of the release carry the statements that they need, and need no change
+for this. A job of your own that changes the installed modules of release 2.0.0,
+a #cmd("RESTORE") for example, needs this statement:
+
+#screen(```
+//HMASMP.UFSLINK  DD  DISP=SHR,DSN=UFSD.LINKLIB
+```)
+
+Without it SMP stops with #cmd("UFSLINK DDCARD MISSING").
+
 == What You Need <ug-install-prereq>
 
 #idx("prerequisites")
@@ -169,21 +190,61 @@ S106 abend (@ug-install-trouble).
 == Allocating the Product Data Sets <ug-install-alloc>
 
 #idx("alloc.jcl")
-Submit #cmd("ufsd-2.0.0-alloc.jcl") as it is. The only things worth a change
-are the #cmd("UNIT=SYSDA") and the space on each DD statement.
+Open #cmd("ufsd-2.0.0-alloc.jcl"). The job allocates its two libraries on
+volumes that you name, and not on the volume that #cmd("SYSDA") would pick. The
+volumes are two parameters on the #cmd("PROC") statement of the job:
 
-The job creates #cmd("UFSD.LINKLIB") and #cmd("UFSD.AUFSDLOD") and nothing
-else. The libraries that the next step receives into are not allocated
-here, on purpose: TSO RECEIVE creates its own target and refuses to merge
-into an existing data set. The expected result is #cmd("COND CODE 0000").
+#tab(caption: [The volumes of the allocation job])[
+  #table(columns: (1in, 1fr, 1in),
+    [Parameter], [Volume of], [Default],
+    [#cmd("TGTVOL")], [#cmd("UFSD.LINKLIB"), the library that SMP installs
+      into], [#cmd("MVSRES")],
+    [#cmd("DLBVOL")], [#cmd("UFSD.AUFSDLOD"), the distribution library that the
+      accept job fills], [#cmd("SMP000")],
+  )
+]
+
+#idx("TGTVOL")
+#idx("DLBVOL")
+The defaults are the volumes of an MVS/CE system. *On TK5 write
+#cmd("TGTVOL=TK5RES") and #cmd("DLBVOL=TK5DLB")*, on the #cmd("PROC") statement
+or on the #cmd("EXEC ALLOC") statement:
+
+#screen(```
+//SMPALLOC PROC TGTVOL=TK5RES,DLBVOL=TK5DLB
+```)
+
+#idx("IEF238D")
+A volume that is not mounted does not fail the job, it holds it. The console
+shows the request, and the job waits:
+
+#screen(```
+IEF238D UFSDALC - REPLY DEVICE NAME OR 'CANCEL'.
+```)
+
+Reply #cmd("CANCEL") with the number of the request, correct the volume and
+submit the job again. If #cmd("SYS1.PARMLIB(IEAAPF00)") already has an entry for
+a library of this product, set #cmd("TGTVOL") to the volume of that entry: the
+entry names a data set and a volume, and a library of the same name on another
+volume is not authorised. The job does not read the list.
+
+Apart from the volumes and the space there is nothing to change. The job has two
+steps. #cmd("CHECK") looks for both libraries in the catalog. On a first run it
+prints #cmd("IDC3012I ENTRY ... NOT FOUND") for both, which is the wanted
+answer. #cmd("ALLOC") then creates #cmd("UFSD.LINKLIB") and
+#cmd("UFSD.AUFSDLOD") and nothing else. The libraries that the next step
+receives into are not allocated here, on purpose: TSO RECEIVE creates its own
+target and refuses to merge into an existing data set. Both steps end with
+#cmd("COND CODE 0000").
 
 #note[Run this job once for the life of the system, not once for each
 release. The names carry no version, so a later upgrade finds both data sets
-and skips this step. A second run fails on #cmd("DISP=(NEW,CATLG)") and
-changes nothing. The job has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD")
-holds the accepted copy of every module, and a re-run that scratched it
-would leave the SMP records describing an installation that is no longer
-there. To start over, remove the SYSMOD first (@ug-remove).]
+and skips this step. On a second run the step #cmd("CHECK") ends with return
+code 8, the step #cmd("ALLOC") does not run, and nothing is allocated. The job
+has no DELETE step on purpose: #cmd("UFSD.AUFSDLOD") holds the accepted copy of
+every module, and a re-run that scratched it would leave the SMP records
+describing an installation that is no longer there. To start over, remove the
+SYSMOD first (@ug-remove).]
 
 == Running the Install Job <ug-install-job>
 
@@ -477,10 +538,13 @@ and nothing is accepted or scratched. Run the install job again first. A
 target zone, so a #cmd("RESTORE") after that second install is refused as in an
 upgrade (@ug-remove-why).
 
-*A second run of the accept job* ends with #cmd("JCL ERROR"). The first run
-scratched the staging library, and the #cmd("ACCEPT") step names it:
-#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND"). No step
-runs, not even #cmd("GUARD"), and the second run changes nothing.
+*A second run of the accept job* ends at the step #cmd("ACCEPT") with
+#cmd("JCL ERROR"). #cmd("GUARD") runs first and ends with RC 0, because the
+function is still in the target zone. The first run scratched the staging
+library, and the #cmd("ACCEPT") step names it:
+#cmd("IEF212I UFSDACC HMASMP ACCEPT UFSDLOAD - DATA SET NOT FOUND").
+#cmd("ACCEPT") and #cmd("CLEANUP") do not run, and #cmd("GUARD") only lists, so
+the second run changes nothing.
 
 Check, after the accept job, that #cmd("UFSD.AUFSDLOD") lists the six members
 (as in @ug-install-verify), that #cmd("UFSD.UFSDLOAD") is gone, and that the
@@ -703,8 +767,8 @@ the new release, and nothing else. The names of the data sets do not
 change, and the SYSMOD removes its predecessor itself.
 
 - *Skip the allocation job.* #cmd("UFSD.LINKLIB") and #cmd("UFSD.AUFSDLOD")
-  exist already. The job would fail on #cmd("DISP=(NEW,CATLG)"), harmlessly,
-  and has nothing to do.
+  exist already. The job would end with return code 8 and allocate nothing
+  (@ug-install-alloc).
 - *There is no removal step.* The ways of @ug-remove take UFSD away. They do
   not replace it, and in an upgrade the dummy function would empty and the
   scratch step would delete the data sets that you install into.
@@ -732,6 +796,16 @@ change, and the SYSMOD removes its predecessor itself.
   success, and then a 4:
 
 #screen(raw(read("../ex/ug-install/apply-upgrade.txt")))
+
+#idx("UFSLINK", "upgrade")
+#cmd("HMA2240") names #cmd("LINKLIB") and #cmd("HMA2380") names
+#cmd("UFSLINK"). Both are #cmd("UFSD.LINKLIB"): the delete goes by the DD name
+of the old release, the copy by the new one (@ug-install-ddname). The
+#cmd("APPLY CHECK"), #cmd("APPLY") and #cmd("ACCEPT") steps of the shipped jobs
+carry a statement for each name. *Leave #cmd("//HMASMP.LINKLIB") in the jobs.*
+Without it the delete goes to the library that the SMP procedure names
+#cmd("LINKLIB"), which is #cmd("SYS1.LINKLIB"). SMP reports #cmd("HMA2240") all
+the same, and #cmd("UFSDSSIR") stays in #cmd("UFSD.LINKLIB").
 
 That is the normal result of a replacement, and the install job ends with
 #cmd("COND CODE 0004"). The accept job does not look at that code: it asks SMP
@@ -763,16 +837,16 @@ Run #cmd("LIST CDS MOD(UFSD)") first, as at the top of this section, and check
 that the #cmd("FMID") is one of #cmd("TUFS150") to #cmd("TUFS153"). SMP does not
 complain when it is not: it prints #cmd("NOT SEL") and ends with RC 00.
 
-This direct upgrade was run from each of the three, on throwaway TK5 systems with
+This direct upgrade was run from each of the three, on a TK5 test system, with
 the published packages of 1.5.0, 1.5.1 and 1.5.2 (their install job accepts in
 the same job) and the package of 2.0.0: the #cmd("APPLY") ended with RC 04 and
 #cmd("HMA2461") naming #cmd("TUFS150"), #cmd("TUFS151") or #cmd("TUFS152"),
-printed #cmd("HMA2240") for the four modules of the old release (with
-#cmd("UFSDSSIR")) and #cmd("HMA2380") for the modules of 2.0.0, the accept job
-ended with RC 00, #cmd("LIST CDS MOD(UFSD)") named #cmd("TUFS200") as the owner,
-and both libraries listed the modules of 2.0.0 and no #cmd("UFSDSSIR"). The server
-was not started in these runs. The screen above is the run from 1.5.3, with the
-package of the release.
+printed #cmd("HMA2240") on #cmd("LINKLIB") for the four modules of the old
+release (with #cmd("UFSDSSIR")) and #cmd("HMA2380") on #cmd("UFSLINK") for the
+six of 2.0.0, the accept job ended with RC 00, #cmd("LIST CDS MOD(UFSD)") named
+#cmd("TUFS200") as the owner, and both libraries listed the six modules of 2.0.0
+and no #cmd("UFSDSSIR"). The server was not started in these runs. The screen
+above is the run from 1.5.3.
 
 === From 1.4.0 <ug-install-from14>
 
@@ -829,7 +903,7 @@ installed under SMP, after the plain install above had failed in the way shown.
 The fallback ended with RC 08 because of the ids that the system never had (see
 the removal chapter), the #cmd("REJECT") ended with RC 04, and the install job
 then ended with RC 00 and copied the six modules (#cmd("HMA2380"), once for each
-module and library). The server was not started in that run.
+module). The server was not started in that run.
 *#cmd("UFSDSSIR") of 1.4.0 stays* in both libraries: SMP no longer owns it, and
 release 2.0.0 has no module of that name that it could replace. Nothing in 2.0.0
 loads it. The removal of UFSD lists it once more (@ug-remove-dummy).
@@ -878,7 +952,7 @@ inventory by hand first:
   that needs it.
 + Run the steps in @ug-install-upload and @ug-install-job. SMP does not
   touch the old data sets. It records the ddname through which an element was
-  installed and not the data set behind it, so it resolves #cmd("LINKLIB") in
+  installed and not the data set behind it, so it resolves #cmd("UFSLINK") in
   this job, where it names the new library.
 + Change what names the library: the #cmd("STEPLIB") of your procedures
   #cmd("UFSD") and #cmd("UFSDCLNP"), client JCL that names it and, if you
@@ -932,8 +1006,8 @@ touched by any of this.
 
 The install job writes #cmd("UFSD.LINKLIB"), #cmd("UFSD.AUFSDLOD"),
 #cmd("UFSD.UFSDLOAD") and #cmd("UFSD.SAMPLIB"). If your old installation uses
-one of these names, stop first. The allocation job fails on an existing
-#cmd("UFSD.LINKLIB") or #cmd("UFSD.AUFSDLOD"), and the step #cmd("DELOLD") of
+one of these names, stop first. The allocation job allocates nothing when
+#cmd("UFSD.LINKLIB") or #cmd("UFSD.AUFSDLOD") is cataloged, and the step #cmd("DELOLD") of
 the install job scratches #cmd("UFSD.UFSDLOAD") and #cmd("UFSD.SAMPLIB").
 Copy what you want out of them, or move the old library to another name.
 That case has not been run.
@@ -944,8 +1018,15 @@ That case has not been run.
 #tab(caption: [Problems during installation and the first start])[
   #table(columns: (2.2in, 1fr),
     [Symptom], [Likely cause],
-    [The allocation job fails because the data set exists.], [It was
-      run before. Do not force it (@ug-install-alloc).],
+    [The allocation job ends with return code 8 in the step #cmd("CHECK").],
+      [A library exists, because the job was run before. Do not force it
+      (@ug-install-alloc).],
+    [The allocation job does not end, and the console shows #cmd("IEF238D").],
+      [A volume of #cmd("TGTVOL") or #cmd("DLBVOL") is not mounted
+      (@ug-install-alloc).],
+    [#cmd("HMA2832") or #cmd("HMA2833") with #cmd("UFSLINK DDCARD MISSING").],
+      [An SMP job without the #cmd("HMASMP.UFSLINK") statement
+      (@ug-install-ddname). For a removal job see @ug-remove-2833.],
     [#cmd("RECV1") or #cmd("RECV2") fails because the target exists.],
       [Something else allocated it. RECEIVE refuses to merge. Scratch the
       data set and run the job again.],

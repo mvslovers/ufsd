@@ -114,7 +114,10 @@ and a directory entry on that file system, so a file system without a free
 inode cannot hold a mount point. If the directory cannot be created, UFSD says
 #cmd("UFSD122W") and tries the mount anyway. The file system is then
 reachable by its path, but UFSD may not find the mount point on the file
-system above and say #cmd("UFSD126W"). Keep free inodes on a file system that
+system above and say #cmd("UFSD126W"). Release 2.0.0 and later: if a directory
+on the way cannot be read, #cmd("UFSD122W") ends with #cmd("(RC=52)"), and
+#cmd("UFSD126W") says #cmd("CANNOT BE READ ON PARENT DISK"): check the data set
+of that file system. Keep free inodes on a file system that
 holds many mount points, the root above all.
 
 File systems may be nested. UFSD sorts the statements by the depth of the
@@ -435,7 +438,7 @@ UFSD176I IDENTITY: 3 USERS 3 GROUPS 2 MEMBERS 92 BYTES
     [#cmd("UFSD176I IDENTITY: n USERS n GROUPS n MEMBERS n BYTES")], [What UFSD kept, and the storage the table takes. 0 bytes: there is no table.],
     [#cmd("UFSD176I IDENTITY REFRESHED")], [The answer to #cmd("REFRESH"), after the line above.],
     [#cmd("UFSD177W /ETC/file NOT FOUND")], [There is no such file, or it is not a regular file. Without #cmd("passwd") every program that is not authorized is #cmd("nobody"). Without #cmd("group") no program gets a further group.],
-    [#cmd("UFSD177W /ETC/file CANNOT BE READ")], [The file is there, and UFSD could not read it.],
+    [#cmd("UFSD177W /ETC/file CANNOT BE READ")], [UFSD could not read the file, or a directory on the way to it. In the second case it does not know whether the file is there.],
     [#cmd("UFSD178W /ETC/file LINE n: text")], [UFSD skipped the line. The text is #cmd("LINE TOO LONG"), #cmd("TOO FEW FIELDS") (fewer than four fields in #cmd("passwd"), fewer than three in #cmd("group")), #cmd("BAD NAME"), #cmd("BAD NUMBER"), #cmd("TABLE FULL") or #cmd("TOO MANY MEMBERSHIPS").],
     [#cmd("UFSD179E IDENTITY: NO STORAGE FOR n BYTES")], [UFSD could not get the storage. At the start it ends with the return code 8. At a #cmd("REFRESH") the table that was there stays.],
   )

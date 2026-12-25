@@ -213,8 +213,17 @@ the run ends with return code 8 after all lines were read.
 
 The same rules apply to the target's #cmd("/etc/passwd") and #cmd("/etc/group"),
 but a line there that is no entry is only skipped, with #cmd("UFSMIG103W"), and a
-file that cannot be read (#cmd("UFSMIG104W")) is left out. A file of more than 1 MB is
-not read.
+file that cannot be read is left out, with #cmd("UFSMIG104W"). A file of more than 1 MB
+is not read.
+
+#idx("UFSMIG100E")
+#idx("UFSMIG104W")
+Which message an unreadable #cmd("/etc") gets depends on when the read fails. The
+look at the target (@ref-migr-order) reads #cmd("/etc") first, and the inodes of
+#cmd("passwd") and #cmd("group") in it. When one of these reads fails, the run ends
+with #cmd("UFSMIG100E") and return code 12. #cmd("UFSMIG104W") comes when a block of
+#cmd("passwd") or #cmd("group") cannot be read, or when #cmd("/etc") was read and
+the later read that looks the file up fails. The run then goes on.
 
 Every owner and group name that the source uses is looked up once, after the
 walk. A name without an entry is reported with #cmd("UFSMIG120E") (owner) or

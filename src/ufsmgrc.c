@@ -371,7 +371,7 @@ target_file(MIG_CTX *c, unsigned dir, const char *name, char **out,
 
     *out = NULL;
     *len = 0U;
-    ino = ufsd_fs_dir_lookup(c->t, dir, name);
+    if (ufsd_fs_dir_lookup(c->t, dir, name, &ino) != UFSD_RC_OK) return -1;
     if (ino == 0U) return 1;
     if (ufsd_fs_ino_read(c->t, ino, &dino) != UFSD_RC_OK) return -1;
     if ((dino.mode & UFSD_IFMT) != UFSD_IFREG) return 1;

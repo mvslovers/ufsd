@@ -236,6 +236,11 @@ rotational tables than UFSD writes, or a group block that the tables do not fit,
 is checked and not repaired. #cmd("REPAIR") says #cmd("UFSFSC151W") and runs as
 #cmd("CHECK") (@ref-fsck-limits).
 
+#idx("name", "twice in a directory")
+#note[*A defect* (ufsd\#417): UFSFSCK does not look for a name that stands twice in one directory,
+and can mark such a file system clean. A listing shows both entries, and a path finds only one of
+them.]
+
 == Lost Files <ref-fsck-lf>
 
 #idx("lost+found")

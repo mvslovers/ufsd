@@ -328,7 +328,11 @@ check_dirs_churn(void)
 static unsigned
 inode_number(const char *name)
 {
-    return ufsd_f2_dir_lookup(&g_disk, UFSD_ROOT_INO, name);
+    unsigned ino;
+
+    CHECK_EQ(ufsd_f2_dir_lookup(&g_disk, UFSD_ROOT_INO, name, &ino),
+             UFSD_RC_OK, "the root can be read");
+    return ino;
 }
 
 static void

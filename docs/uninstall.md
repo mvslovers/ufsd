@@ -477,8 +477,10 @@ TUFSDEL   TYPE            = FUNCTION
 ## 5. Scratch the libraries
 
 After step 2 the two libraries are empty, but they still exist. The allocation
-job of the installation creates both with `DISP=(NEW,CATLG)`, so it would fail
-against either of them. Delete them in a job of your own:
+job of the installation looks for both in the catalog first, in its step
+`CHECK`: when one of them is cataloged, `CHECK` ends with return code 8, the
+step `ALLOC` does not run, and nothing is allocated. Delete the libraries in a
+job of your own:
 
 ```
   DELETE UFSD.LINKLIB  NONVSAM SCRATCH PURGE
@@ -861,25 +863,26 @@ HMA3930    SYSMOD TUFSDEL SUCCESSFULLY RECEIVED
 HMA2050    RECEIVE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
 
-The apply deletes the five load modules of the development build and ends with return code 04. The
-`HMA2461` line names `TUFS160`, the id that the system had applied, and not
-`TUFS200` as in step 2. The build of this run was installed through `LINKLIB`; a
-build packaged from `main` since the DD name changed is installed through
-`UFSLINK`, and its lines say so:
+The apply deletes the six load modules of the development build and ends with
+return code 04. The `HMA2461` line names `TUFS160`, the id that the system had
+applied, and not `TUFS200` as in step 2. A build that was packaged before
+release 2.0.0 changed the DD name of the target library was installed through
+`LINKLIB`, and its lines name `LINKLIB`; the job has the statements for both.
 
 ```
  APPLY S(TUFSDEL) DIS(WRITE) .
-HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON LINKLIB LIBRARY
-HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON LINKLIB LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDCLNP ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSDSVC ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFMT ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSFSCK ON UFSLINK LIBRARY
+HMA2240    SUCCESSFULLY DELETED LMOD UFSMIGR ON UFSLINK LIBRARY
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFSDEL
 HMA2461    SYSMOD TUFS160 NOT FOUND ON SMPSCDS LIBRARY
 HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
 
-The accept prints the five `HMA2240` lines for `AUFSDLOD` of the development
+The accept prints the six `HMA2240` lines for `AUFSDLOD` of the development
 build, as step 2 does for the modules of the release, and ends with return code 00.
 Both member lists must be empty, as there.
 
@@ -931,13 +934,12 @@ Leave out step 5. The release installs into `UFSD.LINKLIB` and
 
 Run step 5 of [installation.md](installation.md) with the install job of the
 release package, which you upload as in step 3 there. **Do not run the
-allocation job of step 4.** It allocates both libraries `NEW`, and they exist.
-That the job fails on them has not been measured: the test runs skipped it.
+allocation job of step 4.** Both libraries exist, and it would end with return
+code 8 and allocate nothing.
 
-The `RECEIVE`, the `APPLY CHECK`, the `APPLY` and the `ACCEPT` end with return
-code 00. The `APPLY` copies each of the modules of the release into `UFSD.LINKLIB`, and
-the `ACCEPT` into `UFSD.AUFSDLOD`. There is no `HMA2461` line. These are the
-lines of the `APPLY` of release 2.0.0:
+The steps of the install job end with return code 00. The `APPLY` copies each of
+the modules of the release into `UFSD.LINKLIB`, and there is no `HMA2461` line.
+These are the lines of the `APPLY` of release 2.0.0:
 
 ```
 HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
@@ -948,14 +950,17 @@ HMA2380    COPY SUCCESSFUL - MOD=UFSFSCK - LMOD=UFSFSCK - LIBRARY=UFSLINK - SYSM
 HMA2380    COPY SUCCESSFUL - MOD=UFSMIGR - LMOD=UFSMIGR - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
 ```
 
-The `ACCEPT` prints the same lines with `LIBRARY=AUFSDLOD`.
+Then submit the
+[accept job](installation.md#the-accept-job). It copies the modules into
+`UFSD.AUFSDLOD`, with the same lines and `LIBRARY=AUFSDLOD`.
 
 ### 6. Check the result
 
-List the members of `UFSD.LINKLIB` and `UFSD.AUFSDLOD`: the load modules of the
-release (six, with `UFSMIGR`) must be in both. Then `LIST CDS MOD(UFSD) .` must show the `FMID` of the
-release you installed, and not `TUFS160`. Start UFSD and read the banner; it
-must name the release, and must not end in `-DEV`:
+List the members of both libraries: `UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT`,
+`UFSFSCK` and `UFSMIGR` must be in `UFSD.LINKLIB` and in `UFSD.AUFSDLOD`. Then
+`LIST CDS MOD(UFSD) .` must show the `FMID` of the release you installed, and
+not `TUFS160`. Start UFSD and read the banner; it must name the release, and
+must not end in `-DEV`:
 
 ```
 UFSD000I UFSD 2.0.0 (xxxxxxx) STARTING
@@ -970,8 +975,7 @@ you made), the server loads the copy there. The SMP steps above act on
 or take it out of the `STEPLIB`, and start the server again. This has not been
 measured for UFSD; it was measured on another product built the same way.
 
-Both libraries list `UFSD`, `UFSDCLNP`, `UFSDSVC`, `UFSFMT` and `UFSFSCK`. The
-two `LIST` statements show the release, in both zones, as the owner of the
+The two `LIST` statements show the release, in both zones, as the owner of the
 module:
 
 ```
@@ -999,14 +1003,13 @@ for the ids of its `DELETE` list, as described at the top of this document, and
 not a rest of the development build.
 
 **What happens without this section.** The 2.0.0 install job ends with return
-code 00 in all its steps, and prints no warning. In the `APPLY CHECK`, the
-`APPLY` and the `ACCEPT`, each of the five modules of the development build is
-`NOT SEL`: `TUFS160` still owns it, and `TUFS200` is installed but owns none of them.
-Their copies in both libraries are the old ones, `LIST CDS MOD(UFSD)` and
-`LIST ACDS MOD(UFSD)` still show `TUFS160` as `FMID` and `RMID`, and the server starts
-as the development build. A module that the development build did not have, as
-`UFSMIGR` was not in the one of this run, has no owner and is copied (installation.md,
-"Coming from 1.4.0"):
+code 00 in all its steps, and prints no warning. The accept job does the same.
+In the `APPLY CHECK`, the `APPLY` and the `ACCEPT`, each of the six modules of
+the development build is `NOT SEL`:
+`TUFS160` still owns it, and `TUFS200` is installed but owns none of them. Their copies in both libraries are the old ones, `LIST CDS MOD(UFSD)` and
+`LIST ACDS MOD(UFSD)` still show `TUFS160` as `FMID` and `RMID`, and the server
+starts as the development build. A module that the development build does not
+have has no owner, and SMP copies it (installation.md, "Coming from 1.4.0"):
 
 ```
 UFSD000I UFSD 2.0.0-DEV (xxxxxxx) STARTING
@@ -1014,17 +1017,13 @@ UFSD000I UFSD 2.0.0-DEV (xxxxxxx) STARTING
 
 The return codes do not tell you this. The banner and the `FMID` do.
 
-**What has been measured.** The section was followed on one TK5 test system,
-and the control run, without the section, on a second one. On both, the
-development build (this tree, built with `mbt` 3.0.1 under the throwaway id
-`TUFS160`) was installed and accepted by SMP first. The first system then
-followed this section, installed release 2.0.0 and started it, with the results
-shown above. On the second, the install job of release 2.0.0 was run as it is,
-and the server was started afterwards. The image of both systems carried a
-UFSD of its own under SMP (1.4.0), which was removed before. The server was
-stopped on both before the libraries were changed. The package of release 2.0.0
-of that run installed through `LINKLIB`; the `APPLY` lines of step 5 above are
-those of the package as it installs now.
+**What has been measured.** The section was followed on a TK5 test system, and
+then, with everything removed again, the control run without the section on the
+same system. In both runs the development build (this source tree, packaged
+under the throwaway id `TUFS160`) was installed and accepted by SMP first, and
+release 2.0.0 was then installed and accepted. The server was started only to
+read its banner; the disks of the test system were of format 1, so the start
+ended after the banner.
 
 **What has not been measured.** A system that really went through the earlier
 releases, a second development build installed over the first (`TUFS160`, then
@@ -1114,9 +1113,9 @@ HMA2050    RESTORE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
   It also takes the function out of the `SMPPTS`, so a `REJECT` after it finds
   nothing (`HMA2462`). Run the install job again to start over. The accept job
   does not run after a `RESTORE`: its `GUARD` step ends RC 04, because the
-  function is no longer in the target zone, and the `ACCEPT` ends RC 08
-  (`NOTAPPL`). **The marks stay.** The `RESTORE` leaves the marks of `TUFS150`
-  to `TUFS153` (`DELBY = TUFS200`) in the target zone. SMP then sees an install
+  function is no longer in the target zone, and the `NOTAPPL` step ends RC 08,
+  so that the `ACCEPT` step does not run. **The marks stay.** The `RESTORE`
+  leaves the marks of `TUFS150` to `TUFS153` (`DELBY = TUFS200`) in the target zone. SMP then sees an install
   over entries that exist, and a `RESTORE` of the install job that follows is
   refused as in an upgrade (`DELETES SYSMODS`). Take that second install out
   with the dummy function and the `UCLIN` of this document.

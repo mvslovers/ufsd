@@ -88,8 +88,8 @@ struct walk {
 };
 
 /* walk_lookup is defined below; walk_mountpath uses it. */
-static unsigned walk_lookup(UFSD_STC *stc, WALK *w, const char *comp,
-                            int *crossed);
+static int walk_lookup(UFSD_STC *stc, WALK *w, const char *comp,
+                       unsigned *ino, int *crossed);
 
 /* ============================================================
 ** walk_mountpath
@@ -140,9 +140,9 @@ walk_mountpath(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
 
         save = *e;
         *e   = '\0';
-        found = walk_lookup(stc, w, s, &crossed);
-        *e   = save;
-        if (found == 0U) break;
+        rc = walk_lookup(stc, w, s, &found, &crossed);
+        *e = save;
+        if (rc != UFSD_RC_OK || found == 0U) break;
         if (ufsd_fs_ino_read(w->disk, found, &dino) != UFSD_RC_OK) {
             rc = UFSD_RC_IO;
             break;
@@ -185,18 +185,20 @@ walk_root(UFSD_STC *stc, const UFSD_SESSION *who, WALK *w)
 /* ============================================================
 ** walk_lookup
 **
-** Look `comp` up in the directory w->cur.  Returns its inode, 0 when it is
+** Look `comp` up in the directory w->cur.  *ino is its inode, 0 when it is
 ** not there.  A mount point is the root of what is mounted on it, and ".."
 ** in the root of a mounted filesystem is the directory that holds the mount
 ** point; both move w->didx / w->disk to the other filesystem and set
-** *crossed.
+** *crossed.  UFSD_RC_OK, or UFSD_RC_IO when the directory cannot be read.
 ** ============================================================ */
-static unsigned
-walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
+static int
+walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, unsigned *ino,
+            int *crossed)
 {
     const UFSD_MOUNTPT *mp = &stc->mountpt[w->didx];
     unsigned            found;
     int                 child;
+    int                 rc;
 
     *crossed = 0;
     if (w->cur == UFSD_ROOT_INO && w->didx > 0 && strcmp(comp, "..") == 0
@@ -205,20 +207,24 @@ walk_lookup(UFSD_STC *stc, WALK *w, const char *comp, int *crossed)
         w->didx  = mp->pdisk;
         w->disk  = stc->disks[w->didx];
         *crossed = 1;
-        return mp->pino;
+        *ino     = mp->pino;
+        return UFSD_RC_OK;
     }
 
-    found = ufsd_fs_dir_lookup(w->disk, w->cur, comp);
+    rc = ufsd_fs_dir_lookup(w->disk, w->cur, comp, &found);
+    *ino = found;
+    if (rc != UFSD_RC_OK) return rc;
     if (found == 0U || strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
-        return found;
+        return UFSD_RC_OK;
 
     child = ufsd_mount_child(stc->mountpt, stc->ndisks, w->didx, found);
-    if (child < 0 || !stc->disks[child]) return found;
+    if (child < 0 || !stc->disks[child]) return UFSD_RC_OK;
 
     w->didx  = child;
     w->disk  = stc->disks[child];
     *crossed = 1;
-    return UFSD_ROOT_INO;
+    *ino     = UFSD_ROOT_INO;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -317,6 +323,9 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
         rc = walk_root(stc, who, &w);
         if (rc != UFSD_RC_OK) return rc;
     } else {
+        /* The current directory was removed (ufsd_nam_dir_gone): its inode
+        ** may be another directory by now. */
+        if (ufs->cwd_ino == 0U) return UFSD_RC_NOFILE;
         w.didx  = ufs->disk_idx;
         w.cur   = ufs->cwd_ino;
         w.needx = 1;
@@ -357,7 +366,8 @@ ufsd_resolve(UFSD_STC *stc, UFSD_UFS *ufs, const UFSD_SESSION *who,
         }
         w.needx = 0;
 
-        found = walk_lookup(stc, &w, comp, &crossed);
+        rc = walk_lookup(stc, &w, comp, &found, &crossed);
+        if (rc != UFSD_RC_OK) return rc;
 
         if (found == 0U) {
             if (!last) return UFSD_RC_NOFILE;

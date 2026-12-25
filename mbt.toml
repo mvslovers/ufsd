@@ -235,6 +235,18 @@ sources = ["test/host/tstufscl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSLU -- a lookup that cannot read the directory, or gets no work buffer,
+# is not "no such entry" (#393): one failed read or allocation per run of a
+# request on names that exist, of the identity load and of the search check above
+# a mount point. The fixture of TSTUFSCL. Host-only (mvs = false).
+[test.TSTUFSLU]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufslu.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsd#idr.c", "src/ufsd#idn.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSNB -- a mount for writing that gets no storage for the block buffer or
 # the group cache is refused and nothing on the disk changes (#381). libufs
 # reads and writes through the real file, directory and format 2 layers over a
@@ -405,7 +417,8 @@ sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgr
 # writes through the real file, naming, directory and format 2 layers over two RAM
 # volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
 # checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
-# request. Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# request. Also the directories of the mount points and their link counts (#396).
+# Host-only (mvs = false): needs the stand-in headers and its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs

@@ -283,6 +283,18 @@ check_inode(UFSD_DISK *d, unsigned ino, const OBJ *o, const char *path)
     }
 }
 
+/* The inode a name leads to, 0 when the directory does not hold it.  A
+** directory that cannot be read answers a number no inode of these images
+** has, so that no check takes it for an answer. */
+static unsigned
+look(UFSD_DISK *d, unsigned dir, const char *name)
+{
+    unsigned ino;
+
+    if (ufsd_fs_dir_lookup(d, dir, name, &ino) != UFSD_RC_OK) return ~0U;
+    return ino;
+}
+
 /* Every entry of the directory ino, recursively, against the manifest. */
 static void
 walk(UFSD_DISK *d, unsigned ino, const char *prefix, unsigned depth)
@@ -314,7 +326,7 @@ walk(UFSD_DISK *d, unsigned ino, const char *prefix, unsigned depth)
         if (!o) { bad("not in the manifest", path); continue; }
         o->seen++;
 
-        found = ufsd_fs_dir_lookup(d, ino, item.name);
+        found = look(d, ino, item.name);
         if (found != item.ino) bad("lookup disagrees with the listing", path);
 
         check_inode(d, item.ino, o, path);
@@ -382,28 +394,29 @@ test_names(void)
     memset(b200, 'b', 200); b200[200] = '\0';
     memset(over, 'a', 256); over[256] = '\0';
 
-    longdir = ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "long");
-    CHECK(longdir != 0, "long is found");
-    ino = ufsd_fs_dir_lookup(d, longdir, a255);
+    longdir = look(d, UFSD_ROOT_INO, "long");
+    CHECK(longdir != 0 && longdir != ~0U, "long is found");
+    ino = look(d, longdir, a255);
     CHECK(ino != 0 && ufsd_fs_ino_read(d, ino, &dino) == UFSD_RC_OK
           && dino.filesize == 23U, "a name of 255 characters is found, with its data");
-    sub = ufsd_fs_dir_lookup(d, longdir, b200);
-    CHECK(sub != 0, "a name of 200 characters is found");
-    CHECK(ufsd_fs_dir_lookup(d, sub, "x") != 0, "and what is in it");
-    CHECK(ufsd_fs_dir_lookup(d, longdir, over) == 0, "a name of 256 characters is not");
+    sub = look(d, longdir, b200);
+    CHECK(sub != 0 && sub != ~0U, "a name of 200 characters is found");
+    ino = look(d, sub, "x");
+    CHECK(ino != 0 && ino != ~0U, "and what is in it");
+    CHECK(look(d, longdir, over) == 0, "a name of 256 characters is not");
     a255[254] = 'b';
-    CHECK(ufsd_fs_dir_lookup(d, longdir, a255) == 0, "one character different is not");
-    CHECK(ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "hello.tx") == 0
-          && ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "hello.txtx") == 0
-          && ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "") == 0,
+    CHECK(look(d, longdir, a255) == 0, "one character different is not");
+    CHECK(look(d, UFSD_ROOT_INO, "hello.tx") == 0
+          && look(d, UFSD_ROOT_INO, "hello.txtx") == 0
+          && look(d, UFSD_ROOT_INO, "") == 0,
           "a prefix, an extension and an empty name are not found");
-    CHECK(ufsd_fs_dir_lookup(d, ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "hello.txt"),
+    CHECK(look(d, look(d, UFSD_ROOT_INO, "hello.txt"),
                              "x") == 0, "nothing is found in a file");
     CHECK(ufsd_fs_name_max(d) == 255U, "the longest name of this disk is 255");
-    CHECK(ufsd_fs_dir_isempty(d, ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "empty")) == 1
+    CHECK(ufsd_fs_dir_isempty(d, look(d, UFSD_ROOT_INO, "empty")) == 1
           && ufsd_fs_dir_isempty(d, UFSD_ROOT_INO) == 0, "empty and not empty");
-    CHECK(ufsd_fs_dir_lookup(d, ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "many"),
-                             "entry-299-xxxxxxxxxx") != 0, "the last of 300 entries, in the second block");
+    ino = look(d, look(d, UFSD_ROOT_INO, "many"), "entry-299-xxxxxxxxxx");
+    CHECK(ino != 0 && ino != ~0U, "the last of 300 entries, in the second block");
 
     CHECK(ufsd_fs_ino_read(d, 0, &dino) != UFSD_RC_OK
           && ufsd_fs_ino_read(d, 1000000, &dino) != UFSD_RC_OK,
@@ -577,7 +590,7 @@ test_damage(void)
     printf("--- layer: a damaged directory\n");
     CHECK(load_gz("ufs1-test.img.gz", &g_img, &g_nrec) && mount_image() == UFSD_RC_OK,
           "mounted");
-    many = ufsd_fs_dir_lookup(d, UFSD_ROOT_INO, "many");
+    many = look(d, UFSD_ROOT_INO, "many");
     CHECK(ufsd_fs_ino_read(d, many, &dino) == UFSD_RC_OK, "many is readable");
     {
         UFSD_BMWALK w;
@@ -659,8 +672,13 @@ test_damage(void)
     pos = 0; n = 0;
     while ((rc = ufsd_fs_dir_next(d, &dino, &pos, &item)) == UFSD_RC_OK) n++;
     CHECK(rc == UFSD_RC_IO && n == 0U, "a block that cannot be read is an I/O error");
-    CHECK(ufsd_fs_dir_lookup(d, many, "no-such-name") == 0U,
-          "and a lookup in it finds nothing");
+    {
+        unsigned ino = 1U;
+
+        CHECK(ufsd_fs_dir_lookup(d, many, "no-such-name", &ino) == UFSD_RC_IO
+              && ino == 0U,
+              "and a lookup in it says so, not \"no such entry\"");
+    }
     g_nrec = nrec;
 
     /* A directory of the largest size, with no block at all: it is all hole,

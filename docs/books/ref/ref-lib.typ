@@ -521,7 +521,8 @@ UFSD, and UFSD resolves it name by name:
   file system is the one of the longest mount point that is a prefix of the
   path, by whole names; if there is none, it is the root file system. Any other
   path starts at the working directory of the session, on the file system that
-  holds it.
+  holds it. If that directory has been removed, the path gives 28 (NOFILE)
+  (@ref-lib-chgdir).
 + *The names.* Repeated slashes count as one. A name has at most 255 characters
   (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
@@ -580,10 +581,17 @@ The last name is followed or not as the call needs:
 ]
 
 The codes 28, 36, 64 and 76 can come from the resolution of any call that takes
-a path, in addition to the codes of its entry. 52 (IO) comes if a link on the
-disk is damaged: its size is more than 255 or more than a block, its block is
-missing or cannot be read, or its target holds a null character. A link of the
-size 0 gives 28 (NOFILE).
+a path, in addition to the codes of its entry. So can 52 (IO).
+
+#idx("UFSD_RC_IO")
+#idx("I/O error", "in a path")
+Release 2.0.0 and later: UFSD answers 52 when it cannot read a directory or an
+inode that it needs to resolve the path, or has no storage to read it. A name
+counts as not there only after UFSD has read its whole directory, so a call that
+gets 52 here has created no name. 52 comes also if a link on the disk is
+damaged: its size is more than 255 or more than a block, its block is missing or
+cannot be read, or its target holds a null character. A link of the size 0 gives
+28 (NOFILE).
 
 A link is an inode of its own and holds its target in one data block
 (@ref-lim-format). A target is stored as it was given and is not checked when
@@ -605,6 +613,19 @@ Changes the working directory of the session. On success the library copies
 #cmd("UFSD_RC_INVALID") for an empty or NULL path or one of 256 characters or more, #cmd("UFSD_RC_NOFILE") if the path does
 not exist, #cmd("UFSD_RC_NOTDIR") if it is not a directory,
 #cmd("UFSD_RC_IO") if the file system cannot be read.
+
+#idx("directory", "current, removed")
+Release 2.0.0 and later: the working directory can be removed, by
+#cmd("ufs_rmdir") or by a #cmd("ufs_rename") onto it while it is empty, by this
+session or by another one. After that, every request of the session with a
+relative path ends with #cmd("UFSD_RC_NOFILE") (28) and changes nothing. This
+holds also for #cmd(".") and #cmd(".."), so #cmd("ufs_chgdir(ufs, \"..\")")
+does not lead out. Absolute paths work. After a #cmd("ufs_chgdir") with an
+absolute path to a directory that exists, relative paths work again. The field
+#cmd("path") of #cmd("ufs_get_cwd") keeps its text. A working directory that is
+renamed or moved stays the working directory. Releases before 2.0.0 went on
+using the removed directory: once a new directory had taken its inode, relative
+paths started in the new one.
 
 === ufs_mkdir <ref-lib-mkdir>
 
@@ -644,7 +665,8 @@ refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
 is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
-(@ref-lib-diropen).
+(@ref-lib-diropen). Nor does a session that has it as its working directory:
+that session loses it (@ref-lib-chgdir).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
@@ -735,7 +757,8 @@ entries. Release 2.0.0 and later: #cmd("ufs_last_rc") holds the code that UFSD
 answered when it refused the open (#cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_EACCES") for a directory without read or
 on a path without search, #cmd("UFSD_RC_NOREQ") when the 64 files of the session
-or the 256 files of the system are open), or -1 if the request did not reach UFSD,
+or the 256 files of the system are open, #cmd("UFSD_RC_IO") when a directory of
+the path cannot be read), or -1 if the request did not reach UFSD,
 and #cmd("UFSD_RC_IO") if UFSD accepted the open and the allocation or a read
 failed. A path of 256 characters or more, and a NULL argument, return NULL before a
 request is sent, and leave #cmd("ufs_last_rc") as it was. Releases before 2.0.0
@@ -837,7 +860,7 @@ target of a link that this call has made has therefore at most 253.
 #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"),
 #cmd("UFSD_RC_NOSPACE"), #cmd("UFSD_RC_IO") and #cmd("UFSD_RC_INVALID") (a NULL or
 empty target or path, or 255 characters or more together; the library refuses
-these before it sends a request). A path that fails (28, 36, 64, 76) and a name
+these before it sends a request). A path that fails (28, 36, 52, 64, 76) and a name
 that exists (32) are reported before 68 and 72. The code is stored for
 #cmd("ufs_last_rc"). A server of an earlier release answers
 #cmd("UFSD_RC_NOTIMPL").
@@ -859,7 +882,8 @@ possible length, 255 characters, needs 256 bytes.
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_LOOP"), #cmd("UFSD_RC_NAMETOOLONG") (a
 name of the path longer than 255 characters, or a buffer that is too small),
-#cmd("UFSD_RC_IO") (a link that is damaged on the disk) and
+#cmd("UFSD_RC_IO") (a directory of the path that cannot be read, or a link that
+is damaged on the disk) and
 #cmd("UFSD_RC_INVALID"): the path is not a symbolic link (a file, a directory,
 the root or a mount point), or a NULL or empty path, a NULL #cmd("buf"), a
 #cmd("size") of 0, a path of 256 characters or more, or an answer that is not a
@@ -876,7 +900,7 @@ earlier release answers each of them with #cmd("UFSD_RC_NOTIMPL") (24). Each
 stores its code for #cmd("ufs_last_rc") (@ref-lib-lastrc). Paths are those of
 @ref-lib-dir: absolute, or from the working directory of the session, with names
 of at most 255 characters, and the length limits of the table there. UFSD
-resolves them as @ref-lib-links says, so the codes 28, 36, 64 and 76 can come
+resolves them as @ref-lib-links says, so the codes 28, 36, 52, 64 and 76 can come
 from any of them, in addition to the codes of the entry.
 
 === ufs_rename <ref-lib-rename>
@@ -907,6 +931,10 @@ names are on one file system. The directory of the new name has to exist.
     [A file, and the old name is a directory], [#cmd("UFSD_RC_NOTDIR").],
   )
 ]
+
+An empty directory that is replaced is removed, also when it is the working
+directory of a session (@ref-lib-chgdir). A working directory that only gets
+another name or another parent stays the working directory.
 
 A directory that moves to another parent gets its entry #cmd("..") rewritten,
 and the number of links of the new parent goes up by 1 and that of the old parent

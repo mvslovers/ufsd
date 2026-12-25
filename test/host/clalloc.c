@@ -1,4 +1,4 @@
-/* CLALLOC - format 2 of TSTUFSCL, with allocations that can fail
+/* CLALLOC - format 2 of TSTUFSCL and TSTUFSLU, with allocations that can fail
 **
 ** ufsd#u1.c, #u1w.c and #u1d.c take a work buffer inside a request.  Their
 ** malloc() and calloc() go to the test, which decides which one fails.  A

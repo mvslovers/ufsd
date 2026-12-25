@@ -543,22 +543,30 @@ ufsd_f2_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     return f2_scan(disk, dir, pos, NULL, out);
 }
 
-/* 0 is "no such entry" as in format 1: the lookup contract of the layer has
-** no room for an error, and an unreadable directory block ends the walk. */
-unsigned
-ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
+/* "No such entry" is said only after the whole directory has been read: a
+** request that creates a name on that answer would else add one that is
+** there already (#393). */
+int
+ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name,
+                   unsigned *ino)
 {
     UFSD_DINODE  dino;
     UFSD_DIRITEM item;
     unsigned     pos;
+    int          rc;
 
-    if (!name || dir_ino == 0U) return 0U;
-    if (ufsd_f2_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0U;
-    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return 0U;
+    *ino = 0U;
+    if (!name || dir_ino == 0U) return UFSD_RC_OK;
+    if (ufsd_f2_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_OK;
 
     pos = 0U;
-    if (f2_scan(disk, &dino, &pos, name, &item) != UFSD_RC_OK) return 0U;
-    return item.ino;
+    rc = f2_scan(disk, &dino, &pos, name, &item);
+    if (rc == UFSD_FS_END) return UFSD_RC_OK;
+    if (rc != UFSD_RC_OK) return rc;
+    *ino = item.ino;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
