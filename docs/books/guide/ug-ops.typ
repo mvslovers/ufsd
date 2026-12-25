@@ -233,15 +233,16 @@ mark. In both cases the next mount scans again. Remove the cause and enter
 provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
 one in the source.
 
-#note[UFSD does not check whether the data set is mounted already. It compares
-only the path, and #cmd("/tmp") and #cmd("/TMP") are two paths. The example
-mounts a data set a second time on the upper case form of its path:]
+#idx("UFSD184E")
+UFSD refuses a data set that is mounted already with #cmd("UFSD184E MOUNT: dsn
+ALREADY MOUNTED ON path"), unless both mounts are read-only. The message names
+the existing mount, which keeps working. To mount the data set on another path,
+enter #cmd("F UFSD,UNMOUNT") for the existing one first. #cmd("/tmp") and
+#cmd("/TMP") are two paths, so this also catches the upper case form of a path
+that the console has made. The example tries to mount a data set a second time
+on that form, with #cmd("PATH=/TMP"):
 
 #screen(raw(read("../ex/ug-ops/mount-dup.txt")))
-
-The data set is now open twice for writing, with two copies of its superblock
-in storage, and each copy is written back. Run #cmd("MOUNT LIST") before you
-mount, and never mount a read/write data set twice.
 
 #cmd("UNMOUNT PATH=/path") (or just #cmd("UNMOUNT /path")) writes the
 superblock back, closes the data set and frees it. The answer is

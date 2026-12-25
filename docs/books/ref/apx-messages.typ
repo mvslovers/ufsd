@@ -216,9 +216,9 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Mount and Unmount Problems (120 to 133) <apx-messages-mnterr>
+=== Mount and Unmount Problems (120 to 133, and 184) <apx-messages-mnterr>
 
-#tab(caption: [Messages 120 to 133])[
+#tab(caption: [Messages 120 to 133, and 184])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
@@ -233,6 +233,7 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD131I SUPERBLOCK WRITTEN FOR DSN=dsn")], [The superblock was written back, at a stop or at an unmount.],
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
+    [#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path")], [The data set is mounted already, on the path in the message, and the existing or the new mount is read/write. The new mount fails\; the existing one keeps working. A catalog alias counts as the data set. In the configuration member, UFSD123W follows and the start goes on. A read/write request by an alias for a data set that is mounted read-only leaves it allocated exclusively to UFSD until that mount is unmounted (@ref-cmd-mount).],
   )
 ]
 

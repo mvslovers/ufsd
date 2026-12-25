@@ -160,14 +160,21 @@ point in this command; the mount point of a configuration member is created
 at the start, if it is missing (@ref-cfg-mount). The mount is not saved:
 it is gone when UFSD stops.
 
-*UFSD does not check whether the data set is mounted already.* Only the path
-is compared, and a path that differs in any character is a different path. The
-command #cmd("F UFSD,MOUNT DSN=UFSD.SCRATCH,PATH=/tmp,MODE=RW") on a system that
-has this data set on #cmd("/tmp") gives the answer #cmd("UFSD060I MOUNTED
-UFSD.SCRATCH ON /TMP (RW)"), because the console made the path upper case. The
-data set is then open twice for writing, with two copies of its superblock in
-storage, and each copy will be written back. Check #cmd("MOUNT LIST") before
-you mount, and never mount a read/write data set twice.
+#idx("mounting a data set twice")
+*A data set that is written is mounted once.* A data set that is mounted
+already is refused
+with #cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") if the existing mount
+or the new one is read/write\; #cmd("dsn") and #cmd("path") are those of the
+existing mount. Two read-only mounts of one data set are allowed. The root
+counts as read/write, although #cmd("MOUNT LIST") shows it as #cmd("RO"). A
+catalog alias of a data set counts as the data set. The same path a second time
+is refused with #cmd("UFSD067E").
+
+One limit: a read/write request by a catalog alias for a data set that is
+mounted read-only is refused only after UFSD has allocated the data set. The
+data set then stays exclusive to UFSD until the existing mount is unmounted,
+and a batch job that asks for it with #cmd("DISP=SHR") waits
+(#cmd("IEF099I")).
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
@@ -175,6 +182,7 @@ in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
 DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
+#cmd("UFSD184E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
 #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"), #cmd("UFSD062E") and
 #cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
