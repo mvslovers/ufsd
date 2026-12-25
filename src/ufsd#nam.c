@@ -28,6 +28,8 @@
 ** the records, not of the changes: a stop inside that flush can leave a name
 ** without its inode or an inode without a name after a RENAME into another
 ** directory (TSTUFSNM counts the crash points).  UFSFSCK finds what is left.
+** A directory whose short last block has to move to take a name writes the
+** records earlier, all that has changed up to there (#480, ufsd#u1w.c).
 **
 ** Nothing here is writable static data: the module is part of UFSD, which is
 ** linked AC(1) (see CLAUDE.md, constraint 7).
