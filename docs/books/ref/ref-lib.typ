@@ -453,8 +453,9 @@ or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was.
 *A failed open for writing.* From release 1.5.4, if an open for writing of an
 existing file fails with #cmd("UFSD_RC_IO"), the file has either its old content
 or it is empty. If it is empty and UFSD could not release all of its old blocks,
-the remaining blocks stay unused until #cmd("F UFSD,REBUILD") releases them
-(@ref-cmd-rebuild). Releases up to 1.5.3 could leave the blocks free while the
+the remaining blocks stay unused until #cmd("F UFSD,REBUILD")
+(@ref-cmd-rebuild), or the scan that UFSD starts by itself when the list of free
+blocks is used up, makes them available again. Releases up to 1.5.3 could leave the blocks free while the
 file still named them, and files written later overwrote it.
 
 === ufs_fclose <ref-lib-fclose>

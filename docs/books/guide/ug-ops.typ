@@ -318,8 +318,9 @@ does not count these blocks. It stays lower by their number, also after
 #cmd("REBUILD"). This is so from release 1.5.4.
 
 #cmd("REBUILD") does not repair files that were stored wrongly before: files
-that already share a block (releases before 1.5.2 could cause that) stay
-damaged. What it does guarantee, since release
+that already share a block stay damaged (releases before 1.5.2 could cause
+that, and releases before 1.5.4 after a failed open for writing\; see
+@ug-install-from15). What it does guarantee, since release
 1.5.3, is the free list. After a scan the list of free blocks of a file system
 names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain
