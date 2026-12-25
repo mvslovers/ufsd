@@ -161,8 +161,8 @@ refuses to mount a data set whose block size differs from the power of two that
 the superblock names (#cmd("UFSD062E") and #cmd("UFSD124E")). Release 1.5.2
 accepted any multiple of 512 up to 8192, for instance 3072, and formatted such a
 disk with return code 0 in a test. The check of the mount rejects it, because the
-logarithm that the format stores is not the size. Release 1.5.3 stops before it
-writes anything. This is the #cmd("SYSTERM") of a format job with
+logarithm that the format stores is not the size. Release 1.5.3 and later stop before
+they write anything. This is the #cmd("SYSTERM") of a format job with
 #cmd("BLKSIZE 3072") in the allocation and in the statements. The step ends with
 return code 8:
 

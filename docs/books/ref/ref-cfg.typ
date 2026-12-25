@@ -147,7 +147,8 @@ on a file system that was mounted before it. For each one UFSD:
 
 + creates the mount point directory on the file system above it, with all the
   directories on the way. If that fails, #cmd("UFSD122W") is issued and the
-  mount is tried all the same;
+  mount is tried all the same. A mount point below a regular file fails with
+  RC 36 and is not created (from release 1.5.4)\;
 + allocates the data set: #cmd("DISP=OLD") for #cmd("MODE(RW)") and
   #cmd("DISP=SHR") for #cmd("MODE(RO)"). UFSD names the DD
   #cmd("UFD00001"), #cmd("UFD00002") and so on;
