@@ -417,12 +417,14 @@ sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgr
 # writes through the real file, naming, directory and format 2 layers over two RAM
 # volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
 # checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
-# request. Also the directories of the mount points and their link counts (#396).
-# Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# request. Also the directories of the mount points and their link counts (#396),
+# and UNMOUNT of one of three filesystems (#400) with open files, locks and current
+# directories on the others. Host-only (mvs = false): needs the stand-in headers and
+# its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#umn.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c", "src/ufsd#ids.c",
@@ -505,7 +507,7 @@ sources = ["test/mvs/tstufsmx.c", "client/libufs.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: BDAM, DYNALLOC
 parm = { batch = "run", tso = "skip" }   # the data sets are allocated DISP=OLD, once
-sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
+sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#umn.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
            "src/ufsd#bmp.c", "src/ufsd#dir.c",
            "src/ufsd#nam.c", "src/ufsd#sym.c", "src/ufsd#prm.c", "src/ufsd#mnt.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",

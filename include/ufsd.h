@@ -244,8 +244,10 @@ struct ufsd_ufs {
     unsigned    flags;
     char        cwd[256];           /* current working directory path */
     unsigned    cwd_ino;            /* inode number of cwd, 0 once
-                                    ** that directory is removed     */
-    int         disk_idx;           /* index into stc->disks[] (0)   */
+                                    ** that directory is removed or
+                                    ** its filesystem unmounted      */
+    int         disk_idx;           /* index into stc->disks[] (0),
+                                    ** -1 once that disk is unmounted */
 };
 
 struct ufsd_stc {
@@ -725,7 +727,8 @@ struct ufsd_session {
 struct ufsd_gfile {
     char            eye[8];         /* "UFSDGFIL"                  */
     unsigned        flags;          /* UFSD_GF_*                   */
-    int             disk_idx;       /* index into stc->disks[]     */
+    int             disk_idx;       /* index into stc->disks[], -1
+                                    ** once that disk is unmounted  */
     unsigned        ino;            /* UFS inode number            */
     unsigned        position;       /* current file offset (bytes) */
     unsigned        open_mode;      /* UFSD_OPEN_* flags           */
@@ -1100,6 +1103,11 @@ int  ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)               asm("UFSD@
 int  ufsd_nam_dir_nlink(UFSD_DISK *disk, unsigned ino, int delta)    asm("UFSD@NML");
 void ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx,
                        unsigned ino)                                  asm("UFSD@NMG");
+
+/* ufsd#umn.c -- UNMOUNT: take slot `removed` out of the table of disks.  The
+** disk in it is closed already. */
+void ufsd_disk_remove(UFSD_ANCHOR *anchor, UFSD_STC *stc,
+                      unsigned removed)                               asm("UFSD@UMN");
 
 /* "." or "..": an entry inside a directory, not a name that RENAME or RMDIR
 ** may take away. */
