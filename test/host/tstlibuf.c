@@ -1342,6 +1342,33 @@ test_write_pool_empty(void)
         close_file(&fp);
     }
 
+    /* A later request of the same call fails and counts nothing (#376): what
+    ** the earlier one wrote stays counted, in bytes and in whole items, and the
+    ** call ends there. */
+    fp = open_file(ufs, "w");
+    if (fp) {
+        STEP *st;
+
+        begin();
+        s_ok_u32(4096U);
+        st = s_resp(4U);
+        put_u32(st->data, 0U);
+        st->rc = UFSD_RC_IO;
+        CHECK_EQ(ufs_fwrite(src, 1, 4396, fp), 4096, "2nd request IO: the first 4096 bytes counted");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_IO, "2nd request IO: ferror is IO");
+        EXPECT_CALLS(2, "2nd request IO, no retry");
+        ufs_clearerr(fp);
+
+        begin();
+        s_ok_u32(4096U);
+        st = s_resp(4U);
+        put_u32(st->data, 0U);
+        st->rc = UFSD_RC_IO;
+        CHECK_EQ(ufs_fwrite(src, 1099, 4, fp), 3, "2nd request IO: 3 of 4 items are whole");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_IO, "2nd request IO, items: ferror is IO");
+        close_file(&fp);
+    }
+
     /* any other error on the 4K path is not back-pressure: no retry */
     fp = open_file(ufs, "w");
     if (fp) {
