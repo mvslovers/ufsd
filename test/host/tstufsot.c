@@ -40,7 +40,9 @@ static unsigned g_shared_on_way;        /* bad states of the disk in the open */
 static int
 nth_is_it(int kind)
 {
-    if (!g_armed || kind != g_kind || ++g_seen != g_nth) return 0;
+    if (!g_armed || kind != g_kind) return 0;
+    g_seen++;
+    if (g_seen != g_nth) return 0;
     g_hit = 1U;
     return 1;
 }
@@ -167,7 +169,9 @@ one_run(const SHAPE *s, int ends, TALLY *t)
         return 0;
     }
 
-    g_seen = g_hit = g_shared_on_way = 0U;
+    g_seen          = 0U;
+    g_hit           = 0U;
+    g_shared_on_way = 0U;
     g_rfail = on_read;
     g_wfail = on_write;
     g_armed = 1;
@@ -229,7 +233,6 @@ runs_of(const SHAPE *s, unsigned bc_max, int ends)
 {
     TALLY    t;
     unsigned n[F_KINDS];
-    unsigned i;
     char     how[120];
     char     msg[200];
 
@@ -245,7 +248,7 @@ runs_of(const SHAPE *s, unsigned bc_max, int ends)
     snprintf(how, sizeof how, "%s, %u buffers, the server %s", s->name,
              bc_max, ends ? "ends" : "goes on");
     printf("  %s:", how);
-    for (i = 0; i < F_KINDS; i++)
+    for (unsigned i = 0; i < F_KINDS; i++)
         printf(" %u %ss", n[i], g_kind_name[i]);
     printf("; %u failed opens; bad disk %u on the way, %u at the end\n",
            t.failed_opens, t.on_way, t.at_end);
@@ -270,9 +273,7 @@ runs_of(const SHAPE *s, unsigned bc_max, int ends)
 int
 main(void)
 {
-    unsigned i;
-
-    for (i = 0; i < sizeof g_shapes / sizeof g_shapes[0]; i++) {
+    for (unsigned i = 0; i < sizeof g_shapes / sizeof g_shapes[0]; i++) {
         make_volume(&g_shapes[i]);
         runs_of(&g_shapes[i], 8U, 0);
         runs_of(&g_shapes[i], 8U, 1);
