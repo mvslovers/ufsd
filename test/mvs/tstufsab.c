@@ -33,10 +33,11 @@
 **
 ** Without PARM='KILL', 'ORPHAN' or 'UNHOOK' it does nothing, so a plain
 ** `mbt test --mvs` never takes the server down.  PARM='KILL aaaaaa' names
-** the address (hex) the pointer is set to.  Without one the program looks for it: the first run of
-** pages above the anchor, 64 KB long, that this unauthorized task cannot even
-** read.  That is storage nobody mapped in the common area, which the server
-** cannot read either (where CSA ends depends on what was loaded before).
+** the address (hex) the pointer is set to.  Without one the program looks for
+** it: the first run of pages above the anchor, 64 KB long, that this
+** unauthorized task cannot even read.  That is storage nobody mapped in the
+** common area, which the server cannot read either (where CSA ends depends on
+** what was loaded before).
 */
 
 #include <mbtcheck.h>
