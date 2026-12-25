@@ -221,8 +221,7 @@ system asked for with #cmd("MODE=RW") that UFSD cannot write,
 in #cmd("UFSD060I") is #cmd("RO"). When there is no storage for the disk
 buffers, #cmd("UFSD183W") comes before #cmd("UFSD164I"). If the mount point
 does not exist
-in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT
-DISK") comes first, and the mount is made all the same. The causes of failure are the
+in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is made all the same. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
@@ -258,8 +257,7 @@ mounted on #cmd("/proj"). The answer for such a path is
 #cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON /PROJ"). The section "Mounting
 and Unmounting" of the _UFSD User's Guide_ has the example.
 
-The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM
-path"), a file system that is not read only is closed (#cmd("UFSD131I")\;
+The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM path"), a file system that is not read only is closed (#cmd("UFSD131I")\;
 #cmd("UFSD182W") when something failed since the mount; or #cmd("UFSD130W")
 when a write of the close failed), in release 2.0.0 and later
 what the block buffers and the group buffers still hold for the file system is
@@ -357,9 +355,7 @@ one line, and changes nothing on the disk:
 
 #screen(raw(read("../ex/ug-ops/rebuild.txt")))
 
-A file system that is mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING
-ddname (READ-ONLY)"), every other one #cmd("UFSD072I REBUILD: SKIPPING ddname
-(FORMAT 2)"). The root is among the others: #cmd("MOUNT LIST") shows it as
+A file system that is mounted read only gets #cmd("UFSD072I REBUILD: SKIPPING ddname (READ-ONLY)"), every other one #cmd("UFSD072I REBUILD: SKIPPING ddname (FORMAT 2)"). The root is among the others: #cmd("MOUNT LIST") shows it as
 #cmd("RO"), but it is not flagged read only, and the line says #cmd("FORMAT 2").
 Only a root that got #cmd("UFSD164I") is flagged, and gets the
 #cmd("READ-ONLY") line.

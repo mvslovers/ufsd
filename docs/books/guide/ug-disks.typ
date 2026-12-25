@@ -963,8 +963,7 @@ them without writing:
 ]
 
 *Return code 12* says that a read or a write failed, or that there was no storage.
-The old disk is never touched. If the report has #cmd("UFSMIG152E THE TARGET IS
-INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN") or #cmd("UFSMIG153E"), the copy had
+The old disk is never touched. If the report has #cmd("UFSMIG152E THE TARGET IS INCOMPLETE AND NOT CLEAN, FORMAT IT AGAIN") or #cmd("UFSMIG153E"), the copy had
 begun, and the new disk is not one to use: format it again with #cmd("FORCE"), and
 run the job again. Without these, the program only read the new disk, and it
 needs no new #cmd("UFSFMT"). A block of a file that cannot be read shows only in the

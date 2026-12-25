@@ -1910,6 +1910,170 @@ test_symlinks(void)
     ufsfree(&ufs);
 }
 
+/* ============================================================
+** RMDIR of a path that ends in "." or ".." (ufsd#402)
+** ============================================================ */
+
+/* What a refused RMDIR must leave as it was. */
+typedef struct keep {
+    unsigned blocks, inodes;
+    unsigned ino;                       /* of /x */
+    int      nlink_root, nlink_x;
+} KEEP;
+
+static void
+keep_take(UFS *ufs, KEEP *k)
+{
+    k->blocks     = free_blocks(0);
+    k->inodes     = g_disk[0].f2->nifree;
+    k->ino        = nm_ino_of(ufs, "/x");
+    k->nlink_root = nm_nlink_of(ufs, "/");
+    k->nlink_x    = nm_nlink_of(ufs, "/x");
+}
+
+/* rmdir(path) is INVALID and /x, its parent and the volume are unchanged.
+** A second mkdir then gets an inode of its own. */
+static void
+dot_refused(UFS *ufs, const char *path, const char *label)
+{
+    KEEP k;
+    char msg[128];
+
+    keep_take(ufs, &k);
+
+    snprintf(msg, sizeof msg, "%s: is refused", label);
+    CHECK_EQ(ufs_rmdir(ufs, path), UFSD_RC_INVALID, msg);
+    snprintf(msg, sizeof msg, "%s: /x keeps its name and inode", label);
+    CHECK_EQ(nm_ino_of(ufs, "/x"), k.ino, msg);
+    snprintf(msg, sizeof msg, "%s: /x/. is still /x", label);
+    CHECK_EQ(nm_ino_of(ufs, "/x/."), k.ino, msg);
+    snprintf(msg, sizeof msg, "%s: /x/.. is still the root", label);
+    CHECK_EQ(nm_ino_of(ufs, "/x/.."), UFSD_ROOT_INO, msg);
+    snprintf(msg, sizeof msg, "%s: link count of /x", label);
+    CHECK_EQ(nm_nlink_of(ufs, "/x"), k.nlink_x, msg);
+    snprintf(msg, sizeof msg, "%s: link count of the root", label);
+    CHECK_EQ(nm_nlink_of(ufs, "/"), k.nlink_root, msg);
+    snprintf(msg, sizeof msg, "%s: no block freed", label);
+    CHECK_EQ(free_blocks(0), k.blocks, msg);
+    snprintf(msg, sizeof msg, "%s: no inode freed", label);
+    CHECK_EQ(g_disk[0].f2->nifree, k.inodes, msg);
+
+    snprintf(msg, sizeof msg, "%s: mkdir /y afterwards", label);
+    CHECK_EQ(ufs_mkdir(ufs, "/y"), UFSD_RC_OK, msg);
+    snprintf(msg, sizeof msg, "%s: /y is not /x", label);
+    CHECK(nm_ino_of(ufs, "/y") != nm_ino_of(ufs, "/x"), msg);
+    check_clean(0, label);
+}
+
+/* A fresh volume with the empty directory /x; `cwd` is where the session
+** stands. */
+static UFS *
+start_dot(const char *cwd)
+{
+    UFS *ufs = start(0);
+
+    if (ufs == NULL) return NULL;
+    if (ufs_mkdir(ufs, "/x") != UFSD_RC_OK
+        || ufs_chgdir(ufs, cwd) != UFSD_RC_OK) {
+        ufsfree(&ufs);
+        return NULL;
+    }
+    return ufs;
+}
+
+static void
+dot_case(const char *cwd, const char *path, const char *label)
+{
+    UFS *ufs = start_dot(cwd);
+
+    CHECK(ufs != NULL, label);
+    if (!ufs) return;
+    dot_refused(ufs, path, label);
+    ufsfree(&ufs);
+}
+
+/* The root has no parent either: on an empty filesystem nothing else stops
+** the removal.  `path` names the root of volume v. */
+static void
+dot_root_case(int v, const char *path, const char *label)
+{
+    UFS     *ufs = start(v);
+    unsigned blocks, inodes;
+    int      nlink;
+    char     msg[128];
+
+    CHECK(ufs != NULL, label);
+    if (!ufs) return;
+    blocks = free_blocks(v);
+    inodes = g_disk[v].f2->nifree;
+    nlink  = nm_nlink_of(ufs, v == 0 ? "/" : "/m");
+
+    snprintf(msg, sizeof msg, "%s: is refused", label);
+    CHECK_EQ(ufs_rmdir(ufs, path), UFSD_RC_INVALID, msg);
+    snprintf(msg, sizeof msg, "%s: the root keeps its link count", label);
+    CHECK_EQ(nm_nlink_of(ufs, v == 0 ? "/" : "/m"), nlink, msg);
+    snprintf(msg, sizeof msg, "%s: no block freed", label);
+    CHECK_EQ(free_blocks(v), blocks, msg);
+    snprintf(msg, sizeof msg, "%s: no inode freed", label);
+    CHECK_EQ(g_disk[v].f2->nifree, inodes, msg);
+    check_clean(v, label);
+    ufsfree(&ufs);
+}
+
+static void
+test_rmdir_dot(void)
+{
+    UFS *ufs;
+
+    printf("\n--- rmdir of a path that ends in . or .. (ufsd#402) ---\n");
+    dot_case("/x", ".", "rmdir . in /x");
+    dot_case("/", "/x/.", "rmdir /x/.");
+    dot_case("/", "/x/./", "rmdir /x/./");
+    dot_case("/", "x/..", "rmdir x/..");
+    dot_case("/", "/x/..", "rmdir /x/..");
+    dot_case("/x", "..", "rmdir .. in /x");
+    dot_root_case(0, "/.", "rmdir /. on an empty filesystem");
+    dot_root_case(0, "/..", "rmdir /.. on an empty filesystem");
+    dot_root_case(1, "/m/.", "rmdir /m/. on an empty mounted filesystem");
+
+    /* a symbolic link in the directory part */
+    ufs = start_dot("/");
+    CHECK(ufs != NULL, "rmdir /l/.: session");
+    if (!ufs) return;
+    CHECK_EQ(ufs_symlink(ufs, "/x", "/l"), UFSD_RC_OK, "rmdir /l/.: /l -> /x");
+    dot_refused(ufs, "/l/.", "rmdir /l/.");
+    ufsfree(&ufs);
+
+    /* INVALID comes before the permission checks.  Uid 100 may write in /x
+    ** and not in the root. */
+    ufs = start_dot("/");
+    CHECK(ufs != NULL, "rmdir rights: session");
+    if (!ufs) return;
+    CHECK_EQ(ufs_chmod(ufs, "/x", 0777U), UFSD_RC_OK, "rmdir rights: /x for everybody");
+    g_sess.uid = g_sess.gid = 100U;
+    CHECK_EQ(ufs_rmdir(ufs, "/x/."), UFSD_RC_INVALID, "rmdir rights: /x/. is INVALID");
+    CHECK_EQ(ufs_rmdir(ufs, "/x"), UFSD_RC_EACCES, "rmdir rights: /x is EACCES");
+    CHECK(nm_exists(ufs, "/x"), "rmdir rights: /x stays");
+    check_clean(0, "rmdir rights");
+    ufsfree(&ufs);
+
+    /* what goes on working */
+    ufs = start_dot("/");
+    CHECK(ufs != NULL, "rmdir names: session");
+    if (!ufs) return;
+    CHECK_EQ(ufs_rmdir(ufs, "/nodir/."), UFSD_RC_NOFILE, "rmdir names: /nodir/. is ENOENT");
+    CHECK_EQ(ufs_rmdir(ufs, "/x"), UFSD_RC_OK, "rmdir names: /x");
+    CHECK_EQ(ufs_mkdir(ufs, "/x"), UFSD_RC_OK, "rmdir names: /x again");
+    CHECK_EQ(ufs_rmdir(ufs, "/x/"), UFSD_RC_OK, "rmdir names: /x/");
+    CHECK_EQ(ufs_mkdir(ufs, "/.x"), UFSD_RC_OK, "rmdir names: mkdir /.x");
+    CHECK_EQ(ufs_rmdir(ufs, "/.x"), UFSD_RC_OK, "rmdir names: /.x");
+    CHECK_EQ(ufs_mkdir(ufs, "/..."), UFSD_RC_OK, "rmdir names: mkdir /...");
+    CHECK_EQ(ufs_rmdir(ufs, "/..."), UFSD_RC_OK, "rmdir names: /...");
+    CHECK_EQ(nm_nlink_of(ufs, "/"), 2, "rmdir names: the root is empty again");
+    check_clean(0, "rmdir names");
+    ufsfree(&ufs);
+}
+
 int
 main(void)
 {
@@ -1924,5 +2088,6 @@ main(void)
     test_symlinks();
     test_removed_directory();
     test_missing_parent();
+    test_rmdir_dot();
     return mbt_test_summary("TSTUFSNM");
 }

@@ -99,8 +99,11 @@ authority that UFSD itself needs comes in two ways:
   )
 ]
 
-Without either, the start fails with #cmd("UFSD091E APF SETUP FAILED RC=n
-(STEPLIB NOT APF AUTHORIZED?)") and return code 8. UFSDCLNP fails the same way
+Without either, the start fails with return code 8 and this message:
+
+#cmd("UFSD091E APF SETUP FAILED RC=n (STEPLIB NOT APF AUTHORIZED?)")
+
+UFSDCLNP fails the same way
 with #cmd("UFSD141E"). The key in the message is inferred from the way, not
 measured. Release 1.5.0 was tested on the RAKF route only. Releases 1.5.1 and 1.5.2 were
 tested on neither route again.
@@ -325,8 +328,9 @@ wait for the clients, give the SVC back, free the storage.
       cannot, #cmd("UFSD170W") says so and keeps the common storage; the next
       step is #cmd("UFSD099I").],
     [#cmd("UFSD098W")], [Only if clients were still in the SVC routine after about
-      10 seconds. The common storage is kept, and the next step is
-      #cmd("UFSD099I").],
+      10 seconds, or an answer on its way to a client that had been cancelled,
+      detached or abended had not arrived by then. The common storage is kept,
+      and the next step is #cmd("UFSD099I").],
     [#cmd("UFSD095I")], [The subsystem entry is deregistered.],
     [#cmd("UFSD036I")], [The SVC routine is unloaded.],
     [#cmd("UFSD048I")], [The table of open files is freed.],

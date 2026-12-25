@@ -6,8 +6,9 @@ version = "2.0.0-rc1"
 kind = "application"
 
 [toolchain]
-# mbt: the mbt 3 release line this project is built with; a newer installed
-# mbt switches to a matching 3.0.x by itself.
+# mbt: the mbt 3 release line this project is built with; another installed
+# mbt switches to a matching 3.2.x by itself. 3.2.0 is the floor: it is the
+# first with [smp.predecessor] (mvslovers/mbt#100).
 #
 # cc370 and libc370 pin what release.yml (mbt's release3.yml) builds the
 # published artifacts against; build.yml deliberately keeps floating on main
@@ -78,7 +79,7 @@ kind = "application"
 # (cc370#1031), so the own code changes by a few hundred bytes.
 cc370 = "1.6.5"
 libc370 = "2.30.0"
-mbt = "3.0"
+mbt = "3.2"
 
 # ── Load modules ─────────────────────────────────────────
 # UFSD — main daemon
@@ -885,6 +886,20 @@ prereq = []                     # no [dependencies]; RAKF is a *runtime* one
 accept_fmid = true              # accept the FMID once so a PTF can be RESTOREd
 lklib = "UFSD.UFSDLOAD"         # staging: what the load XMIT is received into
 target = "UFSD.LINKLIB"         # where the load modules end up
+# The DD name SMP installs through, and records with every element. It is not
+# the default, the last qualifier LINKLIB: the SMPAPP procedures use that name
+# for SYS1.LINKLIB, so a later SMP run with the standard procedures and no
+# override would write UFSD's modules there (ufsd#413).
+target_dd = "UFSLINK"
+
+# The library that the levels in `delete` were installed through. The DELETE of
+# the 1.5.x modules goes by the DD name SMP has recorded for them, LINKLIB, so
+# the install job overrides it with UFSD's own library; without this it reaches
+# SYS1.LINKLIB and UFSDSSIR stays behind in UFSD.LINKLIB. The table is for the
+# move of the DD name only: it stays while `delete` names a 1.x FMID and goes
+# once the list names none (internals/releasing.md).
+[smp.predecessor]
+LINKLIB = "UFSD.LINKLIB"
 
 [distribution.library.samplib]
 target = "UFSD.SAMPLIB"

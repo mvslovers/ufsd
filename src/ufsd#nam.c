@@ -66,12 +66,6 @@ is_dir(const UFSD_DINODE *d)
     return (d->mode & UFSD_IFMT) == UFSD_IFDIR;
 }
 
-static int
-is_dot(const char *name)
-{
-    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
-}
-
 /* Same filesystem, same inode: is it the directory a filesystem is mounted
 ** on?  The mount table keys on that pair, and a relative path reaches the
 ** covered directory itself. */
@@ -602,10 +596,10 @@ rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
     int rc;
 
     if (r->p.opar == 0) return root_rc(r->p.odidx, r->p.oino);
-    if (is_dot(r->p.oname)) return UFSD_RC_INVALID;
+    if (ufsd_is_dot(r->p.oname)) return UFSD_RC_INVALID;
     if (r->p.nino != 0 && r->p.npar == 0)
         return root_rc(r->p.ndidx, r->p.nino);
-    if (r->p.nino != 0 && is_dot(r->p.nname)) return UFSD_RC_INVALID;
+    if (r->p.nino != 0 && ufsd_is_dot(r->p.nname)) return UFSD_RC_INVALID;
     if (r->p.odidx != r->p.ndidx) return UFSD_RC_XDEV;
 
     rc = ufsd_check_write(r->p.odisk, sess);

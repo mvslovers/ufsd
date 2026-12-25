@@ -37,7 +37,8 @@ return codes of UFSD are named #cmd("UFSD_RC_*")\; the numbers are in
 
 Any function that sends a request can also get four codes from the SVC routine
 and the session, whatever its entry lists: #cmd("UFSD_RC_NOREQ") (no free
-request block), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing
+request block, or, from release 2.0.0, MVS cannot set up the recovery of the
+call\; the call then does nothing), #cmd("UFSD_RC_CORRUPT") (the control blocks of UFSD are missing
 or not active, or UFSD is going away), #cmd("UFSD_RC_BADSESS") (UFSD does not
 know the session) and #cmd("UFSD_RC_INVALID") (the request block has no valid
 eye catcher, or its length or the address of its buffer is not valid). The
@@ -636,14 +637,19 @@ int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
 Removes an empty directory. A symbolic link is not removed by this call, not
-even one that leads to a directory: use #cmd("ufs_remove").
+even one that leads to a directory: use #cmd("ufs_remove"). #cmd("path") ends
+with the name of the directory.
+Release 2.0.0 and later: a path whose last name is #cmd(".") or #cmd("..") is
+refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
+is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
 (@ref-lib-diropen).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
-root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
+characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
 === ufs_remove <ref-lib-remove>

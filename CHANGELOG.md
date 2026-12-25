@@ -13,6 +13,18 @@ ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
 `TUFS153`) upgrades directly: 2.0.0 deletes these four functions and nothing
 older (see `docs/installation.md`, section 10).
 
+**SMP installs the load library through a DD name of its own** (ufsd#413).
+`UFSD.LINKLIB` keeps its name, but SMP now knows it as `UFSLINK` instead of
+`LINKLIB`, the name the SMP procedures use for `SYS1.LINKLIB`. With the old
+name a later SMP run of those procedures, without a statement for the library,
+acted on the system library. The shipped install and accept jobs need no edit.
+An SMP job of your own for release 2.0.0 (`RESTORE`, for example, or a removal
+job taken from an earlier release) needs
+`//HMASMP.UFSLINK DD DISP=SHR,DSN=UFSD.LINKLIB`; the removal jobs of
+`docs/uninstall.md` carry it. A removal job that lacks it ends with
+`HMA2833 ** UFSLINK DDCARD MISSING`: read the section on that message there
+before you submit anything again.
+
 **Already released in 1.5.3.** Release 1.5.3 carries the fixes of #171 (a
 rebuilt free list ends with an end mark and no longer names a block in use),
 #201 (the first read/write mount rebuilds a list without the mark, and says so
@@ -268,6 +280,7 @@ lists carry the mark and `UFSD158I` does not appear again.
 | When the data of a write was on the disk but the inode of the file, or the bitmaps and the superblock at the end of the request, could not be written, the write was answered as successful: `ufs_fwrite` counted every byte, although the file on the disk might not have them (ufsd#376). | The request ends with `UFSD_RC_IO` (52), counts no byte and leaves the file position where it was. `ufs_fwrite` returns a short count and `ufs_ferror` gives 52; bytes that earlier requests of the same call wrote stay counted. Data and blocks already written are not taken back. A write that stops because the data itself cannot be written, or because the disk is full, counts what it wrote, as before. |
 | A directory removed while a handle was open on it (`ufs_rmdir`, or `ufs_rename` onto an empty directory) left the handle usable. The inode is freed at once, and once it was used again, directory reads on the old handle were answered with the entries of the new directory, or with the content of the new file taken as entries (ufsd#397). `libufs` takes the whole listing in `ufs_diropen`, so a `libufs` program met this only while that call was running. | UFSD reads nothing for such a handle any more: a directory read reports the end of the directory, and a request for the rest of a long name ends with `UFSD_RC_NOFILE` (28). A listing that `ufs_diropen` already holds is not affected; one it is still taking when the directory goes ends there. Closing works as before. A read of bytes (`FREAD`) on any directory handle, which only a program that builds its own requests can send, now ends with `UFSD_RC_ISDIR` (40). |
 | The same data set could be mounted a second time under another path, read/write too, because `MOUNT` compared only the path. Each mount keeps a superblock of its own in storage, so two mounts of which one writes could overwrite each other's data (ufsd#409). | A second mount of a data set is refused with `UFSD184E`, which names the data set and the path it is mounted at, when the mount that is there or the new one is read/write. This holds for `F UFSD,MOUNT` and for a `MOUNT` statement of the configuration member, after which `UFSD123W` follows and UFSD starts without that mount. The root data set counts as read/write. Two read-only mounts of one data set stay allowed. |
+| `ufs_rmdir` of a path that ends in `.` (`.`, `/x/.`, `/x/./`) succeeded and damaged the file system: the directory was freed while its name stayed, so the next new directory or file could get the same inode, and the two names were then one object. The root of a file system with nothing in it could be freed the same way (`/.`, `/..`, or `/m/.` where a file system is mounted on `/m`). A path that ends in `..` otherwise ended with `UFSD_RC_NOTEMPTY` (60) (ufsd#402). | A path whose last component is `.` or `..` ends with `UFSD_RC_INVALID` (20), and nothing is changed. `ufs_rmdir` of the directory by its name, with or without a slash at the end, works as before. |
 | When the server was cancelled or abended after it had answered a request and before it had posted the caller, the caller waited in the SVC routine for good: the job stayed active, with its data sets allocated, until an operator cancelled it, and the next start of UFSD did not free it (ufsd#420). | The recovery of the server posts such a caller, and so does the next start, or `UFSDCLNP`, when the recovery did not run. The call ends with `UFSD_RC_CORRUPT` (8), as every call does whose request the server was working on when it ended; the request may have been carried out. An answer of a server that stays up is not affected. |
 
 ### Read this first

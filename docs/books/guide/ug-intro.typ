@@ -22,9 +22,9 @@ created and formatted by you before UFSD starts (@ug-disks). UFSD never
 allocates or formats a disk by itself.
 
 Release 2.0.0 and later: a file system is of format 2, the file system UFS of
-4.4BSD (@ug-disks-f2). The earlier releases used the V7 layout, which is format
-1. UFSD 2.0.0 does not mount a disk of format 1: it refuses it and never writes
-it (@ug-config-f1). #cmd("UFSFMT") writes format 2 unless it is told
+4.4BSD (@ug-disks-f2). The earlier releases used the V7 layout, which is
+format 1. UFSD 2.0.0 does not mount a disk of format 1: it refuses it and never
+writes it (@ug-config-f1). #cmd("UFSFMT") writes format 2 unless it is told
 #cmd("FORMAT 1").
 
 All file systems form one tree. The first one is the _root_ and is mounted on
@@ -184,8 +184,8 @@ name that the console puts before each message are left out. The screens of
 the installation, the formatting and the removal come from UFSD 1.5.2; the others were taken from UFSD 1.5.0, and the chapter on
 libufs says which versions it used. The screens of the start, the stop, the
 recovery after a cancel, the cleanup program and the SVC (@ug-config-svc) come
-from a build of the source tree that became release 2.0.0 (its banner reads
-2.0.0-DEV). So do the screens of the mounts, of #cmd("MOUNT LIST"), #cmd("STATS")
+from builds of the source tree that became release 2.0.0 (their banners read
+2.0.0-DEV, and 2.0.0-RC1 on the start screen with six file systems). So do the screens of the mounts, of #cmd("MOUNT LIST"), #cmd("STATS")
 and #cmd("REBUILD"), of the identity of a session (@ug-config-identity and
 @ug-libufs-who), of the reports of #cmd("UFSFMT") with #cmd("UFSFMT72I"), and of the refusal of a disk of format 1 (@ug-config-f1),
 which ran on MVS/CE, and of the conversion of a disk of format 1 with
