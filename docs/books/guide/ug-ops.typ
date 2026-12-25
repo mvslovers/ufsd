@@ -303,7 +303,9 @@ Five rules apply:
 - The console command does not create the directory of the mount point. If
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
-  the member creates the directory (@ug-config-points).
+  the member creates the directory (@ug-config-points). If UFSD cannot read a
+  directory on the way, the warning ends with #cmd("CANNOT BE READ ON PARENT DISK")
+  (release 2.0.0 and later).
 - A data set that is written is mounted once. If it is mounted already, and
   that mount or the new one is read/write, the command ends with
   #cmd("UFSD184E") (see below).
@@ -502,6 +504,11 @@ A session that is open keeps the identity it has. The next session that is
 opened gets the new one, so a program has to end, and start again, to see a
 change of its user. If both files are gone, the table is empty, and every program
 that is not authorized is #cmd("nobody").
+
+#note[*A defect* (ufsd\#421): a file that UFSD cannot read counts as empty, and the
+new table replaces the old one all the same. Read the counts of
+#cmd("UFSD176I") after a #cmd("REFRESH"). If they are too low, remove the cause and
+give the command again.]
 
 == Things to Know <ug-ops-know>
 

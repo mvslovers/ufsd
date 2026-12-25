@@ -213,8 +213,8 @@ the run ends with return code 8 after all lines were read.
 
 The same rules apply to the target's #cmd("/etc/passwd") and #cmd("/etc/group"),
 but a line there that is no entry is only skipped, with #cmd("UFSMIG103W"), and a
-file that cannot be read (#cmd("UFSMIG104W")) is left out. A file of more than 1 MB is
-not read.
+file that cannot be read, or cannot be looked up in #cmd("/etc") (#cmd("UFSMIG104W")),
+is left out. A file of more than 1 MB is not read.
 
 Every owner and group name that the source uses is looked up once, after the
 walk. A name without an entry is reported with #cmd("UFSMIG120E") (owner) or
