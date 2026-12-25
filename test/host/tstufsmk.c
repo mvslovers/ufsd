@@ -22,6 +22,12 @@
 **   - a list with the mark, and an empty list, are mounted without a scan;
 **   - a scan that fails writes nothing and says so with one UFSD159W.
 **
+** And for every single read the scan makes (#453), once through REBUILD
+** (ufsd_sb_rebuild_free()), an allocation with an empty cache and the mount:
+** if that read fails, the scan gives up, and no block of a file is in the
+** free list, in storage or on the volume, not even after the superblock is
+** written at unmount.
+**
 ** The image and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -52,6 +58,8 @@ static unsigned char g_keep[NBLOCKS][BLKSIZE];  /* image before the mount */
 
 static unsigned g_writes;               /* ufsd_blk_write calls            */
 static unsigned g_fail_rsector;         /* ufsd_blk_read fails here        */
+static unsigned g_reads;                /* ufsd_blk_read calls             */
+static unsigned g_fail_read;            /* this call fails (0 = none)      */
 
 #define MAXMSG 32
 static char     g_msg[MAXMSG][160];
@@ -63,6 +71,7 @@ int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
+    if (++g_reads == g_fail_read) return UFSD_RC_IO;
     if (sector >= NBLOCKS || sector == g_fail_rsector) return UFSD_RC_IO;
     memcpy(buf, g_img[sector], BLKSIZE);
     return UFSD_RC_OK;
@@ -144,6 +153,8 @@ build(int marked, unsigned nfree)
     memset(&g_disk, 0, sizeof g_disk);
     g_writes       = 0;
     g_fail_rsector = 0;
+    g_reads        = 0;
+    g_fail_read    = 0;
     g_nmsg         = 0;
 
     memset(&sb, 0, sizeof sb);
@@ -386,6 +397,135 @@ check_failed_scan_writes_nothing(void)
     CHECK(memcmp(g_img, g_keep, sizeof g_img) == 0, "the volume is unchanged");
 }
 
+/* ============================================================
+** One failed read per run (#453)
+** ============================================================ */
+
+/* The reads of one free block scan of this volume: every inode, and the
+** indirect block of the file.  After them REBUILD and the mount read each
+** ilist block for the free inode scan, and then sector 1, which
+** ufsd_sb_write() reads before it writes. */
+#define SCAN_READS  (ILIST_BLKS * (BLKSIZE / UFSD_INODE_SIZE) + 1U)
+#define SB_READ     (SCAN_READS + ILIST_BLKS + 1U)
+
+enum path { BY_REBUILD, BY_ALLOC_EMPTY, BY_ALLOC_MARK, BY_MOUNT };
+
+/* Does the list name a block it must not: metadata, or a block of a file? */
+static int
+names_used_block(const UFSD_SB *sb)
+{
+    unsigned i;
+
+    for (i = 0; i < sb->nfreeblock; i++) {
+        unsigned blk = sb->freeblock[i];
+
+        if (blk != 0 && (blk < DATA_START || blk >= NBLOCKS
+                         || block_in_use(blk)))
+            return 1;
+    }
+    return 0;
+}
+
+static int
+volume_names_used_block(void)
+{
+    UFSD_SB sb;
+
+    memcpy(&sb, g_img[1], sizeof sb);
+    return names_used_block(&sb);
+}
+
+static void
+check_one_failed_read(enum path path)
+{
+    unsigned n;
+    unsigned failed       = 0;  /* runs whose free block scan failed     */
+    unsigned bad_rc       = 0;
+    unsigned bad_write    = 0;  /* a failed scan that wrote              */
+    unsigned bad_msg      = 0;
+    unsigned bad_block    = 0;  /* a block of a file was handed out      */
+    unsigned bad_memory   = 0;
+    unsigned bad_volume   = 0;
+    unsigned bad_unmount  = 0;
+    unsigned bad_recovery = 0;
+    int      alloc = path == BY_ALLOC_EMPTY || path == BY_ALLOC_MARK;
+
+    for (n = 1; ; n++) {
+        unsigned blk = 0;
+        int      scan_fails = n <= SCAN_READS;
+        int      no_write   = scan_fails || n == SB_READ;
+        int      rc;
+
+        switch (path) {
+        case BY_REBUILD:     build(1, UFSD_SB_MAX_FREEBLOCK); break;
+        case BY_ALLOC_EMPTY: build(0, 0U);                    break;
+        case BY_ALLOC_MARK:  build(1, 1U);      /* the mark alone */ break;
+        case BY_MOUNT:       build(0, UFSD_SB_MAX_FREEBLOCK); break;
+        }
+        g_disk.blksize = BLKSIZE;
+        strcpy(g_disk.dsn, "UFS.TEST.DISK");
+        if (ufsd_sb_read(&g_disk) != UFSD_RC_OK) {
+            CHECK(0, "the superblock reads");
+            return;
+        }
+        g_disk.mount_mode = UFSD_MOUNT_RW;
+        g_reads     = 0;
+        g_fail_read = n;
+
+        if (alloc)
+            rc = ufsd_sb_alloc_block(&g_disk, &blk);
+        else if (path == BY_REBUILD)
+            rc = ufsd_sb_rebuild_free(&g_disk);
+        else
+            rc = ufsd_sb_mount_check(&g_disk);
+
+        g_fail_read = 0;
+        if (g_reads < n)
+            break;                      /* no read failed: all of them had */
+
+        if (scan_fails)
+            failed++;
+        if (no_write) {
+            if (rc != (alloc ? UFSD_RC_NOSPACE : UFSD_RC_IO)) bad_rc++;
+            if (g_writes != 0
+                || memcmp(g_img, g_keep, sizeof g_img) != 0) bad_write++;
+        } else if (rc != UFSD_RC_OK) {
+            bad_rc++;
+        }
+        if (path == BY_MOUNT
+            && (msgs("UFSD159W") != (no_write ? 1U : 0U)
+                || msgs("UFSD158I") != (no_write ? 0U : 1U)))
+            bad_msg++;
+        if (alloc && rc == UFSD_RC_OK && block_in_use(blk)) bad_block++;
+        if (names_used_block(&g_disk.sb)) bad_memory++;
+        if (volume_names_used_block()) bad_volume++;
+
+        /* what the unmount does */
+        if (ufsd_sb_write(&g_disk) != UFSD_RC_OK
+            || volume_names_used_block())
+            bad_unmount++;
+
+        /* the block reads again */
+        if (ufsd_sb_rebuild_free(&g_disk) != UFSD_RC_OK
+            || ufsd_sb_alloc_block(&g_disk, &blk) != UFSD_RC_OK
+            || block_in_use(blk)
+            || names_used_block(&g_disk.sb)
+            || volume_names_used_block())
+            bad_recovery++;
+    }
+
+    CHECK_EQ(failed, SCAN_READS, "every read of the scan has failed once");
+    CHECK_EQ(bad_rc, 0U, "runs with the wrong return code");
+    CHECK_EQ(bad_write, 0U, "runs that wrote after a failed scan or read");
+    CHECK_EQ(bad_msg, 0U, "runs without the one right mount message");
+    CHECK_EQ(bad_block, 0U, "runs that handed out a block of a file");
+    CHECK_EQ(bad_memory, 0U, "runs with a used block in the list in storage");
+    CHECK_EQ(bad_volume, 0U, "runs with a used block in the list on the volume");
+    CHECK_EQ(bad_unmount, 0U, "runs with a used block on the volume at unmount");
+    CHECK_EQ(bad_recovery, 0U,
+             "runs where REBUILD and allocation fail with the block readable");
+}
+
 int
 main(void)
 {
@@ -397,6 +537,15 @@ main(void)
     check_marked_list_left_alone();
     check_empty_list_left_alone();
     check_failed_scan_writes_nothing();
+
+    printf("-- REBUILD, one failed read per run\n");
+    check_one_failed_read(BY_REBUILD);
+    printf("-- allocation with an empty cache, one failed read per run\n");
+    check_one_failed_read(BY_ALLOC_EMPTY);
+    printf("-- allocation that meets the end mark, one failed read per run\n");
+    check_one_failed_read(BY_ALLOC_MARK);
+    printf("-- read/write mount, one failed read per run\n");
+    check_one_failed_read(BY_MOUNT);
 
     return mbt_test_summary("TSTUFSMK");
 }
