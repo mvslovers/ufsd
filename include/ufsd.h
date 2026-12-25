@@ -457,6 +457,13 @@ struct ufsd_anchor {
 ** releases it once the ECB says posted).  Both keep their in-flight
 ** count until then.  A STOP whose POST has not arrived becomes ORPHANED
 ** the same way, and the stop counts it down once it has (ufsd_svc_wake).
+**
+** A server that ends between its CS and its POST (ESTAE, or nothing at all)
+** would leave the caller waiting for good.  Both sides that post set
+** post_due before the CS and clear it after the POST; ufsd_svc_wake posts
+** what is left due.  A DONE block it claims that way moves to STOP and does
+** not go back to the pool, whether its POST was issued or not: the routine
+** takes an answered block back only by its own CS from DONE to FREE.
 ** ============================================================ */
 
 #define UFSREQ_S_FREE       0U   /* in the pool, or claimed and not queued  */
@@ -533,7 +540,9 @@ struct ufsreq {
                                     ** or an authorized caller, whose
                                     ** identity is its SETUSER (#288)       */
     unsigned        client_flags;   /* UFSREQ_CF_*                          */
-    unsigned        rsv_cf;         /* keeps the block on a doubleword      */
+    unsigned        post_due;       /* the block has been claimed for a POST
+                                    ** that may not have been issued yet
+                                    ** (ufsd_complete, ufsd_svc_wake)       */
 }; /* 336 bytes */
 
 /* client_flags: the caller is authorized, by any of: the job step is APF

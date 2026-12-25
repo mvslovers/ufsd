@@ -113,7 +113,7 @@ REQECB   EQU   312
 REQSTATE EQU   316
 REQUSER  EQU   320                 client_user, CL8
 REQCFLG  EQU   328                 client_flags
-REQRSV   EQU   332
+REQPDUE  EQU   332                 post_due, the server's; 0 here
 
 * UFSBUF: chain word, then 4096 bytes
 BUFDATA  EQU   4
@@ -411,7 +411,7 @@ IDDONE   DS    0H
          BAL   R15,GETRBX
          MVC   REQUSER(8,R7),RBXUSER(R13)   who the caller is
          MVC   REQCFLG(4,R7),RBXAUTH(R13)
-         ST    R4,REQRSV(,R7)
+         ST    R4,REQPDUE(,R7)
          L     R0,RBXFUNC(,R13)
          ST    R0,REQFUNC(,R7)
          L     R0,RBXDLEN(,R13)
@@ -619,7 +619,13 @@ RELSE    BAL   R10,LOCK
          BAL   R15,UINC
 RLBLK    SLR   R3,R3
          ST    R3,REQBUF(,R7)
-         ST    R3,REQSTATE(,R7)
+* The block goes back only while it is still the answered one. A stop
+* that found the POST of the answer missing has claimed it (STOP) and
+* posts it; it stays, so that no POST can reach a next owner.
+         LA    R3,SDONE
+         SLR   R4,R4
+         CS    R3,R4,REQSTATE(R7)
+         BNE   UNCOUNT
          LR    R4,R7
          BAL   R15,PUSHREQ
          LA    R1,ANCFREEC(,R2)
@@ -740,8 +746,14 @@ EXPARKED BAL   R15,QUIET
 * gets the block, and gives it back once the ECB says posted.
 EXDONE   BAL   R15,QUIET
          TM    REQECB(R7),X'40'
-         BO    EXFREE
-         LA    R1,ANCINFL(,R2)
+         BNO   EXDONEW
+* Taken back by CS, as at RELSE: a stop may have claimed the block.
+         LA    R3,SDONE
+         SLR   R4,R4
+         CS    R3,R4,REQSTATE(R7)
+         BNE   EXSTATE
+         B     EXFREE
+EXDONEW  LA    R1,ANCINFL(,R2)
          BAL   R15,UINC
          LA    R3,SDONE
          LA    R4,SORPHAN

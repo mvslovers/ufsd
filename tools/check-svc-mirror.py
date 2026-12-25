@@ -61,7 +61,7 @@ MAP = {
     "REQSTATE": ("UFSREQ", "state"),
     "REQUSER":  ("UFSREQ", "client_user"),
     "REQCFLG":  ("UFSREQ", "client_flags"),
-    "REQRSV":   ("UFSREQ", "rsv_cf"),
+    "REQPDUE":  ("UFSREQ", "post_due"),
     "BUFDATA":  ("UFSBUF", "data"),
     "PLFUNC":   ("UFSCALL", "func"),
     "PLTOKEN":  ("UFSCALL", "token"),
