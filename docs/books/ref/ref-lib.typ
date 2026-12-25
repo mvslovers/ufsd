@@ -300,11 +300,15 @@ empty or NULL path or one of 256 characters or more.
 int ufs_rmdir(UFS *ufs, const char *path);
 ```)
 
-Removes an empty directory.
+Removes an empty directory. #cmd("path") ends with the name of the directory.
+A path whose last name is #cmd(".") or #cmd("..") is refused with
+#cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing is changed.
+A path that does not exist gives #cmd("UFSD_RC_NOFILE").
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the
-root, an empty path, or a path of 256 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
+root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
+characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
 === ufs_remove <ref-lib-remove>
@@ -315,6 +319,15 @@ int ufs_remove(UFS *ufs, const char *path);
 ```)
 
 Removes a file. A directory is removed by #cmd("ufs_rmdir").
+
+#idx("removing an open file")
+The name of the file goes at once. A file that is still open keeps its blocks
+and its inode until the last handle on it ends: with #cmd("ufs_fclose"), at the
+end of its session, with #cmd("F UFSD,SESSIONS PRUNE") for an address space
+that is gone, or at #cmd("P UFSD"). Until then #cmd("F UFSD,STATS") shows them
+as used. If UFSD ends by an abend, #cmd("C UFSD") or #cmd("FORCE") while such a
+file is open, they stay in use until #cmd("F UFSD,REBUILD") releases them
+(@ref-cmd-rebuild).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),

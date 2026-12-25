@@ -220,7 +220,10 @@ failure, except #cmd("ufs_setuser") when it returns -1 or when #cmd("ufs") or
 when the library refuses the call before it sends a request (a NULL argument,
 an empty path, a path of 256 characters or more). #cmd("ufs_chgdir"),
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and #cmd("ufs_remove") store 20 (INVALID)
-for an empty path or a path of 256 characters or more. The calls on
+for an empty path or a path of 256 characters or more.
+#cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
+#cmd(".") or #cmd(".."), with or without a slash at its end, and removes
+nothing. Name the directory as its parent lists it. The calls on
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
@@ -466,8 +469,9 @@ showed 64 of 126 inodes free, and the next run of the program created only 63
 files. After #cmd("F UFSD,REBUILD") the count was 0 of 126, and every later
 create failed with 48. UFSD 1.5.1 and later do not repair a disk that has lost inodes
 under an earlier release: such an inode still has its mode on the disk and has
-no directory entry, so #cmd("F UFSD,REBUILD") does not find it. Only a new
-format with #cmd("FORCE") gives these inodes back.]
+no directory entry, but its link count was never set to 0, so
+#cmd("F UFSD,REBUILD") does not release it. Only a new format with
+#cmd("FORCE") gives these inodes back.]
 
 == Using libufs from Assembler <ug-libufs-asm>
 

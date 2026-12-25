@@ -89,6 +89,12 @@ leave the storage where it is, and only an IPL could remove it then.
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
 
+#idx("removing an open file")
+After the start, enter #cmd("F UFSD,REBUILD") (@ug-ops-rebuild) if programs
+may have had removed files open when the server ended. #cmd("F UFSD,STATS")
+shows the blocks and inodes of such files as used until #cmd("REBUILD") releases
+them. Nothing is handed out twice, so there is no hurry.
+
 == When the Start Refuses <ug-recover-guard>
 
 #idx("liveness check")
@@ -221,8 +227,9 @@ table above). This path was read from the source and has not been run.
 
 After a restart that followed an abend you can have the caches of free blocks
 and free inodes of the read/write file systems rebuilt with #cmd("REBUILD")
-(@ug-ops-rebuild). That is a repair of the caches, not of the files, and the
-guide has not measured that it is needed after an abend.
+(@ug-ops-rebuild). For the caches that is a precaution, which the guide has not
+measured to be needed after an abend. #cmd("REBUILD") is needed to release
+removed files that were left behind (@ug-recover-auto).
 
 == Messages of an Abnormal End <ug-recover-msg>
 

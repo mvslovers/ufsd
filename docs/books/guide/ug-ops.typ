@@ -297,6 +297,11 @@ file system gets #cmd("UFSD073I REBUILD: SCANNING ...") and then
 until the scan is over. On a large disk that can take some time, so choose a
 quiet moment.
 
+#cmd("REBUILD") also releases files that were removed while a program had
+them open, when UFSD ended before they were closed: by an abend,
+#cmd("C UFSD") or #cmd("FORCE"). Until then their blocks and inodes count as
+used (@ug-recover-auto).
+
 #cmd("REBUILD") does not repair files that were stored wrongly before: files
 that already share a block (releases before 1.5.2 could cause that) stay
 damaged. What it does guarantee, since release

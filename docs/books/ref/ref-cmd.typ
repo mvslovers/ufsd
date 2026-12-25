@@ -275,8 +275,19 @@ up. The scan puts the mark first and then up to 50 blocks, so the list holds
 at most 51 entries and #cmd("FREEBLK=") in #cmd("UFSD074I") counts the mark. A
 list that a scan of an earlier release built has no end mark. UFSD rebuilds such a
 list by itself at the first read/write mount of the file system, with the same scan
-(#cmd("UFSD158I"), #cmd("UFSD159W")), so REBUILD is not needed for that. For each file
-system it answers:
+(#cmd("UFSD158I"), #cmd("UFSD159W")), so REBUILD is not needed for that.
+
+REBUILD also releases removed files that are left behind.
+#cmd("ufs_remove") keeps the blocks and the inode of an open file until its last
+handle ends (@ref-lib-remove). If UFSD ends before that, by an abend,
+#cmd("C UFSD") or #cmd("FORCE"), the file stays on the disk without a name, and
+its blocks and its inode count as used until REBUILD releases it. REBUILD
+releases only a regular file that has no name, whose link count is 0 and that
+no handle has open. If it
+cannot read an inode or a directory, it releases none, and the answer for that
+file system is #cmd("UFSD075E").
+
+For each file system REBUILD answers:
 
 #screen(```
 UFSD073I REBUILD: SCANNING ddname ...
