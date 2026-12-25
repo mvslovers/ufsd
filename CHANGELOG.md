@@ -311,6 +311,14 @@ lists carry the mark and `UFSD158I` does not appear again.
   `UFSMIGR` does not look for such a block: each file gets its own copy of what
   the block holds now, so a file whose data was overwritten is still wrong on
   the new disk. Compare the files with a copy, or write them again.
+  If the block was one that lists the blocks of a larger file (more than 64 KB
+  on a disk with 4096-byte blocks), the copy can end with return code 12 and
+  `UFSMIG111E`, which names the file, although `CHECK` ended with 0. Make a copy
+  of the old data set first. Then delete that file with the release you come from
+  and unmount the disk at once, without writing anything else to it: the delete
+  can put blocks of other files on the free list, and the next write would
+  overwrite them. Format the new disk again with `FORCE` and repeat the
+  conversion. A run stops at the first such file.
 - **A program that is not authorized and `SETUSER`.** A caller that used to say
   `ufs_setuser(ufs, "USER", NULL)` to take on a user gets `UFSD_RC_PERM` unless its job
   step is APF-authorized (or it runs in supervisor state or with a PSW key 0 to
