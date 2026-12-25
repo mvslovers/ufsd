@@ -5,7 +5,8 @@
 **
 ** Token scheme: ((slot_index + 1) << 16) | (serial & 0xFFFF)
 **   - Slot 0 produces tokens 0x0001xxxx
-**   - serial counts up in UFSD_STC (stc->sess_serial), wraps at 0xFFFF
+**   - serial counts up in UFSD_STC (stc->sess_serial), wraps at 0xFFFF;
+**     every start of UFSD takes its first value from the TOD clock
 **   - Token 0 is never issued (slot+1 ensures non-zero high word)
 **
 ** Memory layout:
@@ -38,6 +39,7 @@
 #include <stdlib.h>
 #include <mvs/apf.h>
 #include <mvs/wto.h>
+#include <ext/time64.h>
 #include <ibm/mvs/cvt.h>
 #include <ibm/mvs/ihaasvt.h>
 
@@ -47,6 +49,13 @@
 #define ASCB_JBNI    0xAC
 #define CSCB_STEPK   56
 #define ASVT_AVAIL   0x80000000U
+
+/* Where MVS keeps the CVT pointer.  A host test, which has nothing at that
+** address, defines this as no CVT: the open of a session then records what the
+** request says and nothing from common storage. */
+#ifndef UFSD_CVT
+#define UFSD_CVT     (*(CVT **)16)
+#endif
 
 /* The serial counter lives in UFSD_STC (stc->sess_serial), reached through
 ** anchor->server_stc.  It must not be a C static: UFSD is linked AC(1), and
@@ -76,7 +85,7 @@ owner_read(unsigned asid, const UFSD_OWNER *rec, UFSD_OWNER *now)
 
     memset(now, 0, sizeof(*now));
 
-    cvt  = *(CVT **)16;
+    cvt  = UFSD_CVT;
     asvt = cvt ? (ASVT *)cvt->cvtasvt : NULL;
     if (!asvt || asid == 0U || asid > asvt->asvtmaxu) return;
 
@@ -145,11 +154,23 @@ int
 ufsd_sess_init(UFSD_ANCHOR *anchor)
 {
     UFSD_SESSION   *sessions;
+    UFSD_STC       *stc;
     unsigned char   savekey;
     unsigned        i;
     int             j;
 
     if (!anchor) return 8;
+
+    /* A program that runs on while UFSD is restarted still holds its token,
+    ** and the lookup cannot tell it from a new one of the same job (#467).
+    ** So the serial must not start at the same value every time: take the
+    ** clock in microseconds, of which the token keeps the low 16 bits.  They
+    ** turn over every 65 ms, so where one start begins has nothing to do with
+    ** how far the server before counted; seconds would, once more sessions
+    ** had been opened than seconds had passed.  16 bits: a repeat is
+    ** unlikely, not impossible. */
+    stc = (UFSD_STC *)anchor->server_stc;
+    if (stc) stc->sess_serial = (unsigned)uclock64();
 
     sessions = (UFSD_SESSION *)calloc(UFSD_MAX_SESSIONS,
                                       sizeof(UFSD_SESSION));
@@ -543,7 +564,7 @@ ufsd_sess_cleanup(UFSD_ANCHOR *anchor)
 
     if (!anchor || !anchor->sessions) return 0;
 
-    cvt  = *(CVT **)16;
+    cvt  = UFSD_CVT;
     asvt = (ASVT *)cvt->cvtasvt;
     if (!asvt) return 0;
 
