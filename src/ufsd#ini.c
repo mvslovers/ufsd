@@ -381,6 +381,14 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
     if (mode == UFSD_MOUNT_RO)
         disk->flags |= UFSD_DISK_RDONLY;
 
+    /* Is the last block the superblock names there?  Before the check
+    ** below, which may scan and write. */
+    if (ufsd_sb_size_check(disk) != UFSD_RC_OK) {
+        close_disk(disk);
+        __dsfree(ddname);
+        return 8;
+    }
+
     /* A free list without the end mark (built by 1.5.2 or earlier) is
     ** rebuilt once, here, on a read/write mount (#201).  A failed scan has
     ** said so on the console (UFSD159W) and left the volume as it was; the

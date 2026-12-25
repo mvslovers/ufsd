@@ -203,6 +203,16 @@ mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsmk.c", "src/ufsd#sbl.c", "src/ufsd#ino.c",
            "src/ufsfmtg.c"]
 
+# TSTUFSDD — mount and free inode scan on a damaged disk: a block too small
+# for the superblock, a last block that cannot be read, an ilist block that
+# cannot be read. The real superblock and inode layers over a RAM volume; only
+# the block device and wtof() are stand-ins. Host-only (mvs = false): needs the
+# stand-in headers and its own stubs.
+[test.TSTUFSDD]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsdd.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
+
 # TSTUFSRC — the same guard on real control blocks (CVT/ASVT/PSA), which
 # only the target has. Reads storage; registers nothing.
 [test.TSTUFSRC]

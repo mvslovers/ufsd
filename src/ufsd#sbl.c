@@ -6,6 +6,7 @@
 ** caller must call ufsd_sb_write() to persist changes to disk.
 **
 ** ufsd_sb_read         read sector 1 into disk->sb
+** ufsd_sb_size_check   at mount: read the last block the superblock names
 ** ufsd_sb_write        write disk->sb back to sector 1
 ** ufsd_sb_alloc_block  pop one block from the free block cache
 ** ufsd_sb_free_block   push one block onto the free block cache
@@ -47,8 +48,9 @@ static int sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight,
 ** ufsd_sb_read
 **
 ** Read disk sector 1 into a temporary buffer and copy the
-** first sizeof(UFSD_SB) bytes into disk->sb.
-** Returns UFSD_RC_OK or UFSD_RC_IO.
+** first sizeof(UFSD_SB) bytes into disk->sb.  A block shorter than that
+** cannot hold a superblock and is refused before anything is read.
+** Returns UFSD_RC_OK, UFSD_RC_IO or UFSD_RC_CORRUPT.
 ** ============================================================ */
 int
 ufsd_sb_read(UFSD_DISK *disk)
@@ -57,6 +59,11 @@ ufsd_sb_read(UFSD_DISK *disk)
     int   rc;
 
     if (!disk) return UFSD_RC_IO;
+
+    if (disk->blksize < sizeof(UFSD_SB)) {
+        wtof("UFSD062E SUPERBLOCK VALIDATION FAILED FOR %s", disk->dsn);
+        return UFSD_RC_CORRUPT;
+    }
 
     buf = (char *)malloc(disk->blksize);
     if (!buf) return UFSD_RC_IO;
@@ -87,6 +94,53 @@ ufsd_sb_read(UFSD_DISK *disk)
     }
 
     return UFSD_RC_OK;
+}
+
+/* ============================================================
+** ufsd_sb_size_check
+**
+** Called by ufsd_disk_mount_dyn after ufsd_sb_read and after the mount
+** mode is stored, before anything may write: read block volume_size - 1,
+** the last one the superblock names, so that a data set with fewer blocks
+** shows at the mount.
+**
+** A read/write disk whose last block cannot be read is refused
+** (UFSD186E).  A read-only disk is accepted with UFSD187W; the io_error
+** flag the failed read set is cleared, so that the next read error is
+** still reported.  Read-only means UFSD_DISK_RDONLY, not mount_mode.
+**
+** Returns UFSD_RC_OK when the disk may be mounted, else UFSD_RC_IO.
+** ============================================================ */
+int
+ufsd_sb_size_check(UFSD_DISK *disk)
+{
+    char     *buf;
+    unsigned  last;
+    int       rc;
+
+    if (!disk) return UFSD_RC_IO;
+
+    last = disk->sb.volume_size - 1U;
+
+    buf = (char *)malloc(disk->blksize);
+    if (!buf) return UFSD_RC_IO;
+
+    rc = ufsd_blk_read(disk, last, buf);
+    free(buf);
+
+    if (rc == UFSD_RC_OK)
+        return UFSD_RC_OK;
+
+    if (disk->flags & UFSD_DISK_RDONLY) {
+        wtof("UFSD187W MOUNT: READ-ONLY %s, LAST BLOCK %u CANNOT BE READ",
+             disk->dsn, last);
+        disk->io_error = 0;
+        return UFSD_RC_OK;
+    }
+
+    wtof("UFSD186E MOUNT: %s NOT MOUNTED, LAST BLOCK %u CANNOT BE READ",
+         disk->dsn, last);
+    return rc;
 }
 
 /* ============================================================
@@ -282,6 +336,10 @@ ufsd_sb_free_block(UFSD_DISK *disk, unsigned sector)
 ** means the inode is free.  Fills the cache with up to
 ** UFSD_SB_MAX_FREEINODE entries.
 **
+** The scan ends at the first inode block it cannot read and keeps what it
+** found up to there.  total_freeinode is then the count of that part only,
+** not of the whole inode list.
+**
 ** Analogous to ufs_freeinode_update() in ufs370.
 ** Returns UFSD_RC_OK if at least one free inode was found.
 ** ============================================================ */
@@ -309,7 +367,7 @@ inode_scan_refill(UFSD_DISK *disk)
          sector++) {
 
         if (ufsd_blk_read(disk, sector, buf) != UFSD_RC_OK)
-            continue;
+            break;
 
         for (i = 0; i < ipb; i++) {
             ino = (sector - disk->sb.ilist_sector) * ipb + i + 1U;
