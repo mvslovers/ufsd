@@ -239,9 +239,7 @@ test_mark(int buffered)
 int
 main(void)
 {
-    int buffered;
-
-    for (buffered = 1; buffered >= 0; buffered--) {
+    for (int buffered = 1; buffered >= 0; buffered--) {
         test_good(buffered);
         test_group(buffered, ~0U);
         test_group(buffered, 1U);
