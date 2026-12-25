@@ -208,7 +208,9 @@ points where an error is listed, and the task is not usable then.
       is scanned at the mount: no scan of free lists and no freeing of unlinked
       inodes (@ref-stc-unlinked). Release 2.0.0 and later:
       #cmd("UFSD164I") comes before the #cmd("UFSD060I") of a file system that
-      the member asked for read/write and that UFSD cannot write. A disk of
+      the member asked for read/write and that UFSD cannot write. When there is
+      no storage for the disk buffers, #cmd("UFSD183W") comes before it. A
+      disk of
       format 1 is refused with #cmd("UFSD041E"), for the root
       followed by #cmd("UFSD061E"), for a #cmd("MOUNT") statement by
       #cmd("UFSD123W").],

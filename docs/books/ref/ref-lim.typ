@@ -465,8 +465,9 @@ buffer of 4096 bytes, a block in one block buffer. The mount is read only, with
 its group block is not on a block of the data set (#cmd("fs_old_cgoffset"),
 #cmd("fs_old_cgmask"), #cmd("fs_cblkno")),
 when #cmd("fs_contigsumsize") is above 0, or when the storage for the buffers is
-not there. When the mount is read/write and #cmd("fs_clean") is not 0, UFSD sets
-it to 0 and writes the superblock at once.
+not there (#cmd("UFSD183W")). When the mount is read/write and #cmd("fs_clean")
+is not 0, UFSD sets it to 0 and writes the superblock at once. If that write
+fails, the mount is read only, too (#cmd("UFSD181W"), #cmd("UFSD164I")).
 
 *The superblock.* Only the primary superblock, at byte 8192, is written, and
 only the free counts of #cmd("fs_cstotal") (with the 64-bit copies, when

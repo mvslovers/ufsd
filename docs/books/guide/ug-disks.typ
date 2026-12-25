@@ -590,6 +590,18 @@ block buffers and the group buffers (@ug-config-blkbuf and @ug-config-cgbuf).
 The first read/write mount of format 2 takes them, and the unmount of the last
 one gives them back. A read only mount of format 2 takes none.
 
+#idx("UFSD183W")
+*Without storage for the buffers, a disk is mounted read only.* When a
+read/write mount cannot get the storage for the block buffers or for the group
+buffers, UFSD mounts the disk read only and does not change it. It says
+#cmd("UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS"), then
+#cmd("UFSD164I"), then #cmd("UFSD060I") with the mode #cmd("RO"). For the root,
+#cmd("UFSD060I") says #cmd("ROOT") as always, and #cmd("MOUNT LIST") shows
+#cmd("RO"). Do not format the disk: nothing is wrong with it. Give the step of
+UFSD a larger #cmd("REGION") (@ug-config-proc), or set smaller numbers for
+#cmd("BLKBUF") and #cmd("CGBUF"), and start UFSD again. All three are read at
+the start, so after a change of them it is not enough to mount the disk again.
+
 *A disk that does not fit is mounted read only.* UFSD keeps a group of the
 disk in one buffer of 4096 bytes and a block of the disk in one block buffer of
 the same size. A disk for which that does not work is mounted read only, though
@@ -604,8 +616,7 @@ reports the mount. This is the case when
 - the groups of the disk have maps for the free blocks in runs (cluster maps),
   which UFSD does not keep. The groups of a disk that #cmd("UFSFMT") wrote have
   none. The program #cmd("makefs") of NetBSD writes them unless it is told
-  otherwise\;
-- the storage for the buffers is not there.
+  otherwise.
 
 The disk of the examples in this chapter, which #cmd("makefs") wrote with the
 maps, shows the third case. The example asks for read/write and gets read
