@@ -28,6 +28,14 @@
 ** file still reachable -- for every N.  That is the order of the directory
 ** updates.
 **
+** A directory handle whose directory is removed (rmdir, or a rename over it)
+** is checked with requests of its own, one DIRREAD at a time (libufs reads a
+** whole directory when it opens it): the inode number is taken again, by a
+** directory and by a file, and the old handle must show neither.  The handles
+** then end by a close, by SESS_CLOSE and by the cleanup of a session whose
+** owner is gone (src/ufsd#ses.c, which the test includes), and UFSFSCK
+** (src/ufsfsckf.c) checks the image.
+**
 ** The images and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -42,6 +50,7 @@
 #include "ufsd.h"
 #include "ufsdf2.h"
 #include "ufsfmt.h"
+#include "ufsfsck.h"
 #include "../common/nmutil.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
@@ -51,6 +60,8 @@
 #define FPB       4U            /* fragments of 1,024 bytes in a block */
 #define NREC0     1024U         /* the root filesystem: 4 MB           */
 #define NREC1     512U          /* the filesystem on /m: 2 MB          */
+#define NSMALL    256U          /* one cylinder group: 1 MB            */
+#define TOKEN_END 0x00010001U   /* slot 1 of the session table         */
 
 /* ============================================================
 ** Volumes: two RAM images behind the block device calls
@@ -73,6 +84,20 @@ static unsigned       g_nrec;
 
 #include "ufsrig.h"
 #include "ufsf2chk.h"
+
+/* Stand-ins for what ufsd#ses.c calls and this test does not run. */
+void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
+{ (void)a; (void)f; (void)x; (void)y; }
+int  __super(unsigned char key, unsigned char *save)
+{ (void)key; (void)save; return 0; }
+int  __prob(unsigned char key, unsigned char *save)
+{ (void)key; (void)save; return 0; }
+
+/* ufsd#ses.c keeps an ASCB in an unsigned, as the 31-bit target does; the host
+** has 64-bit pointers, and the paths that do it are not run here. */
+#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
+#pragma GCC diagnostic ignored "-Wint-to-pointer-cast"
+#include "../../src/ufsd#ses.c"
 
 static const VOL *
 vol_of(const UFSD_DISK *disk)
@@ -1183,6 +1208,472 @@ test_dir_link_counts(void)
 }
 
 /* ============================================================
+** A directory handle whose directory is removed (#397)
+** ============================================================ */
+
+/* The second session: its own descriptors, working directory and uid.  The
+** first one holds the handles. */
+static UFSD_SESSION g_other;
+static UFSD_UFS     g_other_ufs;
+
+/* The requests from here on come from the other session. */
+static void
+switch_session(void)
+{
+    UFSD_SESSION s = g_sess;
+    UFSD_UFS     u = g_ufs;
+
+    g_sess      = g_other;
+    g_ufs       = g_other_ufs;
+    g_other     = s;
+    g_other_ufs = u;
+    g_sess.ufs  = &g_ufs;
+}
+
+/* A root filesystem of one cylinder group, so that the inode freed last is the
+** next one taken, with /t for both sessions; with `mount`, the second
+** filesystem on /m. */
+static UFS *
+start_holder(int mount)
+{
+    UFS *ufs;
+
+    arm_crash(1);
+    stop_server();
+    format_vol(0, NSMALL, "/");
+    reset_server();
+    if (!mount_vol(0)) return NULL;
+    CHECK_EQ(g_disk[0].f2->ncg, 1, "dirgone: one cylinder group");
+    ufs = ufsnew();
+    if (ufs == NULL) return NULL;
+    if (ufs_mkdir(ufs, "/t") != UFSD_RC_OK
+        || ufs_chmod(ufs, "/t", 0777U) != UFSD_RC_OK
+        || (mount && (!mount_second(ufs)
+                      || ufs_chmod(ufs, "/m", 0777U) != UFSD_RC_OK))) {
+        ufsfree(&ufs);
+        return NULL;
+    }
+    g_other     = g_sess;
+    g_other_ufs = g_ufs;
+    g_sess.uid  = g_sess.gid  = 100U;
+    g_other.uid = g_other.gid = 200U;
+    return ufs;
+}
+
+/* One request of the session in hand; the answer goes to resp. */
+static int
+dh_request(unsigned func, const void *data, unsigned len, char *resp,
+           unsigned *rlen)
+{
+    UFSREQ *req = (UFSREQ *)calloc(1, sizeof *req);
+    int     rc;
+
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = func;
+    req->session_token = g_sess.token;
+    req->data_len      = len;
+    memcpy(req->data, data, len);
+    memset(resp, 0, UFSREQ_MAX_INLINE);
+    *rlen = 0;
+    rc = ufsd_fil_dispatch(&g_anchor, &g_sess, req, resp, rlen);
+    free(req);
+    return rc;
+}
+
+/* A request with a descriptor and one more word. */
+static int
+dh_fd_request(unsigned func, int fd, unsigned arg, unsigned len, char *resp,
+              unsigned *rlen)
+{
+    unsigned word[2];
+
+    word[0] = (unsigned)fd;
+    word[1] = arg;
+    return dh_request(func, word, len, resp, rlen);
+}
+
+/* DIROPEN: the descriptor, or -1. */
+static int
+dh_open(const char *path)
+{
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen;
+
+    if (dh_request(UFSREQ_DIROPEN, path, (unsigned)strlen(path) + 1U, resp,
+                   &rlen) != UFSD_RC_OK) return -1;
+    return *(int *)resp;
+}
+
+/* DIRREAD: is the next entry `name`; NULL: is it the end of the directory. */
+static int
+dh_next_is(int fd, const char *name)
+{
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen;
+
+    if (dh_fd_request(UFSREQ_DIRREAD, fd, 0, 4U, resp, &rlen) != UFSD_RC_OK)
+        return 0;
+    if (name == NULL) return rlen == 4U && *(unsigned *)resp == 0U;
+    return rlen >= UFSD_DIRREAD_RLEN && *(unsigned *)resp != 0U
+           && strcmp(resp + 12, name) == 0;
+}
+
+/* The handle of a removed directory: the end of the directory, no name, and no
+** bytes either.  `tag` names the case. */
+static void
+dh_check_gone(int fd, const char *tag)
+{
+    char     resp[UFSREQ_MAX_INLINE];
+    char     msg[160];
+    unsigned rlen;
+
+    snprintf(msg, sizeof msg, "%s: DIRREAD says end of directory", tag);
+    CHECK(dh_next_is(fd, NULL), msg);
+    snprintf(msg, sizeof msg, "%s: and says it again", tag);
+    CHECK(dh_next_is(fd, NULL), msg);
+    snprintf(msg, sizeof msg, "%s: DIRNAME finds no name", tag);
+    CHECK_EQ(dh_fd_request(UFSREQ_DIRNAME, fd, 0, 8U, resp, &rlen),
+             UFSD_RC_NOFILE, msg);
+    snprintf(msg, sizeof msg, "%s: FREAD is refused", tag);
+    CHECK_EQ(dh_fd_request(UFSREQ_FREAD, fd, 128U, 8U, resp, &rlen),
+             UFSD_RC_ISDIR, msg);
+}
+
+/* File table entries in use. */
+static unsigned
+dh_handles(void)
+{
+    unsigned i;
+    unsigned n = 0;
+
+    for (i = 0; i < g_anchor.max_gfiles; i++)
+        if (g_gfiles[i].flags & UFSD_GF_USED) n++;
+    return n;
+}
+
+/* The session in hand ends without closing anything: by its SESS_CLOSE, or as
+** the cleanup releases one whose owner is gone. */
+static void
+dh_session_ends(int closes)
+{
+    UFSREQ *req;
+
+    g_sess.ufs    = NULL;               /* g_ufs is not from the heap */
+    g_sess.token  = TOKEN_END;
+    g_anchor.sessions     = &g_sess;
+    g_anchor.max_sessions = 1U;
+    if (closes) {
+        req = (UFSREQ *)calloc(1, sizeof *req);
+        memcpy(req->eye, "UFSREQ__", 8);
+        req->session_token = TOKEN_END;
+        CHECK_EQ(ufsd_sess_close(&g_anchor, req), UFSD_RC_OK,
+                 "dirgone: SESS_CLOSE");
+        free(req);
+    } else {
+        sess_release(&g_anchor, &g_sess, 0);
+    }
+    CHECK_EQ(dh_handles(), 0, "dirgone: no handle is left");
+}
+
+/* UFSFSCK over the image, check only: nothing to report. */
+static int
+dh_fsck_read(void *arg, unsigned rec, void *buf)
+{
+    const VOL *v = (const VOL *)arg;
+
+    if (rec >= v->nrec) return 1;
+    memcpy(buf, v->img + (size_t)rec * BSZ, BSZ);
+    return 0;
+}
+
+static int
+dh_fsck_write(void *arg, unsigned rec, void *buf)
+{
+    (void)arg;
+    (void)rec;
+    (void)buf;
+    return 1;                           /* a check writes nothing */
+}
+
+static void
+dh_fsck_msg(void *arg, const char *line)
+{
+    (void)arg;
+    if (strlen(line) > 9U && line[9] != 'I') printf("    %s\n", line);
+}
+
+/* The server stops; the volume then has to pass UFSFSCK. */
+static void
+dh_check_fsck(const char *tag)
+{
+    UFSFSCK_IO  io;
+    UFSFSCK_RES res;
+    char        msg[160];
+
+    stop_server();
+    io.read  = dh_fsck_read;
+    io.write = dh_fsck_write;
+    io.arg   = &g_vol[0];
+    snprintf(msg, sizeof msg, "%s: UFSFSCK finds the volume clean", tag);
+    CHECK_EQ(ufsfsck_run(&io, g_vol[0].nrec, BSZ, 0, 0, dh_fsck_msg, NULL,
+                         &res), UFSFSCK_RC_CLEAN, msg);
+    snprintf(msg, sizeof msg, "%s: and reports nothing", tag);
+    CHECK_EQ(res.found, 0, msg);
+}
+
+/* 512 bytes a directory reader takes for entries "x" of the root inode. */
+static void
+dh_entry_bytes(unsigned char *p)
+{
+    unsigned off;
+    unsigned len;
+
+    memset(p, 0, 512);
+    for (off = 0; off < 504U; off += len) {
+        len = (off + 24U > 512U) ? 512U - off : 12U;
+        p[off + 3U] = (unsigned char)UFSD_ROOT_INO;     /* d_ino     */
+        p[off + 5U] = (unsigned char)len;               /* d_reclen  */
+        p[off + 6U] = 4U;                               /* d_type    */
+        p[off + 7U] = 1U;                               /* d_namlen  */
+        p[off + 8U] = 'x';
+    }
+}
+
+/* How a case ends its handles. */
+#define DH_DIRCLOSE     0
+#define DH_SESS_CLOSE   1
+#define DH_CLEANUP      2
+
+/* rmdir by the other session while this one holds two handles, one of them
+** read part of the way; the inode is then a directory again (as_file 0) or a
+** file (1). */
+static void
+dh_case_rmdir(int as_file, int ending, const char *tag)
+{
+    UFS          *ufs = start_holder(0);
+    UFSD_DINODE   d;
+    UFSFILE      *fp;
+    unsigned char bytes[512];
+    char          msg[160];
+    char          resp[UFSREQ_MAX_INLINE];
+    unsigned      blocks, inodes, ino, now, rlen;
+    int           h1, h2, ho, hn;
+
+    printf("\n--- rmdir under an open handle: %s ---\n", tag);
+    CHECK(ufs != NULL, "dirgone: two sessions");
+    if (!ufs) return;
+    blocks = free_blocks(0);
+    inodes = g_disk[0].f2->nifree;
+
+    CHECK_EQ(ufs_mkdir(ufs, "/t/o"), UFSD_RC_OK, "dirgone: /t/o");
+    CHECK_EQ(ufs_mkdir(ufs, "/t/d"), UFSD_RC_OK, "dirgone: /t/d");
+    CHECK(nm_put_file(ufs, "/t/o/kept", 10U, 1), "dirgone: /t/o/kept");
+    CHECK(nm_put_file(ufs, "/t/d/a", 10U, 1), "dirgone: /t/d/a");
+    CHECK(nm_put_file(ufs, "/t/d/b", 10U, 1), "dirgone: /t/d/b");
+    ino = nm_ino_of(ufs, "/t/d");
+
+    h1 = dh_open("/t/d");
+    h2 = dh_open("/t/d");
+    ho = dh_open("/t/o");
+    CHECK(h1 >= 0 && h2 >= 0 && ho >= 0, "dirgone: three handles");
+    CHECK(dh_next_is(h1, "."), "dirgone: . before the removal");
+    CHECK(dh_next_is(h1, ".."), "dirgone: .. before the removal");
+    ufs_remove(ufs, "/t/d/a");
+    ufs_remove(ufs, "/t/d/b");
+
+    switch_session();
+    CHECK_EQ(ufs_rmdir(ufs, "/t/d"), UFSD_RC_OK, "dirgone: rmdir while open");
+    switch_session();
+    snprintf(msg, sizeof msg, "%s, inode free", tag);
+    dh_check_gone(h1, msg);
+
+    switch_session();
+    if (as_file) {
+        dh_entry_bytes(bytes);
+        fp = ufs_fopen(ufs, "/t/n", "w");
+        CHECK(fp != NULL, "dirgone: /t/n written");
+        if (fp) {
+            CHECK_EQ(ufs_fwrite(bytes, 1, sizeof bytes, fp), sizeof bytes,
+                     "dirgone: its content");
+            ufs_fclose(&fp);
+        }
+    } else {
+        CHECK_EQ(ufs_mkdir(ufs, "/t/n"), UFSD_RC_OK, "dirgone: /t/n made");
+        CHECK(nm_put_file(ufs, "/t/n/theirs", 10U, 2), "dirgone: /t/n/theirs");
+    }
+    now = nm_ino_of(ufs, "/t/n");
+    switch_session();
+    CHECK_EQ(now, ino, "dirgone: /t/n has the inode number /t/d had");
+    CHECK_EQ(dino_of(0, ino, &d), UFSD_RC_OK, "dirgone: inode read");
+    CHECK(strcmp(d.owner, "200") == 0, "dirgone: it is the other session's");
+
+    snprintf(msg, sizeof msg, "%s, read part of the way", tag);
+    dh_check_gone(h1, msg);
+    snprintf(msg, sizeof msg, "%s, not read yet", tag);
+    dh_check_gone(h2, msg);
+
+    CHECK(dh_next_is(ho, ".") && dh_next_is(ho, "..") && dh_next_is(ho, "kept")
+          && dh_next_is(ho, NULL), "dirgone: another directory reads as ever");
+    if (!as_file) {
+        hn = dh_open("/t/n");
+        CHECK(hn >= 0 && dh_next_is(hn, ".") && dh_next_is(hn, "..")
+              && dh_next_is(hn, "theirs") && dh_next_is(hn, NULL),
+              "dirgone: a new handle on the inode reads the new directory");
+        dh_fd_request(UFSREQ_DIRCLOSE, hn, 0, 4U, resp, &rlen);
+    }
+
+    if (ending == DH_DIRCLOSE) {
+        CHECK_EQ(dh_fd_request(UFSREQ_DIRCLOSE, h1, 0, 4U, resp, &rlen),
+                 UFSD_RC_OK, "dirgone: DIRCLOSE of the old handle");
+        CHECK_EQ(dh_fd_request(UFSREQ_FCLOSE, h2, 0, 4U, resp, &rlen),
+                 UFSD_RC_OK, "dirgone: FCLOSE of the other one");
+        CHECK_EQ(dh_fd_request(UFSREQ_DIRCLOSE, ho, 0, 4U, resp, &rlen),
+                 UFSD_RC_OK, "dirgone: DIRCLOSE");
+        CHECK_EQ(dh_handles(), 0, "dirgone: no handle is left");
+    }
+
+    switch_session();
+    if (!as_file) ufs_remove(ufs, "/t/n/theirs");
+    CHECK_EQ(as_file ? ufs_remove(ufs, "/t/n") : ufs_rmdir(ufs, "/t/n"),
+             UFSD_RC_OK, "dirgone: /t/n removed");
+    switch_session();
+    ufs_remove(ufs, "/t/o/kept");
+    CHECK_EQ(ufs_rmdir(ufs, "/t/o"), UFSD_RC_OK, "dirgone: /t/o removed");
+
+    if (ending != DH_DIRCLOSE) dh_session_ends(ending == DH_SESS_CLOSE);
+
+    CHECK_EQ(free_blocks(0), blocks, "dirgone: every block is free again");
+    CHECK_EQ(g_disk[0].f2->nifree, inodes, "dirgone: every inode is free again");
+    check_clean(0, tag);
+    ufsfree(&ufs);
+    dh_check_fsck(tag);
+}
+
+/* A rename over an empty directory removes it; the one that moves stays. */
+static void
+dh_case_rename(void)
+{
+    UFS      *ufs = start_holder(0);
+    unsigned  blocks, inodes, ino, now;
+    int       h1, he;
+
+    printf("\n--- rename over an open directory ---\n");
+    CHECK(ufs != NULL, "replaced: two sessions");
+    if (!ufs) return;
+    blocks = free_blocks(0);
+    inodes = g_disk[0].f2->nifree;
+
+    CHECK_EQ(ufs_mkdir(ufs, "/t/e"), UFSD_RC_OK, "replaced: /t/e");
+    CHECK_EQ(ufs_mkdir(ufs, "/t/d"), UFSD_RC_OK, "replaced: /t/d");
+    ino = nm_ino_of(ufs, "/t/d");
+    h1 = dh_open("/t/d");
+    he = dh_open("/t/e");
+    CHECK(h1 >= 0 && he >= 0, "replaced: two handles");
+    CHECK(dh_next_is(h1, "."), "replaced: . before the rename");
+
+    switch_session();
+    CHECK_EQ(ufs_rename(ufs, "/t/e", "/t/d"), UFSD_RC_OK,
+             "replaced: rename over the open directory");
+    CHECK_EQ(ufs_mkdir(ufs, "/t/n"), UFSD_RC_OK, "replaced: /t/n made");
+    CHECK(nm_put_file(ufs, "/t/n/theirs", 10U, 2), "replaced: /t/n/theirs");
+    now = nm_ino_of(ufs, "/t/n");
+    switch_session();
+    CHECK_EQ(now, ino, "replaced: /t/n has the inode number /t/d had");
+
+    dh_check_gone(h1, "replaced");
+    CHECK(dh_next_is(he, ".") && dh_next_is(he, "..") && dh_next_is(he, NULL),
+          "replaced: the handle of the directory that moved reads on");
+
+    switch_session();
+    ufs_remove(ufs, "/t/n/theirs");
+    CHECK_EQ(ufs_rmdir(ufs, "/t/n"), UFSD_RC_OK, "replaced: /t/n removed");
+    CHECK_EQ(ufs_rmdir(ufs, "/t/d"), UFSD_RC_OK, "replaced: /t/d removed");
+    switch_session();
+    dh_check_gone(he, "moved, then removed");
+    dh_session_ends(1);
+
+    CHECK_EQ(free_blocks(0), blocks, "replaced: every block is free again");
+    CHECK_EQ(g_disk[0].f2->nifree, inodes, "replaced: every inode is free again");
+    check_clean(0, "replaced");
+    ufsfree(&ufs);
+    dh_check_fsck("replaced");
+}
+
+/* The same inode number on another filesystem is another directory. */
+static void
+dh_case_other_filesystem(void)
+{
+    UFS      *ufs = start_holder(1);
+    char      path[16];
+    unsigned  ino;
+    unsigned  k;
+    int       h1, hm;
+
+    printf("\n--- the same inode number on another filesystem ---\n");
+    CHECK(ufs != NULL, "twin: session and /m");
+    if (!ufs) return;
+    CHECK_EQ(ufs_mkdir(ufs, "/t/d"), UFSD_RC_OK, "twin: /t/d");
+    ino = nm_ino_of(ufs, "/t/d");
+    path[0] = '\0';
+    for (k = 0; k < 40U; k++) {
+        snprintf(path, sizeof path, "/m/k%u", k);
+        if (ufs_mkdir(ufs, path) != UFSD_RC_OK) break;
+        if (nm_ino_of(ufs, path) == ino) break;
+    }
+    CHECK_EQ(nm_ino_of(ufs, path), ino, "twin: a directory on /m has the number");
+    h1 = dh_open("/t/d");
+    hm = dh_open(path);
+    CHECK(h1 >= 0 && hm >= 0, "twin: two handles");
+    CHECK_EQ(ufs_rmdir(ufs, "/t/d"), UFSD_RC_OK, "twin: rmdir /t/d");
+    dh_check_gone(h1, "twin: removed");
+    CHECK(dh_next_is(hm, ".") && dh_next_is(hm, "..") && dh_next_is(hm, NULL),
+          "twin: the directory on /m reads as ever");
+    dh_session_ends(0);
+    check_clean(0, "twin: root");
+    check_clean(1, "twin: /m");
+    ufsfree(&ufs);
+}
+
+static void
+test_removed_directory(void)
+{
+    dh_case_rmdir(0, DH_DIRCLOSE, "a directory, handles closed");
+    dh_case_rmdir(0, DH_SESS_CLOSE, "a directory, SESS_CLOSE");
+    dh_case_rmdir(0, DH_CLEANUP, "a directory, session cleanup");
+    dh_case_rmdir(1, DH_DIRCLOSE, "a file, handles closed");
+    dh_case_rmdir(1, DH_CLEANUP, "a file, session cleanup");
+    dh_case_rename();
+    dh_case_other_filesystem();
+}
+
+/* Nothing is made below a name that is missing. */
+static void
+test_missing_parent(void)
+{
+    UFS      *ufs = start(0);
+    UFSFILE  *fp;
+    unsigned  blocks, inodes;
+
+    printf("\n--- create below a name that is missing ---\n");
+    CHECK(ufs != NULL, "missing: session");
+    if (!ufs) return;
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "missing: /d");
+    blocks = free_blocks(0);
+    inodes = g_disk[0].f2->nifree;
+
+    CHECK_EQ(ufs_mkdir(ufs, "/d/x/x"), UFSD_RC_NOFILE, "missing: mkdir /d/x/x");
+    fp = ufs_fopen(ufs, "/d/x/x", "w");
+    CHECK(fp == NULL, "missing: fopen /d/x/x for writing");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOFILE, "missing: and it says why");
+    if (fp) ufs_fclose(&fp);
+    CHECK(!nm_exists(ufs, "/d/x"), "missing: no /d/x was made");
+    CHECK_EQ(free_blocks(0), blocks, "missing: no block taken");
+    CHECK_EQ(g_disk[0].f2->nifree, inodes, "missing: no inode taken");
+    check_clean(0, "missing parent");
+    ufsfree(&ufs);
+}
+
+/* ============================================================
 ** Requests that are not what libufs sends
 ** ============================================================ */
 
@@ -1431,5 +1922,7 @@ main(void)
     test_dir_link_counts();
     test_malformed();
     test_symlinks();
+    test_removed_directory();
+    test_missing_parent();
     return mbt_test_summary("TSTUFSNM");
 }

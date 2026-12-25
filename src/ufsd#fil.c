@@ -238,7 +238,7 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
 ** Remove an empty directory.
 ** ============================================================ */
 static int
-do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
+do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
     UFSD_UFS    *ufs;
@@ -289,6 +289,9 @@ do_rmdir(UFSD_STC *stc, UFSD_SESSION *sess,
 
     rc = ufsd_fs_dir_remove(disk, parent_ino, dir_name);
     if (rc != UFSD_RC_OK) return rc;
+
+    /* Handles still open on it are dead from here on, whatever fails below. */
+    ufsd_nam_dir_gone(anchor, r.didx, dir_ino);
 
     /* The parent no longer has this directory's ".." (#213), counted after
     ** the name is gone. */
@@ -655,6 +658,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     gidx  = sess->fd_table[fd].gfile_idx;
     gfile = &anchor->gfiles[gidx];
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
+    /* A directory is read with DIRREAD, never as bytes. */
+    if (gfile->flags & UFSD_GF_DIR) return UFSD_RC_ISDIR;
     if (!(gfile->open_mode & UFSD_OPEN_READ)) return UFSD_RC_INVALID;
 
     disk = stc->disks[gfile->disk_idx];
@@ -1077,7 +1082,8 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** (counting ALL slots including deleted ones).
 **
 ** Response when entry found: UFSD_DIRREAD_RLEN bytes.
-** Response at end of dir: 4 bytes, ino field = 0.
+** Response at end of dir: 4 bytes, ino field = 0.  A handle whose directory
+** has been removed is at its end.
 ** ============================================================ */
 static int
 do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
@@ -1106,6 +1112,11 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     gfile = &anchor->gfiles[gidx];
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+    if (gfile->flags & UFSD_GF_GONE) {
+        *(unsigned *)resp_data = 0U;
+        *resp_data_len         = 4U;
+        return UFSD_RC_OK;
+    }
 
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
@@ -1235,6 +1246,7 @@ do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     gfile = &anchor->gfiles[gidx];
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+    if (gfile->flags & UFSD_GF_GONE)    return UFSD_RC_NOFILE;
 
     disk = stc->disks[gfile->disk_idx];
     if (!disk) return UFSD_RC_IO;
@@ -1395,7 +1407,7 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         return do_mkdir(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_RMDIR:
-        return do_rmdir(stc, sess, req, resp_data, resp_data_len);
+        return do_rmdir(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_CHGDIR:
         return do_chgdir(stc, sess, req, resp_data, resp_data_len);
