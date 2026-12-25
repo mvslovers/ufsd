@@ -91,7 +91,7 @@ static const char *help_text[] = {
 "CHECK    Do everything but the copy: report what would be converted and",
 "         which names have no entry, change nothing (TARGET may be DISP=SHR)",
 "NOBODY   A name without an entry becomes uid and gid 65534",
-"QUIET    No informational messages",
+"QUIET    No informational messages; UFSMIG160I to 162I still come",
 "VERBOSE  A message for each directory",
 "HELP     Print this text",
 " ",
@@ -140,7 +140,8 @@ static int s_quiet;
 
 /* ============================================================
 ** The report: a line from the converter is a line of SYSPRINT; an error
-** also goes to SYSTERM.  QUIET drops the informational lines.
+** also goes to SYSTERM.  QUIET drops the informational lines; the summary of
+** a conversion (run_report) is not one of them.
 ** ============================================================ */
 static void
 say(void *arg, const char *line)
@@ -431,12 +432,12 @@ target_mount(UFSD_DISK *d, UFSD_STC *stc, int rw)
     return 0;
 }
 
+/* Give back what the mount holds; a mount for writing is closed before, by
+** mig_close. */
 static void
-target_unmount(UFSD_DISK *d, UFSD_STC *stc, int rw, int ok)
+target_unmount(UFSD_DISK *d, UFSD_STC *stc, int rw)
 {
     if (rw) {
-        if (ok) (void)ufsd_fs_close(d);
-        else    (void)ufsd_fs_abort(d, 1);
         (void)ufsd_bc_detach(stc, d);
         (void)ufsd_cg_detach(stc, d);
     }
@@ -539,7 +540,7 @@ run_plan(MIGR_RUN *r)
 
     if (rc) return rc;
     rc = mig_plan(r->ctx, r->td);
-    target_unmount(r->td, r->stc, 0, 1);
+    target_unmount(r->td, r->stc, 0);
     return rc;
 }
 
@@ -557,8 +558,8 @@ run_copy(MIGR_RUN *r, int plan_rc)
     r->td = target_disk(r->tdcb, 1);
     if (!r->td) return 12;
     if (target_mount(r->td, r->stc, 1)) return 12;
-    rc = mig_copy(r->ctx, r->td);
-    target_unmount(r->td, r->stc, 1, rc == MIG_RC_OK || rc == MIG_RC_WARN);
+    rc = mig_close(r->ctx, r->td, mig_copy(r->ctx, r->td));
+    target_unmount(r->td, r->stc, 1);
     if (rc == MIG_RC_OK && plan_rc == MIG_RC_WARN) rc = MIG_RC_WARN;
     return rc;
 }
@@ -622,14 +623,15 @@ main(int argc, char **argv)
     s_quiet = run.p.quiet;
     if (!run.p.quiet)
         printf("UFSMIG010I UFSMIGR %s -- UFSD format 1 to format 2\n", MBT_VERSION);
+    rc = mig_statements(rc, run.p.help);
+    if (rc == MIG_RC_REFUSED) {
+        err("UFSMIG015E STATEMENT ERRORS -- NOTHING DONE\n");
+        return rc;
+    }
     if (run.p.help) {
         for (i = 0; help_text[i]; i++)
             printf("%s\n", help_text[i]);
-        return 4;
-    }
-    if (rc) {
-        err("UFSMIG015E STATEMENT ERRORS -- NOTHING DONE\n");
-        return 8;
+        return rc;
     }
 
     rc = run_all(&run);
