@@ -337,7 +337,7 @@ claimed by something this release does not know about: a test install under a
 throwaway id, or ufsd 1.1.x, which was never released but was applied on at
 least one system under `TUFS110`. `LIST CDS MOD(UFSD) .` names the owner;
 the `UCLIN` job in the fallback of
-[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
+[uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md#the-fallback-uclin-alone)
 removes it.
 
 SMP **copies** these modules rather than re-binding them, which is why the
@@ -749,7 +749,7 @@ deletes the releases before it — 1.5.4 is `TUFS154` and its `++VER` reads
 `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes their load modules from the target
 library and copies the new ones in, and the module entries in its inventory
 become this release's. The removal in
-[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
+[uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md)
 is for **removing** UFSD, not for replacing it — its dummy function would empty
 and its last step would scratch the datasets you are installing into.
 
@@ -850,7 +850,7 @@ module, copies nothing and ends `RC 00`: the trap described under section 5 of t
 Release the inventory by hand first, in step 2.
 
 1. `/P UFSD`.
-2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
+2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md#the-fallback-uclin-alone)
    only** -- the `UCLIN` job, which edits the CDS and the ACDS and touches no
    library. Read its `LIST` as step 4 there says. **Do not run its step 2**
    (the dummy function empties the libraries) **or its step 5**, which scratches
@@ -941,7 +941,7 @@ version. Either install 1.5.0 first and then this release (two ordinary
 upgrades), or release the inventory by hand:
 
 1. `/P UFSD`.
-2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
+2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the routes above; do not run its step 2 or its step 5.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
@@ -987,7 +987,7 @@ Either install 1.4.0 and 1.5.0 first and then this release (three ordinary
 upgrades), or release the inventory by hand:
 
 1. `/P UFSD`.
-2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
+2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md#the-fallback-uclin-alone)
    only**, as in the 1.2.x route above; do not run its step 2 or its step 5.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
@@ -1056,7 +1056,7 @@ a `UCLIN` job removes the entries from the two SMP zones, and you read the
 `LIST` and scratch the libraries. A way with `UCLIN` alone is the fallback.
 
 The full procedure, with the jobs to submit and the messages to check, is in
-[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md).
+[uninstall.md](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/uninstall.md).
 
 What SMP does **not** remove, because it never owned them: the copies you made
 in step 6, and your UFS disks. Those are yours to delete.

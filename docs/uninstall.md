@@ -20,7 +20,7 @@ upgrade routes use it too.
 > A release deletes its predecessor as part of its own install, and the
 > scratch step below would delete the libraries the new release installs into.
 > See
-> [Upgrading](https://github.com/mvslovers/ufsd/blob/main/docs/installation.md#10-upgrading-from-an-earlier-release).
+> [Upgrading](https://github.com/mvslovers/ufsd/blob/v1.5.4/docs/installation.md#10-upgrading-from-an-earlier-release).
 
 ## What this release put on the system
 

@@ -282,7 +282,7 @@ a name directly below a file get #cmd("UFSD_RC_NOTDIR") and change nothing.
 Further down, and for every other function that looks up such a name, the
 answer is #cmd("UFSD_RC_NOFILE")\; only #cmd("ufs_mkdir") and an open for
 writing still get #cmd("UFSD_RC_NOTDIR") if the last name of the path is the
-same as the one above it. Releases up to 1.5.3 wrote the new entry into the
+same as the name directly below the file. Releases up to 1.5.3 wrote the new entry into the
 file (see the section on the upgrade from 1.5.0 to 1.5.3 in the chapter
 "Installing UFSD" of the _UFSD User's Guide_).
 
