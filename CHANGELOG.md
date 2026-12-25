@@ -90,18 +90,20 @@ lists carry the mark and `UFSD158I` does not appear again.
   disk mounted read/write is written last and on its own, after everything else
   is on the disk. When such a write fails, `UFSD130W` is issued and the disk stays
   not clean: check it with `UFSFSCK`.
-- **A write or a read that failed before the unmount is not forgotten**
-  (ufsd#374, ufsd#378). When a change to a disk mounted read/write does not
-  reach it (a write fails, or the block that is to be changed cannot be read),
-  or a block cannot be read while a request works on the disk, the request it
-  belonged to may be half on the disk. The disk is then not marked clean at
-  `UNMOUNT` or at the stop, however well the later writes go, and `UFSD182W`
-  (`NOT MARKED CLEAN AFTER AN I/O ERROR`) is issued in the place of `UFSD131I`:
-  check the disk with `UFSFSCK`. A read error counts also when the request only
-  read: it costs one run of `UFSFSCK`. A disk mounted read-only is not affected.
-  When the clean mark cannot be
-  taken off at the mount, the disk is mounted read-only, with `UFSD181W` and
-  `UFSD164I`; before, it was mounted read/write and still said "clean".
+- **A request that failed half way is not forgotten at the unmount**
+  (ufsd#374, ufsd#378, ufsd#390). A request on a disk mounted read/write can
+  end half done: a change does not reach the disk (a write fails, or the block
+  that is to be changed cannot be read), a block cannot be read, or the server
+  gets no storage for a work buffer of the request. Half of the request may
+  then be on the disk. The disk is not marked clean at `UNMOUNT` or at the
+  stop, however well the later requests go, and `UFSD182W`
+  (`NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR`) is issued in the place of
+  `UFSD131I`: check the disk with `UFSFSCK`. A read error or a shortage of
+  storage counts also when the request only read, or had not written anything
+  yet: it costs one run of `UFSFSCK`. A disk mounted read-only is not
+  affected. When the clean mark cannot be taken off at the mount, the disk is
+  mounted read-only, with `UFSD181W` and `UFSD164I`; before, it was mounted
+  read/write and still said "clean".
 - **A disk that gets no storage for its buffers is mounted read-only**
   (ufsd#381). A disk mounted read/write is written through two buffers in the
   storage of the server. Without the block buffer it was mounted read/write all

@@ -301,7 +301,7 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 
     f2_ino_at(f, (unsigned)disk->blksize, ino, &rec, &off);
 
-    buf = (unsigned char *)malloc(disk->blksize);
+    buf = (unsigned char *)f2_workbuf(disk, disk->blksize);
     if (!buf) return UFSD_RC_IO;
 
     if (off + DI_INODE_SIZE > (unsigned)disk->blksize
@@ -358,7 +358,7 @@ f2_load(UFSD_DISK *disk, char **buf, unsigned *cached, unsigned frag)
 
     *cached = 0;
     if (*buf == NULL) {
-        *buf = (char *)malloc(disk->blksize);
+        *buf = (char *)f2_workbuf(disk, disk->blksize);
         if (*buf == NULL) return UFSD_RC_IO;
     }
     if (f2_read_frag(disk, frag, *buf, NULL) != UFSD_RC_OK) return UFSD_RC_IO;
@@ -467,7 +467,7 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     nblk = size / bsz + ((size % bsz != 0U) ? 1U : 0U);
     nlen = (name != NULL) ? (unsigned)strlen(name) : 0U;
 
-    buf = (unsigned char *)malloc(bsz);
+    buf = (unsigned char *)f2_workbuf(disk, bsz);
     if (!buf) return UFSD_RC_IO;
 
     ufsd_bmap_init(&w, disk, dir);
@@ -589,7 +589,7 @@ ufsd_f2_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
         src = (const char *)dino->addr;
     } else {
         if (dino->addr[0] == 0U) return UFSD_RC_IO;
-        blk = (char *)malloc(disk->blksize);
+        blk = (char *)f2_workbuf(disk, disk->blksize);
         if (!blk) return UFSD_RC_IO;
         if (ufsd_f2_data_read(disk, dino->addr[0], blk) != UFSD_RC_OK) {
             free(blk);

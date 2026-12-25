@@ -193,9 +193,10 @@ struct ufsd_disk {
     unsigned short blksize;         /* physical block size from DCB  */
     unsigned short io_error;        /* set by SYNAD / blk I/O error  */
     unsigned short no_clean_mark;   /* a change did not reach the disk, or a
-                                    ** read failed and a request ended half
-                                    ** way: set until the unmount, the disk
-                                    ** is not marked clean (ufsd#374, #378) */
+                                    ** request ended half way (a read failed,
+                                    ** no work buffer): set until the unmount,
+                                    ** the disk is not marked clean
+                                    ** (ufsd#374, #378, #390)        */
     char           mountpath[128];  /* mount point path              */
     char           mount_owner[9];  /* owner userid (or empty)       */
     unsigned char  format;          /* UFSD_FMT_2 once mounted         */
