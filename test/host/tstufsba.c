@@ -1714,7 +1714,7 @@ named_blocks_free(const UFSD_SB *sb)
     unsigned char *refs = (unsigned char *)calloc(g_nblk, 1);
     unsigned       nino = (g_disk.sb.datablock_start - g_disk.sb.ilist_sector)
                           * g_disk.sb.inodes_per_block;
-    unsigned       ino, i, b;
+    unsigned       ino, b;
     unsigned       bad = 0;
     UFSD_DINODE    d;
 
@@ -1722,7 +1722,7 @@ named_blocks_free(const UFSD_SB *sb)
         if (ufsd_ino_read(&g_disk, ino, &d) != UFSD_RC_OK) continue;
         if (d.mode != 0 && d.nlink != 0) count_refs(refs, &d);
     }
-    for (i = 0; i < sb->nfreeblock; i++) {
+    for (unsigned i = 0; i < sb->nfreeblock; i++) {
         b = sb->freeblock[i];
         if (b < g_nblk && refs[b]) bad++;
     }
@@ -2460,14 +2460,18 @@ enum { F_READ, F_WRITE, F_ALLOC };
 
 #define OLD_MAX (20U * 4096U)
 
-static unsigned char g_old[OLD_MAX], g_new[OLD_MAX], g_back[OLD_MAX];
+static unsigned char g_old[OLD_MAX];
+static unsigned char g_new[OLD_MAX];
+static unsigned char g_back[OLD_MAX];
 
 static int
 holds(UFS *ufs, const char *path, const unsigned char *want, unsigned len)
 {
-    UFSFILE *fp = ufs_fopen(ufs, path, "r");
+    UFSFILE *fp;
     unsigned got;
 
+    if (len > sizeof g_back) return 0;
+    fp = ufs_fopen(ufs, path, "r");
     if (fp == NULL) return 0;
     got = ufs_fread(g_back, 1, len, fp);
     ufs_fclose(&fp);
@@ -2589,11 +2593,10 @@ open_each_failure(unsigned blksize, unsigned nblocks, int kind)
 static unsigned
 listed_free(const unsigned *blk, unsigned n)
 {
-    unsigned i, k;
     unsigned found = 0U;
 
-    for (k = 0; k < n; k++)
-        for (i = 0; i < g_disk.sb.nfreeblock; i++)
+    for (unsigned k = 0; k < n; k++)
+        for (unsigned i = 0; i < g_disk.sb.nfreeblock; i++)
             if (g_disk.sb.freeblock[i] == blk[k]) {
                 found++;
                 break;
