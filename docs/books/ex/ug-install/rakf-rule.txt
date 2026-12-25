@@ -1,3 +1,3 @@
-DATASET HERC01.UFSHOME                                      READ
+DATASET HERC01.UFSHOME                                      NONE
 DATASET HERC01.UFSHOME                              ADMIN   ALTER
 DATASET HERC01.UFSHOME                              UFSD    UPDATE

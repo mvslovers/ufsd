@@ -234,9 +234,9 @@ TK5 Update 6, it may mount a disk only if a rule lets that user update it
 
 - A new name under #cmd("UFSD."), #cmd("UFSD.ROOT2") for example, needs
   nothing.
-- A rule that is there for an old disk may cover the new one. A rule for
-  #cmd("HERC01.UFSHOME") without #cmd("*") covers #cmd("HERC01.UFSHOME2"),
-  because the new name begins with the old one.
+- A rule that is there for an old disk may cover the new one. On TK5 Update 6
+  a rule for #cmd("HERC01.UFSHOME") without #cmd("*") covers
+  #cmd("HERC01.UFSHOME2"), because the new name begins with the old one.
 - A new name that no rule covers, #cmd("HERC01.HOME2") for example, needs a
   rule of its own. Without it UFSD starts without that disk, and a root
   without it ends the start.

@@ -602,7 +602,9 @@ UFSD123W CANNOT MOUNT DSN=HERC01.HOME2 ON /u/two
 If RAKF's user table has no user with the name of the procedure, UFSD runs under
 the default started-task account and the start shows `RAKF0010I STC name STARTED
 USING DEFAULT STC ACCOUNT`. On the system that was tried, a UFSD under that
-account needed no rule for its disks.
+account needed no rule for its disks, because RAKF gives that account the
+OPERATIONS authority. The account reaches more datasets than the user `UFSD`, so
+it is not a setup to prefer.
 
 **TK5 Update 6 has a user `UFSD`**, so UFSD runs under it. Of the datasets that
 hold disks, its tables let that user update those under `UFSD.*` (the user's own
@@ -611,18 +613,29 @@ example a home disk `HERC01.UFSHOME`, in `SYS1.SECURE.CNTL(PROFILES)` (user or
 group in column 53, access in column 61):
 
 ```
-DATASET HERC01.UFSHOME                                      READ
+DATASET HERC01.UFSHOME                                      NONE
 DATASET HERC01.UFSHOME                              ADMIN   ALTER
 DATASET HERC01.UFSHOME                              UFSD    UPDATE
 ```
 
-The rule takes the place of `DATASET *` for the datasets it covers, so the first
-two lines give everybody and the group `ADMIN` what `DATASET *` gives them on
-TK5. Change the member as a user of the group `RAKFADM` (on TK5 for example
+The rule takes the place of `DATASET *` for the datasets it covers. The third
+line is the one for UFSD, and the second gives the group `ADMIN` what
+`DATASET *` gives it on TK5.
+
+**The first line is stricter than `DATASET *`**, which gives everybody `READ` on
+TK5. Whoever may read the dataset can read every file on it with a batch job,
+whatever the permission bits of the files say, because such a job does not go
+through UFSD. UFSD needs no `READ` for everybody. The disks under `UFSD.*` and
+`HTTPD.*` need no new rule, but on TK5 Update 6 everybody may read them, and
+with them every file on them.
+
+Change the member as a user of the group `RAKFADM` (on TK5 for example
 `HERC01`), then `S RAKF`, `P UFSD`, `S UFSD`.
 
-A name without `*` covers every dataset whose name begins with it: the rule above
-also covers `HERC01.UFSHOME2`, but not `HERC01.HOME2`.
+On TK5 Update 6, a name without `*` covers every dataset whose name begins with
+it: the rule above also covers `HERC01.UFSHOME2`, but not `HERC01.HOME2`. A
+longer name wins: with a second rule, for `HERC01.UFSHOME2`, that has no line
+for `UFSD`, UFSD is refused on that disk.
 
 Planning, the control statements and the report are described in the _UFSD
 User's Guide_, chapter 4, "Creating Disks", and in the _UFSD Reference_,

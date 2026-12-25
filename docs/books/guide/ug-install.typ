@@ -457,7 +457,9 @@ of the started tasks, and the start shows
 the procedure.
 
 On the system that was tried, a UFSD under the default account needed no rule
-for its disks.
+for its disks, because RAKF gives that account the OPERATIONS authority. The
+account reaches more data sets than the user #cmd("UFSD"), so it is not a
+setup to prefer.
 
 *TK5 Update 6 has a user #cmd("UFSD")*, so there the message does not appear
 and UFSD runs under that user. Of the data sets that hold disks, the tables of
@@ -475,10 +477,20 @@ access in column 61:
 
 #screen(raw(read("../ex/ug-install/rakf-rule.txt")))
 
-The third line is the one for UFSD. The rule takes the place of the rule
-#cmd("DATASET *") for the data sets that it covers, so the first two lines
-give everybody and the group #cmd("ADMIN") what #cmd("DATASET *") gives them
-on TK5. A user of the group #cmd("RAKFADM") may change the member,
+The rule takes the place of the rule #cmd("DATASET *") for the data sets that
+it covers. The third line is the one for UFSD, and the second gives the group
+#cmd("ADMIN") what #cmd("DATASET *") gives it on TK5.
+
+#idx("RAKF", "read access to a disk")
+*The first line is stricter than #cmd("DATASET *")*, which gives everybody
+#cmd("READ") on TK5. Whoever may read the data set can read every file on it
+with a batch job, whatever the permission bits of the files say, because such a
+job does not go through UFSD. UFSD needs no #cmd("READ") for everybody.
+
+The disks under #cmd("UFSD.*") and #cmd("HTTPD.*") need no new rule, but on
+TK5 Update 6 everybody may read them, and with them every file on them.
+
+A user of the group #cmd("RAKFADM") may change the member,
 #cmd("HERC01") on TK5 for example. Then make RAKF read it again, and stop and
 start UFSD:
 
@@ -489,10 +501,12 @@ start UFSD:
 ```)
 
 #idx("RAKF", "rule without an asterisk")
-*A name without #cmd("*") covers every data set whose name begins with it.*
-The rule for #cmd("HERC01.UFSHOME") also lets UFSD update
+*On TK5 Update 6, a name without #cmd("*") covers every data set whose name
+begins with it.* The rule for #cmd("HERC01.UFSHOME") also lets UFSD update
 #cmd("HERC01.UFSHOME2"), but not #cmd("HERC01.HOME2"): the refusal above was
-taken from that run.
+taken from that run. A longer name wins. With a second rule, for
+#cmd("HERC01.UFSHOME2"), that has no line for #cmd("UFSD"), UFSD is refused on
+that disk, although the rule for #cmd("HERC01.UFSHOME") covers it too.
 
 == Starting UFSD and Checking the Start <ug-install-start>
 
