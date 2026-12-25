@@ -174,7 +174,9 @@ One limit: a read/write request by a catalog alias for a data set that is
 mounted read-only is refused only after UFSD has allocated the data set. The
 data set then stays exclusive to UFSD until the existing mount is unmounted,
 and a batch job that asks for it with #cmd("DISP=SHR") waits
-(#cmd("IEF099I")).
+(#cmd("IEF099I")). If the path of that mount has lower case letters, no command
+can unmount it (@ref-cmd-umount), and the data set stays exclusive until UFSD
+stops.
 
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
@@ -200,7 +202,9 @@ root directory of the disk is mounted with the warning #cmd("UFSD125W").
 UFSD reads everything after the command word as the path, to a length of 127
 characters. It looks for #cmd("PATH=") in the text; if it is there, the path
 begins after it. Otherwise the whole text is the path. The path is upper case
-(@ref-cmd-read).
+(@ref-cmd-read) and is compared exactly with the path of each mount. The command
+therefore cannot unmount a file system whose path has lower case letters. Such a
+mount comes from the configuration member: change it there and restart UFSD.
 
 The file system is unmounted in these steps:
 #cmd("UFSD064I UNMOUNTING dsn FROM path"), the superblock of a file system that is not

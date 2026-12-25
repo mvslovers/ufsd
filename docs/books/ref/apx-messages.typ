@@ -232,8 +232,8 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=dsn")], [The superblock of a read/write file system could not be written at a stop or an unmount. Treat the file system as damaged and check it before you use it again.],
     [#cmd("UFSD131I SUPERBLOCK WRITTEN FOR DSN=dsn")], [The superblock was written back, at a stop or at an unmount.],
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
-    [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it.],
-    [#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path")], [The data set is mounted already, on the path in the message, and the existing or the new mount is read/write. The new mount fails\; the existing one keeps working. A catalog alias counts as the data set. In the configuration member, UFSD123W follows and the start goes on. A read/write request by an alias for a data set that is mounted read-only leaves it allocated exclusively to UFSD until that mount is unmounted (@ref-cmd-mount).],
+    [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it. The command is folded to upper case, so a mount point with lower case letters is not found (@ref-cmd-umount).],
+    [#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path")], [The data set is mounted already, on the path in the message, and the existing or the new mount is read/write. The new mount fails\; the existing one keeps working. A catalog alias counts as the data set. In the configuration member, UFSD123W follows and the start goes on. A read/write request by an alias for a data set that is mounted read-only leaves it allocated exclusively to UFSD until that mount is unmounted, or, if its path has lower case letters, until UFSD stops (@ref-cmd-mount).],
   )
 ]
 

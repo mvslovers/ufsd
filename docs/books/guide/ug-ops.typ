@@ -237,17 +237,26 @@ one in the source.
 #cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") refuses a data set that is
 mounted already, unless both mounts are read-only. The message names
 the existing mount, which keeps working. To mount the data set on another path,
-enter #cmd("F UFSD,UNMOUNT") for the existing one first. #cmd("/tmp") and
-#cmd("/TMP") are two paths, so this also catches the upper case form of a path
+unmount the existing one first. #cmd("F UFSD,UNMOUNT") does this only for a path
+in upper case. For the #cmd("/tmp") of the example, #cmd("F UFSD,UNMOUNT PATH=/tmp")
+is answered with #cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON /TMP"). A mount
+with lower case letters in its path comes from the configuration member: change it
+there and restart UFSD.
+
+#cmd("/tmp") and
+#cmd("/TMP") are two paths, so #cmd("UFSD184E") also catches the upper case form of a path
 that the console has made. The example tries to mount a data set a second time
 on that form, with #cmd("PATH=/TMP"):
 
 #screen(raw(read("../ex/ug-ops/mount-dup.txt")))
 
 #cmd("UNMOUNT PATH=/path") (or just #cmd("UNMOUNT /path")) writes the
-superblock back, closes the data set and frees it. The answer is
+superblock back, closes the data set and frees it. The path is folded to upper
+case like the rest of the command, so the command cannot unmount a file system
+whose path has lower case letters. The answer is
 #cmd("UFSD064I UNMOUNTING dsn FROM path"), and for a read/write file system
-#cmd("UFSD131I"):
+#cmd("UFSD131I"). The screen shows a case of its own, in which the member does
+not mount #cmd("UFSD.SCRATCH") and the console has mounted it on #cmd("/TMP"):
 
 #screen(raw(read("../ex/ug-ops/unmount.txt")))
 
