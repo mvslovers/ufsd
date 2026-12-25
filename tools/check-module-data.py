@@ -3,7 +3,7 @@
 
 Why this exists (issue #64)
 ---------------------------
-UFSD, UFSDSSIR and UFSDCLNP are link-edited AC(1).  Fetched from an
+UFSD and UFSDCLNP are link-edited AC(1).  Fetched from an
 APF-authorized library, the job step is authorized before program fetch runs,
 and MVS then obtains the job pack area in subpool 252 with **storage key 0**
 so that problem-key code cannot patch authorized code.  The STC itself runs

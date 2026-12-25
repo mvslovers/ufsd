@@ -358,9 +358,10 @@ UFSD097W ABEND SHUTDOWN -- SVC n GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT STA
 ```)
 
 The #cmd("UFSD097W") has three forms. #cmd("SVC n GIVEN BACK") says that the slot
-is back in the table. #cmd("SVC n NOT GIVEN BACK") says that it is not (the next
-start's reclaim then gives it back, or says #cmd("UFSD175W")). A message without
-the SVC says that UFSD had not taken the slot yet.
+is back in the table. #cmd("SVC n NOT GIVEN BACK") says that it is not, for
+example because the entry no longer names the routine of UFSD and was left alone
+(the next start's reclaim then gives the slot back, or says #cmd("UFSD175W")).
+A message without the SVC says that UFSD had not taken the slot yet.
 
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
 system that is written back. #cmd("UFSD182W") is not issued on this path.

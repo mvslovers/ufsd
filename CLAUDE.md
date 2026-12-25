@@ -63,7 +63,7 @@ These are hard-won from implementation. Violating them causes abends:
 6. **4K buffer pattern:** `do_fread`/`do_fwrite` use heap staging buffers.
    `ufsd_dispatch` copies to/from CSA UFSBUF in key-0. The staging pointer is
    passed via `resp_data[4..7]`.
-7. **No writable statics in an AC(1) module.** UFSD/UFSDSSIR/UFSDCLNP are
+7. **No writable statics in an AC(1) module.** UFSD and UFSDCLNP are
    link-edited AC(1); from an APF-authorized library program fetch takes the
    job pack area in subpool 252 **key 0**, while the STC runs key 8 — a store
    into a C static or non-const global then abends S0C4 (#64). SVC 244 only

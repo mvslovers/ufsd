@@ -55,7 +55,8 @@ system completion code of the cancel is S222:
 The last message of the abend path says what state the storage and the SVC are
 in. The message of the screen above says that the SVC was given back. If the
 abend came before UFSD took the SVC, the number is not in the message. If the
-slot could not be given back, the message says that, and it is the one to
+slot was not given back, for example because the entry no longer names the
+routine of UFSD and was left alone, the message says that, and it is the one to
 read:
 
 #screen(```
@@ -789,8 +790,9 @@ MVS is as it was until you load the copy back.
       next start frees it. This is the last message of an abend. It says whether
       the SVC was given back.],
     [#cmd("UFSD170W")], [A clean stop could not give the SVC slot back (no key 0
-      for the step, or the entry does not read as it was found). The storage is
-      kept, and the next start reclaims it.],
+      for the step, or the entry does not read as it was found, which includes
+      an entry that somebody else has changed). The storage is kept, and the next
+      start reclaims it.],
     [#cmd("UFSD097E")], [Supervisor state could not be entered at the end. The
       storage is kept and the active flag stays set. The next start reclaims
       it when the server's address space is gone. If it refuses with

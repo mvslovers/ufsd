@@ -28,9 +28,9 @@
 **
 ** Who owns a session (#228): the open records the ASCB of the client, and for
 ** a batch job ASCBJBNI with the job and step name of its CSCB, and the JES job
-** id the router read in the client's address space.  A batch job runs in its
-** initiator's address space, which stays when the job ends, so the ASID is
-** not enough.  The decision is in ufsd#own.c (portable, host-tested).
+** id the SVC routine read in the client's address space.  A batch job runs in
+** its initiator's address space, which stays when the job ends, so the ASID
+** is not enough.  The decision is in ufsd#own.c (portable, host-tested).
 */
 
 #include "ufsd.h"

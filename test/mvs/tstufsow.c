@@ -56,7 +56,7 @@ check_alive(void)
 
     CHECK(!ufsd_owner_gone(&rec, &now), "the same job in the same initiator is not gone");
 
-    /* ufsd_owner_gone does not look at the job id: the router does not send
+    /* ufsd_owner_gone does not look at the job id: the SVC routine does not send
     ** it for the PRUNE, and the id is not read cross-address-space */
     memcpy(now.jobid, "JOB00099", 8);
     CHECK(!ufsd_owner_gone(&rec, &now), "the job id is not part of the PRUNE decision");

@@ -4,7 +4,7 @@
 ** ends are stand-ins: libufs_transport() plays the SVC routine and ufsd_dispatch's
 ** response copying, and the block device is the includer's own.  What is here
 ** is the rest: the clock and 64-bit stubs, the global file table walk, the
-** session the requests run in, and the router.
+** session the requests run in, and the SVC routine's stand-in.
 **
 ** The includer defines TOKEN before including this file, and ufsd_blk_read,
 ** ufsd_blk_write and wtof itself.  Everything is a file static or a plain
@@ -147,7 +147,7 @@ rig_session(void)
 }
 
 /* ============================================================
-** The SVC routine stand-in: what ufsd_dispatch and the router do with a
+** The SVC routine stand-in: what ufsd_dispatch and the SVC routine do with a
 ** request, minus the key-0 window and the cross-address-space post.
 ** ============================================================ */
 

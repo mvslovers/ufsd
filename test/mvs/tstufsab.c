@@ -24,9 +24,16 @@
 ** something to give back.  It writes to the SVC table and the anchor, and is
 ** only for the container.
 **
-** Without PARM='KILL' or 'ORPHAN' it does nothing, so a plain `mbt test
-** --mvs` never takes the server down.  PARM='KILL aaaaaa' names the address (hex) the
-** pointer is set to.  Without one the program looks for it: the first run of
+** PARM='UNHOOK' changes the SVC entry under a running UFSD, as another
+** program would that takes the slot over: the entry gets back the eight bytes
+** UFSD found in it, so it no longer names the routine.  The ESTAE must then
+** say that it did not give the slot back (UFSD097W), and the next start's
+** reclaim UFSD175W.  What is written is what the slot held before UFSD, so
+** the container is left as it was.
+**
+** Without PARM='KILL', 'ORPHAN' or 'UNHOOK' it does nothing, so a plain
+** `mbt test --mvs` never takes the server down.  PARM='KILL aaaaaa' names
+** the address (hex) the pointer is set to.  Without one the program looks for it: the first run of
 ** pages above the anchor, 64 KB long, that this unauthorized task cannot even
 ** read.  That is storage nobody mapped in the common area, which the server
 ** cannot read either (where CSA ends depends on what was loaded before).
@@ -123,6 +130,32 @@ orphan(const char *prog)
     return 0;
 }
 
+/* UNHOOK: the entry of a running UFSD stops naming its routine */
+static int
+unhook(const char *prog)
+{
+    SSCT          *ssct = ssct_find(UFSD_SSNAME);
+    UFSD_ANCHOR   *a    = ssct ? (UFSD_ANCHOR *)ssct->ssctsuse : NULL;
+    unsigned char  savekey;
+    int            rc;
+
+    if (!a || memcmp(a->eye, "UFSDANCR", 8) != 0 || !a->svc_taken
+        || !a->svc_slot) {
+        printf("TSTUFSAB UNHOOK: UFSD is not there\n");
+        return 8;
+    }
+    rc = clib_apf_setup(prog);
+    if (rc || __super(PSWKEY0, &savekey)) {
+        printf("TSTUFSAB UNHOOK: cannot authorize (RC %d)\n", rc);
+        return 8;
+    }
+    memcpy(a->svc_slot, a->svc_saved, 8);
+    __prob(savekey, NULL);
+    printf("TSTUFSAB UNHOOK: SVC %u no longer names the routine of UFSD\n",
+           a->svc_no);
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -136,10 +169,12 @@ main(int argc, char **argv)
 
     if (argc >= 2 && strcmp(argv[1], "ORPHAN") == 0)
         return orphan(argv[0]);
+    if (argc >= 2 && strcmp(argv[1], "UNHOOK") == 0)
+        return unhook(argv[0]);
 
     if (argc < 2 || strcmp(argv[1], "KILL") != 0) {
-        printf("TSTUFSAB: needs PARM='KILL' (abends the running UFSD) or "
-               "'ORPHAN'. See test/stc/svcslot.sh.\n");
+        printf("TSTUFSAB: needs PARM='KILL' (abends the running UFSD), "
+               "'ORPHAN' or 'UNHOOK'. See test/stc/svcslot.sh.\n");
         CHECK(1, "nothing done without a PARM");
         return mbt_test_summary("TSTUFSAB");
     }

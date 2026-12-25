@@ -1,6 +1,6 @@
 /* TSTUFSMX.C - 64 mounts, all of format 2, in a running UFSD (#291)
 **
-** MVS-only: the calls go through libufs and the SSI into the server.
+** MVS-only: the calls go through libufs and the SVC into the server.
 ** test/stc/mount64.sh formats 63 data sets as format 2, starts UFSD with a
 ** parmlib that mounts them on /m01 to /m63 read/write and a group cache smaller
 ** than the number of mounts (CGBUF), and runs
