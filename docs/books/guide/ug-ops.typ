@@ -191,7 +191,9 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
 - The console command does not create the directory of the mount point. If
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
-  the member creates the directory (@ug-config-points).
+  the member creates the directory (@ug-config-points). From release 1.5.4, the
+  warning ends in #cmd("CANNOT BE READ ON PARENT DISK") instead if a directory
+  on the way to the mount point cannot be read.
 
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.

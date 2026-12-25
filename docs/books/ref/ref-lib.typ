@@ -235,6 +235,22 @@ A directory holds 1024 entries at the block size of 4096, the entries
 file or #cmd("ufs_mkdir") gets #cmd("UFSD_RC_NOSPACE"), also when the disk is
 empty (@ref-lim-limits).
 
+#idx("directory that cannot be read")
+*A directory that cannot be read.* From release 1.5.4, a function that takes a
+path fails with #cmd("UFSD_RC_IO") if UFSD cannot look the path up because a
+directory on it cannot be read, or because UFSD got no storage for its work
+buffer. Nothing is then created or removed. #cmd("ufs_fopen") and
+#cmd("ufs_diropen") return #cmd("NULL") in this case. After
+#cmd("ufs_fopen"), the code is in #cmd("ufs_last_rc")\; a refused
+#cmd("ufs_diropen") does not set it (@ref-lib-diropen). A name that UFSD finds in a block
+that can be read is used as usual. A name that is in none of the readable blocks
+gives #cmd("UFSD_RC_IO"), not #cmd("UFSD_RC_NOFILE"), so no new name can be
+created in such a directory. Releases up to 1.5.3 took the directory for one
+without the name: #cmd("ufs_mkdir") and an open for writing could create a name
+a second time and report success, and other calls returned
+#cmd("UFSD_RC_NOFILE"). A listing does not fail for an unreadable block:
+#cmd("ufs_diropen") leaves out the entries of that block.
+
 #tab(caption: [The length of a path])[
   #table(columns: (2.3in, 0.9in, 1fr),
     [Function], [Guaranteed], [A longer path],
@@ -311,6 +327,12 @@ root, a last name of #cmd(".") or #cmd(".."), an empty path, or a path of 256
 characters or more), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
 #cmd("UFSD_RC_IO").
 
+From release 1.5.4, a directory with a block that cannot be read is not removed:
+the answer is #cmd("UFSD_RC_IO"). If UFSD finds an entry before it comes to that
+block, the answer is #cmd("UFSD_RC_NOTEMPTY"). Releases up to 1.5.3 skipped the
+block, so #cmd("ufs_rmdir") could remove a directory that was not empty and
+report success\; what it contained could no longer be reached.
+
 === ufs_remove <ref-lib-remove>
 
 #idx("ufs_remove")
@@ -358,7 +380,8 @@ directory cannot be read or the program has no memory for the handle or the
 entries. *#cmd("ufs_last_rc") is set only in one case*: if UFSD has accepted
 the open and then the allocation or a read fails, the code is
 #cmd("UFSD_RC_IO"). If UFSD refuses the open (#cmd("UFSD_RC_NOFILE"),
-#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOREQ") when the 64 files of the session
+#cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_IO") for a directory that cannot be read,
+#cmd("UFSD_RC_NOREQ") when the 64 files of the session
 or the 256 files of the system are open), or if the client fails before the
 request, the value stays as it was. To find the cause, call #cmd("ufs_stat").
 

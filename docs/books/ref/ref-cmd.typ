@@ -182,7 +182,10 @@ stops.
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
 in the file system above it,
 #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is
-made all the same. The causes of failure are the
+made all the same. From release 1.5.4, the text of #cmd("UFSD126W") ends in
+#cmd("CANNOT BE READ ON PARENT DISK") instead if a directory on the way to the
+mount point cannot be read. UFSD then cannot tell whether the mount point exists, and the
+mount is made all the same, too. The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD184E"),
