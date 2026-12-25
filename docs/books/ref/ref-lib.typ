@@ -580,10 +580,17 @@ The last name is followed or not as the call needs:
 ]
 
 The codes 28, 36, 64 and 76 can come from the resolution of any call that takes
-a path, in addition to the codes of its entry. 52 (IO) comes if a link on the
-disk is damaged: its size is more than 255 or more than a block, its block is
-missing or cannot be read, or its target holds a null character. A link of the
-size 0 gives 28 (NOFILE).
+a path, in addition to the codes of its entry. So can 52 (IO).
+
+#idx("UFSD_RC_IO")
+#idx("I/O error", "in a path")
+Release 2.0.0 and later: UFSD answers 52 when it cannot read a directory or an
+inode that it needs to resolve the path, or has no storage to read it. A name
+counts as not there only after UFSD has read its whole directory, so a call that
+gets 52 here has created no name. 52 comes also if a link on the disk is
+damaged: its size is more than 255 or more than a block, its block is missing or
+cannot be read, or its target holds a null character. A link of the size 0 gives
+28 (NOFILE).
 
 A link is an inode of its own and holds its target in one data block
 (@ref-lim-format). A target is stored as it was given and is not checked when
@@ -735,7 +742,8 @@ entries. Release 2.0.0 and later: #cmd("ufs_last_rc") holds the code that UFSD
 answered when it refused the open (#cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_EACCES") for a directory without read or
 on a path without search, #cmd("UFSD_RC_NOREQ") when the 64 files of the session
-or the 256 files of the system are open), or -1 if the request did not reach UFSD,
+or the 256 files of the system are open, #cmd("UFSD_RC_IO") when a directory of
+the path cannot be read), or -1 if the request did not reach UFSD,
 and #cmd("UFSD_RC_IO") if UFSD accepted the open and the allocation or a read
 failed. A path of 256 characters or more, and a NULL argument, return NULL before a
 request is sent, and leave #cmd("ufs_last_rc") as it was. Releases before 2.0.0
@@ -859,7 +867,8 @@ possible length, 255 characters, needs 256 bytes.
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_LOOP"), #cmd("UFSD_RC_NAMETOOLONG") (a
 name of the path longer than 255 characters, or a buffer that is too small),
-#cmd("UFSD_RC_IO") (a link that is damaged on the disk) and
+#cmd("UFSD_RC_IO") (a directory of the path that cannot be read, or a link that
+is damaged on the disk) and
 #cmd("UFSD_RC_INVALID"): the path is not a symbolic link (a file, a directory,
 the root or a mount point), or a NULL or empty path, a NULL #cmd("buf"), a
 #cmd("size") of 0, a path of 256 characters or more, or an answer that is not a

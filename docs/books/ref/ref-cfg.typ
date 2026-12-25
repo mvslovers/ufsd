@@ -412,7 +412,7 @@ what is there, the second keeps it, so the table takes what the files hold.
 ]
 
 *Messages.* The start and #cmd("REFRESH") say what they found with #cmd("UFSD176I"). A
-file that is missing is #cmd("UFSD177W"), and a line that UFSD skips is #cmd("UFSD178W"), each with the
+file that is missing or cannot be read is #cmd("UFSD177W"), and a line that UFSD skips is #cmd("UFSD178W"), each with the
 file and the number of the line (all in the appendix "Messages"). Not enough storage for the table is
 #cmd("UFSD179E"): the start ends with the return code 8, and at #cmd("REFRESH") the table in use stays.
 

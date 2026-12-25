@@ -229,7 +229,7 @@ points where an error is listed, and the task is not usable then.
     [#cmd("UFSD040I")], [The number of mounted file systems.],
     [#cmd("UFSD177W"), #cmd("UFSD178W"), #cmd("UFSD176I"), #cmd("UFSD179E")], [Release 2.0.0 and
       later. UFSD reads #cmd("/etc/passwd") and #cmd("/etc/group") after the mounts and before
-      the first caller can get in (@ref-cfg-identity). #cmd("UFSD177W") for a file that is missing, #cmd("UFSD178W") for
+      the first caller can get in (@ref-cfg-identity). #cmd("UFSD177W") for a file that is missing or cannot be read, #cmd("UFSD178W") for
       each line that it skips, and #cmd("UFSD176I") with what it kept. A failure is #cmd("UFSD179E"), no storage
       for the table. Return code 8, after the end procedure below.],
     [#cmd("UFSD167I")], [The SVC slot is taken, last of all. The text names the
