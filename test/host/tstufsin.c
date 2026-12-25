@@ -112,7 +112,7 @@ setup(void)
 }
 
 /* The mount is written and checked, then given back.  want is the answer of
-** the close: UFSD_FS_NOTCLEAN when a write has failed since the mount. */
+** the close: UFSD_FS_NOTCLEAN when a write or a read has failed since the mount. */
 static void
 teardown_rc(const char *label, int want)
 {

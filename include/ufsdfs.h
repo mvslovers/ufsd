@@ -211,8 +211,8 @@ int  ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
                        UFSD_DINODE *dino)                            asm("UFSD@U17");
 /* Write the groups, the summaries, the superblock and the records that
 ** changed; close does it for the last time and marks the mount clean.  Close
-** answers UFSD_FS_NOTCLEAN and leaves the mark off when a write has failed
-** since the mount. */
+** answers UFSD_FS_NOTCLEAN and leaves the mark off when a write or a read
+** has failed since the mount. */
 int  ufsd_f2_sync(UFSD_DISK *disk)                                   asm("UFSD@U1G");
 int  ufsd_f2_close(UFSD_DISK *disk)                                  asm("UFSD@U10");
 /* The abend path: no clean mark; what a request that did not finish

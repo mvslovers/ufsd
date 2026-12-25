@@ -914,10 +914,11 @@ ufsd_f2_sync(UFSD_DISK *disk)
 }
 
 /* The mount is closed cleanly: the superblock says so if it did when the
-** mount began, and only when everything else is on the disk.  A write that
-** failed at any time since the mount leaves the disk not clean
+** mount began, and only when everything else is on the disk.  A write or a
+** read that failed at any time since the mount leaves the disk not clean
 ** (UFSD_FS_NOTCLEAN): the request it belonged to may be half on the disk,
-** however well the later writes went.  The mark has a
+** however well the later writes went.  A read-only mount is asked first: it
+** was never written.  The mark has a
 ** write of its own after a sync that went through: the block buffer writes
 ** slot by slot and goes on after an error, so a mark that went with the rest
 ** could reach the disk while another record did not. */
@@ -930,7 +931,7 @@ ufsd_f2_close(UFSD_DISK *disk)
     rc = ufsd_f2_sync(disk);
     if (rc != UFSD_RC_OK) return rc;
     if (!f || (disk->flags & UFSD_DISK_RDONLY)) return UFSD_RC_OK;
-    if (disk->write_failed) return UFSD_FS_NOTCLEAN;
+    if (disk->no_clean_mark) return UFSD_FS_NOTCLEAN;
     if (!f->wasclean || f->clean) return UFSD_RC_OK;
 
     f->clean = 1U;
