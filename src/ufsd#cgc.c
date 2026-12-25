@@ -240,7 +240,7 @@ ufsd_cg_attach(UFSD_STC *stc, UFSD_DISK *disk, const UFSD_CGGEO *geo)
     if (!stc->cgcache) {
         stc->cgcache = ufsd_cg_create(stc->cg_max ? stc->cg_max
                                                   : UFSD_CG_DEFBUF);
-        if (!stc->cgcache) return UFSD_RC_NOSPACE;
+        if (!stc->cgcache) return UFSD_RC_NOSTOR;
         created = 1;
     }
     cg = stc->cgcache;

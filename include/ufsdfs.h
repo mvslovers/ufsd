@@ -218,8 +218,10 @@ int  ufsd_f2_close(UFSD_DISK *disk)                                  asm("UFSD@U
 /* The abend path: no clean mark; what a request that did not finish
 ** (inflight) left in the caches is dropped, not written (#272). */
 int  ufsd_f2_abort(UFSD_DISK *disk, int inflight)                    asm("UFSD@U18");
-/* The block buffer and the group cache of a read/write mount.
-** UFSD_RC_NOSPACE: the volume does not fit the cache, mount it read-only. */
+/* The group cache and the block buffer of a read/write mount.  Mount the
+** disk read-only when the answer is not UFSD_RC_OK: UFSD_RC_NOSTOR (no
+** storage), UFSD_RC_NOSPACE (the caches cannot hold the volume) or
+** UFSD_RC_IO (the clean mark cannot be taken off). */
 int  ufsd_f2_attach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@U11");
 
 /* A new, empty directory: the inode gets its first block holding "." (self)
@@ -289,8 +291,8 @@ static inline unsigned
 ufsd_fs_name_max(const UFSD_DISK *d)
 { (void)d; return UFSD_NAME_MAX_ANY; }
 
-/* A read/write mount takes the storage its allocator needs;
-** UFSD_RC_NOSPACE says it cannot (mount it read-only). */
+/* A read/write mount takes the storage it needs; any answer but UFSD_RC_OK
+** says it cannot be written (mount it read-only). */
 static inline int
 ufsd_fs_attach(UFSD_STC *stc, UFSD_DISK *d)
 { return ufsd_f2_attach(stc, d); }

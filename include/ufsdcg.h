@@ -130,9 +130,10 @@ UFSD_CGCACHE *ufsd_cg_create(unsigned nbuf)                          asm("UFSD@C
 void          ufsd_cg_destroy(UFSD_CGCACHE *cg)                      asm("UFSD@CGX");
 
 /* Let disk use the cache of stc, creating it (stc->cg_max buffers) if there
-** is none yet.  UFSD_RC_OK; UFSD_RC_NOSPACE when the storage is not there,
-** the table of mounts is full, or the volume does not fit a slot (block size
-** other than UFSD_CG_SLOT, group block larger than a slot); UFSD_RC_INVALID
+** is none yet.  UFSD_RC_OK; UFSD_RC_NOSTOR when the storage is not there;
+** UFSD_RC_NOSPACE when the table of mounts is full, or the volume does not
+** fit a slot (block size other than UFSD_CG_SLOT, group block larger than a
+** slot); UFSD_RC_INVALID
 ** for a geometry without groups or without a rec function, or a disk that
 ** is attached already.  On failure disk->cg stays NULL and the cache is
 ** created only if it is still wanted by another mount. */

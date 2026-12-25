@@ -27,9 +27,10 @@
 ** taken), where n separate 4,096-byte buffers would take 2n.
 **
 ** Rules a caller follows:
-**   - The functions take the UFSD_DISK.  A disk with bc == NULL (read-only,
-**     or the buffer could not be allocated) gets the same result without
-**     buffering: ufsd_bc_update reads, changes and writes the record.
+**   - The functions take the UFSD_DISK.  A disk with bc == NULL gets the
+**     same result without buffering: ufsd_bc_update reads, changes and
+**     writes the record.  The server writes no disk that way: ufsd_f2_attach
+**     refuses a read/write mount that gets no buffer.
 **   - The buffer is write-back for partial updates only.  ufsd_bc_write, a
 **     whole record, goes to disk at once and refreshes the copy.
 **   - A filesystem is flushed (ufsd_bc_flush) at every sync of the storage
@@ -96,9 +97,10 @@ UFSD_BCACHE *ufsd_bc_create(unsigned nbuf, unsigned blksize)         asm("UFSD@B
 void         ufsd_bc_destroy(UFSD_BCACHE *bc)                        asm("UFSD@BCD");
 
 /* Let disk use the buffer of stc, creating it (stc->bc_max buffers, the
-** block size of disk) if there is none yet.  UFSD_RC_OK, or UFSD_RC_NOSPACE
-** when there is no storage or the block size differs from the buffer's;
-** then disk->bc stays NULL and the disk runs unbuffered. */
+** block size of disk) if there is none yet.  UFSD_RC_OK; UFSD_RC_NOSTOR
+** when the storage is not there, UFSD_RC_NOSPACE when the block size differs
+** from the buffer's.  On failure disk->bc stays NULL, and ufsd_f2_attach
+** does not let the disk be written. */
 int  ufsd_bc_attach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@BCA");
 
 /* Write what disk has waiting, forget its records, and release the buffer

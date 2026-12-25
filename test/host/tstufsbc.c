@@ -323,7 +323,7 @@ test_attach_detach(void)
     CHECK(ufsd_bc_attach(&stc, &b) == UFSD_RC_OK && b.bc == a.bc,
           "attach: the second disk shares it");
     CHECK(ufsd_bc_attach(&stc, &c) == UFSD_RC_NOSPACE && c.bc == NULL,
-          "attach: a disk with another block size runs unbuffered");
+          "attach: a disk with another block size gets no buffer");
 
     ufsd_bc_update(&a, 70, 0, &x, 1, 0);
     ufsd_bc_update(&b, 70, 0, &x, 1, 0);        /* same sector, other disk */

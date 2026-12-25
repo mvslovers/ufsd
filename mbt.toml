@@ -221,6 +221,19 @@ sources = ["test/host/tstufscl.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSNB -- a mount for writing that gets no storage for the block buffer or
+# the group cache is refused and nothing on the disk changes (#381). libufs
+# reads and writes through the real file, directory and format 2 layers over a
+# RAM volume; the allocation of each cache can be made to fail (the caches are
+# compiled through tstufsnb.c and nbcgc.c). Host-only (mvs = false).
+[test.TSTUFSNB]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsnb.c", "test/host/nbcgc.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c",
+           "src/ufsd#sym.c", "src/ufsd#prm.c", "src/ufsd#nam.c", "src/ufsd#dir.c", "src/ufsfmtf.c",
+           "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
+           "src/ufsd#u1d.c"]
+
 # TSTUFSBA — no block is handed out twice (#169). libufs writes files through
 # the real file, directory and format 2 allocator layers (src/ufsd#fil.c, #dir.c,
 # #u1*.c) over a RAM volume formatted by ufsfmt_f2_write(); only

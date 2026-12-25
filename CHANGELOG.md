@@ -98,6 +98,15 @@ lists carry the mark and `UFSD158I` does not appear again.
   of `UFSD131I`: check the disk with `UFSFSCK`. When the clean mark cannot be
   taken off at the mount, the disk is mounted read-only, with `UFSD181W` and
   `UFSD164I`; before, it was mounted read/write and still said "clean".
+- **A disk that gets no storage for its buffers is mounted read-only**
+  (ufsd#381). A disk mounted read/write is written through two buffers in the
+  storage of the server. Without the block buffer it was mounted read/write all
+  the same, and one failed write of an inode could then leave a file
+  inconsistent. It is now mounted read-only and not changed, as a disk without
+  the other buffer already was. Both cases say so with
+  `UFSD183W dsn: NOT ENOUGH STORAGE FOR THE DISK BUFFERS` before `UFSD164I`:
+  give the server a larger `REGION` or smaller `BLKBUF` and `CGBUF` values, and
+  mount again. `UFSMIGR` ends with `UFSMIG026E` in that case.
 - **UFSD mounts disks of format 2 only** (ufsd#322). A disk of format 1, the
   layout of every release before 2.0.0, is refused when it is mounted, as the
   root or by `MOUNT`, with `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH
