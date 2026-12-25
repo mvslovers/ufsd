@@ -11,6 +11,9 @@
 **
 ** All functions return 0/UFSD_RC_NOFILE on "not found" and
 ** positive UFSD_RC_* on error.
+**
+** Only a directory holds names: an inode of any other type finds nothing
+** and is refused with UFSD_RC_NOTDIR by add and remove (#392).
 */
 
 #include "ufsd.h"
@@ -38,6 +41,7 @@ ufsd_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     if (!disk || dir_ino == 0 || !name) return 0;
 
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
+    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return 0;
 
     nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
     n_blocks = (dino.filesize + (unsigned)disk->blksize - 1U)
@@ -93,6 +97,7 @@ ufsd_dir_add(UFSD_DISK *disk, unsigned dir_ino,
     if (!disk || dir_ino == 0 || !name || ino == 0) return UFSD_RC_INVALID;
 
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
     nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
     n_blocks = (dino.filesize + (unsigned)disk->blksize - 1U)
@@ -165,7 +170,7 @@ done:
 ** Does NOT shrink the directory or compact entries.
 **
 ** Returns UFSD_RC_OK on success, UFSD_RC_NOFILE if not found,
-** UFSD_RC_IO on I/O error.
+** UFSD_RC_NOTDIR if 'dir_ino' is not a directory, UFSD_RC_IO on I/O error.
 ** ============================================================ */
 int
 ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
@@ -182,6 +187,7 @@ ufsd_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     if (!disk || dir_ino == 0 || !name) return UFSD_RC_INVALID;
 
     if (ufsd_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
+    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_NOTDIR;
 
     nde      = (unsigned)disk->blksize / UFSD_DIRENT_SIZE;
     n_blocks = (dino.filesize + (unsigned)disk->blksize - 1U)

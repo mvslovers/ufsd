@@ -924,14 +924,263 @@ test_freed_block_as_chain(void)
     free(got);
 }
 
+/* ============================================================
+** Names below a regular file (#392)
+**
+** Only a directory can hold names.  A request that names something below a
+** regular file has to fail, and the file and the free counts have to stay as
+** they were.
+** ============================================================ */
+
+/* Inodes on disk that are in use. */
+static unsigned
+inodes_in_use(void)
+{
+    unsigned    ipb  = g_disk.sb.inodes_per_block;
+    unsigned    nino = (g_disk.sb.datablock_start
+                        - g_disk.sb.ilist_sector) * ipb;
+    unsigned    ino, n = 0;
+    UFSD_DINODE d;
+
+    for (ino = 2; ino <= nino; ino++)
+        if (ufsd_ino_read(&g_disk, ino, &d) == UFSD_RC_OK && d.mode != 0) n++;
+    return n;
+}
+
+/* Everything a refused request must leave alone. */
+typedef struct snap {
+    unsigned char inode[UFSD_INODE_SIZE];  /* the file's inode, as read  */
+    unsigned char block[MAXBLK];    /* its first block, if it has one    */
+    unsigned      filesize;
+    unsigned      freeblock;
+    unsigned      freeinode;
+    unsigned      unreferenced;
+    unsigned      in_use;
+} SNAP;
+
+static void
+snapshot(unsigned ino, SNAP *s)
+{
+    UFSD_DINODE d;
+
+    memset(s, 0, sizeof *s);
+    if (ino != 0 && ufsd_ino_read(&g_disk, ino, &d) == UFSD_RC_OK) {
+        memcpy(s->inode, &d, sizeof s->inode);
+        s->filesize = d.filesize;
+        if (d.addr[0] != 0) memcpy(s->block, sector(d.addr[0]), g_blk);
+    }
+    s->freeblock    = g_disk.sb.total_freeblock;
+    s->freeinode    = g_disk.sb.total_freeinode;
+    s->unreferenced = unreferenced_blocks();
+    s->in_use       = inodes_in_use();
+}
+
+static void
+check_unchanged(const char *label, const SNAP *was, const SNAP *is)
+{
+    char msg[160];
+
+    snprintf(msg, sizeof msg, "%s: size unchanged", label);
+    CHECK_EQ(is->filesize, was->filesize, msg);
+    snprintf(msg, sizeof msg, "%s: inode unchanged", label);
+    CHECK_EQ(memcmp(is->inode, was->inode, sizeof is->inode), 0, msg);
+    snprintf(msg, sizeof msg, "%s: content unchanged", label);
+    CHECK_EQ(memcmp(is->block, was->block, sizeof is->block), 0, msg);
+    snprintf(msg, sizeof msg, "%s: free block count unchanged", label);
+    CHECK_EQ(is->freeblock, was->freeblock, msg);
+    snprintf(msg, sizeof msg, "%s: free inode count unchanged", label);
+    CHECK_EQ(is->freeinode, was->freeinode, msg);
+    snprintf(msg, sizeof msg, "%s: no block taken", label);
+    CHECK_EQ(is->unreferenced, was->unreferenced, msg);
+    snprintf(msg, sizeof msg, "%s: no inode taken", label);
+    CHECK_EQ(is->in_use, was->in_use, msg);
+}
+
+/* The return code of an open; a handle that was given out is closed. */
+static int
+open_rc(UFS *ufs, const char *path, const char *mode)
+{
+    UFSFILE *fp = ufs_fopen(ufs, path, mode);
+
+    if (fp == NULL) return ufs_last_rc(ufs);
+    ufs_fclose(&fp);
+    return UFSD_RC_OK;
+}
+
+/* Every request that names something below the regular file `file`.  "x" is
+** a name directly below it; "a/b" is deeper; "a/a" is deeper with the last
+** name repeated. */
+static void
+refused_below(UFS *ufs, const char *file)
+{
+    UFSDLIST st;
+    SNAP     was, is;
+    char     path[48];
+    char     msg[160];
+    unsigned ino;
+
+    snprintf(msg, sizeof msg, "%s: stat", file);
+    CHECK_EQ(ufs_stat(ufs, file, &st), UFSD_RC_OK, msg);
+    ino = st.inode_number;
+    snapshot(ino, &was);
+
+#define BELOW(suffix, call, want)                                          \
+    do {                                                                   \
+        snprintf(path, sizeof path, "%s/%s", file, suffix);                \
+        snprintf(msg, sizeof msg, "%s: " #call, path);                     \
+        CHECK_EQ(call, want, msg);                                         \
+    } while (0)
+
+    BELOW("x", ufs_stat(ufs, path, &st),  UFSD_RC_NOFILE);
+    BELOW("x", open_rc(ufs, path, "r"),   UFSD_RC_NOFILE);
+    BELOW("x", ufs_remove(ufs, path),     UFSD_RC_NOFILE);
+    BELOW("x", ufs_rmdir(ufs, path),      UFSD_RC_NOFILE);
+    BELOW("x", ufs_mkdir(ufs, path),      UFSD_RC_NOTDIR);
+    BELOW("x", open_rc(ufs, path, "w"),   UFSD_RC_NOTDIR);
+    BELOW("a/b", ufs_mkdir(ufs, path),    UFSD_RC_NOFILE);
+    BELOW("a/b", open_rc(ufs, path, "w"), UFSD_RC_NOFILE);
+    BELOW("a/b", ufs_remove(ufs, path),   UFSD_RC_NOFILE);
+    BELOW("a/b", ufs_rmdir(ufs, path),    UFSD_RC_NOFILE);
+    BELOW("a/a", ufs_mkdir(ufs, path),    UFSD_RC_NOTDIR);
+    BELOW("a/a", open_rc(ufs, path, "w"), UFSD_RC_NOTDIR);
+#undef BELOW
+
+    /* The directory layer itself. */
+    snprintf(msg, sizeof msg, "%s: dir_lookup finds nothing", file);
+    CHECK_EQ(ufsd_dir_lookup(&g_disk, ino, "x"), 0, msg);
+    snprintf(msg, sizeof msg, "%s: dir_add refuses", file);
+    CHECK_EQ(ufsd_dir_add(&g_disk, ino, "new", UFSD_ROOT_INO),
+             UFSD_RC_NOTDIR, msg);
+    snprintf(msg, sizeof msg, "%s: dir_remove refuses", file);
+    CHECK_EQ(ufsd_dir_remove(&g_disk, ino, "x"), UFSD_RC_NOTDIR, msg);
+
+    snapshot(ino, &is);
+    check_unchanged(file, &was, &is);
+}
+
+static void
+put_file(UFS *ufs, const char *path, void *data, unsigned len)
+{
+    UFSFILE *fp = ufs_fopen(ufs, path, "w");
+    char     msg[160];
+
+    snprintf(msg, sizeof msg, "%s: written", path);
+    CHECK(fp != NULL, msg);
+    if (fp == NULL) return;
+    if (len > 0) CHECK_EQ(ufs_fwrite(data, 1, len, fp), len, msg);
+    ufs_fclose(&fp);
+}
+
+static void
+test_below_a_file(void)
+{
+    UFS          *ufs = start(4096U, 400U, 1);
+    unsigned char data[4096];
+    UFSD_DIRENT  *de = (UFSD_DIRENT *)data;
+    UFSDLIST      st;
+    unsigned      i;
+
+    CHECK(ufs != NULL, "below a file: session and /w");
+    if (!ufs) return;
+
+    /* No block at all: a new name would need the first one. */
+    put_file(ufs, "/w/empty", data, 0);
+
+    /* Zero bytes read as a free directory slot in the first block. */
+    memset(data, 0, sizeof data);
+    put_file(ufs, "/w/zeros", data, 200);
+
+    /* No free slot: a new name would be appended to the file. */
+    memset(data, 0xC1, sizeof data);
+    for (i = 63; i < sizeof data; i += 64) data[i] = 0;
+    put_file(ufs, "/w/full", data, sizeof data);
+
+    /* Content that reads like directory entries, with the name "x". */
+    put_file(ufs, "/w/looks", data, 0);
+    CHECK_EQ(ufs_stat(ufs, "/w/looks", &st), UFSD_RC_OK,
+             "below a file: stat looks");
+    memset(data, 0, sizeof data);
+    de[0].ino = st.inode_number;  strcpy(de[0].name, ".");
+    de[1].ino = st.inode_number;  strcpy(de[1].name, "x");
+    put_file(ufs, "/w/looks", data, 2U * sizeof *de);
+
+    refused_below(ufs, "/w/empty");
+    refused_below(ufs, "/w/zeros");
+    refused_below(ufs, "/w/full");
+    refused_below(ufs, "/w/looks");
+
+    ufsfree(&ufs);
+}
+
+/* A relative name after the current directory was removed: there is nothing
+** to put it into. */
+static void
+test_removed_cwd(void)
+{
+    UFS *ufs = start(4096U, 400U, 1);
+    SNAP was, is;
+
+    CHECK(ufs != NULL, "removed cwd: session and /w");
+    if (!ufs) return;
+
+    CHECK_EQ(ufs_mkdir(ufs, "/w/gone"), UFSD_RC_OK, "removed cwd: mkdir");
+    CHECK_EQ(ufs_chgdir(ufs, "/w/gone"), UFSD_RC_OK, "removed cwd: chdir");
+    CHECK_EQ(ufs_rmdir(ufs, "/w/gone"), UFSD_RC_OK, "removed cwd: rmdir");
+
+    snapshot(0, &was);
+    CHECK_EQ(ufs_mkdir(ufs, "d"), UFSD_RC_NOTDIR,
+             "removed cwd: mkdir is refused");
+    CHECK_EQ(open_rc(ufs, "f", "w"), UFSD_RC_NOTDIR,
+             "removed cwd: open for write is refused");
+    snapshot(0, &is);
+    check_unchanged("removed cwd", &was, &is);
+
+    ufsfree(&ufs);
+}
+
+/* What has to keep working: create, open, rewrite and remove, directly in the
+** root and further down. */
+static void
+test_names_in_directories(void)
+{
+    UFS          *ufs = start(4096U, 400U, 1);
+    unsigned char data[100];
+
+    CHECK(ufs != NULL, "in directories: session and /w");
+    if (!ufs) return;
+    fill(data, sizeof data, 5, 1);
+
+    CHECK_EQ(ufs_mkdir(ufs, "/top"), UFSD_RC_OK, "in root: mkdir");
+    put_file(ufs, "/rootfile", data, sizeof data);
+    put_file(ufs, "/rootfile", data, sizeof data);          /* rewrite */
+    CHECK_EQ(open_rc(ufs, "/rootfile", "r"), UFSD_RC_OK, "in root: read");
+    CHECK_EQ(ufs_remove(ufs, "/rootfile"), UFSD_RC_OK, "in root: remove");
+    CHECK_EQ(ufs_rmdir(ufs, "/top"), UFSD_RC_OK, "in root: rmdir");
+
+    CHECK_EQ(ufs_mkdir(ufs, "/w/sub"), UFSD_RC_OK, "further down: mkdir");
+    put_file(ufs, "/w/sub/f", data, sizeof data);
+    CHECK_EQ(ufs_chgdir(ufs, "/w/sub"), UFSD_RC_OK, "further down: chdir");
+    CHECK_EQ(open_rc(ufs, "f", "r"), UFSD_RC_OK, "further down: relative read");
+    CHECK_EQ(ufs_mkdir(ufs, "rel"), UFSD_RC_OK, "further down: relative mkdir");
+    CHECK_EQ(ufs_rmdir(ufs, "rel"), UFSD_RC_OK, "further down: relative rmdir");
+    CHECK_EQ(ufs_remove(ufs, "f"), UFSD_RC_OK, "further down: relative remove");
+    CHECK_EQ(ufs_chgdir(ufs, "/"), UFSD_RC_OK, "further down: back to root");
+    CHECK_EQ(ufs_rmdir(ufs, "/w/sub"), UFSD_RC_OK, "further down: rmdir");
+
+    ufsfree(&ufs);
+}
+
 int
 main(void)
 {
-    printf("TSTUFSBA: block allocation (#169, #171)\n");
+    printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
     test_stale_chain_after_scan();
     test_freed_block_as_chain();
+    test_below_a_file();
+    test_removed_cwd();
+    test_names_in_directories();
     return mbt_test_summary("TSTUFSBA");
 }

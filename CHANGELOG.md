@@ -6,6 +6,23 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
+## 1.5.4 (not yet released)
+
+### Fixed
+
+- **Creating a file or a directory below a regular file is refused (#392).**
+  `mkdir /dir/file/name` and opening `/dir/file/name` for writing were not
+  rejected: the server wrote the new entry into `file` as if it were a
+  directory, which changed the file without any message. A mistyped path or
+  a client error was enough. Both now fail with "not a directory" (`libufs`
+  code 36), and the file and the free block and inode counts stay as they
+  were. A name below a regular file is not found. A mount point configured
+  below a regular file is no longer created in that file; the start reports
+  it with `UFSD122W ... (RC=36)`.
+
+  The upgrade does not repair a file that an earlier release changed this
+  way: write it again. Names that were created below it are no longer found.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

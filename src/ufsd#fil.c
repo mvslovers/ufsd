@@ -434,6 +434,21 @@ req_string_ok(const UFSREQ *req, unsigned off)
     return memchr(req->data + off, '\0', req->data_len - off) != NULL;
 }
 
+/* A new name goes into a directory only.  Checked before anything is
+** allocated: ufsd_dir_add() refuses as well, but only after the new inode
+** and its block have been written. */
+static int
+parent_check(UFSD_DISK *disk, unsigned parent_ino)
+{
+    UFSD_DINODE dino;
+
+    if (ufsd_ino_read(disk, parent_ino, &dino) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR)
+        return UFSD_RC_NOTDIR;
+    return UFSD_RC_OK;
+}
+
 static int
 do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
@@ -483,6 +498,9 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
         if (strcmp(dir_name, base) != 0)
             return UFSD_RC_NOFILE;
     }
+
+    rc = parent_check(disk, parent_ino);
+    if (rc != UFSD_RC_OK) return rc;
 
     /* Write check after path validation: NOFILE takes priority over ROFS */
     wrc = ufsd_check_write(disk, sess);
@@ -812,6 +830,8 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
                 return UFSD_RC_NOFILE;
             if (strcmp(file_name, base) != 0)
                 return UFSD_RC_NOFILE;  /* intermediate dir missing */
+            rc = parent_check(disk, parent_ino);
+            if (rc != UFSD_RC_OK) return rc;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
             if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)

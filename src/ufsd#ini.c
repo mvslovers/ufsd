@@ -328,17 +328,20 @@ mkdir_p(UFSD_DISK *disk, const char *path)
             continue;
         }
 
+        /* The component above must be a directory (#392); checked before
+        ** anything is allocated. */
+        if (ufsd_ino_read(disk, cur_ino, &dino) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+        if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR)
+            return UFSD_RC_NOTDIR;
+
         /* Inherit owner/group from the parent directory.  A mount
         ** point is an ordinary directory on the parent filesystem;
         ** inventing an owner for it is what made `ls /u` and
         ** `ufs_stat /u/user` name different owners (issue #52).
-        ** Read into dino, which the create path below overwrites. */
-        pown[0] = '\0';
-        pgrp[0] = '\0';
-        if (ufsd_ino_read(disk, cur_ino, &dino) == UFSD_RC_OK) {
-            memcpy(pown, dino.owner, sizeof(dino.owner));
-            memcpy(pgrp, dino.group, sizeof(dino.group));
-        }
+        ** Copied out of dino, which the create path below overwrites. */
+        memcpy(pown, dino.owner, sizeof(dino.owner));
+        memcpy(pgrp, dino.group, sizeof(dino.group));
 
         /* Create the directory */
         if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
