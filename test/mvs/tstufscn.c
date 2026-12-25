@@ -45,6 +45,7 @@
 #define READF   HOME "/CNREAD"
 #define XFER    4096U
 #define ROUNDS  40
+#define SPINS   200
 
 static unsigned g_svcn = UFSD_SVC_DEFAULT;
 
@@ -317,7 +318,9 @@ out:
 ** the caller, it runs when the caller waits in the routine; if the call is
 ** still unanswered then, it takes the buffer away.  For that the server has
 ** to wait itself: each call reads the next block of a file that is longer
-** than the server's block buffer, so every one of them goes to disk. */
+** than the server's block buffer, so every one of them goes to disk.
+** With a second CPU the task can be there before the caller has queued its
+** call: it looks again for a moment (SPINS) instead of giving the round up. */
 typedef struct freer {
     ECB                go;
     ECB                ack;
@@ -326,6 +329,15 @@ typedef struct freer {
     int                over;
     int                freed;
 } FREER;
+
+static int
+soon_parked(const UFSD_ANCHOR *a, unsigned func)
+{
+    int left = SPINS;
+
+    while (left > 0 && !parked(a, func)) left--;
+    return left > 0;
+}
 
 static int
 freer_task(void *arg1, void *arg2)
@@ -337,7 +349,7 @@ freer_task(void *arg1, void *arg2)
         cthread_wait(&f->go);
         f->go = 0;
         if (f->over) break;
-        if (parked(f->a, UFSREQ_FREAD)) {
+        if (soon_parked(f->a, UFSREQ_FREAD)) {
             page_free(f->page);
             f->freed = 1;
         }
