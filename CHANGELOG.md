@@ -156,7 +156,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   same. `UFSFMT` and `UFSMIGR` are about 4,700 bytes longer, because they keep
   `printf` for their reports. Building UFSD from source now needs CC/370 1.6.5
   and LIBC/370 2.30.0 or later.
-- The load module `UFSD` is 37,560 bytes shorter (ufsd#339): the server reads
+- The load module `UFSD` is about 37,500 bytes shorter (ufsd#339): the server reads
   `DD:UFSDPRM` with BSAM and loads the SVC routine `UFSDSVC` without the C
   library's file functions. A member is read as before, lines longer than 511
   characters included, and `UFSDSVC` still comes from `STEPLIB` only. Two
