@@ -294,6 +294,53 @@ fail_read_nth(unsigned sector)
     return 1;
 }
 
+/* What the runs of test_each_read() and test_each_alloc() found. */
+typedef struct tally {
+    unsigned runs;
+    unsigned marked;                    /* the close left the disk clean     */
+    unsigned broken;                    /* ... and it is inconsistent        */
+    unsigned other;                     /* the close did not say NOTCLEAN    */
+} TALLY;
+
+/* The close of one run, counted. */
+static void
+tally_stop(TALLY *t, const char *how)
+{
+    int rc = stop();
+
+    t->runs++;
+    if (rc != UFSD_FS_NOTCLEAN) t->other++;
+    if (disk_clean() == 0U) return;
+    t->marked++;
+    /* stop() gave the mount back; the check needs its geometry */
+    if (ufsd_fs_mount(&g_disk) != UFSD_RC_OK) return;
+    if (check_image(how) != 0U) t->broken++;
+    ufsd_f2_umount(&g_disk);
+}
+
+/* The end of the runs: the last one, in which nothing failed, and the sum. */
+static void
+tally_report(const TALLY *t, const char *how, const char *what)
+{
+    char msg[120];
+
+    snprintf(msg, sizeof msg, "no %s failed: the close is ok", what);
+    CHECK_EQ(stop(), UFSD_RC_OK, msg);
+    snprintf(msg, sizeof msg, "no %s failed: the disk says clean", what);
+    CHECK_EQ(disk_clean(), 1U, msg);
+    g_bc_max = 0U;
+    g_cg_max = 0U;
+
+    printf("  %s: %u runs, one failed %s each, %u left clean (%u of them "
+           "inconsistent)\n", how, t->runs, what, t->marked, t->broken);
+    snprintf(msg, sizeof msg, "%s: the requests get that far", how);
+    CHECK(t->runs > 3U, msg);
+    snprintf(msg, sizeof msg, "%s: no run leaves the disk clean", how);
+    CHECK_EQ(t->marked, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: every close says so", how);
+    CHECK_EQ(t->other, 0U, msg);
+}
+
 /* The requests of test_each_write(), one failed read per run.  The mount is
 ** taken anew before them, so that the caches are empty and the requests read
 ** from the disk; with nbuf = 1 the block buffer and the group cache give up a
@@ -301,19 +348,14 @@ fail_read_nth(unsigned sector)
 static void
 test_each_read(int buffered, unsigned nbuf)
 {
-    unsigned runs = 0U;
-    unsigned marked = 0U;
-    unsigned broken = 0U;
-    unsigned other = 0U;
-    char     how[60];
-    char     msg[120];
+    TALLY t = { 0U, 0U, 0U, 0U };
+    char  how[60];
 
     snprintf(how, sizeof how, "%s block buffer, %s caches",
              buffered ? "with" : "without", nbuf ? "small" : "usual");
     for (g_nth = 1U; ; g_nth++) {
-        int rc;
-
-        g_bc_max = g_cg_max = nbuf;
+        g_bc_max = nbuf;
+        g_cg_max = nbuf;
         start(buffered);
         CHECK_EQ(stop(), UFSD_RC_OK, "the file is on the disk");
         CHECK(mount_vol(), "mounted with empty caches");
@@ -326,29 +368,9 @@ test_each_read(int buffered, unsigned nbuf)
         requests();
         g_rfail = NULL;
         if (g_hits == 0U) break;        /* there is no n-th read */
-        rc = stop();
-        runs++;
-        if (disk_clean() != 0U) {
-            /* stop() gave the mount back; the check needs its geometry */
-            marked++;
-            if (ufsd_fs_mount(&g_disk) == UFSD_RC_OK) {
-                if (check_image(how) != 0U) broken++;
-                ufsd_f2_umount(&g_disk);
-            }
-        }
-        if (rc != UFSD_FS_NOTCLEAN) other++;
+        tally_stop(&t, how);
     }
-    CHECK_EQ(stop(), UFSD_RC_OK, "no read failed: the close is ok");
-    CHECK_EQ(disk_clean(), 1U, "no read failed: the disk says clean");
-    g_bc_max = g_cg_max = 0U;
-
-    printf("  %s: %u runs, one failed read each, %u left clean (%u of them "
-           "inconsistent)\n", how, runs, marked, broken);
-    CHECK(runs > 3U, "the requests read");
-    snprintf(msg, sizeof msg, "%s: no run leaves the disk clean", how);
-    CHECK_EQ(marked, 0U, msg);
-    snprintf(msg, sizeof msg, "%s: every close says so", how);
-    CHECK_EQ(other, 0U, msg);
+    tally_report(&t, how, "read");
 }
 
 /* The two places a read goes through: a record of the block buffer, with and
@@ -517,22 +539,17 @@ cut_requests(void)
 
 /* One allocation of the requests fails per run.  As test_each_read(). */
 static void
-test_each_alloc(void (*reqs)(void), const char *what, unsigned nbuf)
+test_each_alloc(void (*reqs)(void), const char *name, unsigned nbuf)
 {
-    unsigned runs = 0U;
-    unsigned marked = 0U;
-    unsigned broken = 0U;
-    unsigned other = 0U;
-    unsigned n;
-    char     how[60];
-    char     msg[120];
+    TALLY t = { 0U, 0U, 0U, 0U };
+    char  how[60];
 
-    snprintf(how, sizeof how, "%s, %s caches", what, nbuf ? "small" : "usual");
-    for (n = 1U; ; n++) {
+    snprintf(how, sizeof how, "%s, %s caches", name, nbuf ? "small" : "usual");
+    for (unsigned n = 1U; ; n++) {
         unsigned hits;
-        int      rc;
 
-        g_bc_max = g_cg_max = nbuf;
+        g_bc_max = nbuf;
+        g_cg_max = nbuf;
         start(1);
         CHECK_EQ(stop(), UFSD_RC_OK, "the file is on the disk");
         CHECK(mount_vol(), "mounted with empty caches");
@@ -541,28 +558,9 @@ test_each_alloc(void (*reqs)(void), const char *what, unsigned nbuf)
         hits = g_ahits;
         no_storage_at(0U);
         if (hits == 0U) break;          /* there is no n-th allocation */
-        rc = stop();
-        runs++;
-        if (disk_clean() != 0U) {
-            marked++;
-            if (ufsd_fs_mount(&g_disk) == UFSD_RC_OK) {
-                if (check_image(how) != 0U) broken++;
-                ufsd_f2_umount(&g_disk);
-            }
-        }
-        if (rc != UFSD_FS_NOTCLEAN) other++;
+        tally_stop(&t, how);
     }
-    CHECK_EQ(stop(), UFSD_RC_OK, "no allocation failed: the close is ok");
-    CHECK_EQ(disk_clean(), 1U, "no allocation failed: the disk says clean");
-    g_bc_max = g_cg_max = 0U;
-
-    printf("  %s: %u runs, one failed allocation each, %u left clean (%u of "
-           "them inconsistent)\n", how, runs, marked, broken);
-    CHECK(runs > 3U, "the requests allocate");
-    snprintf(msg, sizeof msg, "%s: no run leaves the disk clean", how);
-    CHECK_EQ(marked, 0U, msg);
-    snprintf(msg, sizeof msg, "%s: every close says so", how);
-    CHECK_EQ(other, 0U, msg);
+    tally_report(&t, how, "allocation");
 }
 
 /* The buffer of a link that takes a whole new block.  No request carries a
