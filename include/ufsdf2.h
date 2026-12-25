@@ -185,6 +185,7 @@ f2_put16(unsigned char *p, unsigned v)
 #define CG_BOFF         88U
 #define CG_IUSEDOFF     92U
 #define CG_FREEOFF      96U
+#define CG_HDR_END      100U            /* past the last field (cg_freeoff)  */
 #define CG_MAGIC        0x090255U
 
 /* ---- a directory entry (struct direct) --------------------------------- */
