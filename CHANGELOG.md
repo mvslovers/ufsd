@@ -46,11 +46,11 @@ Earlier releases are described on their GitHub release pages.
   the server before. A program that kept running over the restart and then
   closed an old file could write the buffered data of that file into another
   one, and `ufsfree` of its old session could end the new one, which may
-  belong to another job. From reading the source; it has not been seen in
-  use. The numbering now starts at a value taken from the clock, and a request
-  with an old session is refused as `UFSD_RC_BADSESS`. A token has 16 bits
-  for this number, so a repeat is unlikely, not impossible: a program should
-  still give up its handles and session when UFSD ends, and take a new one.
+  belong to another job. The numbering now starts at a value taken from the
+  clock, and a request with an old session is refused as `UFSD_RC_BADSESS`.
+  A token has 16 bits for this number, so a repeat is unlikely, not
+  impossible: a program should still give up its handles and session when UFSD
+  ends, and take a new one.
 
 - **A data set can no longer be mounted twice when one of the mounts writes
   (#411).** Only the mount path was compared, so `MOUNT` could put a data set
