@@ -860,7 +860,7 @@ target of a link that this call has made has therefore at most 253.
 #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"), #cmd("UFSD_RC_NOINODES"),
 #cmd("UFSD_RC_NOSPACE"), #cmd("UFSD_RC_IO") and #cmd("UFSD_RC_INVALID") (a NULL or
 empty target or path, or 255 characters or more together; the library refuses
-these before it sends a request). A path that fails (28, 36, 64, 76) and a name
+these before it sends a request). A path that fails (28, 36, 52, 64, 76) and a name
 that exists (32) are reported before 68 and 72. The code is stored for
 #cmd("ufs_last_rc"). A server of an earlier release answers
 #cmd("UFSD_RC_NOTIMPL").
@@ -900,7 +900,7 @@ earlier release answers each of them with #cmd("UFSD_RC_NOTIMPL") (24). Each
 stores its code for #cmd("ufs_last_rc") (@ref-lib-lastrc). Paths are those of
 @ref-lib-dir: absolute, or from the working directory of the session, with names
 of at most 255 characters, and the length limits of the table there. UFSD
-resolves them as @ref-lib-links says, so the codes 28, 36, 64 and 76 can come
+resolves them as @ref-lib-links says, so the codes 28, 36, 52, 64 and 76 can come
 from any of them, in addition to the codes of the entry.
 
 === ufs_rename <ref-lib-rename>
