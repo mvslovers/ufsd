@@ -416,12 +416,15 @@ ufs_signoff(UFS *ufs)
 ** per-user identity for permission checks on owner-restricted
 ** mount points.
 **
-** If group is NULL or "", the group is the one UFSD finds for the user
-** in /etc/passwd and /etc/group, or none.  Only an authorized caller may:
-** any other gets UFSD_RC_PERM (#288).
+** UFSD maps the user id to uid, gid and supplementary gids through
+** /etc/passwd and /etc/group.  The group name is kept as given and does
+** not change the gid.  If group is NULL or "", the session has no group
+** name: UFSD keeps no group names and looks none up, so ufs_getuser
+** returns it empty.  Only an authorized caller may: any other gets
+** UFSD_RC_PERM (#288).
 **
 ** Wire: data[0..8]  = userid (8 chars + NUL)
-**       data[9..17] = group  (8 chars + NUL, or all-zero = keep)
+**       data[9..17] = group  (8 chars + NUL, or all-zero = no name)
 ** Returns UFSD_RC_* (0 = ok).
 ** ============================================================ */
 int
@@ -443,7 +446,7 @@ ufs_setuser(UFS *ufs, const char *userid, const char *group)
     memcpy(ufscall.data, userid, len);
     ufscall.data[len] = '\0';
 
-    /* data[9..17]: group (max 8 chars + NUL, or zero = keep default) */
+    /* data[9..17]: group (max 8 chars + NUL, or zero = no name) */
     if (group && group[0]) {
         len = strlen(group);
         if (len > 8U) len = 8U;

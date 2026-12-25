@@ -1307,7 +1307,7 @@ in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
   bytes). Any pointer that is not what it should be leaves no user id, which
   the server maps to `nobody`. The result goes into `UFSREQ.client_user` and
   `client_flags` (`UFSREQ_CF_AUTH`) after the claim, in key 0; the caller
-  supplies none of it. 200 bytes more routine: 1,792 in all.
+  supplies none of it. 208 bytes more routine: 1,776 in all.
 - **The server maps it once, at `SESS_OPEN`.** The user id through the table
   into uid, gid and the groups the user is a member of (the primary group is
   not repeated), the owner name of the session is the user id. A session of an
@@ -1359,7 +1359,7 @@ in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
   only where a program cannot authorize itself, which needs SVC 244 secured by
   RAKF (FACILITY `SVC244`, MVS/CE default). Measured in a container: a normal
   user gets rc 4 from `__autask()` and stays unauthorized; an ADMIN user gets rc 0.
-  Whoever has READ on `SVC244` (ADMIN, STCGROUP) can authorize a program and
+  Whoever has READ on `SVC244` (ADMIN, STARTED, STCGROUP) can authorize a program and
   then `SETUSER` any user id, uid 0 included: for UFSD that user is root, as
   intended. With SVC 244 unsecured (delivered TK3) any program can. The ACEE is as
   trustworthy as RAKF's own; UFSD adds no check. Not measured: TK5. The integrity

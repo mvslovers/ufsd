@@ -136,7 +136,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   so a program can only name storage it may use itself, and a pointer into
   storage it may not use ends the calling task with `S0C4` and not UFSD. The
   load module `UFSDSSIR` (28,240 bytes of common storage) is replaced by
-  `UFSDSVC` (1,792 bytes with the identity below). The subsystem is now `UFS2`, a name and nothing
+  `UFSDSVC` (1,776 bytes with the identity below). The subsystem is now `UFS2`, a name and nothing
   else. See "Read this first".
 - **A program that is not authorized runs as the user of its ACEE, and only an
   authorized program may say who it acts for** (ufsd#288). The SVC routine reads
@@ -164,7 +164,7 @@ lists carry the mark and `UFSD158I` does not appear again.
   only where a program cannot authorize itself. UFSD needs SVC 244 secured by RAKF
   (the FACILITY profile `SVC244`, the default on MVS/CE): a user without READ
   access to it gets return code 4 from `__autask()` and stays unauthorized. Whoever
-  has READ access (the ADMIN and STCGROUP groups on MVS/CE) can authorize a
+  has READ access (the ADMIN, STARTED and STCGROUP groups on MVS/CE) can authorize a
   program and then call `SETUSER` for any user id, uid 0 included, so for UFSD
   that user is root, as intended. Where SVC 244 is not secured, any program can
   do it. The user id of an ACEE is as trustworthy as the ACEE RAKF builds; UFSD
