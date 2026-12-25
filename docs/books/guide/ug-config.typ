@@ -470,44 +470,115 @@ owner gets the numbers 0 and 0, and with them the uid of #cmd("root").
 
 === Changing the Users on a Running Server <ug-config-idedit>
 
-A client cannot write to the root once UFSD is up. To edit the files of a
-running server, mount a small file system at #cmd("/etc"), writable by the user
-who maintains the files. The disk needs no more than the smallest size
-(@ug-disks-space-f2). Format it, and add the mount to the member
-(@ug-config-points):
+#idx("/etc/passwd", "changing")
+A client cannot write to the root once UFSD is up. To change the users of a
+running server, keep the files on a small disk of their own, mounted at
+#cmd("/etc"). Setting up that disk takes two starts of UFSD. After that, a
+change needs no stop: a program writes the files, and #cmd("F UFSD,REFRESH")
+puts them in use.
+
+You need a user ID that has a line in #cmd("/etc/passwd") of the root.
+#cmd("UFSFMT") writes that line when the job that formats the root has
+#cmd("OWNER") (@ug-config-idsetup). The example uses #cmd("IBMUSER"), with uid
+1000 and gid 100. A program of a user ID without a line is #cmd("nobody") and
+cannot write the new disk.
+
+#idx("return code", "72")
+Do not mount an empty disk at #cmd("/etc") at once. The disk hides the
+#cmd("/etc") of the root, UFSD finds no files, every program is
+#cmd("nobody"), and #cmd("nobody") cannot create them: #cmd("ufs_fopen") fails
+with the return code 72. The disk is therefore mounted at another place first,
+here #cmd("/etcnew"), while the files of the root still say who you are.
+
+*Format the disk.* The smallest size is enough (@ug-disks-space-f2). Allocate
+and format it like any other disk (@ug-disks-alloc and @ug-disks-format).
+Take #cmd("UID") and #cmd("GID") from your line, so that the root directory of
+the new disk is yours:
+
+#screen(```
+   OWNER    IBMUSER
+   GROUP    USERS
+   UID      1000
+   GID      100
+```)
+
+*Mount it beside #cmd("/etc").* Add the mount to the member
+(@ug-config-points), and start UFSD again:
+
+#screen(```
+MOUNT    DSN(IBMUSER.UFSETC)     PATH(/etcnew)       MODE(RW) OWNER(IBMUSER)
+```)
+
+UFSD creates #cmd("/etcnew") in the root. The counts of #cmd("UFSD176I") are
+still those of the files of the root:
+
+#screen(raw(read("../ex/ug-config/id-start-etcnew.txt")))
+
+*Write the files.* UFSD has no editor, so a program writes them. The one below
+writes #cmd("passwd") and #cmd("group") into the directory that its parameter
+names, or into #cmd("/etc") without a parameter. It is not authorized, and it
+runs under #cmd("IBMUSER"): that is the #cmd("OWNER()") of the mount, and its
+uid owns the root directory of the disk, so UFSD lets it write.
+
+#code(read("../ex/ug-libufs/ufsetc.c"), numbers: true)
+
+Build and run it like the first program (@ug-libufs-build and @ug-libufs-run).
+The #cmd("EXEC") statement of this run is
+#cmd("EXEC PGM=UFSETC,PARM='/etcnew'"):
+
+#screen(raw(read("../ex/ug-config/id-etc-run.txt")))
+
+*Move the disk to #cmd("/etc").* In the member, change #cmd("PATH(/etcnew)")
+to #cmd("PATH(/etc)"), and start UFSD again. The statement belongs in the
+member: the operator command #cmd("MOUNT") would mount at #cmd("/ETC"),
+because the console folds the command to upper case (@ug-ops-mount), and
+#cmd("/ETC") is not #cmd("/etc").
 
 #screen(```
 MOUNT    DSN(IBMUSER.UFSETC)     PATH(/etc)          MODE(RW) OWNER(IBMUSER)
 ```)
 
-The statement belongs in the member, and UFSD is started again. The operator
-command #cmd("MOUNT") would mount at #cmd("/ETC"), because the console folds the
-command to upper case (@ug-ops-mount), and #cmd("/ETC") is not #cmd("/etc"). The new file
-system hides the #cmd("/etc") of the root, and it is empty. UFSD finds no files
-and says so:
-
 #screen(raw(read("../ex/ug-config/id-start-etc.txt")))
 
-Every program is #cmd("nobody") now. UFSD has no editor, so write the files with a
-program that opens #cmd("/etc/passwd") and #cmd("/etc/group") for writing. The program
-below is not authorized and it runs under #cmd("IBMUSER"), which is the
-#cmd("OWNER()") of the mount, so UFSD lets it write:
+UFSD now reads the files of the new disk. #cmd("/etcnew") stays in the root as
+an empty directory. The disk also has a directory #cmd("etc") of its own, with
+the files that #cmd("UFSFMT") wrote. It shows as #cmd("/etc/etc"), and UFSD
+does not read it.
 
-#code(read("../ex/ug-libufs/ufsetc.c"), numbers: true)
+*Change the users.* From here on UFSD keeps running. Change the text in the
+program, build it again and run it without a parameter. For this run a line for
+#cmd("MVSCE02") was added to #cmd("passwd"), and #cmd("MVSCE02") to the group
+#cmd("users"):
 
-Build and run it like the first program (@ug-libufs-build and @ug-libufs-run), with
-#cmd("PGM=UFSETC"):
+#screen(```
+MVSCE02:x:1002:100:MVSCE02:/u/mvsce02:
+users:x:100:IBMUSER,MVSCE01,MVSCE02
+```)
 
-#screen(raw(read("../ex/ug-config/id-etc-run.txt")))
+#screen(raw(read("../ex/ug-config/id-run-change.txt")))
 
-UFSD reads the files again when the operator asks (@ug-ops-refresh):
+Then tell UFSD to read the files again (@ug-ops-refresh):
 
 #screen(raw(read("../ex/ug-config/id-refresh.txt")))
 
-A program of #cmd("IBMUSER") is now uid 1000 and gid 100 and in the group 50
-(@ug-libufs-who). When a line cannot be used, UFSD names it. The same files
-with a line of #cmd("passwd") that has too few fields, one with a name of more
-than eight characters, and a line of #cmd("group") with a gid that is not a number,
+Every later change goes the same way. A program of #cmd("IBMUSER") is uid 1000
+and gid 100 and in the group 50 (@ug-libufs-who).
+
+*Keep your own line.* The two files belong to uid 1000 and are
+#cmd("rw-r--r--"). If a change gives your user ID another uid, or
+drops its line, #cmd("REFRESH") takes the files all the same, and the next run
+of the program fails:
+
+#screen(raw(read("../ex/ug-config/id-run-locked.txt")))
+
+Then change the path in the member back to #cmd("/etcnew") and start UFSD
+again. The files of the root say who you are, so the program, run with
+#cmd("PARM='/etcnew'"), can write correct files. After that, move the disk to
+#cmd("/etc") again.
+
+*A line that cannot be used* is named by UFSD. The files of the first run, with
+a line of #cmd("passwd") that has too few fields, one with a name of more than
+eight characters, and a line of #cmd("group") with a gid that is not a number,
 give:
 
 #screen(raw(read("../ex/ug-config/id-refresh-bad.txt")))
