@@ -12,7 +12,7 @@ consistency check UFSFSCK have a chapter each (@ref-fmt, @ref-fsck).
 == The Load Modules <ref-stc-modules>
 
 #idx("load modules")
-The install job puts five load modules into #cmd("UFSD.LINKLIB"):
+The install job puts six load modules into #cmd("UFSD.LINKLIB"):
 
 #tab(caption: [The load modules of UFSD 2.0.0])[
   #table(columns: (1.1in, 0.7in, 1fr),
@@ -27,11 +27,13 @@ The install job puts five load modules into #cmd("UFSD.LINKLIB"):
     [#cmd("UFSFMT")], [0], [The format utility (@ref-fmt).],
     [#cmd("UFSFSCK")], [0], [The consistency check and repair of a disk of
       format 2 (@ref-fsck). Release 2.0.0 and later.],
+    [#cmd("UFSMIGR")], [0], [The conversion of a disk of format 1 into a disk of
+      format 2 (@ref-migr). Release 2.0.0 and later.],
   )
 ]
 
-The first three modules are reentrant. #cmd("UFSFMT") and #cmd("UFSFSCK") are
-serially reusable only. The client library #cmd("libufs") is not a load module. It is linked into the
+The first three modules are reentrant. #cmd("UFSFMT"), #cmd("UFSFSCK") and
+#cmd("UFSMIGR") are serially reusable only. The client library #cmd("libufs") is not a load module. It is linked into the
 programs that use UFSD and is described in @ref-lib.
 
 == The Subsystem <ref-stc-subsys>
