@@ -76,7 +76,8 @@ P UFSD
 ```)
 
 The stop gives the SVC number back (#cmd("UFSD169I")) and frees the common
-storage. If it says #cmd("UFSD098W"), it has kept the storage. In that case,
+storage. If it says #cmd("UFSD097E"), #cmd("UFSD098W") or #cmd("UFSD170W"),
+it has kept the storage. In that case,
 or if the server ended in another way and common storage is still held,
 run #cmd("S UFSDCLNP") before you go on (@ug-recover-clnp). It gives back an
 SVC number that the dead server still held.

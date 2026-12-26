@@ -463,11 +463,12 @@ program reads no input and takes no parameter. Start the procedure with
       free.],
     [#cmd("UFSD155W"), #cmd("UFSD157W")], [8], [The server is running. Nothing was freed.],
     [#cmd("UFSD143E")], [8], [The program could not enter supervisor state.],
-    [#cmd("UFSD144I") to #cmd("UFSD148I"), #cmd("UFSD175W")], [], [The steps of
-      the reclaim.],
-    [#cmd("UFSD152W"), #cmd("UFSD153W"), #cmd("UFSD154I")], [], [A count of clients
-      that never reached zero; an anchor that is not valid and is not freed (the
-      entry of the subsystem is removed); no anchor to free.],
+    [#cmd("UFSD171I"), #cmd("UFSD152W"), #cmd("UFSD144I"), #cmd("UFSD175W"),
+      #cmd("UFSD145I") to #cmd("UFSD148I")], [], [The steps of the reclaim
+      (@ref-stc-reclaim). #cmd("UFSD152W") says that a count of clients did not
+      reach zero. It can also come after #cmd("UFSD144I").],
+    [#cmd("UFSD153W"), #cmd("UFSD154I")], [], [An anchor that is not valid and is
+      not freed (the entry of the subsystem is removed); no anchor to free.],
     [#cmd("UFSD149I")], [0], [The cleanup is complete.],
   )
 ]
