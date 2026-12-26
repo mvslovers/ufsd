@@ -545,7 +545,9 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       #cmd("UFSD150E")), or UFSD is not there or is going away (the SVC routine
       gives it to the client, @ref-stc-subsys). A call that waits for its answer
       when UFSD ends gets it, too, and its request may have been carried out
-      (@ref-stc-abend).],
+      (@ref-stc-abend). From release 2.0.0 also when a call that changes the file
+      system finds it damaged on the disk: stop UFSD, or unmount the disk, and
+      run #cmd("UFSFSCK") with #cmd("CHECK") (@ref-fsck).],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
     [16], [0010], [BADSESS], [The session token is not valid, or the session was
       opened by another address space, or by another job in the same address
