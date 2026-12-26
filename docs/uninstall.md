@@ -82,7 +82,8 @@ to every list here.
 /P UFSD
 ```
 
-The stop gives the SVC number back (`UFSD169I`) and frees the common storage.
+The stop gives the SVC number back (`UFSD169I`) and frees the common storage,
+unless it says `UFSD098W`: then it has kept the storage.
 If the server ended in another way and common storage is still held, run
 `/S UFSDCLNP` before you go on; it gives back an SVC number that the dead
 server still held. See chapter 8, "Recovery After a Failure", of the _UFSD

@@ -191,10 +191,12 @@ points where an error is listed, and the task is not usable then.
       runtime, a warning if the build came from a changed working tree, and the
       way to the authority. The recovery from an abend is active from here
       on.],
-    [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD143E"), #cmd("UFSD144I") to
-      #cmd("UFSD148I"), #cmd("UFSD175W"), #cmd("UFSD152W") to #cmd("UFSD154I")],
+    [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD143E"), #cmd("UFSD171I"),
+      #cmd("UFSD152W"), #cmd("UFSD144I"), #cmd("UFSD175W"), #cmd("UFSD145I") to
+      #cmd("UFSD148I"), #cmd("UFSD153W"), #cmd("UFSD154I")],
       [The reclaim of an earlier run (@ref-stc-reclaim). They appear only if an
-      anchor of an earlier run exists.],
+      anchor of an earlier run exists. #cmd("UFSD152W") can also come after
+      #cmd("UFSD144I").],
     [#cmd("UFSD002E"), #cmd("UFSD003E")], [The reclaim found a running server, an anchor
       that cannot be checked, or failed. Return code 8.],
     [[#cmd("UFSD004I")]], [An earlier run was reclaimed.],
@@ -270,7 +272,11 @@ chapter on recovery of the _UFSD User's Guide_. In short:
   (#cmd("UFSD156W"), #cmd("UFSD002E")). #cmd("UFSDCLNP") frees it
   (@ref-stc-clnp);
 - if clients are still inside the SVC routine, the reclaim waits for them for
-  about 12 seconds, then prints #cmd("UFSD152W") and goes on.
+  about 12 seconds, then prints #cmd("UFSD152W") and goes on\;
+- after #cmd("UFSD144I"), the reclaim lets 0.2 seconds pass and looks again
+  before it frees anything. If a client is in the routine now, and the wait
+  before did not run out, it waits in the same way, and #cmd("UFSD152W")
+  follows #cmd("UFSD144I") if that wait runs out.
 
 === Unlinked Inodes <ref-stc-unlinked>
 
@@ -297,7 +303,8 @@ start the end procedure. The stop command gives no message of its own.
 === The Normal End
 
 The order of the steps is: announce, close the door, close the file systems,
-wait for the clients, give the SVC back, free the storage.
+wait for the clients, give the SVC back, look for clients once more, free the
+storage.
 
 #tab(caption: [The steps of a normal end])[
   #table(columns: (1.6in, 1fr),
@@ -331,10 +338,13 @@ wait for the clients, give the SVC back, free the storage.
       and read again, and it reads as it did when UFSD took the slot. The server
       gives the slot back also when the wait for the clients ran out. If it
       cannot, #cmd("UFSD170W") says so and keeps the common storage; the next
-      step is #cmd("UFSD099I").],
+      step is #cmd("UFSD099I"). If the wait had not run out, UFSD lets 0.2
+      seconds pass after #cmd("UFSD169I") and looks at the count of clients
+      again.],
     [#cmd("UFSD098W")], [Only if clients were still in the SVC routine after about
       10 seconds, or an answer on its way to a client that had been cancelled,
-      detached or abended had not arrived by then. The common storage is kept,
+      detached or abended had not arrived by then, or a client was in the
+      routine 0.2 seconds after #cmd("UFSD169I"). The common storage is kept,
       and the next step is #cmd("UFSD099I").],
     [#cmd("UFSD095I")], [The subsystem entry is deregistered.],
     [#cmd("UFSD036I")], [The SVC routine is unloaded.],
