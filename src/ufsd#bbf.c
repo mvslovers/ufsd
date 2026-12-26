@@ -10,6 +10,12 @@
 ** free slot or the one used longest ago.  A record that was not changed is
 ** pushed out without a write.
 **
+** A changed record may hold an inode that names fragments a cylinder group
+** of its disk has taken in storage only.  It is therefore pushed out only
+** when the groups of that disk are on the disk: they are written first, and
+** when that fails the record stays (#491).  If no slot is left, a record is
+** read and, on another disk, changed past the buffer.
+**
 ** No writable static: the buffer is reached through UFSD_STC.bcache and
 ** UFSD_DISK.bc (constraint 7 of CLAUDE.md).
 **
@@ -27,6 +33,7 @@
 #include <string.h>
 
 #define BC_EYE  "UFSDBCAC"
+#define BC_NOROOM (-1)      /* slot_get: every slot holds its record (#491) */
 
 /* ============================================================
 ** ufsd_bc_size
@@ -100,22 +107,35 @@ slot_find(const UFSD_BCACHE *bc, const UFSD_DISK *disk, unsigned sector)
 
 /* The slot to use for a record that is not there: a free one, else the one
 ** used longest ago.  The age is a difference, so it survives the wrap of
-** the counter. */
-static unsigned
+** the counter.  A changed record goes out after the groups of its disk, which
+** are written here; when that fails it is passed over (#491).  -1 when every
+** slot is of that kind. */
+static int
 slot_victim(const UFSD_BCACHE *bc)
 {
+    unsigned tried[2];
     unsigned i;
-    unsigned best = 0;
-    unsigned best_age = 0;
 
-    for (i = 0; i < bc->nbuf; i++) {
-        unsigned age;
+    for (i = 0; i < bc->nbuf; i++)
+        if (!bc->slot[i].disk) return (int)i;
+    tried[0] = tried[1] = 0U;
+    for (;;) {
+        unsigned best = 0;
+        unsigned best_age = 0;
+        int      found = 0;
 
-        if (!bc->slot[i].disk) return i;
-        age = bc->tick - bc->slot[i].tick;
-        if (i == 0U || age > best_age) { best = i; best_age = age; }
+        for (i = 0; i < bc->nbuf; i++) {
+            unsigned age = bc->tick - bc->slot[i].tick;
+
+            if ((tried[i >> 5] >> (i & 31U)) & 1U) continue;
+            if (!found || age > best_age) { best = i; best_age = age; found = 1; }
+        }
+        if (!found) return -1;
+        if (!bc->slot[best].dirty
+            || ufsd_cg_flush(bc->slot[best].disk) == UFSD_RC_OK)
+            return (int)best;
+        tried[best >> 5] |= 1U << (best & 31U);
     }
-    return best;
 }
 
 static int
@@ -142,6 +162,7 @@ slot_get(UFSD_BCACHE *bc, UFSD_DISK *disk, unsigned sector, int fresh,
          unsigned *out)
 {
     int      f;
+    int      v;
     unsigned i;
 
     f = slot_find(bc, disk, sector);
@@ -158,7 +179,9 @@ slot_get(UFSD_BCACHE *bc, UFSD_DISK *disk, unsigned sector, int fresh,
     }
 
     bc->misses++;
-    i = slot_victim(bc);
+    v = slot_victim(bc);
+    if (v < 0) return BC_NOROOM;
+    i = (unsigned)v;
     if (bc->slot[i].disk) {
         if (bc->slot[i].dirty && slot_write(bc, i) != UFSD_RC_OK)
             return UFSD_RC_IO;
@@ -214,7 +237,14 @@ ufsd_bc_detach(UFSD_STC *stc, UFSD_DISK *disk)
     if (!stc || !disk || !disk->bc) return UFSD_RC_OK;
     bc = disk->bc;
 
-    rc = ufsd_bc_flush(disk);
+    /* The groups come first.  When they cannot be written, the changed
+    ** records are not written either (#491). */
+    if (ufsd_cg_flush(disk) == UFSD_RC_OK) {
+        rc = ufsd_bc_flush(disk);
+    } else {
+        ufsd_bc_discard(disk);
+        rc = UFSD_RC_IO;
+    }
     for (i = 0; i < bc->nbuf; i++)
         if (bc->slot[i].disk == disk) {
             bc->slot[i].disk  = NULL;
@@ -246,6 +276,8 @@ ufsd_bc_read(UFSD_DISK *disk, unsigned sector, void *buf)
         rc = slot_get(disk->bc, disk, sector, 0, &i);
         if (rc == UFSD_RC_OK)
             memcpy(buf, slot_data(disk->bc, i), disk->bc->blksize);
+        else if (rc == BC_NOROOM)
+            rc = ufsd_blk_read(disk, sector, buf);
     }
     /* The request ends here, and half of it can be on the disk (ufsd#378).
     ** The mark goes to the disk that was asked for, also when the error was
@@ -257,6 +289,35 @@ ufsd_bc_read(UFSD_DISK *disk, unsigned sector, void *buf)
 /* ============================================================
 ** ufsd_bc_update
 ** ============================================================ */
+
+/* The update without a slot: the record is read (a fresh one is zeros),
+** changed and written, one block taken and given back inside the call. */
+static int
+update_direct(UFSD_DISK *disk, unsigned sector, unsigned off,
+              const void *data, unsigned len, int fresh)
+{
+    unsigned char *rec;
+    int            rc = UFSD_RC_OK;
+
+    rec = (unsigned char *)malloc(disk->blksize);
+    if (!rec) {
+        disk->no_clean_mark = 1U;
+        return UFSD_RC_IO;
+    }
+    if (fresh)
+        memset(rec, 0, disk->blksize);
+    else
+        rc = ufsd_blk_read(disk, sector, rec);
+    if (rc == UFSD_RC_OK) {
+        memcpy(rec + off, data, len);
+        rc = ufsd_blk_write(disk, sector, rec);
+    }
+    free(rec);
+    /* the change is lost, whether the read or the write failed */
+    if (rc != UFSD_RC_OK) disk->no_clean_mark = 1U;
+    return rc;
+}
+
 int
 ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
                const void *data, unsigned len, int fresh)
@@ -272,31 +333,14 @@ ufsd_bc_update(UFSD_DISK *disk, unsigned sector, unsigned off,
         return UFSD_RC_IO;
 
     bc = disk->bc;
-    if (!bc) {
-        /* Unbuffered: the record is read (a fresh one is zeros), changed
-        ** and written, one block taken and given back inside the call. */
-        rec = (unsigned char *)malloc(disk->blksize);
-        if (!rec) {
-            disk->no_clean_mark = 1U;
-            return UFSD_RC_IO;
-        }
-        if (fresh) {
-            memset(rec, 0, disk->blksize);
-            rc = UFSD_RC_OK;
-        } else {
-            rc = ufsd_blk_read(disk, sector, rec);
-        }
-        if (rc == UFSD_RC_OK) {
-            memcpy(rec + off, data, len);
-            rc = ufsd_blk_write(disk, sector, rec);
-        }
-        free(rec);
-        /* the change is lost, whether the read or the write failed */
-        if (rc != UFSD_RC_OK) disk->no_clean_mark = 1U;
-        return rc;
-    }
+    if (!bc) return update_direct(disk, sector, off, data, len, fresh);
 
-    if (slot_get(bc, disk, sector, fresh, &i) != UFSD_RC_OK) {
+    rc = slot_get(bc, disk, sector, fresh, &i);
+    /* Every slot is held.  A disk whose groups can be written goes past the
+    ** buffer; on the others the change is refused. */
+    if (rc == BC_NOROOM && ufsd_cg_flush(disk) == UFSD_RC_OK)
+        return update_direct(disk, sector, off, data, len, fresh);
+    if (rc != UFSD_RC_OK) {
         disk->no_clean_mark = 1U;
         return UFSD_RC_IO;
     }

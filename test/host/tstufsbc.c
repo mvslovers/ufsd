@@ -8,7 +8,9 @@
 **
 ** Part 1 is behaviour: a record not changed is never written, a fresh record
 ** is never read, the bound holds, flush / detach, and a seeded
-** random run against a model of the disk.
+** random run against a model of the disk; and write ahead (#491): a changed
+** record waits for the cylinder groups of its disk, over the real
+** src/ufsd#cgc.c.
 ** Part 2 is the measurement the issue asks for: 10,000 appends of a 1 KB
 ** fragment, and 10,000 updates in place of one.
 **
@@ -31,6 +33,8 @@ static unsigned       g_reads;
 static unsigned       g_writes;
 static unsigned       g_ioerr;       /* requests of the measurement that failed */
 static int            g_fail_write;  /* make the next writes fail           */
+static unsigned       g_bad_sect;    /* writes of this record fail, 0 none  */
+static unsigned       g_wlog[16];    /* the records written, in order       */
 
 int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
@@ -47,6 +51,8 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
     if (sector >= NSECT || g_fail_write) return UFSD_RC_IO;
+    if (g_bad_sect != 0U && sector == g_bad_sect) return UFSD_RC_IO;
+    g_wlog[g_writes % 16U] = sector;
     memcpy(g_img + (size_t)sector * BLK, buf, BLK);
     g_writes++;
     return UFSD_RC_OK;
@@ -344,6 +350,96 @@ test_attach_detach(void)
     ufsd_bc_detach(&stc, &a);
 }
 
+/* The group of disk a lies in record 100, that of disk b in record 200. */
+static UFSD_DISK g_wa, g_wb;
+
+static unsigned
+wa_cgrec(UFSD_DISK *disk, unsigned cgx)
+{
+    return (disk == &g_wa ? 100U : 200U) + cgx;
+}
+
+/* Group 0 of d is changed and waits to be written. */
+static void
+dirty_group(UFSD_DISK *d)
+{
+    int   err = 0;
+    void *cg = ufsd_cg_get(d, 0U, &err);
+
+    CHECK(cg != NULL && ufsd_cg_put(d, cg, 1) == UFSD_RC_OK,
+          "ahead: the group is changed");
+}
+
+static void
+test_write_ahead(void)
+{
+    UFSD_STC      stc;
+    UFSD_CGGEO    geo;
+    unsigned char rec[BLK];
+    unsigned char x = 7;
+
+    fresh_volume();
+    memset(&stc, 0, sizeof(stc));
+    memset(&geo, 0, sizeof(geo));
+    geo.ncg    = 1U;
+    geo.cgsize = BLK;
+    geo.rec    = wa_cgrec;
+    disk_init(&g_wa);
+    disk_init(&g_wb);
+    stc.bc_max = 2;
+    CHECK(ufsd_bc_attach(&stc, &g_wa) == UFSD_RC_OK
+          && ufsd_bc_attach(&stc, &g_wb) == UFSD_RC_OK
+          && ufsd_cg_attach(&stc, &g_wa, &geo) == UFSD_RC_OK
+          && ufsd_cg_attach(&stc, &g_wb, &geo) == UFSD_RC_OK,
+          "ahead: two disks, two buffers, a group cache");
+
+    /* the group goes out before the record that is pushed out */
+    dirty_group(&g_wa);
+    ufsd_bc_update(&g_wa, 10, 0, &x, 1, 0);
+    ufsd_bc_update(&g_wa, 11, 0, &x, 1, 0);
+    CHECK(g_writes == 0, "ahead: nothing written yet");
+    CHECK(ufsd_bc_read(&g_wa, 12, rec) == UFSD_RC_OK && g_writes == 2
+          && g_wlog[0] == 100U && g_wlog[1] == 10U,
+          "ahead: a push-out writes the group, then the record");
+    CHECK(ufsd_bc_flush(&g_wa) == UFSD_RC_OK, "ahead: flush");
+
+    /* a group that cannot be written holds the records of its disk: the
+    ** other disk's record gives way, though it is the younger one */
+    g_bad_sect = 100U;
+    dirty_group(&g_wa);
+    ufsd_bc_update(&g_wa, 20, 0, &x, 1, 0);
+    ufsd_bc_update(&g_wb, 30, 0, &x, 1, 0);
+    CHECK(ufsd_bc_read(&g_wb, 31, rec) == UFSD_RC_OK && sect_byte(30, 0) == 7
+          && sect_byte(20, 0) == 0,
+          "ahead: a held record is passed over");
+
+    /* both slots held: past the buffer */
+    ufsd_bc_update(&g_wa, 21, 0, &x, 1, 0);
+    g_img[(size_t)40 * BLK] = 9;
+    g_writes = 0;
+    CHECK(ufsd_bc_read(&g_wa, 40, rec) == UFSD_RC_OK && rec[0] == 9
+          && g_writes == 0, "ahead: every slot held, a read goes past");
+    CHECK(ufsd_bc_update(&g_wa, 22, 0, &x, 1, 0) == UFSD_RC_IO
+          && g_writes == 0 && g_wa.no_clean_mark == 1U,
+          "ahead: a change on the held disk fails");
+    CHECK(ufsd_bc_update(&g_wb, 32, 0, &x, 1, 0) == UFSD_RC_OK
+          && sect_byte(32, 0) == 7 && g_wb.no_clean_mark == 0U,
+          "ahead: a change on the other disk is written past the buffer");
+    CHECK(ufsd_bc_update(&g_wa, 20, 1, &x, 1, 0) == UFSD_RC_OK
+          && sect_byte(20, 1) == 0,
+          "ahead: a held record can still be changed in the buffer");
+
+    /* detach: the held records are dropped, not written */
+    g_writes = 0;
+    CHECK(ufsd_bc_detach(&stc, &g_wa) == UFSD_RC_IO && g_writes == 0
+          && sect_byte(20, 0) == 0 && sect_byte(21, 0) == 0,
+          "ahead: detach drops what waits for the group");
+    CHECK(ufsd_bc_detach(&stc, &g_wb) == UFSD_RC_OK, "ahead: the other detaches");
+    g_bad_sect = 0U;
+    (void)ufsd_cg_detach(&stc, &g_wa);
+    (void)ufsd_cg_detach(&stc, &g_wb);
+}
+
 /* A seeded random run against a model: records are read, changed in parts,
 ** written whole, flushed.  Read back through the buffer, a record must
 ** always show what the model says; after a flush the volume must equal the
@@ -608,6 +704,7 @@ main(void)
     test_failed_write_keeps_the_record_marked();
     test_update_checks();
     test_attach_detach();
+    test_write_ahead();
     test_random_against_model();
     test_measurement();
 
