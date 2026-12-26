@@ -431,9 +431,9 @@ follows depends on where the block is:
 - *Before the end of the file,* where the file had a hole: a read returns the
   old content instead of zeros.
 - *Past the end of the file, after the first 12 blocks* (48 KB at the block size
-  4096): nothing shows at once. A later write that skips bytes of this block, a
-  write further behind, or #cmd("ufs_ftruncate") to a longer size can make old
-  content visible.
+  4096): nothing shows at once. Writing on at the end of the file overwrites the
+  old content. A later write that skips bytes of this block, a write further
+  behind, or #cmd("ufs_ftruncate") to a longer size can make it visible.
 - *Past the end of the file, among the first 12 blocks:* as long as the file
   ends before the block, another write to it fails with
   #cmd("UFSD_RC_CORRUPT") (8), and the next open for writing can fail with
@@ -450,11 +450,15 @@ from its source. If the open fails, open it a second time. Do not remove the
 file before it has been opened for writing: among the first 12 blocks, the
 remove can fail and leave an inode that no directory names.
 
-#cmd("UFSFSCK") does not see old content. Among the first 12 blocks, while the
-file still ends before the block, it reports #cmd("UFSFSC214W") with a
-#cmd("NUMBER") below 12. In the other cases it can report nothing, so note which
-files had a failed write. After the files are written again, #cmd("UFSFSCK") with #cmd("REPAIR")
-frees the blocks that a failed open left behind (@ug-recover-f2-repair).]
+#cmd("UFSFSCK") does not see old content, but it can see a block past the end of
+the file. While the file ends before the block, it reports #cmd("UFSFSC214W"),
+with a #cmd("NUMBER") below 12 for a block among the first 12 and of 12 or more
+for a block after them. With 12 or more, the finding does no harm to the file as
+it is, but the block can still hold old content (@ug-recover-f2-left).
+#cmd("UFSFSCK") reports nothing for a block in a hole, or once the file has grown
+past the block, so note which files had a failed write. After the files are
+written again, #cmd("UFSFSCK") with #cmd("REPAIR") frees the blocks that a failed
+open left behind (@ug-recover-f2-repair).]
 
 === Blocks That No File Uses <ug-recover-f2-unused>
 
