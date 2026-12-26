@@ -360,10 +360,10 @@ with their offsets in the superblock in decimal:
 #tab(caption: [The superblock fields that UFSD reads])[
   #table(columns: (0.7in, 1.2in, 1fr),
     [Offset], [Field], [What UFSD does with it],
-    [12], [#cmd("fs_cblkno")], [The group block in a cylinder group, as a fragment address. A value that is not a multiple of #cmd("fs_frag") makes the mount read only (#cmd("UFSD164I")).],
+    [12], [#cmd("fs_cblkno")], [The group block in a cylinder group, as a fragment address. A value that is not a multiple of #cmd("fs_frag") is refused.],
     [16], [#cmd("fs_iblkno")], [The first block of inodes in a cylinder group, as a fragment address. 0 is refused, and so is a value that is not a multiple of #cmd("fs_frag").],
     [24], [#cmd("fs_old_cgoffset")], [The stagger of the groups, used to find the start of a group.],
-    [28], [#cmd("fs_old_cgmask")], [Used with the offset above. A start of a group that is not a multiple of #cmd("fs_frag") makes the mount read only (#cmd("UFSD164I")).],
+    [28], [#cmd("fs_old_cgmask")], [Used with the offset above, which must be a multiple of #cmd("fs_frag"), so that every group starts on a block.],
     [40], [#cmd("fs_old_dsize")], [The data fragments of the file system. If it is 0, UFSD takes the low word of the field at 1092.],
     [44], [#cmd("fs_ncg")], [The number of cylinder groups. 0 is refused, and so is a number above 240, the most groups that a mount holds summaries for.],
     [48], [#cmd("fs_bsize")], [The block size. It must be the record size of the data set, a power of two, and at least 4096.],
@@ -388,10 +388,57 @@ with their offsets in the superblock in decimal:
 ]
 
 UFSD refuses the disk with #cmd("UFSD124E") when one of the checks in the table
-fails. The inode area and every group must start on a block boundary, which is
-why #cmd("fs_iblkno") and #cmd("fs_fpg") must be multiples of #cmd("fs_frag").
+or one of the checks of the layout below fails. The inode area and every group
+must start on a block boundary, which is why #cmd("fs_iblkno") and
+#cmd("fs_fpg") must be multiples of #cmd("fs_frag").
 UFSD reads #cmd("fs_clean") and does not repair anything: a disk that was not
 unmounted cleanly is mounted as it is.
+
+#idx("UFSD124E", "checks of the layout")
+#idx("cylinder group", "checks at the mount")
+*The checks of the layout.* At the mount UFSD also checks that the cylinder
+groups are where the superblock says. Besides the fields of the table it reads
+#cmd("fs_sblkno"), #cmd("fs_dblkno"), #cmd("fs_old_size"), #cmd("fs_nindir"),
+#cmd("fs_old_nspf") and #cmd("fs_fragshift"). It refuses the disk
+(#cmd("UFSD124E"), and nothing is written) when one of these holds:
+
+- #cmd("fs_nindir") is not the block size divided by 4, #cmd("fs_old_nspf") is
+  not #cmd("fs_fsize") divided by 512, or #cmd("fs_fragshift") does not match
+  #cmd("fs_frag")\;
+- #cmd("fs_ipg") is not a multiple of #cmd("fs_inopb") or is above 32,767\;
+- #cmd("fs_old_cpg") is above the block size divided by 6\;
+- #cmd("fs_cblkno") or #cmd("fs_old_cgoffset") is not a multiple of
+  #cmd("fs_frag")\;
+- #cmd("fs_cgsize") is less than 168 bytes, or #cmd("fs_dblkno") is not less
+  than #cmd("fs_fpg")\;
+- the parts of a group are not in this order, without overlap: the copy of the
+  superblock (#cmd("fs_sblkno")), the group block (#cmd("fs_cblkno")), at least a
+  block long, the table of #cmd("fs_ipg") inodes (#cmd("fs_iblkno")) and the
+  data (#cmd("fs_dblkno")). The group block must also lie behind the superblock
+  at byte 8192\;
+- the file system is smaller than a block or has more than 16,777,216 blocks\;
+- #cmd("fs_ncg") is not the number of groups that #cmd("fs_old_size") and
+  #cmd("fs_fpg") give\;
+- the data of a group would start outside the group, in a shorter last group or
+  in a shifted one too\;
+- the summaries of the groups do not lie inside the file system, or they share a
+  fragment with the superblock or the tables of a group.
+
+#idx("UFSD164I", "superblock values")
+#idx("superblock", "values that do not agree")
+*Values that do not agree* do not refuse the disk. UFSD mounts it read only, with
+#cmd("UFSD164I") when the mount asked for read/write, when one of these holds:
+
+- #cmd("fs_old_cpg") times #cmd("fs_old_spc") is not #cmd("fs_fpg") times
+  #cmd("fs_old_nspf")\;
+- #cmd("fs_fpg") is above 8 times #cmd("fs_cgsize")\;
+- the inode table of a group ends before #cmd("fs_dblkno")\;
+- #cmd("fs_old_size") is not a multiple of #cmd("fs_frag").
+
+UFSFMT writes none of these. On such a disk a read can also give wrong data or
+an error: copy the files that you need off it and check their content, check the
+disk with #cmd("UFSFSCK") (@ref-fsck), and restore it from a copy or format it
+again.
 
 *The inode* is 128 bytes. Its place is found from the number of the inode,
 #cmd("ino"): the group is #cmd("ino / fs_ipg"), the first fragment of the group is
@@ -463,10 +510,9 @@ of a group, inodes). It has no cluster maps, no move to another group after
 
 *The mount.* UFSD writes only what it can hold in storage: a group block in one
 buffer of 4096 bytes, a block in one block buffer. The mount is read only, with
-#cmd("UFSD164I"), when the block size is not 4096, when the start of a group or
-its group block is not on a block of the data set (#cmd("fs_old_cgoffset"),
-#cmd("fs_old_cgmask"), #cmd("fs_cblkno")),
-when #cmd("fs_contigsumsize") is above 0, or when the storage for the buffers is
+#cmd("UFSD164I"), when the block size is not 4096, when
+#cmd("fs_contigsumsize") is above 0, when values of the superblock do not agree
+(@ref-lim-format2), or when the storage for the buffers is
 not there (#cmd("UFSD183W")). When the mount is read/write and #cmd("fs_clean")
 is not 0, UFSD sets it to 0 and writes the superblock at once. If that write
 fails, the mount is read only, too (#cmd("UFSD181W"), #cmd("UFSD164I")).
