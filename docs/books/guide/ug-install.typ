@@ -585,13 +585,15 @@ the tests, which used small disks. If the scan fails,
 #cmd("UFSD159W") says so, and the file system is mounted all the same. If the scan
 itself failed, nothing has been written. If only the write of the superblock
 failed, the list in memory is complete, but the disk may not carry the mark.
-Either way the next mount scans again. Remove the cause and enter
-#cmd("F UFSD,REBUILD"). Both messages are in the appendix "Messages" of the
+Remove the cause and enter #cmd("F UFSD,REBUILD"). From release 1.5.4, a scan
+also fails when it cannot read an inode, and the file system then has no new
+blocks to give (@ug-ops-rebuild). Both messages are in the appendix "Messages" of the
 _UFSD Reference_. The first start after an upgrade from 1.5.2 is shown in
 @ug-ops-mount.
 
 Files that already share a block stay damaged. Releases before 1.5.2 could
-cause that, and releases before 1.5.4 after a failed open for writing. Neither
+cause that, and releases before 1.5.4 after a failed open for writing or after
+a scan over an inode that could not be read. Neither
 the mount nor #cmd("REBUILD") repairs them.
 
 *There is no way back to 1.5.2 on a disk that 1.5.3 or later has written.* 1.5.2 mounts
@@ -714,6 +716,19 @@ open the damaged file for writing\: the new text could overwrite the other
 files. After these steps, the second number of #cmd("FREEBLK=") in
 #cmd("UFSD018I") can be too high, because the removal also counts blocks as free
 that other files use. #cmd("REBUILD") does not correct it.
+
+#idx("inode that cannot be read")
+*A scan over an inode that could not be read.* Up to release 1.5.3, a scan for
+free blocks skipped an inode that it could not read and counted the blocks of
+that file as free. #cmd("REBUILD") and the mount reported success, and files
+written later could overwrite the file. The upgrade does not repair files that
+already share a block. A list of free blocks that such a scan wrote stays on the
+disk, and 1.5.4 hands out its blocks without a new scan. They can include blocks
+of that file. If #cmd("UFSD063E") has named a disk, or if in doubt, enter
+#cmd("F UFSD,REBUILD") right after the upgrade, before programs write. If the
+inode still cannot be read, #cmd("REBUILD") fails, nothing is handed out from the
+old list, and writes that need a new block can end with 44 (@ug-ops-rebuild).
+Then write a damaged file again in the order given above for a failed open.
 
 #idx("removing an open file")
 *An open file that was removed.* The upgrade does not repair a file or directory

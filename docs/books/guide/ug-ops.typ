@@ -233,12 +233,12 @@ disk from #cmd("UFSFMT"), which had been mounted read only before without a scan
 While the scan runs, UFSD handles no other request, so the first read/write mount of a file system
 takes as long as a #cmd("REBUILD") of it (@ug-ops-rebuild) and is the longer the larger the file system is.
 If the scan fails, the message is #cmd("UFSD159W") and the file system is mounted all the
-same. If the scan itself fails, the list stays empty and nothing is written. If only the
-write of the superblock fails, the list in memory is complete, but the disk may not carry the
-mark. In both cases the next mount scans again. Remove the cause and enter
-#cmd("F UFSD,REBUILD"). The Reference lists both messages. A failed scan was not
-provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
-one in the source.
+same. If the scan itself fails, the list stays empty and nothing is written\; the next request
+that needs a block scans again. If only the write of the superblock fails, the list in memory
+is complete, but the disk may not carry the mark. Remove the cause and enter
+#cmd("F UFSD,REBUILD"). An inode that cannot be read has a consequence for new files and
+writes (@ug-ops-rebuild), where a screen shows #cmd("UFSD159W"). The Reference lists
+both messages.
 
 #idx("UFSD184E")
 #cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") refuses a data set that is
@@ -320,8 +320,8 @@ does not count these blocks. It stays lower by their number, also after
 
 #cmd("REBUILD") does not repair files that were stored wrongly before: files
 that already share a block stay damaged (releases before 1.5.2 could cause
-that, and releases before 1.5.4 after a failed open for writing\; see
-@ug-install-from15). What it does guarantee, since release
+that, and releases before 1.5.4 after a failed open for writing or after a
+scan over an inode that could not be read\; see @ug-install-from15). What it does guarantee, since release
 1.5.3, is the free list. After a scan the list of free blocks of a file system
 names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain
@@ -330,6 +330,39 @@ The list therefore keeps naming only free blocks while it is used up. A list
 that a scan of an earlier release built has no end mark. UFSD rebuilds it at
 the next read/write mount (@ug-ops-mount), so you do not need to run
 #cmd("REBUILD") for that.
+
+#idx("inode that cannot be read")
+#idx("no space")
+*An inode that cannot be read.* From release 1.5.4, a scan that cannot read an
+inode cannot tell which blocks are in use, and it finds no free block on that
+file system. #cmd("REBUILD") answers #cmd("UFSD075E ... FAILED RC=52"), and the
+scan at a mount #cmd("UFSD159W ... RC=52"). Neither writes the list of free
+blocks. The scan that UFSD starts when the list is used up has no message of its
+own. #cmd("UFSD063E") names a block that cannot be read, but UFSD gives it only
+once for each mounted file system.
+
+As long as the block stays unreadable, no scan of this file system finds a free
+block. After a failed #cmd("REBUILD") or a failed scan at the mount, and
+otherwise once the list is used up, #cmd("mkdir") and a write that needs a new
+block end with 44 (no space). Only blocks that are freed afterwards can be used
+again. The disk need not be full: the second number of #cmd("FREEBLK=") in
+#cmd("UFSD018I") can still show free blocks. Files whose inodes can be read can
+still be read. Remove the cause and enter
+#cmd("F UFSD,REBUILD"). To restore a damaged data set from a copy, stop UFSD,
+which holds the data set, restore it, start UFSD again and enter
+#cmd("F UFSD,REBUILD").
+
+The example is a test disk on which one block of the inode list cannot be read.
+#cmd("REBUILD") fails for this file system, and the line of #cmd("STATS") that
+follows shows no free block in the cache, although the second number counts 14:
+
+#screen(raw(read("../ex/ug-ops/rebuild-unreadable.txt")))
+
+This is the mount of a second disk with the same damage, on a list without the
+end mark. #cmd("UFSD126W") has nothing to do with it: the mount point of the
+example does not exist.
+
+#screen(raw(read("../ex/ug-ops/mount-unreadable.txt")))
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets

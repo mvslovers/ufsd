@@ -713,8 +713,12 @@ until it is over. The scan was not timed in the tests, which used small disks. A
 `UFSD159W` says so and the file system is mounted all the same. If the scan
 itself failed, nothing has been written. If only the write of the superblock
 failed, the list in memory is complete, but the disk may not carry the mark.
-Either way the next mount scans again: remove the cause and enter
-`F UFSD,REBUILD`. A disk that `UFSFMT` has formatted gets the scan at its first
+Remove the cause and enter `F UFSD,REBUILD`. From release 1.5.4, a scan also
+fails when it cannot read an inode, and the file system then has no new blocks
+to give: after a failed scan, and once the list of free blocks is used up,
+`mkdir` and writes that need a new block get 44 (no space). Only blocks that are
+freed afterwards can be used again. Files whose inodes can be read can still be
+read. A disk that `UFSFMT` has formatted gets the scan at its first
 read/write mount, too, because the utility does not write the mark.
 
 **Files that already share a block stay damaged** (see 1.5.2 in `CHANGELOG.md`).
@@ -837,6 +841,17 @@ the next new directory can get the same place on disk, so that two names show
 one directory. If a file system that is mounted read/write is empty, the path of
 its mount point with `/.` or `/..` at the end, such as `/tmp/.`, frees its root
 directory. Release 1.5.4 refuses both endings.
+
+**A scan over an inode that could not be read.** Up to release 1.5.3, a scan
+for free blocks skipped an inode that it could not read and counted the blocks of
+that file as free. `REBUILD` and the mount reported success, and files written
+later could overwrite the file. The upgrade does not repair files that already
+share a block. A list of free blocks that such a scan wrote stays on the disk,
+and 1.5.4 hands out its blocks without a new scan. They can include blocks of
+that file. If `UFSD063E` has named a disk, or if in doubt, enter
+`F UFSD,REBUILD` right after the upgrade, before programs write. If the inode
+still cannot be read, `REBUILD` fails and nothing is handed out from the old
+list.
 
 **An open file that was removed.** The upgrade does not repair a file or
 directory that an earlier release damaged when an open file was removed. Write
