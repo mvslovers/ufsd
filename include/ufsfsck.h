@@ -115,8 +115,10 @@ struct ufsfsck_res {
 ** line of the report.
 **
 ** A disk this checks but cannot repair (cluster maps, a block size or a
-** group layout other than UFSD writes) is checked and reported, and
-** REPAIR is refused with a message.
+** group layout other than UFSD writes, shifted cylinder groups, superblock
+** values that do not agree with each other) is checked and reported, and
+** REPAIR is refused with a message.  A file system of more records than a
+** BDAM block number addresses (16777216) is not checked (RC 12).
 ** ============================================================ */
 int ufsfsck_run(const UFSFSCK_IO *io, unsigned nrec, unsigned bsize,
                 unsigned flags, unsigned work_bytes,

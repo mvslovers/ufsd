@@ -17,6 +17,10 @@
 **              kinds expected), then repaired: what the inodes decide is put
 **              back to the byte, a second check is clean, and what they do not
 **              decide is reported and the superblock stays "not clean".
+**   agreement  superblock values that do not agree with each other (the
+**              fragments of a group and the cylinder values, the inodes of a
+**              group and its inode table, a size of whole blocks) are checked
+**              and not repaired; more records than BDAM addresses are refused
 **   windows    a work area so small that the groups and the inodes are read
 **              in several passes gives the same findings
 **   failures   a record that cannot be read ends the run with RC 12
@@ -1141,6 +1145,9 @@ untouched(const char *name, unsigned rc_check, unsigned rc_repair,
                  how, id);
         CHECK(g_writes == 0 && memcmp(copy, g_img, img_bytes()) == 0
               && said(id), what);
+        snprintf(what, sizeof what, "%s, %s: nothing reported as repaired",
+                 name, how);
+        CHECK_EQ(g_res.repaired, 0U, what);
     }
     g_nrec_unknown = 0U;
     free(copy);
@@ -1269,6 +1276,90 @@ size_suite(void)
           "records unknown: the message names the record");
     g_nrec_unknown = 0U;
     g_nrec++;
+    layout_free();
+}
+
+/* superblock values that do not agree with each other (ufsd#527): the groups
+** would be looked for, or rebuilt, at the wrong place.  Checked, not
+** repaired. */
+static void
+agree_suite(void)
+{
+    /* two groups of 24452 fragments: cpg 1, spc 48904, nspf 2; ipg 192,
+    ** iblkno 28, dblkno 52; 40960 fragments, 4 to a block */
+    static const CHANGE two[] = {
+        { "fs_fpg 24448",                        { { 188U, 24448U } } },
+        { "fs_fpg 24428",                        { { 188U, 24428U } } },
+        { "fs_fpg 24204",                        { { 188U, 24204U } } },
+        { "fs_fpg 23428",                        { { 188U, 23428U } } },
+        { "fs_fpg 24456",                        { { 188U, 24456U } } },
+        /* cpg * spc is fpg * nspf again when it wraps */
+        { "fs_old_cpg 4, fs_old_spc 0x40002fc2",
+                                  { { 180U, 4U }, { 172U, 0x40002FC2U } } },
+        { "fs_ipg 160",                          { { 184U, 160U } } },
+        { "fs_old_size 40961, no whole block",   { { 36U, 40961U } } },
+        { "fs_old_size 40959, no whole block",   { { 36U, 40959U } } },
+    };
+    static const CHANGE one[] = {
+        { "fs_ipg 320",                          { { 184U, 320U } } },
+    };
+    unsigned i;
+
+    printf("  superblock values that do not agree\n");
+    layout_load("ufs1-wmulti.img.gz");
+    for (i = 0; i < sizeof two / sizeof two[0]; i++) {
+        apply(&two[i]);
+        untouched(two[i].name, UFSFSCK_RC_LEFT, UFSFSCK_RC_LEFT,
+                  "UFSFSC151W");
+        restore();
+    }
+    /* the summary area in the part of a block: its record is not there */
+    set32(g_img + 8192 + 36, 40963U);
+    set32(g_img + 8192 + 152, 40960U);
+    untouched("fs_old_size 40963, the summary area behind the last block",
+              UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+              "UFSFSC150E READ OR WRITE OF RECORD 10240");
+    restore();
+    layout_free();
+    layout_load("ufs1-wtest.img.gz");
+    for (i = 0; i < sizeof one / sizeof one[0]; i++) {
+        apply(&one[i]);
+        untouched(one[i].name, UFSFSCK_RC_LEFT, UFSFSCK_RC_LEFT,
+                  "UFSFSC151W");
+        restore();
+    }
+    layout_free();
+}
+
+/* BDAM takes a block number of 3 bytes: a file system of more records than
+** that addresses is refused before any of them is read */
+static void
+addressable_suite(void)
+{
+    /* 2745 groups of 24452 fragments, their summaries at 52 */
+    static const CHANGE over = {
+        "16777217 records", { { 36U, 16777217U * 4U }, { 44U, 2745U } }
+    };
+    static const CHANGE most = {
+        "16777216 records", { { 36U, 16777216U * 4U }, { 44U, 2745U } }
+    };
+
+    printf("  more records than a block number of 3 bytes\n");
+    layout_load("ufs1-wmulti.img.gz");
+    apply(&over);
+    set32(g_img + 8192 + 156, 2745U * 16U);
+    untouched(over.name, UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+              "UFSFSC150E THE FILE SYSTEM HAS 16777217 RECORDS");
+    restore();
+    apply(&most);
+    set32(g_img + 8192 + 156, 2745U * 16U);
+    g_nrec_unknown = 1U;
+    CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FATAL,
+             "16777216 records: RC 12, the data set is too small");
+    CHECK(said("UFSFSC150E CANNOT READ RECORD 16777215, THE LAST ONE")
+          && g_writes == 0, "16777216 records are not over the limit");
+    g_nrec_unknown = 0U;
+    restore();
     layout_free();
 }
 
@@ -1444,6 +1535,8 @@ main(void)
     order_suite();
     shift_suite();
     size_suite();
+    agree_suite();
+    addressable_suite();
     overlap_suite();
     summary_in_file_suite();
     work_range_suite();
