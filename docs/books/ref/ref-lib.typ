@@ -1449,21 +1449,23 @@ If the error flag of the handle is set from an earlier call (#cmd("ufs_ferror"),
 #cmd("ufs_clearerr") first. If sending the collected text fails, the function
 returns the code of that failure and does not send the request.
 
-*When a shorter size fails:* before it gives anything back, UFSD reads the inode
-and, when the new end falls inside a block, that block. When one of them cannot
-be read, the file stays as it was, with the code 52. After a later read or write
-failure, or a shortage of storage, the call returns 52 too, and some blocks may
-already be free. The new size may or may not have been written\; read it with
-#cmd("ufs_stat").
+*When a shorter size fails:* before it changes anything, UFSD reads the inode,
+every indirect block that names something which goes and, when the new end falls
+inside a block, that block. When one of them cannot be read, or there is no
+storage for the copies of the indirect blocks, the file stays as it was, with the
+code 52. UFSD then writes the indirect blocks that stay and the new size to the
+disk, and only then gives the old blocks back. After a later failure the call
+returns 52 too, and the file has its old size or the new one\; read it with
+#cmd("ufs_stat"). With the old size, what lay behind the new end can read as
+zeros.
 
-#note[*A defect* (ufsd\#329, ufsd\#479): UFSD gives blocks back before it has read
-every indirect block and before it has written the inode. A failed call can
-therefore leave a range of the file that reads as holes (ufsd\#329). After a
-failed read or write or a shortage of storage during the call, or when the server
-ends in the middle of it, the file on the disk can also name blocks that are free,
-and a file that is written later can get them (ufsd\#479). In that case unmount
-the disk and run
-#cmd("UFSFSCK") with #cmd("REPAIR") before it is used again.]
+A failed call, or a server that ends in the middle of one, can leave blocks
+allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees
+them, on a disk that UFSD does not have mounted (@ref-fsck-repair). No file can
+get a block that another file still names. The release candidate 2.0.0-rc1 gave
+blocks back before it had written the new size. When a call failed there, or the
+server ended in the middle of it, the file could be left naming free blocks, and
+a file that was written later could get them.
 
 === ufs_flock <ref-lib-flock>
 
