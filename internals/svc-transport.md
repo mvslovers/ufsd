@@ -274,9 +274,13 @@ says how many), disks closed, then a **drain** that wakes again at every poll
 (behind the routine's own second look, section 2; and the drain waits for a
 `POST` still on its way to a caller that has gone), then
 the slot back, **read back** and compared with the saved bytes (`UFSD169I`), then
-the SSCT, the module, the tables, the pools and the anchor are freed. A drain
-that times out gives the slot back all the same (a slot nobody gave back costs
-an IPL) and retains the CSA (`UFSD098W`).
+**0.2 s once more and the count again** (#520), then the SSCT, the module, the
+tables, the pools and the anchor are freed. A drain that times out gives the
+slot back all the same (a slot nobody gave back costs an IPL) and retains the
+CSA (`UFSD098W`). So does a count that is not zero after the slot is back: as
+long as the slot named the routine a caller could enter it, also after the drain
+had found nobody. It is turned away, `ACTIVE` being off, but it may still be in
+the module.
 
 **Abend and cancel (the ESTAE).** One key-0 window, before the first WTO:
 `ACTIVE` off, **then** the slot back, then the parked callers told
@@ -304,8 +308,14 @@ poll; whenever somebody was in the routine, also when the woken callers are
 counted out already, because the count goes down before the caller has left the
 module and the 0.2 s settle is for that, #451; with nobody there nothing is
 waited for), **the slot back if the dead server still held it** (`UFSD144I`; only an
-entry that still names the routine of that anchor is written), SSCT, module,
-pools, anchor. A reclaim that cannot enter key 0 for the slot ends there
+entry that still names the routine of that anchor is written), **then, when the
+reclaim gave it back, 0.2 s once more and the count again** (#520), SSCT, module,
+pools, anchor. That settle does not depend on what the reclaim saw before: a
+caller that entered after the drain and has left again is in no count. A count
+that is not zero is drained as before (`UFSD152W` after the ceiling, then freed);
+a drain that has already run into its ceiling is not run a second time. A reclaim
+that gives no slot back waits no longer than before. A reclaim that cannot enter
+key 0 for the slot ends there
 (`UFSD143E`): freeing the routine would leave the entry pointing into free CSA.
 The slot is held after an ESTAE that did not run (no SDWA under RTM, a server
 killed before it was set); `FORCE` is not available on this system, so the test
@@ -316,7 +326,9 @@ the SVC. A caller the dispatcher holds back between that look and its `SVC`
 instruction while UFSD gives the slot back meets the invalid-SVC routine of the
 system in its own task (abend `FEE` on MVS/CE, `S0D3` elsewhere). The clean stop
 leaves a drain and a 0.2 s settle between clearing `ACTIVE` and giving the slot
-back; the ESTAE has no time to give. Nothing in the design can close this
+back; the ESTAE has no time to give. (The second settle of the stop and the
+reclaim, after the slot is back, is for the other case: the caller that did get
+into the routine, section 5.) Nothing in the design can close this
 window; the test says when a hammer was caught in it (CC 4) instead of calling it
 a failure of the routine.
 
@@ -339,6 +351,7 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | Five jobs cancelled at once while they wait for a lock; six jobs cancelled at once while they call the SVC in a loop; three rounds each; then `P UFSD` | `test/stc/abandon.sh` | 32 free blocks, 16 buffers, 0 in flight after each round; `UFSD096I`, no `UFSD098W`. Without the exit the first round under load leaves 6 blocks and 6 in flight, and the stop ends with `UFSD098W` |
 | A caller that parks after the ESTAE has walked the pool (#492), and one whose block the ESTAE finds after the push; a delay of 15 s built into a copy of the routine for the test only | `test/stc/park.sh` (two CPUs) | both end while UFSD is down, told it is gone (`R15` = 8). Without the second look the first one waited until the next start |
 | The reclaim settles whenever somebody was in the routine, and waits for nothing when nobody was (#451) | `TSTUFSRL` (host) | |
+| The stop and the reclaim let 0.2 s pass between giving the slot back and freeing the routine, with nobody seen before, and read the count again (#520) | `TSTUFSST`, `TSTUFSRL` (host) | |
 | The stop, the server's release of abandoned and orphaned blocks, the lock table | `TSTUFSVR`, `TSTUFSFQ`, `TSTUFSFL` (host) | |
 | A cancel between the server's CS to DONE and its `POST`, two CPUs | by hand, with a delay built into the server for the test only | the block stays until the late `POST`, then comes back; no abend |
 | `/C UFSD` while one batch caller loops in PINGs, with a delay loop built into the server for the test only (#420; one CPU) | by hand, one caller per cancel | delay between the CS and the `POST`: 0 of 26 callers left waiting, without the change 12 of 22. Delay between the `POST` and the clearing of `post_due`: 0 of 20, no abend |
@@ -373,9 +386,15 @@ purpose.
   The block of a caller that took itself back stays STOP on the queue until the
   CSA goes. That the two sides cannot both miss each other rests on the
   serialization of section 2; it was not provoked as a race of two CPUs.
-- **The settle of 0.2 s is time, not proof** (#451): a caller that is counted
-  out and then not dispatched for that long runs its last instructions in a
-  module that the stop or the reclaim has freed. The ESTAE frees nothing.
+- **The settle of 0.2 s is time, not proof** (#451, #520): a caller that is in
+  the module and not in the count for longer than that runs on in a module that
+  the stop or the reclaim has freed. It is so after it has counted itself out,
+  and before it has counted itself in: a caller that got in just before the slot
+  was given back still has its checks, the touch of its storage and its `ESTAE`
+  ahead of the count, and a page fault or a wait for the CPU can hold it there.
+  The reclaim that has taken a count as leaked (`UFSD152W`) frees whoever stands
+  behind it. The ESTAE frees nothing. Read from the code; the window was not
+  provoked.
 - **A request of a caller that has gone is completed when the server had
   already started it**: a write is written, a file or session that was opened
   stays until its session is released (`SESSIONS PRUNE`, or the next job in the

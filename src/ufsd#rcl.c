@@ -41,8 +41,13 @@
 ** in UFSDSVC is told the server is gone and leaves the module before we
 ** free it.  Freeing the routine out from under a parked caller is an
 ** S0C4 in that caller's address space (see issue #39); the drain
-** closes that window.  Only then is the SVC slot given back.  The drain
-** is best-effort: a count still standing after the ceiling is almost
+** closes that window.  Only then is the SVC slot given back.
+**
+** As long as the slot names the routine, a program can still enter it.  So
+** when the reclaim gave the slot back itself, it lets the settle time pass
+** once more before it frees anything and reads the count again (#520).
+**
+** The drain is best-effort: a count still standing after the ceiling is almost
 ** certainly leaked (a caller that faulted or whose AS was cancelled
 ** while in-flight never runs its decrement), so we warn and free anyway
 ** -- the alternative is stranding the CSA until an IPL.
@@ -99,6 +104,18 @@ ufsd_rcl_drain(UFSD_ANCHOR *anchor)
         }
         ufsd_rcl_pause(UFSD_RCL_DRAIN_POLL);
     }
+    return 0;
+}
+
+/* The drain of the reclaim: a count still standing after the ceiling is
+** reported and taken as leaked.  Returns what ufsd_rcl_drain() returns. */
+static int
+ufsd_rcl_drain_or_warn(UFSD_ANCHOR *anchor)
+{
+    if (ufsd_rcl_drain(anchor))
+        return 1;
+    wtof("UFSD152W RECLAIM: %u CLIENT(S) STILL IN FLIGHT AFTER "
+         "DRAIN -- ASSUMING LEAKED, FREEING", anchor->inflight);
     return 0;
 }
 
@@ -173,6 +190,7 @@ ufsd_reclaim(int force)
     int             anchor_ok;
     unsigned        woken = 0;
     unsigned        busy  = 0;
+    int             drained = 1;
 
     ssct = ssct_find(UFSD_SSNAME);
     if (!ssct)
@@ -238,11 +256,8 @@ ufsd_reclaim(int force)
     ** run, also with the count already zero (ufsd#451).  Best-effort: a
     ** count still standing after the ceiling is treated as leaked and freed
     ** anyway (see file header). */
-    if (anchor_ok && (busy || woken || anchor->inflight)) {
-        if (!ufsd_rcl_drain(anchor))
-            wtof("UFSD152W RECLAIM: %u CLIENT(S) STILL IN FLIGHT AFTER "
-                 "DRAIN -- ASSUMING LEAKED, FREEING", anchor->inflight);
-    }
+    if (anchor_ok && (busy || woken || anchor->inflight))
+        drained = ufsd_rcl_drain_or_warn(anchor);
 
     /* --- Step 3: give the SVC slot back if the dead server still held it
     ** (the ESTAE does it for an abend; a FORCE does not run the ESTAE).
@@ -257,11 +272,23 @@ ufsd_reclaim(int force)
             wtof("UFSD143E RECLAIM: CANNOT ENTER SUPERVISOR STATE");
             return UFSD_RECLAIM_FAIL;
         }
-        if (given > 0)
+        if (given > 0) {
             wtof("UFSD144I RECLAIM: SVC %u GIVEN BACK", n);
-        else
+
+            /* Nobody can enter from here on.  One that came in after the
+            ** drain of step 2 is turned away (ACTIVE is off) but may still
+            ** be in the module, and one that has left again shows in neither
+            ** busy nor woken: the settle time passes whatever those said,
+            ** and the count is read again (#520).  A drain that ran into its
+            ** ceiling is not run a second time, its count is taken as leaked
+            ** already.  Time, not proof: internals/svc-transport.md. */
+            ufsd_rcl_pause(UFSD_RCL_DRAIN_SETTLE);
+            if (drained && *(volatile unsigned *)&anchor->inflight)
+                (void)ufsd_rcl_drain_or_warn(anchor);
+        } else {
             wtof("UFSD175W RECLAIM: SVC %u NOT GIVEN BACK (THE ENTRY IS "
                  "NOT THE ROUTINE OF THIS ANCHOR)", n);
+        }
     }
 
     /* --- Step 4: tear down under key-0 -- deregister the SSCT, unload the

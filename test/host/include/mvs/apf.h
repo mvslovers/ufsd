@@ -5,4 +5,6 @@
 int __super(unsigned char pswkey, unsigned char *savekey);
 int __prob(unsigned char pswkey, unsigned char *savekey);
 int __issup(void);
+int __isauth(void);
+int clib_apf_setup(const char *pgm);
 #endif
