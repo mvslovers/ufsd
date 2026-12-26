@@ -468,9 +468,9 @@ The lines in order:
 
 #idx("open file", "removed")
 #idx("ufs_remove", "open file")
-From release 2.0.0, a file that is open keeps its data after its last name has
-gone. This holds for #cmd("ufs_remove") and for a #cmd("ufs_rename") that
-replaces the file with another. The name is free at once, but UFSD keeps the
+A file that is open keeps its data after its last name has gone. This holds
+for #cmd("ufs_remove") and for a #cmd("ufs_rename") that replaces the file with
+another. The name is free at once, but UFSD keeps the
 inode, with no link, and its blocks for as long as any session has a file open
 on it. The blocks are freed
 
@@ -489,9 +489,10 @@ for writing goes on writing to it. No name leads to the file any more, and the
 free blocks of the file system do not count its blocks as free until the last
 close. A program can use this for a temporary file that disappears when it
 ends: open the file, remove its name, use the handle, and close the file with
-#cmd("ufs_fclose") and the session with #cmd("ufsfree") at the end. Earlier
-releases freed the blocks at the removal, also when a file was open, and a read
-through the open handle then read blocks that might belong to another file.
+#cmd("ufs_fclose") and the session with #cmd("ufsfree") at the end. Release
+1.5.4 keeps a removed file until its last close, too. Releases before 1.5.4
+freed the blocks at the removal, also when a file was open, and a read through
+the open handle then read blocks that might belong to another file.
 
 #note[A batch program that ends without #cmd("ufs_fclose") and #cmd("ufsfree"),
 or a batch job that is cancelled or abends, leaves its session behind, and so
@@ -1351,7 +1352,9 @@ ones a program meets, with what was measured on the test system:
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
       as files. The 256 files that all sessions together may have open give
-      the same code. From release 2.0.0 such a call changes no file.],
+      the same code. Such a call changes no file. Releases 1.5.3 and earlier, and
+      the release candidate 2.0.0-rc1, emptied an existing file that such a call
+      opened for writing, and could damage it.],
     [Paths of #cmd("ufs_rename") and #cmd("ufs_link"): 254 together], [The two
       paths travel in one request of 256 bytes, each with its end mark. A pair
       of paths that is longer than 254 characters in all gets 20 (INVALID) from
