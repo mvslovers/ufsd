@@ -199,8 +199,10 @@ f2_read_cs(UFSD_DISK *disk, UFSD_F2 *f, unsigned char *buf)
 
     last = (unsigned)-1;
     for (i = 0; i < f->ncg; i++) {
-        at  = (f->csaddr << f->fshift) + i * 16U;
-        rec = at / (unsigned)disk->blksize;
+        /* from the record of the area: its byte address on the disk does
+        ** not have to fit 32 bits */
+        at  = (F2_FOFF(f, f->csaddr) << f->fshift) + i * 16U;
+        rec = F2_FBLK(f, f->csaddr) + at / (unsigned)disk->blksize;
         off = at % (unsigned)disk->blksize;
         if (rec != last) {
             if (ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) return UFSD_RC_IO;

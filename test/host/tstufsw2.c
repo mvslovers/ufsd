@@ -66,6 +66,10 @@ static unsigned       g_stop_at;        /* the I/O that is an abend, 0 = never *
 static unsigned       g_io_count;
 static unsigned char *g_snap;           /* the image at the moment of the abend */
 static jmp_buf        g_abend_jmp;
+/* Records far behind the image: a disk larger than the test holds in full. */
+#define FAR_RECS 2U
+static unsigned       g_far_rec;        /* the first of them, 0: none */
+static unsigned char  g_far[FAR_RECS * BSZ];
 
 /* An abend in the middle of a request: the call that is the g_stop_at-th I/O
 ** never returns, as the stack of an ESTAE does not.  The image is kept as it
@@ -89,6 +93,10 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
     (void)disk;
     io_hook();
     g_reads++;
+    if (g_far_rec != 0U && sector - g_far_rec < FAR_RECS) {
+        memcpy(buf, g_far + (size_t)(sector - g_far_rec) * BSZ, BSZ);
+        return UFSD_RC_OK;
+    }
     if (sector >= g_nrec) return UFSD_RC_IO;
     memcpy(buf, g_img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
@@ -99,6 +107,11 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
     io_hook();
+    if (g_far_rec != 0U && sector - g_far_rec < FAR_RECS) {
+        g_writes++;
+        memcpy(g_far + (size_t)(sector - g_far_rec) * BSZ, buf, BSZ);
+        return UFSD_RC_OK;
+    }
     if (sector >= g_nrec) return UFSD_RC_IO;
     if (g_fail_after != 0U && --g_fail_after == 0U) return UFSD_RC_IO;
     g_writes++;
@@ -1318,6 +1331,61 @@ test_overlapping_tables(const char *gz)
 }
 
 /* A disk with cluster maps (what makefs writes) is not written. */
+/* The summary area lies 4 GiB or more into the disk: its byte address does
+** not fit 32 bits, so it is found by its record (ufsd#524). */
+static void
+test_far_summaries(const char *gz)
+{
+    /* a fragment address each; the last area crosses into a second record */
+    static const unsigned at[3] = { 4194312U, 4194332U, 4194315U };
+    const unsigned ncg = 240U;
+    unsigned char *pristine;
+    unsigned char  cs[2U * 16U];
+    unsigned       i, n, off, csaddr, cblkno;
+
+    printf("--- a summary area 4 GiB into the disk\n");
+    free(g_img);
+    g_img = NULL;
+    CHECK(load_gz(gz, &g_img, &g_nrec), "image loaded");
+    pristine = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(pristine, g_img, (size_t)g_nrec * BSZ);
+    csaddr = f2_get32(pristine + F2_SB_AT + SB_OLD_CSADDR);
+    cblkno = f2_get32(pristine + F2_SB_AT + SB_CBLKNO);
+    memcpy(cs, pristine + (size_t)csaddr * f2_get32(pristine + F2_SB_AT + SB_FSIZE),
+           sizeof cs);
+
+    for (i = 0U; i < 3U; i++) {
+        memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+        f2_put32(g_img + F2_SB_AT + SB_NCG, ncg);
+        f2_put32(g_img + F2_SB_AT + SB_OLD_SIZE,
+                 ncg * f2_get32(pristine + F2_SB_AT + SB_FPG));
+        f2_put32(g_img + F2_SB_AT + SB_CSSIZE, BSZ);
+        f2_put32(g_img + F2_SB_AT + SB_OLD_CSADDR, at[i]);
+        /* the area where the superblock says: the two groups the image has */
+        g_far_rec = at[i] >> 2;                 /* 4 fragments a record */
+        off = (at[i] & 3U) * 1024U;
+        memset(g_far, 0, sizeof g_far);
+        memcpy(g_far + off, cs, sizeof cs);
+
+        CHECK(mount_image(4U, 2U), "mounted");
+        CHECK(g_disk.f2 != NULL && g_disk.f2->cs[0].nbfree == (int)f2_get32(cs + 4U)
+              && g_disk.f2->cs[1].nffree == (int)f2_get32(cs + 28U),
+              "the summaries are read from where they are");
+        CHECK(ufsd_f2a_alloc(&g_disk, 0U, 1024U, &n) == UFSD_RC_OK,
+              "a fragment is allocated");
+        CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync");
+        CHECK(memcmp(g_far + off, cs, 16U) != 0,
+              "the summaries are written to where they are");
+        CHECK(f2_get32(g_img + F2_SB_AT + SB_CBLKNO) == cblkno,
+              "the superblock is not overwritten");
+        CHECK(memcmp(g_img + 7U * BSZ, pristine + 7U * BSZ, BSZ) == 0,
+              "the inode table is not overwritten");
+        unmount_rw();
+        g_far_rec = 0U;
+    }
+    free(pristine);
+}
+
 static void
 test_clusters(void)
 {
@@ -1339,6 +1407,7 @@ main(void)
     test_crossing_run("ufs1-wtest.img.gz");
     test_overlapping_tables("ufs1-wtest.img.gz");
     test_damaged_layout("ufs1-wmulti.img.gz");
+    test_far_summaries("ufs1-wmulti.img.gz");
     run_all("one cylinder group", "ufs1-wtest.img.gz", "one");
     run_all("two cylinder groups", "ufs1-wmulti.img.gz", "two");
     return mbt_test_summary("TSTUFSW2");

@@ -846,8 +846,9 @@ f2_write_cs(UFSD_DISK *disk)
         f2_put32(e + 4U,  (unsigned)f->cs[i].nbfree);
         f2_put32(e + 8U,  (unsigned)f->cs[i].nifree);
         f2_put32(e + 12U, (unsigned)f->cs[i].nffree);
-        at = (f->csaddr << f->fshift) + i * 16U;
-        if (ufsd_bc_update(disk, at / F2_BSZ,
+        /* from the record of the area, as f2_read_cs */
+        at = (F2_FOFF(f, f->csaddr) << f->fshift) + i * 16U;
+        if (ufsd_bc_update(disk, F2_FBLK(f, f->csaddr) + at / F2_BSZ,
                            at % F2_BSZ, e, 16U, 0)
             != UFSD_RC_OK)
             return UFSD_RC_IO;
