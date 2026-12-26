@@ -132,10 +132,14 @@ as a damaged file system, and check it with #cmd("UFSFSCK") before the next
 start (@ug-recover-f2).
 
 After #cmd("UFSD130W"), UFSD tries once more to write what the buffers still
-hold. When that fails for the block buffers,
-#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...") follows. When it
-fails for the group buffers, or a group block was dropped unwritten earlier,
-#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...") follows.
+hold. When that fails for the block buffers, this follows:
+
+#block(inset: (left: 1em))[#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")]
+
+When it fails for the group buffers, or a group block was dropped unwritten
+earlier, this follows:
+
+#block(inset: (left: 1em))[#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...")]
 
 A clean stop frees all common storage. If clients were still at work when the
 time of about 10 seconds ran out, UFSD says #cmd("UFSD098W"):

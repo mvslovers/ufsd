@@ -1167,20 +1167,34 @@ be read or the program has no memory for the handle. A path of 256 characters or
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was (a path
 of 252 characters or more before release 2.0.0).
 
+#idx("memory for the handle")
+*No memory for the handle.* From release 2.0.0, #cmd("ufs_fopen") takes the
+storage for the handle before it sends the request. Without it, the call returns
+NULL with #cmd("UFSD_RC_IO") and sends nothing: an existing file is unchanged,
+and no file is created. The code is #cmd("UFSD_RC_IO") also where UFSD would
+have refused the open: a missing file in mode #cmd("r") then gives
+#cmd("UFSD_RC_IO"), not #cmd("UFSD_RC_NOFILE"). This is part of #cmd("libufs"):
+a program has it once it is linked with the #cmd("libufs") of release 2.0.0. A
+program that is linked with that of 2.0.0-rc1 has to be linked again.
+
 #idx("open for writing", "failed")
 #idx("unused blocks")
 *A failed open for writing.* From release 2.0.0, when an open for writing of an
 existing file fails, the file is either as it was or empty. No other file can
-get a block that it names. It is as it was after a code that UFSD finds before
-it touches the file, such as #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and
-#cmd("UFSD_RC_EACCES"). It can be empty after these:
+get a block that it names.
 
-- #cmd("UFSD_RC_IO"): a block could not be read or written, storage ran short,
-  or the program had no memory for the handle. In the last case the file is
-  empty.
-- #cmd("UFSD_RC_NOREQ"): UFSD empties the file before it takes the entry for the
-  open file. With 64 files open in the session, or 256 in all sessions, the call
-  returns NULL and the file is empty.
+It is as it was in these cases, and a missing file is not created:
+
+- A code that UFSD finds before it touches the file, such as
+  #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and #cmd("UFSD_RC_EACCES").
+- #cmd("UFSD_RC_NOREQ"), for example with 64 files open in the session, or 256
+  in all sessions.
+- No memory for the handle (#cmd("UFSD_RC_IO"), see above).
+
+It can be empty after these:
+
+- #cmd("UFSD_RC_IO"): a block could not be read or written, or UFSD ran short of
+  storage.
 - #cmd("UFSD_RC_CORRUPT"): UFSD ended while the call waited for its answer, or
   UFSD found the disk damaged while it freed the old blocks.
 - #cmd("UFSD_RC_INVALID"): only when the disk is damaged, and the old file names
@@ -1189,16 +1203,14 @@ it touches the file, such as #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and
 
 Check a damaged disk with #cmd("UFSFSCK") (@ref-fsck).
 
-#note[*A defect* (ufsd\#509): an open for writing that fails with
-#cmd("UFSD_RC_NOREQ") because too many files are open empties the file all the
-same. Close a file before you open an existing one for writing.]
-
 After a failed read or write, or a shortage of storage, in the middle of the
 request, blocks can stay allocated that belong to no file. They stay unused until
 #cmd("UFSFSCK") with #cmd("REPAIR") frees them, on a disk that UFSD does not
 have mounted (@ref-fsck-repair). Releases 1.5.3 and earlier, and the release
 candidate 2.0.0-rc1, could leave the blocks free while the file still named
-them, and files written later overwrote it.
+them, and files written later overwrote it. They also emptied an existing file,
+or created a missing one, when the open then failed because too many files were
+open or because the program had no memory for the handle.
 
 === ufs_fclose <ref-lib-fclose>
 
