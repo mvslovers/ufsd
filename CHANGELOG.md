@@ -33,6 +33,42 @@ of format 1. The server of 2.0.0 does not use that list: it mounts format 2
 only, and a disk of 1.x has to be converted with `UFSMIGR` before it can be
 mounted. All three are described in the section 1.5.3 below.
 
+**Already released in 1.5.4.** The fixes of 1.5.4 are not new in 2.0.0 either.
+The section 1.5.4 below describes them. The rows under "Fixed" here for
+ufsd#376, #393, #402, #409, #462, #467, #509 and #553 are about faults that
+1.5.4 has fixed too. 2.0.0 has these fixes of 1.5.4, though the commands,
+messages and return codes are not the same everywhere (see below): #392, #398,
+#401, #411, #416, #432, #461, #469, #500, #514, #567 and #569. The other two do
+not apply to the server of 2.0.0: #453, because it searches no inode list for
+free blocks, and #486, because it mounts format 2 only, whose superblock it
+checks in its own way. `UFSMIGR` refuses a disk of format 1 whose inode count
+does not fit the block size.
+
+Where 2.0.0 behaves differently from what the section 1.5.4 says:
+
+- A name below a regular file is answered with "not a directory" (36), where
+  1.5.4 says it is not found (#392).
+- A file that was removed while it was open is not released by `P UFSD`. If it
+  is still open then, its space stays in use until `UFSFSCK` with `REPAIR` frees
+  it. The same program, not `MODIFY UFSD,REBUILD`, frees it after an abend or
+  `FORCE` (#398).
+- A directory is searched up to the first block that cannot be read. A name
+  behind that block is answered with "I/O error" (52), also where 1.5.4 would
+  have found it (#416).
+- `rmdir`, and `rename` onto a directory, can answer "not empty" (60) instead of
+  52 when a directory cannot be read. Nothing is removed (#432).
+- A data set with a block size below 4096 is not mounted. There is no scan for
+  free inodes: format 2 keeps a map of them (#500).
+- The first extra block of a large file is needed after 12 blocks (48 KB at a
+  block size of 4096), not after 16 (#567).
+- Where the section 1.5.4 says that `MODIFY UFSD,REBUILD` releases blocks or
+  lets them be used again, check the disk with `UFSFSCK` instead: `REBUILD`
+  skips a disk of format 2 (`UFSD072I`).
+
+`UFSMIGR` copies what the old disk holds. Damage that an earlier release did
+there, as the section 1.5.4 describes it under "The upgrade does not repair", is
+not repaired by the conversion.
+
 ### Added
 
 - **UFSMIGR, the conversion of a disk of format 1 to format 2** (ufsd#324).
@@ -385,6 +421,240 @@ mounted. All three are described in the section 1.5.3 below.
   the number of levels in their paths, and in the order of the member where
   that is equal. The data set of the `ROOT` statement counts too: a `MOUNT`
   statement that names it again is refused, even with `MODE(RO)`.
+
+## 1.5.4 (2026-12-26)
+
+A release of fixes.
+
+### Read this first
+
+- **One install job takes a system on 1.5.0 to 1.5.3 to this release.** Stop
+  UFSD, run the install job, start UFSD. This release has its own function id,
+  `TUFS154`, and its `DELETE` names `TUFS153`, `TUFS152`, `TUFS151` and
+  `TUFS150`, so no `UCLIN` is needed when a release was skipped. The `APPLY`
+  ends with return code 04 (`HMA2461`), as on every upgrade; that is expected.
+  A system on 1.4.0 or older still follows the guide's section 10.
+
+### Fixed
+
+- **Creating a file or a directory below a regular file is refused (#392).**
+  `mkdir /dir/file/name` and opening `/dir/file/name` for writing were not
+  rejected: the server wrote the new entry into `file` as if it were a
+  directory, which changed the file without any message. A mistyped path or
+  a client error was enough. Both now fail with "not a directory" (`libufs`
+  code 36), and the file and the free block and inode counts stay as they
+  were. A name below a regular file is not found. A mount point configured
+  below a regular file is no longer created in that file; the start reports
+  it with `UFSD122W ... (RC=36)`.
+
+  The upgrade does not repair a file that an earlier release changed this
+  way: write it again. Names that were created below it are no longer found.
+
+- **A file that is removed while it is open stays until its last close
+  (#398).** The file was released at once although handles on it stayed open,
+  and its space could go to the next file or directory created. A write
+  through an old handle then changed that new object. One session removing a
+  file that another was still writing was enough. Now the name goes at once,
+  as before, and the file is released when the last handle on it ends: with
+  `fclose`, at the end of its session, with `MODIFY UFSD,SESSIONS PRUNE` for
+  an address space that is gone, or at `P UFSD`. Until then its blocks and its
+  inode are not free.
+
+  If the server ends otherwise (abend, `FORCE`) while such a file is open,
+  nothing is handed out twice, but the file's space stays in use.
+  `MODIFY UFSD,REBUILD` releases it.
+
+  The upgrade does not repair a file or directory that an earlier release
+  changed this way: write it again.
+
+- **A session from before a restart is no longer valid for a new one (#469).**
+  Every start of UFSD numbered its sessions in the same way, so after a
+  restart a new session could get the token that a program still held from
+  the server before. A program that kept running over the restart and then
+  closed an old file could write the buffered data of that file into another
+  one, and `ufsfree` of its old session could end the new one, which may
+  belong to another job. The numbering now starts at a value taken from the
+  clock, and a request with an old session is refused as `UFSD_RC_BADSESS`.
+  A token has 16 bits for this number, so a repeat is unlikely, not
+  impossible: a program should still give up its handles and session when UFSD
+  ends, and take a new one.
+
+- **A data set can no longer be mounted twice when one of the mounts writes
+  (#411).** Only the mount path was compared, so `MOUNT` could put a data set
+  that was already mounted under a second path. Two read/write mounts keep two
+  superblocks in storage and, from reading the code, can hand out the same free
+  block or inode; that damage has not been reproduced. Such a mount is now
+  refused with `UFSD184E MOUNT: dsn ALREADY MOUNTED ON path` if the existing or
+  the new mount is read/write, for the operator command and for the `MOUNT`
+  statements of the configuration member. A catalog alias of the data set
+  counts as the data set. The root file system counts as read/write, although
+  clients see it read-only. Two read-only mounts stay allowed, and the existing
+  mount keeps working.
+
+  Check the configuration member before the upgrade: if it names a data set
+  twice and one of the two is `MODE(RW)`, or names the root data set again, the
+  second mount is gone after the next start (`UFSD184E`, then `UFSD123W`).
+  Mounts are made in the order of the depth of their paths, then in the order
+  of the member; the one made first stays.
+
+  The upgrade does not repair a file system that two mounts have already
+  damaged.
+
+- **`rmdir` of a path that ends in `.` or `..` is refused (#401).**
+  `rmdir /dir/.` on an empty directory returned success: it freed the
+  directory but kept the name `dir`, and the next new directory could get the
+  same place on disk, so that two names showed one directory. If a file system
+  that is mounted read/write was empty, `rmdir` of its mount point with `/.` or
+  `/..` at the end, such as `rmdir /tmp/.`, freed its root directory.
+  A path that ends in `.` or `..`, with or without a trailing slash, now fails
+  with "invalid argument" (`libufs` code 20) and changes nothing. A path that
+  does not exist is still not found.
+
+  The upgrade does not repair a file system that an earlier release damaged
+  this way.
+
+- **A directory that cannot be read is no longer taken for one without the
+  name (#416).** When a directory block could not be read because of an I/O
+  error, or the server got no storage for its work buffer, a name that was
+  there was answered as not found. `mkdir` and opening a file for writing could
+  then create the name a second time and report success; other requests
+  answered "no such file". A request whose path cannot be looked up now fails
+  with "I/O error" (`libufs` code 52) and creates nothing. A name that is found
+  in a block that can be read is used as before. The directories of the mount
+  points follow the same rule: the start reports `UFSD122W ... (RC=52)`, and a
+  mount whose mount point cannot be looked up reports `UFSD126W MOUNT POINT
+  path CANNOT BE READ ON PARENT DISK`.
+
+  The upgrade does not repair a directory that already holds a name twice.
+
+- **`rmdir` no longer removes a directory that it cannot read (#432).** The
+  check for an empty directory skipped a block that could not be read. If the
+  other blocks showed no entry, the directory was removed, `rmdir` reported
+  success, and what it contained could no longer be reached. Now `rmdir` fails
+  with code 52 and changes nothing. A directory with an entry in front of the
+  unreadable block is still "not empty" (code 60).
+
+  The upgrade does not bring back entries that were lost this way.
+
+- **A failed open for writing no longer leaves a file's blocks free for the
+  next file (#461).** Opening an existing file for writing releases its old
+  content. The blocks were released before the empty file was written to disk.
+  If that write then failed, because of an I/O error or because the server got
+  no storage, the open failed with code 52, but the blocks were free while the
+  file still named them. The next files written got them and overwrote the old
+  file. The same happened when the indirect block of a file of more than 16
+  blocks could not be read. Now the empty file is written first and the blocks
+  are released after that. If the write fails, nothing is released. If the
+  release fails, the open fails with code 52, the file is empty, and the blocks
+  that were not released stay unused until `MODIFY UFSD,REBUILD`. The count of
+  free blocks that `MODIFY UFSD,STATS` shows stays lower by that number.
+
+  The upgrade does not repair a file that was overwritten this way. It must be
+  written again, but not by simply opening it for writing: it still names
+  blocks that belong to other files, and the new text could overwrite them.
+  Keep this order:
+
+  1. Make sure that no program has the file open, not even for reading.
+  2. Remove the file.
+  3. Enter `MODIFY UFSD,REBUILD` and wait for `UFSD074I` for this file system.
+     Let no program write to the file system between the removal and this
+     message.
+  4. Write the file again.
+
+- **`MODIFY UFSD,REBUILD` no longer frees the blocks of files whose inode
+  cannot be read (#453).** The scan for free blocks skipped an inode that it
+  could not read, and `REBUILD` wrote the result to the disk: the blocks of
+  that file counted as free, and a new file could overwrite them. The same
+  scan runs when the list of free blocks is used up and at the first
+  read/write mount of a disk whose list has no end mark. Now the scan stops
+  and hands out no block. `REBUILD` reports `UFSD075E ... RC=52`, the mount
+  `UFSD159W ... RC=52`, and neither writes the list of free blocks.
+
+  As long as the block stays unreadable, the scan finds no free blocks on that
+  disk. After a failed `REBUILD` or mount scan, and once the list of free blocks
+  is used up, `mkdir` and writes that need a new block get "no space" (`libufs`
+  code 44); only blocks that are freed afterwards can be used again. Reading
+  still works.
+
+  The upgrade does not repair files that already share a block. A list of free
+  blocks that such a scan wrote stays on the disk, and 1.5.4 hands out its
+  blocks without a new scan. They can include blocks of that file. If
+  `UFSD063E` has named a disk, or if in doubt, enter `F UFSD,REBUILD` right
+  after the upgrade, before programs write. If the inode still cannot be read,
+  `REBUILD` fails and nothing is handed out from the old list. Such a
+  `REBUILD` does not write the list of free blocks: the old list stays on the
+  disk until UFSD writes the superblock again (for instance when a file is
+  removed, at an unmount or at a stop). If the system goes down before that, the
+  next start uses the old list again; enter `F UFSD,REBUILD` again after such a
+  start.
+
+- **A disk with a damaged inode count in its superblock is not mounted
+  (#486).** The superblock names the number of inodes per block, which follows
+  from the block size. A mount accepted any value but 0. Now any other value
+  than the block size divided by 128 fails the mount with `UFSD062E` and
+  `UFSD124E`. Disks formatted by UFSFMT or `ufsd-utils` have that value and
+  mount as before.
+
+- **A refused open for writing leaves the file as it was (#514).** Opening an
+  existing file for writing emptied it, or created a new empty one, and then
+  failed when the session already had 64 files open or all sessions together
+  had 256 (`UFSD_RC_NOREQ`, 4), or when `libufs` got no storage for the file
+  handle (`UFSD_RC_IO`, 52). The content of the file was lost. Now such an open
+  changes nothing and creates no file: the server looks for a free entry of the
+  file table and a free descriptor before it writes, and `ufs_fopen` takes the
+  storage for the handle before it sends the request.
+
+  The second part is in `libufs`: a program has it only after it is linked
+  again with the `libufs` of this release.
+
+  The upgrade does not bring back a file that was emptied this way.
+
+- **A mount checks the block size and the size of the data set (#500).** A data
+  set that is smaller than the file system it holds, or whose last block cannot
+  be read, was mounted like any other. Now the mount reads the last block
+  that the superblock names. If it cannot be read, a read/write mount fails with
+  `UFSD186E`; the disk is not mounted read-only instead. A read-only mount is
+  made with the warning `UFSD187W`, and so is the mount of the root file system:
+  UFSD starts. The failed read itself is reported with `UFSD063E`. If there is no
+  storage for the check, the mount fails with `UFSD188E`. A data set with a
+  block size below 512 is refused with `UFSD062E` and `UFSD124E`, the root
+  included.
+
+  A scan for free inodes now ends at the first block of the inode list that it
+  cannot read, and UFSD hands out only the free inodes in front of it. When
+  they are used, no new file or directory can be created (`libufs` code 48).
+  Reading still works.
+
+  A read/write mount that worked before can fail after the upgrade. To read
+  the files of such a disk, mount it with `MODE=RO`, then restore the data set
+  from a copy.
+
+- **An indirect block that cannot be read is no longer taken for the end of the
+  file (#567).** A file of more than 16 blocks (64 KB at a block size of 4096)
+  keeps the addresses of its further blocks in one extra block. When that block
+  could not be read, because of an I/O error or because the server got no
+  storage, a read ended after the first 16 blocks as at the end of the file,
+  without an error. A write could report success although it had put an empty
+  block in the place of one that held data. Now both fail with "I/O error"
+  (`libufs` code 52, see `ufs_ferror`). `ufs_fread` asks the server in requests
+  of up to 4096 bytes: a request that ends in front of the first byte behind the
+  extra block is answered, and one that reaches it fails as a whole. A program
+  that reads in pieces can therefore get a little less than the first 16 blocks.
+  The write takes no new block and changes nothing from that point on; what it
+  had already written up to there is counted.
+
+  The upgrade does not repair a file that was changed this way, or a copy that
+  was cut short: write it again.
+
+- **A write reports an error when the inode or the superblock cannot be written
+  (#569).** At the end of a write the server stores the new length and the new
+  blocks of the file. When that failed, because of an I/O error or for want of
+  storage, the write still reported success, and the file on disk could be
+  shorter than what was written, or empty. Now the request (up to 4096 bytes of
+  a `ufs_fwrite`) fails with code 52, none of its bytes is counted, and the
+  file position stays where it was. If only the superblock failed, the file may
+  already have its new length. Blocks that such a request had taken can stay
+  unused until `MODIFY UFSD,REBUILD`.
 
 ## 1.5.3 (2026-12-23)
 
