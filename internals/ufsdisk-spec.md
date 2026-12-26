@@ -278,14 +278,14 @@ never lowers it below 2, so the count can be lower than 2 plus the
 subdirectories. A reader must not rely on it.
 
 **An inode with `mode != 0` and `nlink == 0`** is a file that was removed while
-it was still open (UFSD 2.0.0: the inode and its blocks stay until the last
+it was still open (UFSD 1.5.4: the inode and its blocks stay until the last
 close). It is never a live file: every writer of this format (UFSD, UFSFMT and
 `ufsd-utils`) writes a count of 1 or more for an inode that has a name. A scan
 that decides which blocks are in use counts such an inode as in use, like any
-inode with `mode != 0`, until the last close or until the next read/write mount
-of the file system, which frees it (`UFSD160I`, `ufsd_nam_reclaim` in
-`src/ufsd#nam.c`). A disk of this release mounts on a UFSD before 2.0.0: an inode left
-there is only counted as in use.
+inode with `mode != 0`. A mount does not free one that an abend or `FORCE` left
+behind; on UFSD 1.5.4 `MODIFY UFSD,REBUILD` does. UFSD 2.0.0 does not mount
+format 1, and `UFSMIGR` copies what it reaches from the root directory, so such
+an inode is not carried over.
 
 ### 5.2 UFSTIMEV — Dual-Format Timestamp (8 bytes)
 

@@ -48,10 +48,10 @@ Where 2.0.0 behaves differently from what the section 1.5.4 says:
 
 - A name below a regular file is answered with "not a directory" (36), where
   1.5.4 says it is not found (#392).
-- A file that was removed while it was open is not released by `P UFSD`. If it
-  is still open then, its space stays in use until `UFSFSCK` with `REPAIR` frees
-  it. The same program, not `MODIFY UFSD,REBUILD`, frees it after an abend or
-  `FORCE` (#398).
+- A file that was removed while it was open is not released by `P UFSD` or by
+  `F UFSD,UNMOUNT`. If it is still open then, its space stays in use until
+  `UFSFSCK` with `REPAIR` frees it. The same program, not
+  `MODIFY UFSD,REBUILD`, frees it after an abend or `FORCE` (#398).
 - A directory is searched up to the first block that cannot be read. A name
   behind that block is answered with "I/O error" (52), also where 1.5.4 would
   have found it (#416).
