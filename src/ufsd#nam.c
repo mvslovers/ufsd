@@ -46,6 +46,11 @@
 
 /* ============================================================
 ** Small helpers
+**
+** The helpers of this file with one or two callers are static inline: cc370
+** -O1 inlines only what says so, a function costs about 100 bytes (prologue,
+** literal pool, call), and the length of UFSD is bounded
+** (tools/mem-budget.py).  The same holds in ufsd#u1a.c.
 ** ============================================================ */
 
 /* The NUL-terminated string at req->data[off..] ends inside the request. */
@@ -63,7 +68,7 @@ req_str(const UFSREQ *req, unsigned off, unsigned *len)
     return p;
 }
 
-static int
+static inline int
 is_dir(const UFSD_DINODE *d)
 {
     return (d->mode & UFSD_IFMT) == UFSD_IFDIR;
@@ -72,7 +77,7 @@ is_dir(const UFSD_DINODE *d)
 /* Same filesystem, same inode: is it the directory a filesystem is mounted
 ** on?  The mount table keys on that pair, and a relative path reaches the
 ** covered directory itself. */
-static int
+static inline int
 is_mount_point(const UFSD_STC *stc, int disk_idx, unsigned ino)
 {
     return ufsd_mount_child(stc->mountpt, stc->ndisks, disk_idx, ino) >= 0;
@@ -81,7 +86,7 @@ is_mount_point(const UFSD_STC *stc, int disk_idx, unsigned ino)
 /* A name the resolver gave without a directory is the root of a filesystem:
 ** the root of the tree has no name to move or replace (INVALID), the root of
 ** a mounted filesystem is a mount point that stays (BUSY). */
-static int
+static inline int
 root_rc(int disk_idx, unsigned ino)
 {
     return disk_idx > 0 && ino == UFSD_ROOT_INO ? UFSD_RC_BUSY : UFSD_RC_INVALID;
@@ -369,7 +374,7 @@ struct nam_pair {
 
 /* Request [0..]: old path, NUL, new path, NUL, both ending inside the
 ** request. */
-static int
+static inline int
 req_two_paths(const UFSREQ *req, const char **opath, const char **npath)
 {
     unsigned olen;
@@ -483,7 +488,7 @@ do_link(UFSD_STC *stc, UFSD_SESSION *sess, const UFSREQ *req)
 ** ".." entries are the first two of a directory's first block and nothing
 ** ever removes them.
 ** ============================================================ */
-static int
+static inline int
 dotdot_set(UFSD_DISK *disk, unsigned dir_ino, unsigned parent_ino)
 {
     return ufsd_fs_dir_reparent(disk, dir_ino, parent_ino);
@@ -492,7 +497,7 @@ dotdot_set(UFSD_DISK *disk, unsigned dir_ino, unsigned parent_ino)
 /* Is directory `dir` the directory `top`, or somewhere below it?  Walks up
 ** through the ".." entries; the root is its own parent.  1 yes, 0 no, -1 when
 ** the walk cannot be finished (damaged directory, or no end in sight). */
-static int
+static inline int
 dir_is_within(UFSD_DISK *disk, unsigned top, unsigned dir)
 {
     unsigned cur = dir;
@@ -553,7 +558,7 @@ struct nam_ren {
 #define NAM_SAME  (-1)    /* both names are one inode: nothing to do */
 
 /* A directory goes nowhere below itself, and a mount point stays. */
-static int
+static inline int
 rename_check_source(const UFSD_STC *stc, const NAM_REN *r)
 {
     int within;
@@ -567,7 +572,7 @@ rename_check_source(const UFSD_STC *stc, const NAM_REN *r)
 }
 
 /* What is already under the new name decides what the request does. */
-static int
+static inline int
 rename_check_target(const UFSD_STC *stc, NAM_REN *r)
 {
     if (r->p.nino == 0) return UFSD_RC_OK;
@@ -588,7 +593,7 @@ rename_check_target(const UFSD_STC *stc, NAM_REN *r)
 ** of the old one, a name that is replaced out of the new one); a directory
 ** that changes its parent is written too (its "..").  Last, so that the
 ** answers about names (NOTDIR, NOTEMPTY, ...) stay what they were. */
-static int
+static inline int
 rename_check_perm(const UFSD_SESSION *sess, const NAM_REN *r)
 {
     UFSD_DINODE pdino;
@@ -604,7 +609,7 @@ rename_check_perm(const UFSD_SESSION *sess, const NAM_REN *r)
     return UFSD_RC_OK;
 }
 
-static int
+static inline int
 rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
 {
     int rc;
@@ -631,7 +636,7 @@ rename_check(const UFSD_STC *stc, UFSD_SESSION *sess, NAM_REN *r)
 }
 
 /* Step 1: a count never lower than the number of names. */
-static int
+static inline int
 rename_raise(NAM_REN *r)
 {
     if (r->odir) {
@@ -648,7 +653,7 @@ rename_raise(NAM_REN *r)
 }
 
 /* Nothing is named differently yet: take the raised count back. */
-static void
+static inline void
 rename_undo(NAM_REN *r)
 {
     if (r->bumped) {
@@ -662,7 +667,7 @@ rename_undo(NAM_REN *r)
 
 /* Steps 2 to 4: the new name goes in (the replaced one out first), and a
 ** moved directory's ".." follows.  A failure puts back what it took. */
-static int
+static inline int
 rename_swap(NAM_REN *r)
 {
     const NAM_PAIR *p = &r->p;
@@ -687,7 +692,7 @@ rename_swap(NAM_REN *r)
 }
 
 /* Step 7: what the new name used to be. */
-static int
+static inline int
 rename_release_target(UFSD_ANCHOR *anchor, NAM_REN *r)
 {
     const NAM_PAIR *p = &r->p;
@@ -706,7 +711,7 @@ rename_release_target(UFSD_ANCHOR *anchor, NAM_REN *r)
 
 /* Steps 5 to 7: from the removal of the old name the request is done,
 ** whatever fails. */
-static int
+static inline int
 rename_settle(UFSD_ANCHOR *anchor, NAM_REN *r)
 {
     const NAM_PAIR *p = &r->p;

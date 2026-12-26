@@ -56,7 +56,7 @@ cgbase(const UFSD_F2 *f, unsigned c)
 ** the other (ufsd#524).  Differences, not sums: the offsets come from the
 ** disk.  The mount bounds cpg and ipg; fpg is rounded up without adding to
 ** it. */
-static int
+static inline int
 a_tables(const UFSD_F2 *f, const unsigned char *c)
 {
     unsigned off[4];
@@ -111,19 +111,19 @@ a_cput(UFSD_DISK *d, unsigned char *c, int modified)
         d->f2->ioerr = UFSD_RC_IO;
 }
 
-static unsigned char *
+static inline unsigned char *
 a_fmap(const unsigned char *c)
 { return (unsigned char *)c + f2_get32(c + CG_FREEOFF); }
 
 /* The fs_frag bits of the block that starts at group-relative fragment
 ** fno: a block never straddles a byte, as fs_frag is 1, 2, 4 or 8. */
-static unsigned
+static inline unsigned
 a_bits(const UFSD_F2 *f, const unsigned char *map, unsigned fno)
 {
     return ((unsigned)map[fno >> 3] >> (fno & 7U)) & ((1U << f->frag) - 1U);
 }
 
-static int
+static inline int
 a_isblock(const UFSD_F2 *f, const unsigned char *map, unsigned fno)
 { return a_bits(f, map, fno) == (1U << f->frag) - 1U; }
 
@@ -313,7 +313,7 @@ a_alloccg(UFSD_DISK *d, unsigned cg, unsigned bpref, unsigned size)
 ** a_fragextend: grow the run at bprev in place; bprev, or 0 when the
 ** fragments behind it are not free or the run would cross a block.
 ** ============================================================ */
-static unsigned
+static inline unsigned
 a_fragextend(UFSD_DISK *d, unsigned cg, unsigned bprev, unsigned osize,
              unsigned nsize)
 {
@@ -422,7 +422,7 @@ a_hashalloc(UFSD_DISK *d, unsigned cg, unsigned pref, unsigned arg, A_FN fn)
 
 /* The answer of a failed allocation: the error the groups gave, else "no
 ** space" (or "no inodes"). */
-static int
+static inline int
 a_fail(const UFSD_F2 *f, int nospace)
 {
     return f->ioerr != 0 ? f->ioerr : nospace;
@@ -582,7 +582,7 @@ ufsd_f2a_pref(UFSD_DISK *d, unsigned ino, unsigned lbn, unsigned indx,
 
 /* A group for a new directory: the fewest directories among the groups with
 ** at least the average of free inodes and free blocks (an inode number). */
-static unsigned
+static inline unsigned
 a_dirpref(const UFSD_F2 *f)
 {
     int      avgifree = (int)(f->nifree / f->ncg);
