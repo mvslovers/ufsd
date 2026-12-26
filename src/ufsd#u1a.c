@@ -51,8 +51,21 @@ cgbase(const UFSD_F2 *f, unsigned c)
 ** The group in hand
 ** ============================================================ */
 
+/* The table whose offset is the header word fld starts behind the header and
+** its need bytes end inside the group block.  Without a sum of two values from
+** the disk, which would wrap. */
+static int
+a_fits(const UFSD_F2 *f, const unsigned char *c, unsigned fld, unsigned need)
+{
+    unsigned off = f2_get32(c + fld);
+
+    return off >= CG_HDR_END && off <= f->cgsize && need <= f->cgsize - off;
+}
+
 /* The group block of cgx, held, or NULL (f->ioerr says why).  What it shows
-** must fit the geometry, so that no offset below leaves the block. */
+** must fit the geometry, so that no offset below leaves the block.  A cpg
+** over cgsize is refused first, so that 4 * cpg cannot wrap; the map lengths
+** are rounded up without adding to ipg or fpg. */
 static unsigned char *
 a_cget(UFSD_DISK *d, unsigned cgx)
 {
@@ -66,10 +79,11 @@ a_cget(UFSD_DISK *d, unsigned cgx)
         return NULL;
     }
     if (f2_get32(c + CG_MAGIC_AT) != CG_MAGIC || f2_get32(c + CG_CGX) != cgx
-        || f2_get32(c + CG_IUSEDOFF) + (f->ipg + 7U) / 8U > f->cgsize
-        || f2_get32(c + CG_FREEOFF) + (f->fpg + 7U) / 8U > f->cgsize
-        || f2_get32(c + CG_BTOTOFF) + 4U * f->cpg > f->cgsize
-        || f2_get32(c + CG_BOFF) + 2U * f->cpg > f->cgsize) {
+        || f->cpg > f->cgsize
+        || !a_fits(f, c, CG_IUSEDOFF, f->ipg / 8U + (f->ipg % 8U != 0U))
+        || !a_fits(f, c, CG_FREEOFF, f->fpg / 8U + (f->fpg % 8U != 0U))
+        || !a_fits(f, c, CG_BTOTOFF, 4U * f->cpg)
+        || !a_fits(f, c, CG_BOFF, 2U * f->cpg)) {
         (void)ufsd_cg_put(d, c, 0);
         f->ioerr = UFSD_RC_CORRUPT;
         return NULL;
@@ -507,10 +521,16 @@ ufsd_f2a_realloc(UFSD_DISK *d, unsigned bprev, unsigned pref, unsigned osize,
     *bno   = 0U;
     *moved = 0;
     f->ioerr = 0;
+    /* A block pointer of the disk into a group the volume does not have:
+    ** f->cs has no entry for it (fs_size is a value of the disk too). */
+    if (bprev / f->fpg >= f->ncg) return UFSD_RC_CORRUPT;
     if (osize == 0U || nsize > F2_BSZ || nsize <= osize
         || (osize & (f->fsize - 1U)) != 0U || (nsize & (f->fsize - 1U)) != 0U
         || bprev == 0U || bprev >= f->size)
         return UFSD_RC_INVALID;
+    /* A run never crosses a block: the caller copies osize bytes out of one. */
+    if (F2_FOFF(f, bprev) + F2_NFRAG(f, osize) > f->frag)
+        return UFSD_RC_CORRUPT;
     if (a_freespace(f) <= 0) return UFSD_RC_NOSPACE;
     cg = bprev / f->fpg;
     nb = a_fragextend(d, cg, bprev, osize, nsize);

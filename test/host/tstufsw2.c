@@ -859,6 +859,228 @@ test_abend(const char *gz)
     g_snap = NULL;
 }
 
+/* ============================================================
+** a damaged disk: group headers and block pointers that do not fit
+** ============================================================ */
+
+/* The group block of group 0 of the image in storage. */
+static unsigned char *
+img_cg0(void)
+{
+    return g_img + (size_t)f2_get32(g_img + F2_SB_AT + SB_CBLKNO)
+                   * f2_get32(g_img + F2_SB_AT + SB_FSIZE);
+}
+
+/* The inode ino of the image in storage, for the mounted geometry. */
+static unsigned char *
+img_inode(unsigned ino)
+{
+    const UFSD_F2 *f = g_disk.f2;
+
+    return g_img + (size_t)(f->fpg * (ino / f->ipg) + f->iblkno) * f->fsize
+           + (size_t)(ino % f->ipg) * DI_INODE_SIZE;
+}
+
+/* One volume with the header word at off of group 0 set to val (off 0: the
+** superblock word sb instead).  The request that is run does not use the
+** table in question, so that a header let through shows as success. */
+static int
+damaged_group(const unsigned char *pristine, unsigned off, unsigned sb,
+              unsigned val, int block)
+{
+    unsigned n = 0U;
+    int      rc;
+
+    memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+    if (off != 0U) f2_put32(img_cg0() + off, val);
+    else f2_put32(g_img + F2_SB_AT + sb, val);
+    if (!mount_image(4U, 2U)) return -100;
+    rc = block ? ufsd_f2a_alloc(&g_disk, 0U, BSZ, &n)
+               : ufsd_f2a_ialloc(&g_disk, F2_ROOT, 0, &n);
+    unmount_rw();
+    return rc;
+}
+
+static void
+test_damaged_groups(const char *gz)
+{
+    static const struct {
+        unsigned    off;
+        int         block;      /* ask for a block, else for an inode */
+        const char *name;
+    } t[] = {
+        { CG_IUSEDOFF, 1, "cg_iusedoff" },
+        { CG_FREEOFF,  0, "cg_freeoff" },
+        { CG_BTOTOFF,  0, "cg_btotoff" },
+        { CG_BOFF,     0, "cg_boff" },
+    };
+    unsigned char *pristine;
+    unsigned       i, cgsize, frag;
+
+    printf("--- damaged group headers\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    CHECK(g_disk.f2->ncg == 1U, "one group: no other can answer instead");
+    cgsize = g_disk.f2->cgsize;
+    frag   = g_disk.f2->frag;
+    unmount_rw();
+    pristine = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(pristine, g_img, (size_t)g_nrec * BSZ);
+
+    for (i = 0U; i < sizeof t / sizeof t[0]; i++) {
+        printf("  %s\n", t[i].name);
+        CHECK(damaged_group(pristine, t[i].off, 0U, cgsize, t[i].block)
+              == UFSD_RC_CORRUPT, "an offset behind the block is refused");
+        CHECK(damaged_group(pristine, t[i].off, 0U, 0xFFFFFFFFU, t[i].block)
+              == UFSD_RC_CORRUPT, "an offset whose end wraps is refused");
+        CHECK(damaged_group(pristine, t[i].off, 0U, 0U, t[i].block)
+              == UFSD_RC_CORRUPT, "offset 0 is refused");
+        CHECK(damaged_group(pristine, t[i].off, 0U, CG_HDR_END - 1U, t[i].block)
+              == UFSD_RC_CORRUPT, "an offset in the header is refused");
+    }
+    printf("  table lengths that wrap\n");
+    CHECK(damaged_group(pristine, 0U, SB_CPG, 0x80000000U, 0)
+          == UFSD_RC_CORRUPT, "cylinders per group");
+    CHECK(damaged_group(pristine, 0U, SB_IPG, 0xFFFFFFFFU, 1)
+          == UFSD_RC_CORRUPT, "inodes per group");
+    CHECK(frag < 8U && damaged_group(pristine, 0U, SB_FPG, 0U - frag, 0)
+          == UFSD_RC_CORRUPT, "fragments per group");
+    CHECK(damaged_group(pristine, 0U, SB_CPG, f2_get32(pristine + F2_SB_AT + SB_CPG), 0)
+          == UFSD_RC_OK, "the undamaged volume answers");
+    free(pristine);
+}
+
+/* A volume of one group whose fs_size and data set reach further than the
+** group: a pointer there is inside the disk and behind fs_ncg.  The tail of a
+** file and of a directory point there, with their content. */
+static void
+test_damaged_pointer(const char *gz)
+{
+    static const char more[64] = { 'm' };
+    char           path[80];
+    UFSDLIST       st;
+    UFSFILE       *fp;
+    unsigned char *finop, *dinop;
+    size_t         finoff, dinoff;
+    unsigned       fino, dino, at, nb, i, fsize, fpg, frag, size;
+    int            moved, rc;
+
+    printf("--- a block pointer behind the last group\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    CHECK(g_disk.f2->ncg == 1U, "one group");
+    fsize = g_disk.f2->fsize;
+    fpg   = g_disk.f2->fpg;
+    frag  = g_disk.f2->frag;
+    CHECK(put_file(g_ufsh, "/tail", 9, fsize - 24U, 512), "a file of one fragment");
+    CHECK(ufs_mkdir(g_ufsh, "/tdir") == UFSD_RC_OK, "a directory of one fragment");
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(g_ufsh, "/tail", &st) == UFSD_RC_OK, "stat of the file");
+    fino = st.inode_number;
+    CHECK(ufs_stat(g_ufsh, "/tdir", &st) == UFSD_RC_OK, "stat of the directory");
+    dino = st.inode_number;
+    finop = img_inode(fino);
+    dinop = img_inode(dino);
+    unmount_rw();
+
+    at   = fpg + frag;              /* in what would be the second group */
+    size = fpg + 16U * frag;
+    nb   = (size * fsize + BSZ - 1U) / BSZ;
+    CHECK(nb > g_nrec, "the data set is made longer");
+    finoff = (size_t)(finop - g_img);
+    dinoff = (size_t)(dinop - g_img);
+    g_img = (unsigned char *)realloc(g_img, (size_t)nb * BSZ);
+    memset(g_img + (size_t)g_nrec * BSZ, 0, (size_t)(nb - g_nrec) * BSZ);
+    g_nrec = nb;
+    finop = g_img + finoff;
+    dinop = g_img + dinoff;
+    memcpy(g_img + (size_t)at * fsize,
+           g_img + (size_t)f2_get32(finop + DI_DB) * fsize, fsize);
+    memcpy(g_img + (size_t)(at + frag) * fsize,
+           g_img + (size_t)f2_get32(dinop + DI_DB) * fsize, fsize);
+    f2_put32(finop + DI_DB, at);
+    f2_put32(dinop + DI_DB, at + frag);
+    f2_put32(g_img + F2_SB_AT + SB_OLD_SIZE, size);
+
+    CHECK(mount_image(4U, 2U), "mounted");
+    CHECK(g_disk.f2->ncg == 1U && g_disk.f2->size == size, "one group, the longer size");
+    rc = ufsd_f2a_realloc(&g_disk, at, 0U, fsize, 2U * fsize, &nb, &moved);
+    CHECK(rc == UFSD_RC_CORRUPT, "growing the run is refused");
+
+    {
+        UFSD_DINODE d;
+        unsigned    pos, written = 0U;
+        int         sbd = 0;
+
+        CHECK(ufsd_fs_ino_read(&g_disk, fino, &d) == UFSD_RC_OK, "inode of the file");
+        pos = d.filesize;
+        CHECK(ufsd_fs_file_write(&g_disk, fino, &d, &pos, more, sizeof more, &written, &sbd)
+              == UFSD_RC_CORRUPT && written == 0U, "the write that grows the file is refused");
+    }
+    rc = UFSD_RC_OK;
+    for (i = 0U; i < 40U && rc == UFSD_RC_OK; i++) {
+        snprintf(path, sizeof path, "/tdir/%050u", i);
+        fp = ufs_fopen(g_ufsh, path, "w");
+        if (fp) ufs_fclose(&fp);
+        else rc = ufs_last_rc(g_ufsh);
+    }
+    CHECK(rc == UFSD_RC_CORRUPT, "the create that grows the directory is refused");
+    unmount_rw();
+}
+
+/* The last pointer of a directory starts at the last fragment of a block and
+** its size says two fragments: the run does not lie inside one block. */
+static void
+test_crossing_run(const char *gz)
+{
+    char           path[80];
+    UFSDLIST       st;
+    UFSD_DINODE    d;
+    UFSFILE       *fp;
+    unsigned char *dinop;
+    size_t         dinoff;
+    unsigned       dino, blk, at, nb, i, fsize, frag, nbfree, nffree;
+    int            moved, rc;
+
+    printf("--- a run that crosses its block\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    fsize = g_disk.f2->fsize;
+    frag  = g_disk.f2->frag;
+    CHECK(ufs_mkdir(g_ufsh, "/cdir") == UFSD_RC_OK, "a directory of one fragment");
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(g_ufsh, "/cdir", &st) == UFSD_RC_OK, "stat of the directory");
+    dino = st.inode_number;
+    CHECK(ufsd_f2a_alloc(&g_disk, 0U, BSZ, &blk) == UFSD_RC_OK, "a block for the run");
+    dinoff = (size_t)(img_inode(dino) - g_img);
+    unmount_rw();
+
+    at    = blk + frag - 1U;        /* the last fragment of the block */
+    dinop = g_img + dinoff;
+    memcpy(g_img + (size_t)at * fsize,
+           g_img + (size_t)f2_get32(dinop + DI_DB) * fsize, fsize);
+    f2_put32(dinop + DI_DB, at);
+    f2_put32(dinop + DI_SIZE_LO, 2U * fsize);
+    f2_put32(dinop + DI_BLOCKS, 2U * fsize / 512U);
+
+    CHECK(mount_image(4U, 2U), "mounted");
+    rc = ufsd_f2a_realloc(&g_disk, at, 0U, 2U * fsize, 3U * fsize, &nb, &moved);
+    CHECK(rc == UFSD_RC_CORRUPT, "growing the run is refused");
+
+    nbfree = g_disk.f2->nbfree;
+    nffree = g_disk.f2->nffree;
+    rc = UFSD_RC_OK;
+    for (i = 0U; i < 40U && rc == UFSD_RC_OK; i++) {
+        snprintf(path, sizeof path, "/cdir/%050u", i);
+        fp = ufs_fopen(g_ufsh, path, "w");
+        if (fp) ufs_fclose(&fp);
+        else rc = ufs_last_rc(g_ufsh);
+    }
+    CHECK(rc == UFSD_RC_CORRUPT, "the create that grows the directory is refused");
+    CHECK(ufsd_fs_ino_read(&g_disk, dino, &d) == UFSD_RC_OK && d.addr[0] == at
+          && d.filesize == 2U * fsize, "the directory keeps its run and size");
+    CHECK(g_disk.f2->nbfree == nbfree && g_disk.f2->nffree == nffree,
+          "no run is allocated for it");
+    unmount_rw();
+}
+
 /* A disk with cluster maps (what makefs writes) is not written. */
 static void
 test_clusters(void)
@@ -876,6 +1098,9 @@ main(void)
 {
     test_clusters();
     test_abend("ufs1-wtest.img.gz");
+    test_damaged_groups("ufs1-wtest.img.gz");
+    test_damaged_pointer("ufs1-wtest.img.gz");
+    test_crossing_run("ufs1-wtest.img.gz");
     run_all("one cylinder group", "ufs1-wtest.img.gz", "one");
     run_all("two cylinder groups", "ufs1-wmulti.img.gz", "two");
     return mbt_test_summary("TSTUFSW2");
