@@ -213,7 +213,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD097W ABEND SHUTDOWN -- CSA RETAINED, RECLAIMED AT NEXT START")], [The last message after an abend. The storage is kept on purpose and the next start frees it. In release 2.0.0 and later this form means that UFSD had not taken its SVC yet.],
     [#cmd("UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN")], [The first message after an abend. UFSD writes back what it can and stops. It does not mark a file system of format 2 clean (release 2.0.0 and later).],
     [#cmd("UFSD098I UFSD SHUTTING DOWN")], [A stop begins (P UFSD or SHUTDOWN). It is not issued after an abend.],
-    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the SVC routine when the time of about 10 seconds ran out, or an answer that was on its way to a client that had been cancelled, detached or abended had still not arrived. The storage is kept and the next start frees it. UFSD099I follows.],
+    [#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")], [Clients were still in the SVC routine when the time of about 10 seconds ran out, or an answer that was on its way to a client that had been cancelled, detached or abended had still not arrived. From release 2.0.0 the message also comes without that wait, when a client is still in the SVC routine 0.2 seconds after the stop has given the SVC back (UFSD169I). The storage is kept and the next start frees it. UFSD099I follows.],
     [#cmd("UFSD099I UFSD SHUTDOWN COMPLETE")], [The stop is over. It is not issued after an abend or after UFSD097E.],
   )
 ]
@@ -292,7 +292,7 @@ The messages 143 to 148 and 152 to 156 come from the reclaim routine. They appea
     [#cmd("UFSD149I UFSDCLNP COMPLETE")], [UFSDCLNP freed the storage. Return code 0.],
     [#cmd("UFSD150E CORRUPT REQUEST BLOCK (EYE CATCHER MISMATCH)")], [A request block in the common storage has the wrong eye catcher. UFSD posts the waiting client, increments the error counter of STATS, and does not return the block to the pool.],
     [#cmd("UFSD151E INVALID FUNCTION CODE xxxx")], [A request has a function code that UFSD does not know. The request is refused with an error and the error counter of STATS is incremented. The code is in hexadecimal.],
-    [#cmd("UFSD152W RECLAIM: n CLIENT(S) STILL IN FLIGHT AFTER DRAIN -- ASSUMING LEAKED, FREEING")], [The reclaim waited about 12 seconds for clients to leave the SVC routine and then freed the storage anyway.],
+    [#cmd("UFSD152W RECLAIM: n CLIENT(S) STILL IN FLIGHT AFTER DRAIN -- ASSUMING LEAKED, FREEING")], [The reclaim waited about 12 seconds for clients to leave the SVC routine and then freed the storage anyway. The message can come before UFSD144I, or, from release 2.0.0, after it, when a client is still in the routine 0.2 seconds after the SVC was given back.],
     [#cmd("UFSD153W RECLAIM: ANCHOR EYE MISMATCH AT address")], [The anchor has the wrong eye catcher. It is not freed. The subsystem entry is removed.],
     [#cmd("UFSD154I RECLAIM: NO ANCHOR (SSCTSUSE=NULL)")], [The subsystem entry points to no anchor. The entry is removed.],
     [#cmd("UFSD155W RECLAIM: UFSD IS ACTIVE IN ASCB address -- NOT RECLAIMED (VERIFY WITH D A,L)")], [The server's address space exists. Nothing is freed. A start then gives UFSD002E, UFSDCLNP gives UFSD157W.],

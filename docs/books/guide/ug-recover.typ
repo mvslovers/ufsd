@@ -136,7 +136,15 @@ storage anyway. The alternative would be to
 leave the storage where it is, and only an IPL could remove it then.
 
 If the dead server still holds the SVC slot, the reclaim gives it back and says
-#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). After an abend or a cancel the slot is
+#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). A program could enter the routine
+until that moment, so the reclaim lets 0.2 seconds pass before it frees
+anything, and looks at the count of clients again. If one is there now, it
+waits for it in the same way as before, and #cmd("UFSD152W") can then follow
+#cmd("UFSD144I"). A count that the reclaim has already given up on is not
+waited for a second time. The stop lets the same 0.2 seconds pass
+(@ug-ops-stop). They make it unlikely that the routine is freed while a client
+is still in it, but they are no proof: a client that is in the routine and not
+in the count for longer than that is not seen. After an abend or a cancel the slot is
 normally back already, as the screen shows, so there is no #cmd("UFSD144I") in
 it. An end that does not run the recovery of UFSD leaves the slot taken. If the
 entry no longer names the routine of that server, the reclaim leaves it alone and
@@ -234,14 +242,17 @@ Its messages, in the order they come:
       #cmd("STEPLIB") that is not APF-authorised. Return code 8.],
     [#cmd("UFSD142I UFSDCLNP: SUBSYSTEM UFS2 NOT REGISTERED")], [There is nothing to
       free. Return code 0.],
+    [#cmd("UFSD155W"), #cmd("UFSD157W")], [The server is running. Nothing was
+      freed. Return code 8.],
+    [#cmd("UFSD171I"), #cmd("UFSD152W")], [#cmd("UFSD171I"): clients that waited
+      for an answer are told that UFSD is gone. #cmd("UFSD152W"): a client count
+      did not reach zero, and the storage is freed all the same.
+      #cmd("UFSD152W") can also come after #cmd("UFSD144I").],
     [#cmd("UFSD144I"), #cmd("UFSD175W"), #cmd("UFSD145I") to #cmd("UFSD148I")], [The steps of the
       reclaim, as above. #cmd("UFSD144I") and #cmd("UFSD175W") come only if the
       dead server still held the SVC slot.],
-    [#cmd("UFSD152W"), #cmd("UFSD153W"), #cmd("UFSD154I")], [A client count that
-      never reached zero; an anchor whose eye catcher is wrong, which is not
-      freed (the subsystem entry is removed); no anchor to free.],
-    [#cmd("UFSD155W"), #cmd("UFSD157W")], [The server is running. Nothing was
-      freed. Return code 8.],
+    [#cmd("UFSD153W"), #cmd("UFSD154I")], [An anchor whose eye catcher is wrong,
+      which is not freed (the subsystem entry is removed); no anchor to free.],
     [#cmd("UFSD149I")], [The cleanup is complete. Return code 0.],
   )
 ]
@@ -970,8 +981,9 @@ MVS is as it was until you load the copy back.
       #cmd("UFSD156W"), run #cmd("UFSDCLNP").],
     [#cmd("UFSD098W")], [Clients were still at work when the stop ran out of
       time, or the answer to a client that had been cancelled, detached or
-      abended had still not arrived. The storage is kept; the next start frees
-      it.],
+      abended had still not arrived, or a client was still in the SVC routine
+      0.2 seconds after the stop had given the SVC back. The storage is kept;
+      the next start frees it.],
     [#cmd("UFSD096E")], [The recovery after an abend did not find the control
       block of the server. Nothing was quiesced and the storage is kept. The
       next start frees it.],

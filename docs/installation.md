@@ -728,8 +728,10 @@ that could not let every client go, or a stop that could not give the SVC number
 back (`UFSD170W`), the CSA is deliberately **retained**, so that a dump still
 has something to describe. A stop cannot let a client go when, after about 10
 seconds, the client is still at work, or the answer to a caller that has been
-cancelled, detached or abended has not arrived. The console shows `UFSD098W` for
-such a stop, and `UFSD098E` and then `UFSD097W` for a cancel or an abend. The
+cancelled, detached or abended has not arrived. It also keeps the storage when,
+0.2 seconds after it has given the SVC number back, a client is still in the SVC
+routine. The console shows `UFSD098W` for such a stop, and `UFSD098E` and then
+`UFSD097W` for a cancel or an abend. The
 SVC number is given back first, and a message says so: in `UFSD097W` the text is
 "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it names no SVC when the abend
 came before UFSD took the SVC, and for a stop with clients `UFSD169I` comes

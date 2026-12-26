@@ -101,7 +101,9 @@ of every file system back, except those that are mounted with
 #cmd("MODE(RO)"). The root is written, too, although #cmd("MOUNT LIST") shows
 it as #cmd("RO"). Then it waits up to about 10 seconds for the clients that are
 still inside its SVC routine, and gives the SVC back, which it says with
-#cmd("UFSD169I"). On the console this shows as:
+#cmd("UFSD169I"). A program could still enter the routine until that moment.
+So, when the clients have left in time, UFSD lets 0.2 seconds pass and looks
+once more. On the console a stop shows as:
 
 #screen(raw(read("../ex/ug-ops/stop.txt")))
 
@@ -143,8 +145,10 @@ earlier, this follows:
 
 #block(inset: (left: 1em))[#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...")]
 
-A clean stop frees all common storage. If clients were still at work when the
-time of about 10 seconds ran out, UFSD says #cmd("UFSD098W"):
+A clean stop frees all common storage. It cannot do so if clients were still
+at work when the time of about 10 seconds ran out, or if a client is still in
+the SVC routine at the look after #cmd("UFSD169I"). UFSD then says
+#cmd("UFSD098W"):
 
 #block(inset: (left: 1em))[#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")]
 
