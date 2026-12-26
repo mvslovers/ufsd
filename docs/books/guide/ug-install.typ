@@ -352,7 +352,8 @@ name is the place of the member on the volume and differs from library to librar
 If the list is empty although the job said success, the #cmd("APPLY") printed
 #cmd("NOT SEL") instead of #cmd("HMA2380"). Another SYSMOD owns the module
 names in the SMP inventory. A release deletes only the FMIDs of its
-#cmd("DELETE") list (for 2.0.0: #cmd("TUFS153") to #cmd("TUFS150"), and #cmd("TUFS2R1") of the
+#cmd("DELETE") list (for 2.0.0: #cmd("TUFS154") to #cmd("TUFS150"), and
+#cmd("TUFS2R1") of the
 release candidate 2.0.0-rc1), so the owner goes away with the installation only
 if you come from one of them. The usual
 cause is a skipped release (@ug-install-upgrade).
@@ -638,9 +639,11 @@ The UFSD server of the image (1.4.0) was stopped before the libraries were
 changed. Not measured: the accept job on MVS/CE, and on a system with more than
 one SMP product in the zones. The listing of the #cmd("APPLY") of a first
 install and the two #cmd("LIST") screens of the FMID were taken again, with the
-#cmd("DELETE") list of the release, which also names #cmd("TUFS2R1"): the first
+#cmd("DELETE") list of the release, which also names #cmd("TUFS154") and
+#cmd("TUFS2R1"): the first
 on a first install, the two others on an upgrade from the accepted release
-candidate 2.0.0-rc1.
+candidate 2.0.0-rc1. An upgrade from an accepted 1.5.4 (a package built from the
+sources of that release) was run with that list, too.
 
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
@@ -664,10 +667,10 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
     [Owner], [What to do],
     [#cmd("TUFS2R1")], [From the release candidate 2.0.0-rc1
       (@ug-install-fromrc1).],
-    [#cmd("TUFS153")], [An upgrade from 1.5.3. Stop UFSD, run the install
-      job, start UFSD.],
+    [#cmd("TUFS154"), #cmd("TUFS153")], [An upgrade from 1.5.4 or 1.5.3. Stop
+      UFSD, run the install job, start UFSD.],
     [#cmd("TUFS152")], [From 1.5.2. This release deletes it as well, so the
-      upgrade is direct, without 1.5.3 first (@ug-install-from15).],
+      upgrade is direct, without 1.5.3 or 1.5.4 first (@ug-install-from15).],
     [#cmd("TUFS151")], [From 1.5.1. Direct as well (@ug-install-from15).],
     [#cmd("TUFS150")], [From 1.5.0. Direct as well (@ug-install-from15).],
     [#cmd("TUFS140")], [From 1.4.0. This release does not delete 1.4.0, so
@@ -683,8 +686,9 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 ]
 
 Every release has an FMID of its own. #cmd("TUFS200"), the FMID of this
-release, deletes #cmd("TUFS153") (1.5.3), the FMIDs of the releases before it
-in the 1.5.x line (#cmd("TUFS152"), #cmd("TUFS151") and #cmd("TUFS150")), and
+release, deletes #cmd("TUFS154") (1.5.4), the FMIDs of the releases before it
+in the 1.5.x line (#cmd("TUFS153"), #cmd("TUFS152"), #cmd("TUFS151") and
+#cmd("TUFS150")), and
 #cmd("TUFS2R1"), the FMID of the release candidate 2.0.0-rc1. There is
 no release 1.6.0 and no release 1.7.0: what was planned for them ships with
 2.0.0. An owner of #cmd("MOD(UFSD)") that is not in that list (1.4.0 and older)
@@ -880,7 +884,7 @@ Both cases were run on TK5 test systems, with the published package of
 2.0.0-rc1 and a package of 2.0.0 built from the source of the release. Running
 the server on its disks after these upgrades was not part of the runs.
 
-=== From 1.5.3 <ug-install-from153>
+=== From 1.5.3 or 1.5.4 <ug-install-from153>
 
 An upgrade from the release just before is the steps in @ug-install-upload
 and @ug-install-job, and the accept job (@ug-install-accept) when you have tried
@@ -898,7 +902,7 @@ change, and the SYSMOD removes its predecessor itself.
   and the anchor in common storage is 152 bytes long instead of 132 (anchor
   version 2). Release 2.0.0 changes the layout again (the anchor is version 3 there,
   with the fields of the SVC at its end), and the rule stays all the same. The router #cmd("UFSDSSIR") of the releases up to
-  1.5.3 and #cmd("UFSDCLNP") use the layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
+  1.5.4 and #cmd("UFSDCLNP") use the layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
   #cmd("UFSDCLNP") must come from the same release. A router of 1.5.0 would
   work on a pool head word that the 1.5.1 server no longer maintains. The request queue is also shared by a new rule:
   the router adds a request to one chain with a compare-and-swap, and the
@@ -928,6 +932,8 @@ Without it the delete goes to the library that the SMP procedure names
 #cmd("LINKLIB"), which is #cmd("SYS1.LINKLIB"). SMP reports #cmd("HMA2240") all
 the same, and #cmd("UFSDSSIR") stays in #cmd("UFSD.LINKLIB").
 
+From 1.5.4 the lines are the same, and #cmd("HMA2461") names #cmd("TUFS154").
+
 That is the normal result of a replacement, and the install job ends with
 #cmd("COND CODE 0004"). The accept job does not look at that code: it asks SMP
 whether the SYSMOD is applied, and runs through (@ug-install-accept).
@@ -948,14 +954,15 @@ LIBC/370 it was linked with and does not tell you whether the upgrade took.)
 These releases (#cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152")) install into
 #cmd("UFSD.*") like this release, so there is nothing to allocate and no
 #cmd("STEPLIB") to change. This release deletes all three, and #cmd("TUFS153")
-as well, so the upgrade is the plain one described in @ug-install-from153:
+and #cmd("TUFS154") as
+well, so the upgrade is the plain one described in @ug-install-from153:
 #cmd("/P UFSD"), the steps in @ug-install-upload and @ug-install-job, then
 #cmd("/S UFSD"), and read #cmd("UFSD000I"): it must name the version and the
 commit you just installed. The #cmd("APPLY") ends with RC 04 (#cmd("HMA2461")),
-and no fallback is needed. 1.5.3 does not have to be installed in between.
+and no fallback is needed. Neither 1.5.3 nor 1.5.4 has to be installed in between.
 
 Run #cmd("LIST CDS MOD(UFSD)") first, as at the top of this section, and check
-that the #cmd("FMID") is one of #cmd("TUFS150") to #cmd("TUFS153"). SMP does not
+that the #cmd("FMID") is one of #cmd("TUFS150") to #cmd("TUFS154"). SMP does not
 complain when it is not: it prints #cmd("NOT SEL") and ends with RC 00.
 
 This direct upgrade was run from each of the three, on a TK5 test system, with
@@ -973,7 +980,7 @@ above is the run from 1.5.3.
 
 1.4.0 (#cmd("TUFS140")) installs into #cmd("UFSD.*") like this release, so
 there is nothing to allocate and no #cmd("STEPLIB") to change. But this
-release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS153")) and
+release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS154")) and
 #cmd("TUFS2R1") only, and a
 system that went from 1.4.0 straight to 2.0.0 never had any of them.
 #cmd("TUFS140") still owns #cmd("MOD(UFSD)"):

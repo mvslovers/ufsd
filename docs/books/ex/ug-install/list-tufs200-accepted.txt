@@ -5,10 +5,10 @@ TUFS200   TYPE            = FUNCTION
           STATUS          = REC  APP  ACC
           FMID            = TUFS200
           JCLIN           = YES
-          DATE/TIME REC   = 26.359  21:37:33
-                    APP   = 26.359  21:38:21
-                    ACC   = 26.359  21:39:00
-          DELETE VER(001) = TUFS2R1   TUFS153   TUFS152   TUFS151   TUFS150
+          DATE/TIME REC   = 26.360  12:38:28
+                    APP   = 26.360  12:39:09
+                    ACC   = 26.360  12:39:39
+          DELETE VER(001) = TUFS2R1   TUFS154   TUFS153   TUFS152   TUFS151   TUFS150
           MOD             = UFSD      UFSDCLNP  UFSDSVC   UFSFMT    UFSFSCK   UFSMIGR
 HMA2050    LIST PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
  LIST ACDS SYSMOD(TUFS200) .
@@ -18,9 +18,9 @@ TUFS200   TYPE            = FUNCTION
           STATUS          = REC  APP  ACC  RGN
           FMID            = TUFS200
           JCLIN           = YES
-          DATE/TIME REC   = 26.359  21:37:33
-                    APP   = 26.359  21:38:21
-                    ACC   = 26.359  21:39:01
-          DELETE VER(001) = TUFS2R1   TUFS153   TUFS152   TUFS151   TUFS150
+          DATE/TIME REC   = 26.360  12:38:28
+                    APP   = 26.360  12:39:09
+                    ACC   = 26.360  12:39:39
+          DELETE VER(001) = TUFS2R1   TUFS154   TUFS153   TUFS152   TUFS151   TUFS150
           MOD             = UFSD      UFSDCLNP  UFSDSVC   UFSFMT    UFSFSCK   UFSMIGR
 HMA2050    LIST PROCESSING COMPLETED - HIGHEST RETURN CODE IS 00
