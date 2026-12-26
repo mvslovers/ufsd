@@ -1005,7 +1005,6 @@ test_damaged_pointer(const char *gz)
     rc = ufsd_f2a_realloc(&g_disk, at, 0U, fsize, 2U * fsize, &nb, &moved);
     CHECK(rc == UFSD_RC_CORRUPT, "growing the run is refused");
 
-    fp = ufs_fopen(g_ufsh, "/tail", "a");
     {
         UFSD_DINODE d;
         unsigned    pos, written = 0U;
