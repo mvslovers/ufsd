@@ -199,7 +199,7 @@ static int
 dir_grow(DWALK *d, unsigned dir_ino, unsigned ino, unsigned type,
          const char *name, unsigned namlen)
 {
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       size = d->dino.filesize;
     unsigned       boff = size % bsz;
     unsigned       phys;
@@ -233,7 +233,7 @@ ufsd_f2_dir_add(UFSD_DISK *disk, unsigned dir_ino, const char *name,
     DWALK       d;
     UFSD_DINODE cino;
     unsigned    namlen;
-    unsigned    bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned    p;
     unsigned    type;
     int         at;
@@ -270,7 +270,7 @@ int
 ufsd_f2_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
 {
     DWALK          d;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       namlen;
     unsigned       p;
     unsigned       off;
@@ -350,7 +350,7 @@ ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
                   UFSD_DINODE *dino)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       phys;
     char          *blk;
     int            fresh;

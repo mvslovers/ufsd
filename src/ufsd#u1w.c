@@ -58,10 +58,10 @@ static inline void
 ptr_put(unsigned char *ib, unsigned i, unsigned v)
 { f2_put32(ib + 4U * i, v); }
 
-/* f2_blksize() as a call: it divides, and this file has six places for it */
+/* f2_blksize() as a call, for code size: this file has six places for it */
 static unsigned __attribute__((noinline))
-blksize(const UFSD_F2 *f, unsigned bsz, unsigned size, unsigned lbn)
-{ return f2_blksize(f, bsz, size, lbn); }
+blksize(const UFSD_F2 *f, unsigned size, unsigned lbn)
+{ return f2_blksize(f, F2_BSZ, size, lbn); }
 
 /* ============================================================
 ** Times
@@ -347,7 +347,7 @@ static int
 bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       last;
     unsigned       osize;
     int            rc;
@@ -356,7 +356,7 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
     last = (dino->filesize - 1U) / bsz;
     if (last >= NDADDR || last >= lbn || dino->addr[last] == 0U)
         return UFSD_RC_OK;
-    osize = blksize(f, bsz, dino->filesize, last);
+    osize = blksize(f, dino->filesize, last);
     if (osize < bsz) {
         rc = bal_grow(disk, ino, dino, last, osize, bsz);
         if (rc != UFSD_RC_OK) return rc;
@@ -371,7 +371,7 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
            unsigned size, unsigned *phys, int *fresh)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       nb = dino->addr[lbn];
     unsigned       osize;
     unsigned       nsize;
@@ -379,7 +379,7 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 
     if (nb != 0U) {
         if (dino->filesize <= lbn * bsz) return UFSD_RC_CORRUPT;
-        osize = blksize(f, bsz, dino->filesize, lbn);
+        osize = blksize(f, dino->filesize, lbn);
         *phys = nb;
         if (size <= osize) return UFSD_RC_OK;
         rc = bal_grow(disk, ino, dino, lbn, osize, size);
@@ -476,7 +476,7 @@ bal_indirect(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
              unsigned *phys, int *fresh)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned char *ib = (unsigned char *)ufsd_cg_dibuf(disk);
     unsigned       newb[BAL_NEWMAX];
     unsigned       idx[3];
@@ -554,7 +554,7 @@ ufsd_f2_balloc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                unsigned lbn, unsigned size, unsigned *phys, int *fresh)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     int            rc;
 
     *phys  = 0U;
@@ -591,7 +591,7 @@ ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
          int how)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned char *ib = (unsigned char *)ufsd_cg_dibuf(disk);
     unsigned       i;
     unsigned       p;
@@ -651,7 +651,6 @@ int
 ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
     unsigned       i;
     unsigned       size;
     int            rc = UFSD_RC_OK;
@@ -668,7 +667,7 @@ ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
     for (i = NDADDR; rc == UFSD_RC_OK && i != 0U; ) {
         i--;
         if (dino->addr[i] == 0U) continue;
-        size = blksize(f, bsz, dino->filesize, i);
+        size = blksize(f, dino->filesize, i);
         rc = ufsd_f2a_free(disk, dino->addr[i], size);
         if (rc != UFSD_RC_OK) break;
         dino->addr[i] = 0U;
@@ -705,7 +704,7 @@ static int
 cut_path(UFSD_DISK *disk, CUT *c, unsigned first)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned char *node;
     unsigned       idx[3];
     unsigned       deep;
@@ -746,7 +745,7 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
          unsigned *blocks, int how)
 {
     const UFSD_F2       *f = disk->f2;
-    unsigned             bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     const unsigned char *node;
     unsigned             osize;
     unsigned             keep;
@@ -772,8 +771,8 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
     for (i = 0U; rc == UFSD_RC_OK && i < NDADDR; i++) {
         p = c->old.addr[i];
         if (p == 0U) continue;
-        osize = blksize(f, bsz, c->old.filesize, i);
-        keep  = in->addr[i] != 0U ? blksize(f, bsz, in->filesize, i) : 0U;
+        osize = blksize(f, c->old.filesize, i);
+        keep  = in->addr[i] != 0U ? blksize(f, in->filesize, i) : 0U;
         if (keep >= osize) continue;
         if (how != IND_COUNT)
             rc = ufsd_f2a_free(disk, p + F2_NFRAG(f, keep), osize - keep);
@@ -788,7 +787,7 @@ static int
 cut_write(UFSD_DISK *disk, const CUT *c)
 {
     const UFSD_F2       *f = disk->f2;
-    unsigned             bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned char       *ib = (unsigned char *)ufsd_cg_dibuf(disk);
     const unsigned char *node;
     unsigned             d;
@@ -812,7 +811,7 @@ static int
 zero_tail(UFSD_DISK *disk, const UFSD_DINODE *old, unsigned length)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       lbn = length / bsz;
     unsigned       off = length % bsz;
     unsigned       phys;
@@ -824,14 +823,14 @@ zero_tail(UFSD_DISK *disk, const UFSD_DINODE *old, unsigned length)
     ufsd_bmap_end(&w);
     if (rc != UFSD_RC_OK || phys == 0U) return rc;
     return f2_run_zero(disk, phys, off,
-                       blksize(f, bsz, old->filesize, lbn) - off);
+                       blksize(f, old->filesize, lbn) - off);
 }
 
 static int
 trunc_shorter(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
               unsigned length)
 {
-    unsigned    bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned    first = length / bsz + (length % bsz != 0U ? 1U : 0U);
     unsigned    gone = 0U;          /* the first tree that goes as a whole */
     unsigned    freed = 0U;         /* counted into the inode beforehand   */
@@ -881,7 +880,7 @@ int
 ufsd_f2_trunc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
               unsigned length)
 {
-    unsigned bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned phys;
     int      fresh;
     int      rc;
@@ -910,7 +909,7 @@ ufsd_f2_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                    unsigned *pos, const char *src, unsigned count,
                    unsigned *written)
 {
-    unsigned bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     char    *blk;
     unsigned lbn;
     unsigned off;
