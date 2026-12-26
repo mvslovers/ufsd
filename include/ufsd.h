@@ -1003,6 +1003,7 @@ typedef struct ufsd_bmwalk {
     unsigned           sblk;     /* block number held in sbuf, 0 = none    */
     unsigned           dblk;     /* block number held in dbuf, 0 = none    */
     unsigned           tblk;     /* block number held in tbuf, 0 = none    */
+    unsigned           check;    /* not 0: check each indirect pointer     */
 } UFSD_BMWALK;
 
 void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk,
