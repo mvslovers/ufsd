@@ -127,7 +127,7 @@ MOUNT  DSN(dsn)  PATH(/path)  [MODE(RO|RW)]  [OWNER(user)]
     [Parameter], [Limit], [Meaning],
     [#cmd("DSN")], [44 characters], [Required. The data set of the file system. Without it: #cmd("UFSD102W"), and the statement is skipped.],
     [#cmd("PATH")], [127 characters], [Required. The mount point. It must begin with a slash. Without it: #cmd("UFSD103W"), and the statement is skipped.],
-    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW"); anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO").],
+    [#cmd("MODE")], [], [#cmd("RW") or #cmd("RO"). The default is #cmd("RO"). The mount is read/write only when the value begins with the letters #cmd("RW")\; anything else, including #cmd("rw") in lower case or a misspelling, silently gives #cmd("RO").],
     [#cmd("OWNER")], [8 characters], [The user ID that may write to the file system. Without it, any user may write to a read/write mount.],
   )
 ]

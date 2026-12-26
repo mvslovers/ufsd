@@ -218,7 +218,7 @@ see @ref-fmt-geometry.
   )
 ]
 
-The times of the superblock are not set by #cmd("UFSFMT"); it keeps the times
+The times of the superblock are not set by #cmd("UFSFMT")\; it keeps the times
 in the boot block.
 
 === The Inode

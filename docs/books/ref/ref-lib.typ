@@ -19,7 +19,7 @@ the server of release 1.5.4 was not run with this library.
 == Conventions <ref-lib-conv>
 
 The declarations are in #cmd("libufs.h"), which includes #cmd("ufsdrc.h"). The
-return codes of UFSD are named #cmd("UFSD_RC_*"); the numbers are in
+return codes of UFSD are named #cmd("UFSD_RC_*")\; the numbers are in
 @ref-lim-rc. A code that is not 0 is a failure.
 
 Any function that sends a request can also get four codes from the router and
@@ -39,7 +39,7 @@ function says which one it uses.
     or -1 if the request did not reach UFSD. The value is also stored for
     #cmd("ufs_last_rc").],
   [NULL], [The function returns a null pointer. #cmd("ufs_fopen") stores the
-    code for #cmd("ufs_last_rc"); #cmd("ufsnew") does not. #cmd("ufs_diropen")
+    code for #cmd("ufs_last_rc")\; #cmd("ufsnew") does not. #cmd("ufs_diropen")
     does so only for one failure (see its entry).],
   [Handle error], [The function on an open file returns fewer items than asked
     for, NULL or #cmd("UFS_EOF"), and stores the code in the handle.
@@ -260,7 +260,7 @@ a second time and report success, and other calls returned
       cut a path of 256 characters or more to 255 and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
     [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set.],
-    [#cmd("ufs_stat")], [255], [Returns #cmd("UFSD_RC_INVALID"); the code is not
+    [#cmd("ufs_stat")], [255], [Returns #cmd("UFSD_RC_INVALID")\; the code is not
       stored for #cmd("ufs_last_rc").],
     [#cmd("ufs_fopen")], [251], [Returns NULL; #cmd("ufs_last_rc") is not set.],
   )
@@ -275,7 +275,7 @@ int ufs_chgdir(UFS *ufs, const char *path);
 
 Changes the working directory of the session. On success the library copies
 #cmd("path") as it is, not as a resolved path, into the field #cmd("path") of
-#cmd("ufs_get_cwd"); after #cmd("ufs_chgdir(ufs, \"..\")") that field reads
+#cmd("ufs_get_cwd")\; after #cmd("ufs_chgdir(ufs, \"..\")") that field reads
 #cmd("..").
 
 *Return value:* 0, or a return code, or -1 (NULL #cmd("ufs") or no delivery).
@@ -434,7 +434,7 @@ Opens a file. If the first character of #cmd("mode") is #cmd("r") or
 creates the file if it is missing and empties it if it exists. There is no
 append mode, no mode for both directions, and the other characters of
 #cmd("mode") are not read: #cmd("\"a\""), #cmd("\"w+\"") and #cmd("\"wb\"") are
-the same. A file that is created has the mode #cmd("rw-r--r--"); the value of
+the same. A file that is created has the mode #cmd("rw-r--r--")\; the value of
 #cmd("ufs_set_create_perm") is not sent to UFSD.
 
 *Return value:* the handle, or NULL with the code in #cmd("ufs_last_rc"):
