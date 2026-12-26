@@ -397,8 +397,9 @@ A file that does not exist is no read error. UFSD says #cmd("UFSD177W") with
 #cmd("NOT FOUND") and replaces the table, in which that file counts as empty.
 
 The table is new only when #cmd("UFSD176I IDENTITY REFRESHED") comes. If UFSD has no storage
-for the buffer that it reads the files with, the command ends without any message, and the
-table in use stays.
+for the buffer that it reads the files with, it gives no message of its own, and the table in
+use stays. The console then has only #cmd("Out of memory, bytes needed=n") and a traceback,
+which the C library writes.
 
 At the start there is no older table to keep. A file that cannot be read counts as empty, and
 #cmd("UFSD176I") says what UFSD kept.
