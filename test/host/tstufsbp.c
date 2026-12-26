@@ -541,14 +541,13 @@ run_good(void)
     UFS     *ufs;
     int      fd;
     unsigned ino;
-    unsigned i;
     unsigned ok = 1U;
 
     if (!make_sparse(&ufs, &fd, &ino)) {
         CHECK(0, "good disk: the file is made");
         return;
     }
-    for (i = 0U; i < sizeof g_case / sizeof g_case[0]; i++)
+    for (unsigned i = 0U; i < sizeof g_case / sizeof g_case[0]; i++)
         if (!put_at(fd, g_case[i].lbn * BSZ, 64U)) ok = 0U;
     CHECK(ok, "good disk: existing blocks and holes are written");
     CHECK_EQ(trunc_to(fd, LBN_DBL * BSZ + 100U), UFSD_RC_OK,

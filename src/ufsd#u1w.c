@@ -362,11 +362,9 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
         return UFSD_RC_OK;
     osize = blksize(f, dino->filesize, last);
     if (osize < bsz) {
-        unsigned i;
-
         /* a write into the indirect blocks under a root that names no data
         ** changes nothing: it ends before the last block grows */
-        for (i = NDADDR; lbn >= NDADDR && i < F2_NADDR; i++)
+        for (unsigned i = NDADDR; lbn >= NDADDR && i < F2_NADDR; i++)
             if (dino->addr[i] != 0U && !ufsd_f2_ptr_ok(f, dino->addr[i], bsz))
                 return UFSD_RC_CORRUPT;
         rc = bal_grow(disk, ino, dino, last, osize, bsz);
