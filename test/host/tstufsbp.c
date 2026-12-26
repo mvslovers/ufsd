@@ -905,6 +905,109 @@ run_release(const RCASE *c, int kind, int target)
     }
 }
 
+/* What a shorter FTRUNCATE that ended with 8 leaves, and the way out (#575).
+** The size of the file tells the two cases apart.
+**
+** The old size: the check refused the call, and the pointer is still there.
+** Every name of the file is removed, the last with 8, or with 0 while the file
+** is open; UFSFSCK with REPAIR then leaves a disk that CHECK finds clean. */
+static void
+run_way_out(const RCASE *c, int kind, int held, int target)
+{
+    UFS           *ufs;
+    UFSDLIST       st;
+    int            fd;
+    unsigned       ino;
+    unsigned       size;
+    unsigned char *p[3];
+    unsigned char *at;
+    char           label[160];
+
+    snprintf(label, sizeof label, "%s, %s names the %s, then removed%s",
+             g_rel_name[kind], c->name, g_target_name[target],
+             held ? " while open" : "");
+    if (!make_victim(&ufs, kind, &fd, &ino)
+        || ufs_link(ufs, "/w/a", "/w/a2") != UFSD_RC_OK) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    size = (LBN_DBL + 1U) * BSZ;
+    if (c->slot >= 0) {
+        at = di_ptr(ino, (unsigned)c->slot);
+    } else {
+        (void)path_of(ino, c->way, p);
+        at = p[c->level];
+    }
+    damage(at, target_frag(target));
+
+    check_rc(release_rc(ufs, kind, fd), label);
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(ufs, "/w/a", &st) == UFSD_RC_OK, "stat after the refusal");
+    check_msg(st.filesize == size, "the file has its old size", label);
+    if (!held) srv_close(fd);
+
+    CHECK_EQ(ufs_remove(ufs, "/w/a2"), UFSD_RC_OK, "one of two names goes");
+    CHECK_EQ(ufs_remove(ufs, "/w/a"), held ? UFSD_RC_OK : UFSD_RC_CORRUPT,
+             label);
+    check_msg(ufs_stat(ufs, "/w/a", &st) == UFSD_RC_NOFILE,
+              "the name is gone", label);
+    if (held) srv_close(fd);
+    check_msg(free_frags() == g_free, "no block is released", label);
+
+    g_rfail = NULL;
+    g_wfail = NULL;
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+}
+
+/* The new size: direct pointer `slot` names a free block, which the check lets
+** pass, and the release fails on it after the shorter inode was written.  The
+** file stays, REPAIR alone puts the disk right. */
+static void
+run_cut_free(unsigned slot, unsigned length)
+{
+    UFS     *ufs;
+    UFSDLIST st;
+    int      fd;
+    int      other;
+    unsigned ino;
+    unsigned frag;
+    char     label[160];
+
+    snprintf(label, sizeof label,
+             "FTRUNCATE to %u, direct pointer %u names a free block", length,
+             slot);
+    if (!make_sparse(&ufs, &fd, &ino)) {
+        check_msg(0, "the file is made", label);
+        return;
+    }
+    /* a block that another file had */
+    other = srv_open("/w/b");
+    if (other < 0 || !put_at(other, 0U, BSZ)) {
+        check_msg(0, "the other file is made", label);
+        return;
+    }
+    srv_close(other);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the block is read");
+    frag = f2_get32(di_ptr(ino_no(ufs, "/w/b"), 0U));
+    CHECK(ufs_remove(ufs, "/w/b") == UFSD_RC_OK, "the other file is removed");
+    damage(di_ptr(ino, slot), frag);
+    g_rfail = NULL;
+    g_wfail = NULL;
+
+    check_rc(trunc_to(fd, length), label);
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(ufs, "/w/a", &st) == UFSD_RC_OK, "stat after the cut");
+    check_msg(st.filesize == length, "the file has the new size", label);
+    srv_close(fd);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+}
+
 /* A triple indirect pointer is damage whatever it names: no size reaches it.
 ** It is refused without walking its tree (#575).  Here it names a block of the
 ** data area in which every pointer names that block again, so a walk would not
@@ -1289,6 +1392,15 @@ main(void)
         /* a cut to one block has no triple tree to drop either */
         run_triple((int)i);
     }
+
+    for (i = 0U; i < sizeof g_rel / sizeof g_rel[0]; i++)
+        for (t = 0; t < T_KINDS; t++) {
+            run_way_out(&g_rel[i], R_TRUNC, 0, t);
+            run_way_out(&g_rel[i], R_TRUNC, 1, t);
+        }
+    run_cut_free(1U, BSZ);      /* the block goes as a whole */
+    run_cut_free(0U, 0U);
+    run_cut_free(0U, 100U);     /* only its tail goes: the pointer stays */
 
     run_small_size(R_OPEN, BSZ);
     run_small_size(R_REMOVE, BSZ);
