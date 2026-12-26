@@ -103,9 +103,9 @@ void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 static unsigned
 msgs(const char *id)
 {
-    unsigned i, n = 0;
+    unsigned n = 0;
 
-    for (i = 0; i < g_nmsg; i++)
+    for (unsigned i = 0; i < g_nmsg; i++)
         if (strncmp(g_msg[i], id, strlen(id)) == 0) n++;
     return n;
 }
@@ -113,33 +113,26 @@ msgs(const char *id)
 /* ============================================================
 ** The image
 ** ============================================================ */
+/* Read record by record: a file system image is a whole number of them. */
 static int
 load_gz(const char *name)
 {
-    char           cmd[256];
-    FILE          *fp;
-    unsigned char *buf = NULL;
-    size_t         cap = 0, len = 0, n;
+    char   cmd[256];
+    FILE  *fp;
+    size_t n = 0;
 
     free(g_img);
-    g_img = NULL;
+    g_img  = NULL;
+    g_nrec = 0;
     snprintf(cmd, sizeof cmd, "gzip -dc %s%s", DATA_DIR, name);
     fp = popen(cmd, "r");
     if (!fp) return 0;
-    for (;;) {
-        if (len + 65536U > cap) {
-            cap = cap ? cap * 2U : 1U << 20;
-            buf = (unsigned char *)realloc(buf, cap);
-        }
-        n = fread(buf + len, 1, 65536U, fp);
-        if (n == 0) break;
-        len += n;
-    }
+    while ((g_img = (unsigned char *)realloc(g_img,
+                        (size_t)(g_nrec + 1U) * BSZ)) != NULL
+           && (n = fread(g_img + (size_t)g_nrec * BSZ, 1, BSZ, fp)) == BSZ)
+        g_nrec++;
     pclose(fp);
-    if (len == 0 || len % BSZ != 0) { free(buf); return 0; }
-    g_img  = buf;
-    g_nrec = (unsigned)(len / BSZ);
-    return 1;
+    return g_img != NULL && g_nrec != 0U && n == 0;
 }
 
 /* ============================================================
@@ -185,11 +178,9 @@ check_undamaged(const char *gz)
         { "/data", UFSD_MOUNT_RW }, { "/data", UFSD_MOUNT_RO },
         { "/",     UFSD_MOUNT_RW }
     };
-    unsigned i;
-
     printf("-- undamaged: %s\n", gz);
     CHECK(load_gz(gz), "image loaded");
-    for (i = 0; i < 3U; i++) {
+    for (unsigned i = 0; i < 3U; i++) {
         CHECK_EQ(size_check(m[i].path, m[i].mode), UFSD_RC_OK, "accepted");
         CHECK_EQ(g_reads, 1U, "one record read");
         CHECK_EQ(g_last_read, records() - 1U,
@@ -262,11 +253,9 @@ check_no_storage(void)
         { "/data", UFSD_MOUNT_RW }, { "/data", UFSD_MOUNT_RO },
         { "/",     UFSD_MOUNT_RW }
     };
-    unsigned i;
-
     printf("-- no storage for the record: refused\n");
     CHECK(load_gz("ufs1-wtest.img.gz"), "image loaded");
-    for (i = 0; i < 3U; i++) {
+    for (unsigned i = 0; i < 3U; i++) {
         g_nomalloc = 1;
         CHECK(size_check(m[i].path, m[i].mode) != UFSD_RC_OK, "refused");
         g_nomalloc = 0;
