@@ -842,6 +842,33 @@ one directory. If a file system that is mounted read/write is empty, the path of
 its mount point with `/.` or `/..` at the end, such as `/tmp/.`, frees its root
 directory. Release 1.5.4 refuses both endings.
 
+**A directory that could not be read.** Before release 1.5.4, UFSD took a
+directory that it could not read for one without the name: `mkdir` and an open
+for writing could add a name a second time, and `rmdir` could remove a directory
+that was not empty. The upgrade does not repair a directory that holds a name
+twice, and it does not bring back entries that were lost this way. From release
+1.5.4, such a request ends with the code 52 (IO).
+
+**A file that was overwritten after a failed open.** Before release 1.5.4, an
+open for writing that failed with the code 52 (IO) could leave the blocks of the
+file free while the file still named them. Files written later got these blocks
+and overwrote it. The upgrade does not repair such a file. It must be written
+again, and in this order, because it names blocks that belong to other files:
+
+1. Make sure that no program has the file open, not even for reading. The blocks
+   of a removed file that is open are released at its last close, which must not
+   happen after `REBUILD`.
+2. Remove the file.
+3. Enter `F UFSD,REBUILD`.
+4. Write the file again only when `REBUILD` has answered `UFSD074I` for this file
+   system. Let no program write to the file system between the removal and that
+   answer.
+
+Do not open the damaged file for writing: the new text could overwrite the other
+files. After these steps, the second number of `FREEBLK=` in `UFSD018I` can be
+too high, because the removal also counts blocks as free that other files use.
+`REBUILD` does not correct it.
+
 **A scan over an inode that could not be read.** Up to release 1.5.3, a scan
 for free blocks skipped an inode that it could not read and counted the blocks of
 that file as free. `REBUILD` and the mount reported success, and files written
@@ -850,8 +877,13 @@ share a block. A list of free blocks that such a scan wrote stays on the disk,
 and 1.5.4 hands out its blocks without a new scan. They can include blocks of
 that file. If `UFSD063E` has named a disk, or if in doubt, enter
 `F UFSD,REBUILD` right after the upgrade, before programs write. If the inode
-still cannot be read, `REBUILD` fails and nothing is handed out from the old
-list.
+still cannot be read, `REBUILD` fails, nothing is handed out from the old
+list, and writes that need a new block can end with 44 (no space). Such a
+`REBUILD` does not write the list of free blocks: the old list stays on the disk
+until UFSD writes the superblock again, for instance when a file is removed, at
+an unmount or at a stop. If the system goes down before that, the next start
+uses the old list again. Enter `F UFSD,REBUILD` again after such a start. Then
+write a damaged file again in the order given above for a failed open.
 
 **An open file that was removed.** The upgrade does not repair a file or
 directory that an earlier release damaged when an open file was removed. Write
