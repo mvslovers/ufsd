@@ -391,10 +391,12 @@ return code 12 against the server of step 9:
 
 #screen(raw(read("../ex/ug-upgrade/ls-oldclient.txt")))
 
-The mvsMF of the earlier release, which uses UFSD for its file requests,
-answers a file request with the HTTP status 503 and the text
-#cmd("UFSD subsystem not available"). Link every program again
-(@ug-libufs-relink) and start the clients that are built for release 2.0.0.
+A mvsMF that is linked with the library of an earlier release fails each file
+request of UFSD. Under an HTTPD of an earlier release it answers with the HTTP
+status 503 and the text #cmd("UFSD subsystem not available"). Under HTTPD 4.7.0
+the answers of mvsMF 1.4.1 are different (@ug-upgrade-tk5-clients). Link every
+program again (@ug-libufs-relink) and start the clients that are built for release
+2.0.0. For the web server that is HTTPD 4.7.0 or later.
 
 When you have tried the release and decided to stay, submit the accept job
 (@ug-install-accept). After that:
@@ -517,17 +519,37 @@ UFSD 2.0.0 and these three:
     [HTTPD], [Starts and reports #cmd("HTTPD001I"). A page under #cmd("/www"),
       #cmd("/index.html") for example, gives the HTTP status 404.],
     [mvsMF], [Requests for data sets and jobs work. A request for a file of
-      UFSD gives the HTTP status 503 with
+      UFSD fails: under HTTPD 4.5.1 with the HTTP status 503 and
       #cmd("UFSD subsystem not available").],
     [FTPD], [Data sets and jobs work. A #cmd("cd") to a directory of UFSD is
       answered with #cmd("550 UFS service not available").],
   )
 ]
 
-So until you have releases of these programs that are built for UFSD 2.0.0,
-the web server serves no page from the disk, and only programs that you link
-with the library of 2.0.0 reach the files. If you need them, stay on 1.5.2 for
-now.
+#idx("TK5 Update 6", "web server")
+#idx("web server", "after the upgrade")
+*For the web server, use HTTPD 4.7.0 or later.* It is built for UFSD 2.0 and
+serves the pages of the converted web disk again. Install it when UFSD 2.0.0
+runs, as the _HTTPD User's Guide_ says. mvsMF 1.4.1 runs under it, and requests
+for data sets and jobs work. A request for a file of UFSD still fails, with
+another answer:
+
+#tab(caption: [A file request to mvsMF 1.4.1 under HTTPD 4.7.0])[
+  #table(columns: (1fr, 2.1in),
+    [Request], [Answer],
+    [List a directory], [404, #cmd("Path not found")],
+    [Read, write or delete a file, make a directory],
+      [500, #cmd("Unknown UFSD error")],
+  )
+]
+
+In the run, these requests changed no file on the disk.
+
+FTP on UFSD needs a release of FTPD that is built for UFSD 2.0.0, and the file
+services of mvsMF need such a release of mvsMF. Until you have them, only HTTPD
+4.7.0 or later and programs that you link with the library of 2.0.0 reach the
+files. If you need FTP on UFSD or the file services of mvsMF, stay on 1.5.2 for
+now. The same holds for the web server as long as HTTPD 4.7.0 is not released.
 
 === What Is on the System <ug-upgrade-tk5-found>
 
@@ -694,6 +716,9 @@ change. Start UFSD, and HTTPD for the requests of mvsMF for data sets and jobs:
 
 #screen(raw(read("../ex/ug-upgrade/tk5-start.txt")))
 
+For the web server, then install HTTPD 4.7.0 or later
+(@ug-upgrade-tk5-clients).
+
 The package of the run was built from a working tree in which only the version
 was set to 2.0.0, so it shows #cmd("-DIRTY") and #cmd("UFSD006W"). A release
 does not.
@@ -712,7 +737,11 @@ contain names and numbers, but no passwords.
 #idx("upgrade", "going back")
 UFSD 1.5.2 comes back with its library and the old disks. The install job
 wrote into a new library, and the old disks of the run were the same, byte for
-byte, as before the install. Stop HTTPD and UFSD, and run this job. It renames
+byte, as before the install. If you have installed HTTPD 4.7.0 in the meantime,
+go back to the HTTPD of TK5 Update 6 as well, as the installation guide of HTTPD
+describes: HTTPD 4.7.0 gets no session from a UFSD 1.x.
+
+Stop HTTPD and UFSD, and run this job. It renames
 the libraries, saves the member of 2.0.0 as #cmd("UFSDPRM2") and puts the old
 member back:
 
@@ -728,7 +757,8 @@ The files on the old disks were those of before, and HTTPD served
 UFSD, go forward again.
 
 *To try 2.0.0 again,* stop HTTPD and UFSD, run the job below, and start them.
-No SMP job is needed:
+No SMP job is needed. If you went back with HTTPD as well, bring HTTPD 4.7.0 back
+before you start it:
 
 #screen(raw(read("../ex/ug-upgrade/tk5-again-job.txt")))
 
@@ -778,7 +808,8 @@ accepted. When you no longer want to go back, delete
       (@ug-disks-migr-trouble).],
     [#cmd("HMA3792") and return code 12 of the install job of a release 1.5.x],
       [You went back with a package. Use the fallback (@ug-upgrade-back-smp).],
-    [HTTP 503 from mvsMF, or a program whose #cmd("ufsnew") fails],
+    [HTTP 503 from mvsMF, under HTTPD 4.7.0 404 or 500, or a program whose
+      #cmd("ufsnew") fails],
       [The client is linked with the library of an earlier release
       (@ug-upgrade-clients).],
     [#cmd("UFSD168E")], [The SVC number is taken (@ug-install-svc).],
@@ -807,7 +838,9 @@ releases, and not with #cmd("mbt deps").
 system as it is delivered, with the minimal configuration of TK5, and a package
 built from the source of the release (the FMID is #cmd("TUFS200")). The steps
 were run in the order of that section, the way back and the second try before
-the accept job. The full configuration of TK5 was not tried.
+the accept job. The statements about HTTPD 4.7.0 come from another run on TK5
+Update 6, with packages of HTTPD 4.7.0 and UFSD 2.0.0 built from their source.
+The full configuration of TK5 was not tried.
 
 The statements about RAKF rules in step 5, in the way back and in the table of
 problems come from a separate run on TK5 Update 6, with release 1.5.3 and the release
