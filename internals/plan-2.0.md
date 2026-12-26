@@ -1139,8 +1139,9 @@ largest remaining items are the block map with its undo path (`bal_*`, 3,900)
 and `ufsd_f2_ino_write` (1,300).
 
 **What a read/write mount refuses**, and mounts read-only instead with
-`UFSD164I`: a block size other than 4,096, a group block above 4,096 bytes, a
-group or inode area that does not start on a block, a disk with cluster maps
+`UFSD164I`: a block size other than 4,096, a group block above 4,096 bytes,
+superblock values that must agree and do not (a group or inode area that does
+not start on a block is refused at the mount, `UFSD124E`), a disk with cluster maps
 (`fs_contigsumsize` above 0: what `makefs` writes by default; UFSFMT writes
 none, and `test/host/data/nocluster.py` takes them out of the test images).
 

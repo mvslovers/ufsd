@@ -1206,8 +1206,9 @@ That case has not been run.
       short, or it could not read block 0. Check the allocation of the data
       set (@ug-disks).],
     [#cmd("UFSD124E").], [The superblock of the disk of format 2 is one that UFSD does
-      not accept, or it could not be read. The data set was not formatted with UFSFMT,
-      or it is damaged (@ug-disks-f2-ds).],
+      not accept, or UFSD could not read it. The cause can be storage, an
+      input/output error, the block size or the disk itself. Do not format the
+      disk before you have found it (@ug-disks-f2-mount).],
     [S106 at the start on a new library.], [The XMIT was sent in text mode.
       Send it again in binary and run the install job again.],
   )

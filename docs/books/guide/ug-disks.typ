@@ -678,11 +678,35 @@ written into a data set with blocks of 8192 bytes:
 
 #screen(raw(read("../ex/ug-disks/f2-refused.txt")))
 
-The mount fails, and UFSD releases the data set. At the start of the server, a
-child that is refused gives #cmd("UFSD123W") and the start goes on without it.
-Check the block size of the data set and the image (@ug-config-failure). When
-both are right, the superblock is damaged: restore the data set from a copy, or
-format it again.
+The mount fails, and UFSD releases the data set without writing to it. At the
+start of the server, a child that is refused gives #cmd("UFSD123W") and the start
+goes on without it.
+
+#cmd("UFSD124E") alone does not mean that the disk is damaged. Do not format the
+disk before you have ruled out these causes:
+
+- *Storage.* The C library writes #cmd("Out of memory, bytes needed=n") and a
+  traceback before #cmd("UFSD124E"). Give UFSD a larger #cmd("REGION")
+  (@ug-config-proc), then stop UFSD and start it again. Nothing is wrong with
+  the disk.
+- *An input/output error.* #cmd("UFSD063E") comes before #cmd("UFSD124E"). Check
+  the data set, its volume and the device.
+- *The block size.* The data set does not have the block size of the disk, as in
+  the example, or it has one below 4096 or not a power of two. Allocate a data
+  set as @ug-disks-f2-ds says, and load the image into it again.
+- *A disk that UFSD does not take.* An image from another system can be sound
+  and still have more than 240 cylinder groups, more than 16 777 216 blocks, or
+  inodes of the old form. Make the image again within these limits. UFSFMT does
+  not format a disk of more than 240 groups. #cmd("UFSFSCK") with
+  #cmd("CHECK") shows the number of groups (#cmd("UFSFSC100I")).
+
+When none of these is the cause, check the disk with #cmd("UFSFSCK") and
+#cmd("CHECK") (@ug-recover-f2-check). Treat a disk that UFSFMT formatted as
+damaged only when #cmd("UFSFSCK") refuses its superblock too: it ends with
+#cmd("UFSFSC150E") and a text about the superblock, the fragments or the
+geometry. Then restore the data set from a copy, or format it again, which
+destroys what is on it. A #cmd("UFSFSC150E") about storage, the block size or a
+record that cannot be read does not say that the superblock is damaged.
 
 === The Clean Flag <ug-disks-f2-clean>
 
