@@ -1197,6 +1197,7 @@ It is as it was in these cases, and a missing file is not created:
 - #cmd("UFSD_RC_NOREQ"), for example with 64 files open in the session, or 256
   in all sessions.
 - No memory for the handle (#cmd("UFSD_RC_IO"), see above).
+- A request that is not valid (#cmd("UFSD_RC_INVALID")).
 
 It can be empty after these:
 
@@ -1204,14 +1205,12 @@ It can be empty after these:
   storage.
 - #cmd("UFSD_RC_CORRUPT"): UFSD ended while the call waited for its answer, or
   UFSD found the disk damaged while it freed the old blocks.
-- #cmd("UFSD_RC_INVALID"): only when the disk is damaged, and the old file names
-  a block that is not valid on it. A request that is not valid gets the same
-  code and leaves the file as it was.
 
 Check a damaged disk with #cmd("UFSFSCK") (@ref-fsck).
 
-After a failed read or write, or a shortage of storage, in the middle of the
-request, blocks can stay allocated that belong to no file. They stay unused until
+After a failed read or write, a shortage of storage, or a damaged block
+pointer in the middle of the request, blocks can stay allocated that belong to no
+file. They stay unused until
 #cmd("UFSFSCK") with #cmd("REPAIR") frees them, on a disk that UFSD does not
 have mounted (@ref-fsck-repair). Releases 1.5.3 and earlier, and the release
 candidate 2.0.0-rc1, could leave the blocks free while the file still named
@@ -1464,7 +1463,9 @@ code 52. UFSD then writes the indirect blocks that stay and the new size to the
 disk, and only then gives the old blocks back. After a later failure the call
 returns 52 too, and the file has its old size or the new one\; read it with
 #cmd("ufs_stat"). With the old size, what lay behind the new end can read as
-zeros.
+zeros. When the disk is damaged and an old block cannot be given back, for
+example because it is free already, the call returns 8 and the file has the new
+size (@ref-lim-badptr).
 
 A failed call, or a server that ends in the middle of one, can leave blocks
 allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees

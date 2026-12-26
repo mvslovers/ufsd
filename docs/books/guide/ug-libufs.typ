@@ -870,8 +870,9 @@ before the damaged block: #cmd("ufs_fwrite") returns the number of items that it
 wrote, and #cmd("ufs_ferror") gives 8. A #cmd("ufs_rename") can leave the old
 name and the new name. A #cmd("ufs_remove"), a #cmd("ufs_rmdir") or a
 #cmd("ufs_rename") onto an existing name can return 8 and have removed the old
-file or directory all the same. The section "A Damaged Block Pointer" of the
-_UFSD Reference_ says what each call leaves.
+file or directory all the same. A #cmd("ufs_fopen") for writing on a file that
+exists can fail and leave the file empty. The section "A Damaged Block Pointer"
+of the _UFSD Reference_ says what each call leaves.
 
 A #cmd("ufs_rmdir"), or a #cmd("ufs_rename") onto a directory, can also return
 #cmd("UFSD_RC_NOTEMPTY") (60) for a directory that shows no entries: UFSD does
@@ -888,6 +889,29 @@ Do not repeat the call. Have the operator do this:
   the files that you need and format the disk again. When the call removed or
   emptied the file or directory, that pointer is gone with it, and
   #cmd("REPAIR") frees the blocks that the call left marked as used.
+
+#idx("damaged disk", "removing a file")
+When a #cmd("ufs_ftruncate") to a shorter size returned 8, the file is still
+there. Read its size with #cmd("ufs_stat"). The size tells what is left to do:
+
+- *The file has the new size.* The file was cut, and the call failed while it
+  gave the old blocks back, for example because one of them was free already.
+  You need not remove the file or restore the disk. Stop UFSD, or unmount the
+  disk, and run #cmd("UFSFSCK") with #cmd("REPAIR"), then with #cmd("CHECK").
+- *The file has the old size.* The damaged pointer is still there. You can
+  remove this one file in place of restoring or formatting the disk, as follows.
+
+In both cases, check what the file holds, because a read does not check a
+pointer. To remove a file that has the old size:
+
++ Have the disk mounted again. Copy what you still need from the file, and check
+  the copy.
++ Remove the file with #cmd("ufs_remove"). If the file has more than one name
+  (#cmd("ufs_link")), remove every one. The removal of the last name returns 8
+  when no program has the file open, and 0 when one has. The name is gone in
+  both cases.
++ Stop UFSD, or unmount the disk, and run #cmd("UFSFSCK") with
+  #cmd("REPAIR"). Then run it with #cmd("CHECK").
 
 #note[*A defect* (ufsd\#506): UFSD can mark a disk clean although a call on it
 ended at a damaged block pointer. Do not take the mark as a sign that the disk

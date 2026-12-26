@@ -434,7 +434,6 @@ when the mark could not be written because a block could not be read.
 #idx("old content", "after a failed write")
 #idx("failed write", "old content in a file")
 #idx("UFSD_RC_CORRUPT", "after a failed write")
-#idx("UFSD_RC_INVALID", "after a failed write")
 #note[*A defect* (ufsd\#539): when a write or #cmd("ufs_ftruncate") adds a whole
 block to a file and the data of the block cannot be written, the block stays
 part of the file. It still holds what was stored in it before, which can be data
@@ -449,9 +448,11 @@ follows depends on where the block is:
   behind, or #cmd("ufs_ftruncate") to a longer size can make it visible.
 - *Past the end of the file, among the first 12 blocks:* as long as the file
   ends before the block, another write to it fails with
-  #cmd("UFSD_RC_CORRUPT") (8), and the next open for writing can fail with
-  #cmd("UFSD_RC_INVALID") (20). That open leaves the file empty all the same. A
-  write further behind, or #cmd("ufs_ftruncate") to a longer size, can make old
+  #cmd("UFSD_RC_CORRUPT") (8), and so do the next open for writing and the
+  removal of its last name. That open leaves the file empty all the same, and
+  that removal removes the file. Neither frees a block of the file\; they stay
+  marked as used until #cmd("UFSFSCK") with #cmd("REPAIR") frees them. A write
+  further behind, or #cmd("ufs_ftruncate") to a longer size, can make old
   content visible.
 
 A block after the first 12 can also be left in this way, without a failed write,
@@ -462,9 +463,8 @@ grows or a hole in it is filled. In a hole, the old content shows at once.
 #cmd("UFSFSCK") reports nothing for the file.
 
 To put it right, remove the cause, open the file for writing and write it again
-from its source. If the open fails, open it a second time. Do not remove the
-file before it has been opened for writing: among the first 12 blocks, the
-remove can fail and leave an inode that no directory names.
+from its source. If the open fails, open it a second time. After a call that
+ended with 8, run #cmd("UFSFSCK") with #cmd("REPAIR") to get the blocks back.
 
 #cmd("UFSFSCK") does not see old content, but it can see a block past the end of
 the file. While the file ends before the block, it reports #cmd("UFSFSC214W"),
