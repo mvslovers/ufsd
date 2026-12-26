@@ -51,8 +51,8 @@ have been carried out (@ref-stc-abend).
 #idx("damaged disk")
 From release 2.0.0, a function that creates, writes, truncates, renames or
 removes can also get #cmd("UFSD_RC_CORRUPT") when UFSD finds the file system on
-the disk damaged, whether its entry lists the code or not (@ref-lim-rc). A
-function that only reads can get #cmd("UFSD_RC_IO") on such a disk.
+the disk damaged, whether its entry lists the code or not (@ref-lim-rc,
+@ref-lim-badptr). A function that only reads can get #cmd("UFSD_RC_IO") on such a disk.
 
 #idx("session", "binding")
 From release 2.0.0, a session belongs to the job that opened it, in the address

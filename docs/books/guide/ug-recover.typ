@@ -348,7 +348,7 @@ Run it on a disk
 - after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
   (@ug-recover-f2-io),
 - after a call on the disk got the return code 8 (CORRUPT) while UFSD went on
-  running (@ug-libufs-damaged),
+  running (@ug-libufs-damaged), also when the disk says clean,
 - after an I/O error on the data set of the disk, also when the disk says clean
   (a disk that is mounted read only keeps the mark that it had),
 - after an open for writing, the growth of a file or a directory, or a
