@@ -325,7 +325,7 @@ test_4k_data_unchanged(void)
           "4K data: bytes copied to the pool buffer");
     CHECK(g_buf_seen, "4K data: the buffer was reserved before do_fread");
     CHECK_EQ(g_allocs, 1U, "4K data: one pool buffer taken");
-    CHECK_EQ(g_buf_out, 1U, "4K data: the router returns it");
+    CHECK_EQ(g_buf_out, 1U, "4K data: the SVC routine returns it");
     CHECK_EQ(g_posts, 1U, "4K data: client posted once");
     CHECK_EQ(g_nlive, 0U, "4K data: staging buffer freed once");
     CHECK_EQ(g_badfree, 0U, "4K data: no double free");
