@@ -124,7 +124,7 @@ disk read only.
 The control statements are read from #cmd("SYSIN") and from nowhere else.
 #cmd("PARM=") is not supported and gives #cmd("UFSFMT09W"). A keyword may appear
 once. A repeated keyword is an error (#cmd("UFSFMT12E")) and no silent
-override. #cmd("SYSIN") may be omitted or be #cmd("DUMMY"); then every default
+override. #cmd("SYSIN") may be omitted or be #cmd("DUMMY")\; then every default
 applies, and the report shows what they were. Comments are written between
 #cmd("/*") and #cmd("*/"). They must not start in column 1 of an instream
 #cmd("SYSIN"), because that ends the input. Columns 73 to 80 are ignored.

@@ -37,7 +37,7 @@ programs that use UFSD and is described in @ref-lib.
 UFSD registers the subsystem #cmd("UFS1"). The name is compiled into UFSD
 and into every client. The registration is done at the start (#cmd("UFSD034I"))
 and removed at a clean end (#cmd("UFSD095I")). Clients call the subsystem
-through #cmd("IEFSSREQ"); the router in the common storage puts their
+through #cmd("IEFSSREQ")\; the router in the common storage puts their
 requests into a queue that the server works off one at a time.
 
 Only one UFSD can run at a time, because only one subsystem of the name can
@@ -203,7 +203,7 @@ chapter on recovery of the _UFSD User's Guide_. In short:
 - an anchor whose server is gone is freed (#cmd("UFSD144I") to
   #cmd("UFSD148I")), and #cmd("UFSD004I") follows;
 - an anchor of a running server is not touched, and the start ends with
-  #cmd("UFSD155W") and #cmd("UFSD002E");
+  #cmd("UFSD155W") and #cmd("UFSD002E")\;
 - an anchor that cannot be checked is not touched by the start either
   (#cmd("UFSD156W"), #cmd("UFSD002E")). #cmd("UFSDCLNP") frees it
   (@ref-stc-clnp);

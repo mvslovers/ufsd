@@ -255,9 +255,9 @@ which:
 #tab(caption: [Where the messages of UFSFMT go])[
   #table(columns: (0.9in, 1.1in, 1fr),
     [File], [Case], [Messages],
-    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I"); #cmd("UFSFMT26I"),
-      #cmd("UFSFMT51I"), #cmd("UFSFMT52I"), #cmd("UFSFMT71I"); the report
-      #cmd("UFSFMT80I") to #cmd("UFSFMT86I"); #cmd("UFSFMT90I") and
+    [#cmd("SYSPRINT")], [Mixed], [The banner #cmd("UFSFMT10I")\; #cmd("UFSFMT26I"),
+      #cmd("UFSFMT51I"), #cmd("UFSFMT52I"), #cmd("UFSFMT71I")\; the report
+      #cmd("UFSFMT80I") to #cmd("UFSFMT86I")\; #cmd("UFSFMT90I") and
       #cmd("UFSFMT91I"). #cmd("QUIET") suppresses all of them. The messages
       of #cmd("VERBOSE") (#cmd("UFSFMT16I"), #cmd("UFSFMT19I"),
       #cmd("UFSFMT20I"), #cmd("UFSFMT39I"), #cmd("UFSFMT40I"),

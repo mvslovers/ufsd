@@ -573,7 +573,7 @@ It ended with the condition code 0 and printed:
 The program writes the line without a line end, so that #cmd("puts") makes
 one. If the authority or the session fails it ends with the code 12, and if
 the file cannot be opened with 8, in both cases after a message. Otherwise it
-ends with 0. It does not check the return value of #cmd("ufs_mkdir"); a
+ends with 0. It does not check the return value of #cmd("ufs_mkdir")\; a
 program of your own should.
 
 *Do not leave out #cmd("CCTERM").* It writes what the C runtime has buffered and

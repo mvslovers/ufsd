@@ -408,7 +408,7 @@ Two lines identify the build. #cmd("UFSD000I") gives the version and the
 commit the module was built from. #cmd("UFSD005I") gives the version of
 LIBC/370 (libc370) it was linked with. Quote both in a bug report. A build
 made from a changed working tree marks its hash with #cmd("-DIRTY") and
-adds #cmd("UFSD006W"); a released build never does.
+adds #cmd("UFSD006W")\; a released build never does.
 
 The root is shown as #cmd("(ROOT)") and not as #cmd("RW") or #cmd("RO"). It is
 mounted for writing only as long as UFSD needs to create the mount-point
