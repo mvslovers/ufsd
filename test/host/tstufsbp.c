@@ -11,6 +11,8 @@
 **     32-bit size reaches);
 **   - a short last block: written in place, grown, and grown by a write
 **     behind the end;
+**   - from the last block to a block behind it, by a write or a longer
+**     FTRUNCATE: a direct pointer, and a pointer below a good root;
 **   - FTRUNCATE to a shorter size, which zeroes the rest of the block that
 **     holds the new end and writes the indirect blocks that stay;
 **   - a directory that takes one more name.
@@ -461,6 +463,99 @@ run_behind_into_tree(void)
     server_stops();
 }
 
+/* ---- from the last block to one behind it -------------------------------- */
+
+/* The last block of /w/a has 1000 bytes (a run of one fragment, which grows
+** first) or 3500 (a whole block, where only the size moves). */
+static const unsigned g_tail_size[] = { 1000U, 3500U };
+
+enum { B_WRITE, B_TRUNC, B_KINDS };
+
+static const char *const g_behind_name[B_KINDS] = { "write", "longer FTRUNCATE" };
+
+/* One request for block lbn, which lies behind the last one. */
+static void
+behind_request(int kind, int fd, unsigned lbn, const char *label)
+{
+    unsigned w = 0;
+
+    if (kind == B_WRITE) {
+        check_rc(write_at(fd, lbn * BSZ, 500U, &w), label);
+        check_msg(w == 0U, "no byte is reported as written", label);
+    } else {
+        check_rc(trunc_to(fd, lbn * BSZ + 500U), label);
+    }
+    check_untouched(label);
+}
+
+/* A direct pointer is set behind the last block. */
+static void
+run_behind_direct(int kind, unsigned size, int target)
+{
+    UFS     *ufs;
+    int      fd;
+    unsigned ino;
+    char     label[120];
+
+    snprintf(label, sizeof label, "%s from %u bytes, direct pointer 3 names "
+             "the %s", g_behind_name[kind], size, g_target_name[target]);
+    ufs = start_work(NREC);
+    fd  = ufs ? srv_open("/w/a") : -1;
+    if (fd < 0 || !put_at(fd, 0U, size)) {
+        check_msg(0, "the file is made", label);
+        return;
+    }
+    ino = ino_no(ufs, "/w/a");
+    damage(di_ptr(ino, 3U), target_frag(target));
+    behind_request(kind, fd, 3U, label);
+
+    srv_close(fd);
+    ufsfree(&ufs);
+    server_stops();
+}
+
+/* The root is good and the pointer at `level` below it is not: /w/a gets the
+** tree of a second file, in which that pointer is damaged. */
+static void
+run_behind_below(const WCASE *c, int kind, unsigned size, int target)
+{
+    UFS           *ufs;
+    int            fd;
+    int            other;
+    unsigned       ino;
+    unsigned       oino;
+    unsigned       root;
+    unsigned char *p[3];
+    char           label[160];
+
+    snprintf(label, sizeof label, "%s from %u bytes below a good root, %s "
+             "names the %s", g_behind_name[kind], size, c->name,
+             g_target_name[target]);
+    ufs = start_work(NREC);
+    fd    = ufs ? srv_open("/w/a") : -1;
+    other = ufs ? srv_open("/w/b") : -1;
+    if (fd < 0 || other < 0 || !put_at(fd, 0U, size)
+        || !put_at(other, c->way * BSZ, BSZ)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    ino  = ino_no(ufs, "/w/a");
+    oino = ino_no(ufs, "/w/b");
+    root = c->way < LBN_DBL ? NDIR : NDIR + 1U;
+
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the tree");
+    f2_put32(di_ptr(ino, root), f2_get32(di_ptr(oino, root)));
+    ufsd_bc_discard(&g_disk);
+    (void)path_of(ino, c->way, p);
+    damage(p[c->level], target_frag(target));
+    behind_request(kind, fd, c->lbn, label);
+
+    srv_close(other);
+    srv_close(fd);
+    ufsfree(&ufs);
+    server_stops();
+}
+
 /* ---- FTRUNCATE ----------------------------------------------------------- */
 
 /* The pointer at `level` on the way to block lbn is damaged, the file is cut
@@ -634,6 +729,16 @@ main(void)
             run_short_case((int)i, t);
     run_crossing();
     run_behind_into_tree();
+
+    for (unsigned n = 0U; n < 2U; n++)
+        for (int k = 0; k < B_KINDS; k++)
+            for (t = 0; t < T_KINDS; t++) {
+                run_behind_direct(k, g_tail_size[n], t);
+                /* level 0 is the root itself, which stays good here */
+                for (i = 0U; i < sizeof g_case / sizeof g_case[0]; i++)
+                    if (g_case[i].level != 0U)
+                        run_behind_below(&g_case[i], k, g_tail_size[n], t);
+            }
 
     for (t = 0; t < T_KINDS; t++) {
         run_trunc("direct pointer", 0U, 0U, 100U, t);
