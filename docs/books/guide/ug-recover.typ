@@ -483,25 +483,15 @@ these operations:
   fragments. What the request was to add can be missing, in whole or in part.
 
 No file is damaged by this, and no other file can get a block that is still
-named. The defect below names two exceptions. Both begin with a write that
-fails.
+named. The defect below names one exception. It begins with a write that fails.
 
-#note[*A defect* (ufsd\#491, ufsd\#538): after a failed write, UFSD can write
-the inode of a file before it has written that a new block of the file is in
-use. The disk then names a block which still counts as free, and a file that is
-written later can get it. There are two cases:
-
-- A cylinder group cannot be written (ufsd\#491). UFSD can write the inode all
-  the same: while it goes on and reads other files, and at the unmount or the
-  stop.
-- The data of a new block among the first 12 of a file (48 KB at the block size
-  4096) cannot be written, and the request has written nothing before it
-  (ufsd\#538). UFSD can write the inode while it goes on and reads other files.
-  The disk stays wrong when the server ends before UFSD has written that the
-  block is in use.
-
-After either of them, remove the cause and run #cmd("UFSFSCK") with
-#cmd("REPAIR") before the disk is mounted again (@ug-recover-f2-io).]
+#note[*A defect* (ufsd\#491): when a cylinder group cannot be written, UFSD can
+write the inode of a file all the same, before it has written that a new block
+of the file is in use. It can do so while it goes on and reads other files, and
+at the unmount or the stop. The disk then names a block which still counts as
+free, and a file that is written later can get it. Remove the cause and run
+#cmd("UFSFSCK") with #cmd("REPAIR") before the disk is mounted again
+(@ug-recover-f2-io).]
 
 Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1, could leave a
 file that was opened for writing naming blocks that were already free. The
