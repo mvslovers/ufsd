@@ -682,6 +682,8 @@ test_libufs_calls(void)
 
 static unsigned unreferenced_blocks(void);
 /* The request calls below, for a session of the test's choice. */
+static unsigned g_rlen;         /* the length of the last answer */
+
 static int
 srv_call(UFSD_SESSION *sess, unsigned func, const void *data, unsigned len,
          UFSBUF *buf, char *resp)
@@ -699,6 +701,7 @@ srv_call(UFSD_SESSION *sess, unsigned func, const void *data, unsigned len,
 
     memset(resp, 0, UFSREQ_MAX_INLINE);
     rc = ufsd_fil_dispatch(&g_anchor, sess, req, resp, &rlen);
+    g_rlen = rlen;
     free(req);
     return rc;
 }
@@ -766,31 +769,46 @@ srv_write(int fd, const unsigned char *data, unsigned count,
     return srv_write_as(&g_sess, fd, data, count, written);
 }
 
-/* One FREAD into `data`; returns the number of bytes read. */
-static unsigned
-srv_read_as(UFSD_SESSION *sess, int fd, unsigned char *data, unsigned count)
+/* One FREAD into `data`.  Returns the rc; *got is the byte count the server
+** answers. */
+static int
+srv_read_rc(UFSD_SESSION *sess, int fd, unsigned char *data, unsigned count,
+            unsigned *got)
 {
     UFSBUF  *buf = (UFSBUF *)calloc(1, sizeof *buf);
     unsigned hdr[2];
     char     resp[UFSREQ_MAX_INLINE];
-    unsigned n = 0;
+    unsigned n;
+    int      rc;
 
     hdr[0] = (unsigned)fd;
     hdr[1] = count;
-    if (srv_call(sess, UFSREQ_FREAD, hdr, sizeof hdr, buf, resp)
-        == UFSD_RC_OK) {
-        n = *(unsigned *)resp;
-        if (count > UFSREQ_MAX_INLINE - 4U) {
+    rc = srv_call(sess, UFSREQ_FREAD, hdr, sizeof hdr, buf, resp);
+    n  = *(unsigned *)resp;
+    if (rc == UFSD_RC_OK) {
+        /* a length of 4: the data is in the staging buffer; a server
+        ** short of storage answers inline instead */
+        if (count > UFSREQ_MAX_INLINE - 4U && g_rlen == 4U) {
             char *stg = *(char **)(resp + 4);
 
-            memcpy(data, stg, n);
+            if (n > 0U) memcpy(data, stg, n);
             free(stg);
         } else {
             memcpy(data, resp + 4, n);
         }
     }
     free(buf);
-    return n;
+    *got = n;
+    return rc;
+}
+
+/* One FREAD into `data`; returns the number of bytes read, 0 on an error. */
+static unsigned
+srv_read_as(UFSD_SESSION *sess, int fd, unsigned char *data, unsigned count)
+{
+    unsigned n = 0;
+
+    return srv_read_rc(sess, fd, data, count, &n) == UFSD_RC_OK ? n : 0U;
 }
 
 /* One path request (MKDIR, REMOVE). */
@@ -3127,13 +3145,399 @@ test_token_after_restart(void)
     ufsd_sess_free(&g_anchor);
 }
 
+/* ============================================================
+** The indirect block cannot be looked up (#567)
+**
+** A failed read of the indirect block, or no storage for its buffer, was
+** answered like a block that is not there.  A read then ended without an
+** error, and a write put a new, empty block in the place of the existing one.
+**
+** /w/f has 17 blocks and 100 bytes of 4096: the last two come through the
+** indirect block.
+** ============================================================ */
+
+#define IBS      4096U
+#define IDIRECT  (16U * IBS)            /* what the direct blocks hold      */
+#define IHEAD    (17U * IBS + 100U)     /* the size of /w/f                 */
+#define IADD     100U                   /* what a request appends to it     */
+
+/* The open file behind a descriptor of the test's session. */
+static UFSD_GFILE *
+gfile_of(int fd)
+{
+    return &g_gfiles[g_sess.fd_table[fd].gfile_idx];
+}
+
+static UFSD_DINODE
+inode_of(int fd)
+{
+    UFSD_DINODE d;
+
+    memset(&d, 0, sizeof d);
+    CHECK_EQ(ufsd_ino_read(&g_disk, gfile_of(fd)->ino, &d), UFSD_RC_OK,
+             "indirect: the inode can be read");
+    return d;
+}
+
+/* /w/f with IHEAD bytes of g_old, open for writing, the position at its end.
+** g_new is what a request writes over it. */
+static UFS *
+plant_head(int *fd)
+{
+    UFS     *ufs = start(IBS, 400U, 1);
+    unsigned at, n, w;
+
+    *fd = -1;
+    if (ufs == NULL) return NULL;
+    fill(g_old, OLD_MAX, 1, 1);
+    fill(g_new, OLD_MAX, 2, 1);
+    *fd = srv_open("/w/f");
+    if (*fd < 0) {              /* no descriptor to look behind */
+        ufsfree(&ufs);
+        return NULL;
+    }
+    for (at = 0; at < IHEAD; at += w) {
+        n = IHEAD - at > IBS ? IBS : IHEAD - at;
+        w = 0;
+        if (srv_write(*fd, g_old + at, n, &w) != UFSD_RC_OK || w == 0) break;
+    }
+    CHECK_EQ(at, IHEAD, "indirect: /w/f written");
+    return ufs;
+}
+
+/* Reads /w/f back into g_back and returns its size. */
+static unsigned
+read_back(UFS *ufs)
+{
+    UFSFILE *fp = ufs_fopen(ufs, "/w/f", "r");
+    unsigned got;
+
+    if (fp == NULL) return 0;
+    memset(g_back, 0, sizeof g_back);
+    got = ufs_fread(g_back, 1, OLD_MAX, fp);
+    ufs_fclose(&fp);
+    return got;
+}
+
+/* Through libufs: the 16 direct blocks come back, then the read fails.  A
+** request that only reaches into the 17th block fails as a whole. */
+static void
+test_read_indirect_unreadable(void)
+{
+    UFS     *ufs;
+    UFSFILE *fp;
+    unsigned got;
+    int      fd;
+
+    ufs = plant_head(&fd);
+    CHECK(ufs != NULL, "read, indirect unreadable: set up");
+    if (ufs == NULL) return;
+    g_bad_read = inode_of(fd).addr[16];
+    srv_close(fd);
+
+    fp = ufs_fopen(ufs, "/w/f", "r");
+    CHECK(fp != NULL, "read, indirect unreadable: open");
+    if (fp != NULL) {
+        memset(g_back, 0, sizeof g_back);
+        got = ufs_fread(g_back, 1, IHEAD, fp);
+        CHECK_EQ(got, IDIRECT, "read, indirect unreadable: 16 blocks");
+        CHECK_EQ(memcmp(g_back, g_old, IDIRECT), 0,
+                 "read, indirect unreadable: the 16 blocks are right");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_IO,
+                 "read, indirect unreadable: error 52");
+        CHECK_EQ(ufs_feof(fp), 0,
+                 "read, indirect unreadable: not the end of the file");
+        ufs_fclose(&fp);
+    }
+
+    fp = ufs_fopen(ufs, "/w/f", "r");
+    CHECK(fp != NULL, "read in pieces: open");
+    if (fp != NULL) {
+        unsigned n;
+
+        got = 0;
+        while ((n = ufs_fread(g_back, 1, 100U, fp)) != 0U) got += n;
+        CHECK_EQ(got, IDIRECT / 100U * 100U,
+                 "read in pieces: the requests in front of the 17th block");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_IO, "read in pieces: error 52");
+        ufs_fclose(&fp);
+    }
+    g_bad_read = 0;
+    ufsfree(&ufs);
+}
+
+/* One read of a block behind the indirect block, each allocation of the
+** server failing once: an error, or the right bytes.  Never "0 bytes, no
+** error", which is what the end of the file looks like. */
+static void
+test_read_no_storage(void)
+{
+    unsigned char *buf = (unsigned char *)malloc(IBS);
+    UFS           *ufs;
+    unsigned       runs = 0, wrong = 0, n, got;
+    int            fd, rfd, rc;
+
+    ufs = plant_head(&fd);
+    CHECK(ufs != NULL && buf != NULL, "read, no storage: set up");
+    if (ufs == NULL || buf == NULL) {
+        free(buf);
+        ufsfree(&ufs);
+        return;
+    }
+    srv_close(fd);
+    rfd = srv_open_as(&g_sess, "/w/f", UFSD_OPEN_READ);
+    CHECK(rfd >= 0, "read, no storage: open");
+    if (rfd < 0) {
+        free(buf);
+        ufsfree(&ufs);
+        return;
+    }
+
+    for (n = 1U; ; n++) {
+        gfile_of(rfd)->position = IDIRECT;
+        got = 0;
+        arm(n, 1);
+        rc = srv_read_rc(&g_sess, rfd, buf, IBS, &got);
+        disarm();
+        if (g_hits == 0U) break;
+        runs++;
+        if (rc == UFSD_RC_OK
+                ? got == 0U || memcmp(buf, g_old + IDIRECT, got) != 0
+                : rc != UFSD_RC_IO || got != 0U)
+            wrong++;
+    }
+    CHECK(runs > 0U, "read, no storage: something failed");
+    CHECK_EQ(wrong, 0, "read, no storage: runs neither 52 nor the data");
+    CHECK_EQ(rc, UFSD_RC_OK, "read, no storage: rc when nothing fails");
+    CHECK_EQ(got, IBS, "read, no storage: bytes when nothing fails");
+
+    srv_close(rfd);
+    free(buf);
+    ufsfree(&ufs);
+}
+
+/* Appends IADD bytes to /w/f with one read, or one allocation, of the server
+** failing: every such request fails and leaves the file as it was.  This goes
+** through the lookup of the indirect block and through the inode write. */
+static void
+append_each_failure(int alloc)
+{
+    const char *kind = alloc ? "allocation" : "read";
+    unsigned    runs = 0, answered = 0, counted = 0, moved = 0, lost = 0,
+                taken = 0;
+    char        msg[160];
+
+    for (unsigned n = 1U; ; n++) {
+        int      fd, rc;
+        UFS     *ufs = plant_head(&fd);
+        unsigned freeblock, unused, hits, w = 0, pos, size;
+
+        CHECK(ufs != NULL, "append, one failure: set up");
+        if (ufs == NULL) return;
+        freeblock = g_disk.sb.total_freeblock;
+        unused    = unreferenced_blocks();
+
+        arm(n, alloc);
+        rc = srv_write(fd, g_old + IHEAD, IADD, &w);
+        hits = g_hits;
+        disarm();
+        pos = gfile_of(fd)->position;
+        srv_close(fd);
+        size = read_back(ufs);
+
+        if (hits == 0U) {               /* past the last one */
+            snprintf(msg, sizeof msg, "append, no failed %s: rc", kind);
+            CHECK_EQ(rc, UFSD_RC_OK, msg);
+            snprintf(msg, sizeof msg, "append, no failed %s: size", kind);
+            CHECK_EQ(size, IHEAD + IADD, msg);
+            snprintf(msg, sizeof msg, "append, no failed %s: content", kind);
+            CHECK_EQ(memcmp(g_back, g_old, IHEAD + IADD), 0, msg);
+            ufsfree(&ufs);
+            break;
+        }
+
+        runs++;
+        if (rc != UFSD_RC_IO) answered++;
+        if (w != 0U) counted++;
+        if (pos != IHEAD) moved++;
+        /* the bytes that were there; a failed request adds none */
+        if (size < IHEAD || memcmp(g_back, g_old, IHEAD) != 0) lost++;
+        if (g_disk.sb.total_freeblock != freeblock
+            || unreferenced_blocks() != unused)
+            taken++;
+        ufsfree(&ufs);
+    }
+
+    snprintf(msg, sizeof msg, "append, one failed %s: something failed", kind);
+    CHECK(runs > 0U, msg);
+    snprintf(msg, sizeof msg, "append, one failed %s: not answered with 52",
+             kind);
+    CHECK_EQ(answered, 0, msg);
+    snprintf(msg, sizeof msg, "append, one failed %s: bytes counted", kind);
+    CHECK_EQ(counted, 0, msg);
+    snprintf(msg, sizeof msg, "append, one failed %s: position moved", kind);
+    CHECK_EQ(moved, 0, msg);
+    snprintf(msg, sizeof msg, "append, one failed %s: earlier bytes lost",
+             kind);
+    CHECK_EQ(lost, 0, msg);
+    snprintf(msg, sizeof msg, "append, one failed %s: a block was taken",
+             kind);
+    CHECK_EQ(taken, 0, msg);
+}
+
+/* The indirect block stays unreadable: 52, and no block is taken. */
+static void
+test_append_indirect_unreadable(void)
+{
+    int      fd, rc;
+    UFS     *ufs = plant_head(&fd);
+    unsigned freeblock, w = 99;
+
+    CHECK(ufs != NULL, "append, indirect unreadable: set up");
+    if (ufs == NULL) return;
+    freeblock  = g_disk.sb.total_freeblock;
+    g_bad_read = inode_of(fd).addr[16];
+    rc = srv_write(fd, g_old + IHEAD, IADD, &w);
+    g_bad_read = 0;
+    CHECK_EQ(rc, UFSD_RC_IO, "append, indirect unreadable: rc");
+    CHECK_EQ(w, 0, "append, indirect unreadable: 0 bytes");
+    CHECK_EQ(gfile_of(fd)->position, IHEAD,
+             "append, indirect unreadable: position");
+    CHECK_EQ(g_disk.sb.total_freeblock, freeblock,
+             "append, indirect unreadable: no block taken");
+    srv_close(fd);
+    CHECK_EQ(read_back(ufs), IHEAD, "append, indirect unreadable: size");
+    CHECK_EQ(memcmp(g_back, g_old, IHEAD), 0,
+             "append, indirect unreadable: content");
+    ufsfree(&ufs);
+}
+
+/* A write that stops part way still counts what it wrote: the first bytes go
+** into the last direct block, then the lookup of the next one fails. */
+static void
+test_write_stops_at_indirect(void)
+{
+    const unsigned from = 15U * IBS + 100U;
+    int      fd, rc;
+    UFS     *ufs = plant_head(&fd);
+    unsigned w = 0;
+
+    CHECK(ufs != NULL, "write stops part way: set up");
+    if (ufs == NULL) return;
+    gfile_of(fd)->position = from;
+    arm(3U, 0);             /* inode, data block 15, then the indirect block */
+    rc = srv_write(fd, g_new + from, IBS, &w);
+    CHECK_EQ(g_hits, 1, "write stops part way: a read failed");
+    disarm();
+    CHECK_EQ(rc, UFSD_RC_IO, "write stops part way: rc");
+    CHECK_EQ(w, IDIRECT - from, "write stops part way: bytes counted");
+    CHECK_EQ(gfile_of(fd)->position, IDIRECT,
+             "write stops part way: position");
+    srv_close(fd);
+    CHECK_EQ(read_back(ufs), IHEAD, "write stops part way: size");
+    CHECK_EQ(memcmp(g_back, g_old, from), 0,
+             "write stops part way: in front of the write");
+    CHECK_EQ(memcmp(g_back + from, g_new + from, IDIRECT - from), 0,
+             "write stops part way: what was written");
+    CHECK_EQ(memcmp(g_back + IDIRECT, g_old + IDIRECT, IHEAD - IDIRECT), 0,
+             "write stops part way: behind it");
+    ufsfree(&ufs);
+}
+
+/* ============================================================
+** The inode or the superblock cannot be written (#569)
+**
+** A request for 4096 bytes at the end of /w/f, which holds `before` bytes.
+** One sector cannot be written: the request fails, counts no byte and leaves
+** the position.  Sent again without the failure, it is written.
+** ============================================================ */
+
+static void
+not_recorded(int superblock, unsigned before)
+{
+    UFS        *ufs = start(IBS, 400U, 1);
+    UFSD_DINODE d;
+    unsigned    w = 0;
+    int         fd, rc;
+    char        label[64];
+    char        msg[160];
+
+    snprintf(label, sizeof label, "%s not writable, %u bytes before",
+             superblock ? "superblock" : "inode", before);
+    CHECK(ufs != NULL, label);
+    if (ufs == NULL) return;
+    fill(g_old, OLD_MAX, 1, 1);
+    fd = srv_open("/w/f");
+    CHECK(fd >= 0, label);
+    if (fd < 0) {
+        ufsfree(&ufs);
+        return;
+    }
+    if (before != 0U) {
+        rc = srv_write(fd, g_old, before, &w);
+        snprintf(msg, sizeof msg, "%s: first request", label);
+        CHECK_EQ(rc, UFSD_RC_OK, msg);
+    }
+
+    g_bad_write = superblock
+                  ? 1U
+                  : g_disk.sb.ilist_sector
+                    + (gfile_of(fd)->ino - 1U) / g_disk.sb.inodes_per_block;
+    w  = 99;
+    rc = srv_write(fd, g_old + before, IBS, &w);
+    g_bad_write = 0;
+
+    snprintf(msg, sizeof msg, "%s: rc", label);
+    CHECK_EQ(rc, UFSD_RC_IO, msg);
+    snprintf(msg, sizeof msg, "%s: 0 bytes", label);
+    CHECK_EQ(w, 0, msg);
+    snprintf(msg, sizeof msg, "%s: position", label);
+    CHECK_EQ(gfile_of(fd)->position, before, msg);
+    if (!superblock) {
+        d = inode_of(fd);
+        snprintf(msg, sizeof msg, "%s: size on disk", label);
+        CHECK_EQ(d.filesize, before, msg);
+        /* the blocks left the free list: that is written all the same */
+        snprintf(msg, sizeof msg, "%s: superblock written", label);
+        CHECK_EQ(memcmp(sector(1U), &g_disk.sb, sizeof g_disk.sb), 0, msg);
+    }
+
+    gfile_of(fd)->position = before;
+    rc = srv_write(fd, g_old + before, IBS, &w);
+    snprintf(msg, sizeof msg, "%s: again", label);
+    CHECK_EQ(rc, UFSD_RC_OK, msg);
+    CHECK_EQ(w, IBS, msg);
+    srv_close(fd);
+    snprintf(msg, sizeof msg, "%s: size after it", label);
+    CHECK_EQ(read_back(ufs), before + IBS, msg);
+    snprintf(msg, sizeof msg, "%s: content", label);
+    CHECK_EQ(memcmp(g_back, g_old, before + IBS), 0, msg);
+    ufsfree(&ufs);
+}
+
+static void
+test_write_io_errors(void)
+{
+    test_read_indirect_unreadable();
+    test_read_no_storage();
+    append_each_failure(0);
+    append_each_failure(1);
+    test_append_indirect_unreadable();
+    test_write_stops_at_indirect();
+    not_recorded(0, 0U);
+    not_recorded(0, IBS);
+    not_recorded(1, 0U);
+    not_recorded(1, IBS);
+}
+
 int
 main(void)
 {
     printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
            "rmdir of \".\" (#401), removed while open (#398),\n"
            "          unreadable directories (#416, #432), open for writing (#461),\n"
-           "          tokens after a restart (#469), an open that fails (#514)\n");
+           "          tokens after a restart (#469), an open that fails (#514),\n"
+           "          I/O errors of a read or write (#567, #569)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -3148,5 +3552,6 @@ main(void)
     test_open_truncate();
     test_open_refused();
     test_token_after_restart();
+    test_write_io_errors();
     return mbt_test_summary("TSTUFSBA");
 }

@@ -202,6 +202,33 @@ Earlier releases are described on their GitHub release pages.
   the files of such a disk, mount it with `MODE=RO`, then restore the data set
   from a copy.
 
+- **An indirect block that cannot be read is no longer taken for the end of the
+  file (#567).** A file of more than 16 blocks (64 KB at a block size of 4096)
+  keeps the addresses of its further blocks in one extra block. When that block
+  could not be read, because of an I/O error or because the server got no
+  storage, a read ended after the first 16 blocks as at the end of the file,
+  without an error. A write could report success although it had put an empty
+  block in the place of one that held data. Now both fail with "I/O error"
+  (`libufs` code 52, see `ufs_ferror`). `ufs_fread` asks the server in requests
+  of up to 4096 bytes: a request that ends in front of the first byte behind the
+  extra block is answered, and one that reaches it fails as a whole. A program
+  that reads in pieces can therefore get a little less than the first 16 blocks.
+  The write takes no new block and changes nothing from that point on; what it
+  had already written up to there is counted.
+
+  The upgrade does not repair a file that was changed this way, or a copy that
+  was cut short: write it again.
+
+- **A write reports an error when the inode or the superblock cannot be written
+  (#569).** At the end of a write the server stores the new length and the new
+  blocks of the file. When that failed, because of an I/O error or for want of
+  storage, the write still reported success, and the file on disk could be
+  shorter than what was written, or empty. Now the request (up to 4096 bytes of
+  a `ufs_fwrite`) fails with code 52, none of its bytes is counted, and the
+  file position stays where it was. If only the superblock failed, the file may
+  already have its new length. Blocks that such a request had taken can stay
+  unused until `MODIFY UFSD,REBUILD`.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

@@ -183,7 +183,8 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 # allocation per run; an open that fails changes nothing and holds nothing
 # (#514): the file table full (256), the descriptors of the session used up (64),
 # no storage for the handle in libufs (lballoc.c is libufs with the test's
-# calloc() and free()).
+# calloc() and free()); a read or write whose indirect block cannot be looked
+# up (#567) or whose inode or superblock cannot be written (#569) answers 52.
 # libufs writes files through the real file, directory, inode, allocator and
 # session layers (src/ufsd#fil.c, #dir.c, #sbl.c, #ino.c, #ses.c) over a RAM
 # volume formatted from ufsfmt_geometry(); only
