@@ -939,11 +939,11 @@ test_damaged_groups(const char *gz)
     }
     printf("  table lengths that wrap\n");
     CHECK(damaged_group(pristine, 0U, SB_CPG, 0x80000000U, 0)
-          == UFSD_RC_CORRUPT, "cylinders per group");
+          == -100, "cylinders per group: refused at the mount");
     CHECK(damaged_group(pristine, 0U, SB_IPG, 0xFFFFFFFFU, 1)
-          == UFSD_RC_CORRUPT, "inodes per group");
+          == -100, "inodes per group: refused at the mount");
     CHECK(frag < 8U && damaged_group(pristine, 0U, SB_FPG, 0U - frag, 0)
-          == UFSD_RC_CORRUPT, "fragments per group");
+          == -100, "fragments per group: refused at the mount");
     CHECK(damaged_group(pristine, 0U, SB_CPG, f2_get32(pristine + F2_SB_AT + SB_CPG), 0)
           == UFSD_RC_OK, "the undamaged volume answers");
     free(pristine);
@@ -998,10 +998,12 @@ test_damaged_pointer(const char *gz)
            g_img + (size_t)f2_get32(dinop + DI_DB) * fsize, fsize);
     f2_put32(finop + DI_DB, at);
     f2_put32(dinop + DI_DB, at + frag);
-    f2_put32(g_img + F2_SB_AT + SB_OLD_SIZE, size);
 
+    /* The mount refuses such a size (one group too few), so it is put into
+    ** the mounted geometry: the allocator keeps its own check. */
     CHECK(mount_image(4U, 2U), "mounted");
-    CHECK(g_disk.f2->ncg == 1U && g_disk.f2->size == size, "one group, the longer size");
+    CHECK(g_disk.f2->ncg == 1U, "one group");
+    g_disk.f2->size = size;
     rc = ufsd_f2a_realloc(&g_disk, at, 0U, fsize, 2U * fsize, &nb, &moved);
     CHECK(rc == UFSD_RC_CORRUPT, "growing the run is refused");
 
@@ -1081,6 +1083,240 @@ test_crossing_run(const char *gz)
     unmount_rw();
 }
 
+/* ============================================================
+** a damaged disk: a group layout that does not add up (#524)
+** ============================================================ */
+
+/* The mount as the server does it (ufsd#ini.c): mount, then the storage of a
+** read/write disk. */
+#define M_REFUSED   0
+#define M_RDONLY    1
+#define M_RW        2
+
+static int
+try_mount(void)
+{
+    int got;
+
+    memset(&g_disk, 0, sizeof g_disk);
+    g_disk.blksize    = BSZ;
+    g_disk.flags      = UFSD_DISK_OPEN;
+    g_disk.format     = (unsigned char)UFSD_FMT_2;
+    g_disk.mount_mode = UFSD_MOUNT_RW;
+    strcpy(g_disk.mountpath, "/");
+    if (ufsd_fs_mount(&g_disk) != UFSD_RC_OK) return M_REFUSED;
+
+    memset(&g_stc, 0, sizeof g_stc);
+    g_stc.ndisks   = 1;
+    g_stc.disks[0] = &g_disk;
+    g_stc.bc_max   = 4U;
+    g_stc.cg_max   = 2U;
+    g_stc.mountpt[0].pdisk = UFSD_MNT_NOPARENT;
+    got = (ufsd_fs_attach(&g_stc, &g_disk) == UFSD_RC_OK) ? M_RW : M_RDONLY;
+    if (got == M_RW) {
+        (void)ufsd_fs_close(&g_disk);
+        (void)ufsd_bc_detach(&g_stc, &g_disk);
+        (void)ufsd_cg_detach(&g_stc, &g_disk);
+    }
+    ufsd_f2_umount(&g_disk);
+    return got;
+}
+
+#define SBVALS  5U              /* words a case changes, at most */
+
+typedef struct sbval SBVAL;
+struct sbval {
+    unsigned off;               /* superblock word, 0: none */
+    unsigned val;
+};
+
+/* The pristine image with the words of v, mounted; *same says whether the
+** mount left every byte as it was. */
+static int
+mount_with(const unsigned char *pristine, const SBVAL *v, int *same)
+{
+    unsigned char *before;
+    unsigned       i;
+    int            got;
+
+    memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+    for (i = 0U; i < SBVALS && v[i].off != 0U; i++)
+        f2_put32(g_img + F2_SB_AT + v[i].off, v[i].val);
+    before = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(before, g_img, (size_t)g_nrec * BSZ);
+    got   = try_mount();
+    *same = (memcmp(before, g_img, (size_t)g_nrec * BSZ) == 0);
+    free(before);
+    return got;
+}
+
+static void
+test_damaged_layout(const char *gz)
+{
+    struct layout {
+        const char *name;
+        int         want;
+        SBVAL       v[SBVALS];
+    };
+    unsigned char *pristine;
+    unsigned       i, sbl, cbl, ibl, dbl, fpg, frag, size, ipg, ncg, spc, room;
+    int            got, same;
+
+    printf("--- damaged group layout\n");
+    free(g_img);
+    g_img = NULL;
+    CHECK(load_gz(gz, &g_img, &g_nrec), "image loaded");
+    pristine = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(pristine, g_img, (size_t)g_nrec * BSZ);
+    sbl  = f2_get32(pristine + F2_SB_AT + SB_SBLKNO);
+    cbl  = f2_get32(pristine + F2_SB_AT + SB_CBLKNO);
+    ibl  = f2_get32(pristine + F2_SB_AT + SB_IBLKNO);
+    dbl  = f2_get32(pristine + F2_SB_AT + SB_DBLKNO);
+    fpg  = f2_get32(pristine + F2_SB_AT + SB_FPG);
+    frag = f2_get32(pristine + F2_SB_AT + SB_FRAG);
+    ipg  = f2_get32(pristine + F2_SB_AT + SB_IPG);
+    ncg  = f2_get32(pristine + F2_SB_AT + SB_NCG);
+    spc  = f2_get32(pristine + F2_SB_AT + SB_SPC);
+    size = f2_get32(pristine + F2_SB_AT + SB_OLD_SIZE);
+    CHECK(ncg == 2U, "two groups: the second one can be shifted");
+    /* how far the tables of the last group can move and stay inside it */
+    room = size - fpg - dbl;
+    CHECK(room % frag == 0U, "a whole number of blocks");
+
+    {
+        const struct layout t[] = {
+            { "the image as made",            M_RW,      { { 0, 0 } } },
+            /* parts in order, inside every group */
+            { "superblock copy behind the group block", M_REFUSED,
+              { { SB_SBLKNO, cbl + frag } } },
+            { "superblock copy into the group block", M_REFUSED,
+              { { SB_SBLKNO, cbl - 1U } } },
+            { "group block in the superblock", M_REFUSED,
+              { { SB_SBLKNO, 0 }, { SB_CBLKNO, 2U * frag } } },
+            { "group block not on a block",   M_REFUSED, { { SB_CBLKNO, cbl + 1U } } },
+            { "group block behind the inodes", M_REFUSED, { { SB_CBLKNO, ibl + frag } } },
+            { "no room for the group block",  M_REFUSED, { { SB_IBLKNO, cbl } } },
+            { "inode table behind the data",  M_REFUSED, { { SB_IBLKNO, dbl + frag } } },
+            { "inode table into the data",    M_REFUSED, { { SB_DBLKNO, dbl - frag } } },
+            { "more inodes than the table",   M_REFUSED, { { SB_IPG, ipg + 32U } } },
+            { "data outside the group",       M_REFUSED, { { SB_DBLKNO, fpg } } },
+            /* shifted groups */
+            { "a shifted group that stays inside", M_RW,
+              { { SB_CGOFFSET, room }, { SB_CGMASK, 0 } } },
+            { "a shifted group that leaves it", M_REFUSED,
+              { { SB_CGOFFSET, room + frag }, { SB_CGMASK, 0 } } },
+            { "a shift that wraps",           M_REFUSED,
+              { { SB_CGOFFSET, 0xFFFFFFFCU }, { SB_CGMASK, 0 } } },
+            { "a shift that is not a block",  M_REFUSED, { { SB_CGOFFSET, 2U } } },
+            /* the summary area */
+            { "summaries in the superblock",  M_REFUSED, { { SB_OLD_CSADDR, 8U } } },
+            { "summaries in the group block", M_REFUSED, { { SB_OLD_CSADDR, cbl } } },
+            { "summaries in the inode table", M_REFUSED, { { SB_OLD_CSADDR, ibl } } },
+            { "summaries end in the tables of group 0", M_REFUSED,
+              { { SB_OLD_CSADDR, dbl - 1U } } },
+            { "summaries in the tables of group 1", M_REFUSED,
+              { { SB_OLD_CSADDR, fpg + ibl } } },
+            { "summaries run into group 1",   M_REFUSED,
+              { { SB_OLD_CSADDR, fpg + sbl - 1U }, { SB_CSSIZE, 2048U } } },
+            { "summaries in the shifted tables", M_REFUSED,
+              { { SB_CGOFFSET, 1024U }, { SB_CGMASK, 0 },
+                { SB_OLD_CSADDR, fpg + 1024U + ibl } } },
+            /* other values no layout can have */
+            { "one group too few for the size", M_REFUSED, { { SB_NCG, 1U } } },
+            { "groups smaller than the size", M_REFUSED, { { SB_FPG, fpg / 2U } } },
+            { "cylinders per group",          M_REFUSED, { { SB_CPG, BSZ } } },
+            { "inodes not whole blocks",      M_REFUSED, { { SB_IPG, ipg - 1U } } },
+            { "group block too small",        M_REFUSED, { { SB_CGSIZE, 100U } } },
+            { "indirect pointers per block",  M_REFUSED, { { SB_NINDIR, 512U } } },
+            { "sectors per fragment",         M_REFUSED, { { SB_NSPF, 4U } } },
+            { "a summary size that wraps",    M_REFUSED,
+              { { SB_CSSIZE, 0xFFFFFFFFU } } },
+            /* values the superblock holds twice that do not agree: the groups
+            ** may be somewhere else, so the disk is not written */
+            { "fragments per group",          M_RDONLY,  { { SB_FPG, fpg - frag } } },
+            { "sectors per cylinder",         M_RDONLY,  { { SB_SPC, spc + 8U } } },
+            { "fewer inodes than the table",  M_RDONLY,  { { SB_IPG, ipg - 32U } } },
+            { "size not a whole block",       M_RDONLY,  { { SB_OLD_SIZE, size - 1U } } },
+            /* a BDAM block number has three bytes; groups this large have no
+            ** fragment map, so the disk at the limit is not written either */
+            { "16777216 records",             M_RDONLY,
+              { { SB_FPG, 1U << 19 }, { SB_OLD_SIZE, 128U << 19 },
+                { SB_NCG, 128U }, { SB_SPC, 1U << 20 }, { SB_CSSIZE, 4096U } } },
+            { "more than 16777216 records",   M_REFUSED,
+              { { SB_FPG, 1U << 19 }, { SB_OLD_SIZE, 129U << 19 },
+                { SB_NCG, 129U }, { SB_SPC, 1U << 20 }, { SB_CSSIZE, 4096U } } },
+        };
+
+        for (i = 0U; i < sizeof t / sizeof t[0]; i++) {
+            got = mount_with(pristine, t[i].v, &same);
+            if (got != t[i].want)
+                printf("  %s: %d, wanted %d\n", t[i].name, got, t[i].want);
+            CHECK(got == t[i].want, t[i].name);
+            if (t[i].want != M_RW) {
+                if (!same) printf("  %s: the image changed\n", t[i].name);
+                CHECK(same, "a disk not mounted read/write stays as it was");
+            }
+        }
+    }
+    free(pristine);
+}
+
+/* Two tables of a group block share a byte: the group is not used, and its
+** block stays as it was. */
+static void
+test_overlapping_tables(const char *gz)
+{
+    static const unsigned fld[4] = { CG_IUSEDOFF, CG_FREEOFF, CG_BTOTOFF, CG_BOFF };
+    unsigned char *pristine, *cg;
+    unsigned char  was[BSZ];
+    unsigned       off[4], len[4];
+    unsigned       i, j, n;
+    int            k;
+
+    printf("--- overlapping tables of a group block\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    len[0] = (g_disk.f2->ipg + 7U) / 8U;
+    len[1] = (g_disk.f2->fpg + 7U) / 8U;
+    len[2] = 4U * g_disk.f2->cpg;
+    len[3] = 2U * g_disk.f2->cpg;
+    unmount_rw();
+    pristine = (unsigned char *)malloc((size_t)g_nrec * BSZ);
+    memcpy(pristine, g_img, (size_t)g_nrec * BSZ);
+    for (i = 0U; i < 4U; i++) off[i] = f2_get32(img_cg0() + fld[i]);
+
+    for (i = 0U; i < 4U; i++) {
+        for (j = 0U; j < 4U; j++) {
+            if (i == j) continue;
+            /* table i starts at table j, and at the last byte of it */
+            for (k = 0; k < 2; k++) {
+                unsigned val = off[j] + (k ? len[j] - 1U : 0U);
+
+                memcpy(g_img, pristine, (size_t)g_nrec * BSZ);
+                cg = img_cg0();
+                f2_put32(cg + fld[i], val);
+                memcpy(was, cg, BSZ);
+                CHECK(mount_image(4U, 2U), "mounted");
+                CHECK(ufsd_f2a_alloc(&g_disk, 0U, BSZ, &n) == UFSD_RC_CORRUPT,
+                      "no block from a group with overlapping tables");
+                CHECK(ufsd_f2a_ialloc(&g_disk, F2_ROOT, 0, &n) == UFSD_RC_CORRUPT,
+                      "no inode from a group with overlapping tables");
+                unmount_rw();
+                CHECK(memcmp(img_cg0(), was, BSZ) == 0, "the group block stays as it was");
+            }
+        }
+    }
+
+    /* a table inside the header of the group block (struct cg: 168 bytes) */
+    for (i = 0U; i < 4U; i++) {
+        CHECK(damaged_group(pristine, fld[i], 0U, 164U, 1) == UFSD_RC_CORRUPT,
+              "a table that starts in the header is refused");
+    }
+    CHECK(damaged_group(pristine, 0U, SB_CPG,
+                        f2_get32(pristine + F2_SB_AT + SB_CPG), 1) == UFSD_RC_OK,
+          "the undamaged volume answers");
+    free(pristine);
+}
+
 /* A disk with cluster maps (what makefs writes) is not written. */
 static void
 test_clusters(void)
@@ -1101,6 +1337,8 @@ main(void)
     test_damaged_groups("ufs1-wtest.img.gz");
     test_damaged_pointer("ufs1-wtest.img.gz");
     test_crossing_run("ufs1-wtest.img.gz");
+    test_overlapping_tables("ufs1-wtest.img.gz");
+    test_damaged_layout("ufs1-wmulti.img.gz");
     run_all("one cylinder group", "ufs1-wtest.img.gz", "one");
     run_all("two cylinder groups", "ufs1-wmulti.img.gz", "two");
     return mbt_test_summary("TSTUFSW2");

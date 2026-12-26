@@ -51,21 +51,39 @@ cgbase(const UFSD_F2 *f, unsigned c)
 ** The group in hand
 ** ============================================================ */
 
-/* The table whose offset is the header word fld starts behind the header and
-** its need bytes end inside the group block.  Without a sum of two values from
-** the disk, which would wrap. */
+/* The four tables of a group block: each starts behind the header and ends
+** inside the block, and no two share a byte, or a write to one would change
+** the other (ufsd#524).  Differences, not sums: the offsets come from the
+** disk.  The mount bounds cpg and ipg; fpg is rounded up without adding to
+** it. */
 static int
-a_fits(const UFSD_F2 *f, const unsigned char *c, unsigned fld, unsigned need)
+a_tables(const UFSD_F2 *f, const unsigned char *c)
 {
-    unsigned off = f2_get32(c + fld);
+    unsigned off[4];
+    unsigned len[4];
+    unsigned i, j;
 
-    return off >= CG_HDR_END && off <= f->cgsize && need <= f->cgsize - off;
+    off[0] = f2_get32(c + CG_IUSEDOFF);  len[0] = (f->ipg + 7U) / 8U;
+    off[1] = f2_get32(c + CG_FREEOFF);
+    len[1] = f->fpg / 8U + (f->fpg % 8U != 0U);
+    off[2] = f2_get32(c + CG_BTOTOFF);   len[2] = 4U * f->cpg;
+    off[3] = f2_get32(c + CG_BOFF);      len[3] = 2U * f->cpg;
+
+    for (i = 0U; i < 4U; i++) {
+        if (off[i] < CG_HDR_END || off[i] > f->cgsize
+            || len[i] > f->cgsize - off[i])
+            return 0;
+        for (j = 0U; j < i; j++)
+            if (off[i] >= off[j] ? off[i] - off[j] < len[j]
+                                 : off[j] - off[i] < len[i])
+                return 0;
+    }
+    return 1;
 }
 
 /* The group block of cgx, held, or NULL (f->ioerr says why).  What it shows
-** must fit the geometry, so that no offset below leaves the block.  A cpg
-** over cgsize is refused first, so that 4 * cpg cannot wrap; the map lengths
-** are rounded up without adding to ipg or fpg. */
+** must fit the geometry, so that no offset below leaves the block and no table
+** lies over another. */
 static unsigned char *
 a_cget(UFSD_DISK *d, unsigned cgx)
 {
@@ -79,11 +97,7 @@ a_cget(UFSD_DISK *d, unsigned cgx)
         return NULL;
     }
     if (f2_get32(c + CG_MAGIC_AT) != CG_MAGIC || f2_get32(c + CG_CGX) != cgx
-        || f->cpg > f->cgsize
-        || !a_fits(f, c, CG_IUSEDOFF, f->ipg / 8U + (f->ipg % 8U != 0U))
-        || !a_fits(f, c, CG_FREEOFF, f->fpg / 8U + (f->fpg % 8U != 0U))
-        || !a_fits(f, c, CG_BTOTOFF, 4U * f->cpg)
-        || !a_fits(f, c, CG_BOFF, 2U * f->cpg)) {
+        || !a_tables(f, c)) {
         (void)ufsd_cg_put(d, c, 0);
         f->ioerr = UFSD_RC_CORRUPT;
         return NULL;

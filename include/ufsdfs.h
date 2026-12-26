@@ -99,7 +99,9 @@ struct ufsd_f2 {
     unsigned  fsbtodb;      /* log2 of the sectors per fragment             */
     unsigned  fragshift;    /* log2 of the fragments per block              */
     unsigned  fshift;       /* log2 of the fragment size in bytes           */
-    unsigned  contig;       /* fs_contigsumsize: cluster maps in the groups  */
+    unsigned  contig;       /* not 0: the disk is not written -- it has
+                            ** cluster maps (fs_contigsumsize), or values that
+                            ** do not agree (ufsd#u1.c) */
     unsigned  wide;         /* 1: the superblock carries 64-bit counters    */
     unsigned  dirty;        /* 1: counters changed since the last write     */
     unsigned  wasclean;     /* 1: fs_clean was set when the mount began      */
