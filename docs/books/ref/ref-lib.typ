@@ -1430,15 +1430,17 @@ returns the code of that failure and does not send the request.
 *When a shorter size fails:* before it gives anything back, UFSD reads the inode
 and, when the new end falls inside a block, that block. When one of them cannot
 be read, the file stays as it was, with the code 52. After a later read or write
-failure the call returns 52 too, and some blocks may already be free. The new
-size may or may not have been written\; read it with #cmd("ufs_stat").
+failure, or a shortage of storage, the call returns 52 too, and some blocks may
+already be free. The new size may or may not have been written\; read it with
+#cmd("ufs_stat").
 
 #note[*A defect* (ufsd\#329, ufsd\#479): UFSD gives blocks back before it has read
 every indirect block and before it has written the inode. A failed call can
 therefore leave a range of the file that reads as holes (ufsd\#329). After a
-failed read or write during the call, or when the server ends in the middle of
-it, the file on the disk can also name blocks that are free, and a file that is
-written later can get them (ufsd\#479). In that case unmount the disk and run
+failed read or write or a shortage of storage during the call, or when the server
+ends in the middle of it, the file on the disk can also name blocks that are free,
+and a file that is written later can get them (ufsd\#479). In that case unmount
+the disk and run
 #cmd("UFSFSCK") with #cmd("REPAIR") before it is used again.]
 
 === ufs_flock <ref-lib-flock>
