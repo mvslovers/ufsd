@@ -264,6 +264,18 @@ sources = ["test/host/tstufsgr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSFE -- a write whose data cannot be written must not leave an inode on the
+# disk that names a block the disk has as free (#538): an append and a write into
+# a hole, 8 block buffers and 1, then reads that push the inode out. The fixture
+# of TSTUFSGR. Host-only (mvs = false).
+[test.TSTUFSFE]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsfe.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSOF -- an open that fails changes nothing and holds nothing (#509): the
 # file table full (256), the descriptors of the session used up (64), no storage
 # for the handle in libufs, and one failed read, write or allocation per run.
