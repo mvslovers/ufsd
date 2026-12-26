@@ -957,6 +957,7 @@ run_refused_dir(const DCASE *c, int kind, int target)
     UFSDLIST       st;
     char           label[160];
 
+    if (kind < 0 || kind >= R_KINDS) return;
     snprintf(label, sizeof label, "%s, %s names the %s", g_rel_name[kind],
              c->name, g_target_name[target]);
     if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, c->links)) {
@@ -1046,12 +1047,9 @@ run_release_good(int kind)
 static void
 run_dir_checks(int kind)
 {
-    unsigned j;
-    int      t;
-
     run_emptied_dir(kind);
-    for (j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
-        for (t = 0; t < T_KINDS; t++)
+    for (unsigned j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
+        for (int t = 0; t < T_KINDS; t++)
             run_refused_dir(&g_dir[j], kind, t);
 }
 
