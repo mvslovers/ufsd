@@ -11,9 +11,10 @@ is the subject of the _UFSD User's Guide_. The statements about behaviour in
 this chapter were checked against the source of the library, and those marked
 as measured were run on TK5 with the library of release 1.5.0 against the
 server of the TK5 image, which is UFSD 1.4.0. The functions that were measured
-are the same in the releases 1.5.1 to 1.5.4 (the library did not change
-between them) except where the text names a difference
-(a path of 256 characters or more, and a read answered inline in #cmd("ufs_fread"));
+are the same in the releases 1.5.1 to 1.5.4 except where the text names a
+difference (a path of 256 characters or more, a read answered inline in
+#cmd("ufs_fread"), and the order of the steps in #cmd("ufs_fopen") from release
+1.5.4);
 the server of release 1.5.4 was not run with this library.
 
 == Conventions <ref-lib-conv>
@@ -461,14 +462,37 @@ a name directly below a regular file, from release 1.5.4), and
 has no memory for the handle. A path of 252 characters or more,
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was.
 
+#idx("memory for the handle")
+*No memory for the handle.* From release 1.5.4, #cmd("ufs_fopen") takes the
+storage for the handle before it sends the request. Without it, the call returns
+NULL with #cmd("UFSD_RC_IO") and sends nothing: an existing file is unchanged,
+and no file is created. The code is #cmd("UFSD_RC_IO") also where UFSD would
+have refused the open: a missing file in mode #cmd("r") then gives
+#cmd("UFSD_RC_IO"), not #cmd("UFSD_RC_NOFILE"). This is part of #cmd("libufs"):
+a program has it once it is linked with the #cmd("libufs") of release 1.5.4.
+
 #idx("failed open for writing")
-*A failed open for writing.* From release 1.5.4, if an open for writing of an
-existing file fails with #cmd("UFSD_RC_IO"), the file has either its old content
-or it is empty. If it is empty and UFSD could not release all of its old blocks,
-the remaining blocks stay unused until #cmd("F UFSD,REBUILD")
-(@ref-cmd-rebuild), or the scan that UFSD starts by itself when the list of free
-blocks is used up, makes them available again. Releases up to 1.5.3 could leave the blocks free while the
-file still named them, and files written later overwrote it.
+*A failed open for writing.* From release 1.5.4, an existing file is unchanged,
+and a missing one is not created, in these cases:
+
+- A code that UFSD finds before it touches the file, such as
+  #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and #cmd("UFSD_RC_EACCES").
+- #cmd("UFSD_RC_NOREQ"), for example with 64 files open in the session, or 256
+  in all sessions.
+- No memory for the handle (#cmd("UFSD_RC_IO"), see above).
+
+If an open for writing of an existing file fails with #cmd("UFSD_RC_IO") for
+another reason, the file has either its old content or it is empty. If it is
+empty and UFSD could not release all of its old blocks, the remaining blocks
+stay unused until #cmd("F UFSD,REBUILD") (@ref-cmd-rebuild), or the scan that
+UFSD starts by itself when the list of free blocks is used up, makes them
+available again.
+
+Releases up to 1.5.3 could leave the blocks free while the file still named
+them, and files written later overwrote it. They also emptied an existing file,
+or created a missing one, when the open then failed because too many files were
+open or because the program had no memory for the handle. The upgrade does not
+bring back a file that was emptied this way.
 
 === ufs_fclose <ref-lib-fclose>
 

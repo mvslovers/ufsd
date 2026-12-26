@@ -625,8 +625,8 @@ SYSMOD removes its predecessors itself. One install job takes a system on 1.5.0,
 - *Install the three modules together.* Since 1.5.1 the free request and
   buffer pools of the server are changed with a double-word compare-and-swap,
   and the anchor in common storage is 152 bytes long instead of 132 (anchor
-  version 2). Releases 1.5.2 to 1.5.4 leave that layout as it is and change the
-  server only; the rule stays all the same. #cmd("UFSDSSIR") and
+  version 2). Releases 1.5.2 to 1.5.4 leave that layout as it is; the rule
+  stays all the same. #cmd("UFSDSSIR") and
   #cmd("UFSDCLNP") use that layout, so #cmd("UFSD"), #cmd("UFSDSSIR") and
   #cmd("UFSDCLNP") must come from the same release. A router of 1.5.0 would
   work on a pool head word that the 1.5.1 server no longer maintains. The request queue is also shared by a new rule:
@@ -749,11 +749,15 @@ UFSD starts without it. Restore the data set from a copy, or format it again
 with #cmd("FORCE"), which destroys its files (@ug-disks). A disk that
 #cmd("UFSFMT") or #cmd("ufsd-utils") has formatted has the right number.
 
-*Programs that use UFSD need no rebuild.* Release 1.5.4 changes the server only.
-The client library #cmd("libufs") and the layout of the requests are the same as
-in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
+*Programs that use UFSD need no rebuild.* The layout of the requests is the same
+as in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
 with its mvsMF, neither rebuilt, created and listed files on a 1.5.4 server. The
-statement about the library and the requests was checked against the source.
+statement about the requests was checked against the source. Compared with these
+releases, the client library #cmd("libufs") changes in one function:
+#cmd("ufs_fopen") takes the storage for the handle before it sends the request.
+A program that has been linked again with it no longer loses a file when it runs
+short of memory in an open for writing (the entry of #cmd("ufs_fopen") in the
+_UFSD Reference_).
 
 The screen shows the upgrade from 1.5.3. The upgrades from 1.5.0, 1.5.2 and
 1.5.3 were run for this book, each on a test container with the previous release

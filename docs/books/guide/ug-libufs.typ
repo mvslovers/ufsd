@@ -21,10 +21,11 @@ release 1.5.0, and they ran as batch jobs on TK5 in a test system. The server
 there was the one of the TK5 image, whose banner is
 #cmd("UFSD001I UFSD 1.4.0 READY"). So the book covers the functions that were measured,
 not the server of
-release 1.5.4, and the library of release 1.5.4 (which is the library of
-release 1.5.1) differs from the one measured in two places (a path of 256
-characters or more, and a read answered inline in #cmd("ufs_fread")); those
-two were checked against the source and not run. The
+release 1.5.4, and the library of release 1.5.4 differs from the one measured
+in three places (a path of 256 characters or more, a read answered inline in
+#cmd("ufs_fread"), and #cmd("ufs_fopen"), which takes the storage for the handle
+before it sends the request). Those three were checked against the source and
+not run. The
 output shown is what the programs printed. Nothing else was tried: where the
 text says that something was not run, it was not run.
 
@@ -468,7 +469,7 @@ ones a program meets, with what was measured on the test system:
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
       as files. The 256 files that all sessions together may have open give
-      the same code.],
+      the same code. From release 1.5.4, such a call changes no file.],
     [Entries in a directory: 1024], [At the block size of 4096, the entries
       #cmd(".") and #cmd("..") included. The next #cmd("ufs_fopen") that
       creates a file or #cmd("ufs_mkdir") gets 44 (NOSPACE), also when the disk
