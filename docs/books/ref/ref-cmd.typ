@@ -274,7 +274,8 @@ REBUILD scans the inodes of every read/write file system and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
 files use. It does not repair files that were stored wrongly before: files that
 already share a block stay damaged (releases before 1.5.2 could cause that, and
-releases before 1.5.4 after a failed open for writing). Since release 1.5.3 it guarantees this
+releases before 1.5.4 after a failed open for writing or after a scan over an
+inode that could not be read). Since release 1.5.3 it guarantees this
 about the list of free blocks: after the scan the list names only blocks that
 no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 "no chain block follows" and scans the inodes again when the list is used up
@@ -315,6 +316,14 @@ scan messages
 #cmd("UFSD070I") and #cmd("UFSD076I") may appear in between. Without a
 mounted file system, the answer is #cmd("UFSD071W"). The ddname in the messages
 is the name that UFSD allocated for the data set, not the data set name.
+
+#idx("inode that cannot be read")
+From release 1.5.4, the scan fails when it cannot read an inode. REBUILD then
+answers #cmd("UFSD075E") with #cmd("RC=52") and does not write the list of free
+blocks. While the block stays unreadable, no scan of this file system finds a
+free block. #cmd("mkdir") and writes that need a new block get 44 (NOSPACE),
+and only blocks that are freed afterwards can be used again. Files whose inodes
+can be read can still be read.
 
 UFSD does one thing at a time. While REBUILD runs, no client request is
 handled, so on a large disk run it at a quiet time.

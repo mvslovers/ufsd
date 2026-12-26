@@ -672,7 +672,8 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],
       [The inodes are used up (@ug-libufs-limits).],
     [#cmd("ufs_ferror") gives 44], [The file reached 4 259 840 bytes, or the
-      disk is full.],
+      disk is full. From release 1.5.4, the cause can also be an inode that cannot
+      be read (@ug-ops-rebuild).],
     [A file holds only the last write, or text in the wrong order], [The mode
       #cmd("\"a\"") empties the file, and the text of #cmd("ufs_fputs") is sent
       after #cmd("ufs_fwrite") (@ug-libufs-stdio).],
