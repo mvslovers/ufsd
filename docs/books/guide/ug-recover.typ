@@ -890,7 +890,8 @@ nothing:
   data set ends before the file system does, or its last record cannot be read.
   For an image that was loaded into a data set that is too small, allocate a
   larger one and load the image again (@ug-disks-f2-load). Otherwise check the
-  data set and its volume, or restore it from a copy.
+  data set and its volume, or restore it from a copy. The server refuses to
+  mount such a disk read/write (#cmd("UFSD186E"), @ug-ops-mount).
 
 === Mounting the Disk Again <ug-recover-f2-mount>
 

@@ -424,6 +424,12 @@ groups are where the superblock says. Besides the fields of the table it reads
 - the summaries of the groups do not lie inside the file system, or they share a
   fragment with the superblock or the tables of a group.
 
+#idx("data set", "shorter than the file system")
+*The size of the data set.* The data set must hold the whole file system. At the
+mount UFSD reads its last block. When it cannot, a read/write mount is refused
+with #cmd("UFSD186E"), and a read only mount and the root are mounted with the
+warning #cmd("UFSD187W") (@ref-cfg-mount-size).
+
 #idx("UFSD164I", "superblock values")
 #idx("superblock", "values that do not agree")
 *Values that do not agree* do not refuse the disk. UFSD mounts it read only, with

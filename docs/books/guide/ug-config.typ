@@ -793,10 +793,14 @@ Some faults in the member make the start fail, and some are only reported.
     [There is no #cmd("ROOT") with a #cmd("DSN()") (#cmd("UFSD105W")).], [The
       same: #cmd("UFSD061E") and RC 8.],
     [The root cannot be mounted.], [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN") and RC 8. The message before it says why: a
-      data set that does not exist (#cmd("UFSD120E")), a disk of
+      data set that does not exist (#cmd("UFSD120E")), no storage to read the last
+      block (#cmd("UFSD188E")), a disk of
       format 1 (#cmd("UFSD041E"), @ug-config-f1), a data set that is not a
       file system (#cmd("UFSD044E")), or a superblock that UFSD does not accept
       (#cmd("UFSD124E"), @ug-disks-f2-ds).],
+    [The data set of the root is shorter than its file system (release 2.0.0 and
+      later).], [UFSD says #cmd("UFSD063E") and #cmd("UFSD187W") and starts.
+      Restore the data set soon (@ug-ops-mount).],
     [A child cannot be mounted.], [#cmd("UFSD123W CANNOT MOUNT DSN=... ON ...") and the
       same messages as for the root, #cmd("UFSD041E") for a disk of format 1
       among them. UFSD starts without that file system.],
