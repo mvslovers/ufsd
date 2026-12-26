@@ -174,6 +174,7 @@ p16(unsigned char *p, unsigned v)
 
 #define ROOT_INO          2U
 #define NOREC    0xFFFFFFFFU
+#define MAXREC       16777216U    /* BDAM: a block number of 3 bytes */
 #define CSUM_BYTES       16U
 #define DEV_BSIZE       512U
 #define NDUP              32U      /* duplicate fragments remembered a window */
@@ -1538,6 +1539,22 @@ fatal(CK *c, const char *fmt, ...)
     c->msg(c->marg, line);
 }
 
+/* Values the superblock holds twice agree: a group is cpg cylinders of spc
+** sectors, its inode table ends where the data starts, and the file system
+** ends with a whole block.  Where one of them is wrong the passes look for the
+** groups or their tables at the wrong place, or rebuild them for the wrong
+** number of inodes.  fpg, nspf and the inode table are bounded by the caller's
+** checks; spc is compared with a quotient, as cpg * spc would wrap. */
+static int
+values_agree(const CK *c)
+{
+    unsigned sectors = c->fpg * c->nspf;          /* of a group */
+
+    return sectors % c->cpg == 0U && c->spc == sectors / c->cpg
+           && (c->ipg / c->inopb) * c->frag == c->dblkno - c->iblkno
+           && c->size % c->frag == 0U;
+}
+
 /* The parts of every group are in the order UFSD, UFSFMT, makefs and newfs lay
 ** them out -- superblock copy, group block, inode table, data -- and lie inside
 ** their group.  The passes write to these places, so a disk where they do not
@@ -1672,6 +1689,12 @@ read_super(CK *c)
         return 1;
     }
     fs = c->size / c->frag;
+    if (fs > MAXREC) {
+        /* the block number of a record above this is that of another one */
+        fatal(c, "THE FILE SYSTEM HAS %u RECORDS, MORE THAN %u CANNOT BE "
+                 "ADDRESSED", fs, MAXREC);
+        return 1;
+    }
     nrec = c->nrecs;
     if (nrec == 0U) {
         /* The number of records is not known: the last one the file system
@@ -1697,13 +1720,13 @@ read_super(CK *c)
 
     /* What a repair rewrites must be what UFSD and UFSFMT lay out: no
     ** cluster maps, no shifted group, one rotational position, tables that fit
-    ** the block.  fpg is bounded first, so that neither the sum nor the product
-    ** below wraps. */
+    ** the block, values that agree.  fpg is bounded first, so that neither the
+    ** sum below nor the product in values_agree() wraps. */
     c->canfix = c->contig == 0U && !c->shifted && c->nrpos == 1U
-                && c->spc != 0U && c->fpg <= 8U * c->cgsize
+                && c->fpg <= 8U * c->cgsize
                 && CG_HDRSIZE + 6U * c->cpg + howmany(c->ipg, 8U)
                    + howmany(c->fpg, 8U) <= c->cgsize
-                && c->spc >= howmany(c->fpg * c->nspf, c->cpg)
+                && values_agree(c)
                 && c->cpg * 6U <= c->cgsize;
     return 0;
 }
