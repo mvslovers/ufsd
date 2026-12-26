@@ -192,7 +192,7 @@ points where an error is listed, and the task is not usable then.
       way to the authority. The recovery from an abend is active from here
       on.],
     [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD143E"), #cmd("UFSD144I") to
-      #cmd("UFSD148I"), #cmd("UFSD152W") to #cmd("UFSD154I")],
+      #cmd("UFSD148I"), #cmd("UFSD175W"), #cmd("UFSD152W") to #cmd("UFSD154I")],
       [The reclaim of an earlier run (@ref-stc-reclaim). They appear only if an
       anchor of an earlier run exists.],
     [#cmd("UFSD002E"), #cmd("UFSD003E")], [The reclaim found a running server, an anchor
@@ -450,7 +450,8 @@ program reads no input and takes no parameter. Start the procedure with
       free.],
     [#cmd("UFSD155W"), #cmd("UFSD157W")], [8], [The server is running. Nothing was freed.],
     [#cmd("UFSD143E")], [8], [The program could not enter supervisor state.],
-    [#cmd("UFSD144I") to #cmd("UFSD148I")], [], [The steps of the reclaim.],
+    [#cmd("UFSD144I") to #cmd("UFSD148I"), #cmd("UFSD175W")], [], [The steps of
+      the reclaim.],
     [#cmd("UFSD152W"), #cmd("UFSD153W"), #cmd("UFSD154I")], [], [A count of clients
       that never reached zero; an anchor that is not valid and is not freed (the
       entry of the subsystem is removed); no anchor to free.],

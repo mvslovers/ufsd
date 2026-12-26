@@ -1287,6 +1287,11 @@ the disk was full. No byte of that request counts, although its data may be on
 the disk in whole or in part, and the file position stays where the request
 began. UFSD releases before 2.0.0 reported such a write as successful.
 
+When a file has to grow and a read or a write fails, or storage runs short,
+blocks can stay allocated that belong to no file. #cmd("UFSFSCK") with
+#cmd("REPAIR") frees them, on a disk that UFSD does not have mounted
+(@ref-fsck-repair).
+
 === ufs_fgets <ref-lib-fgets>
 
 #idx("ufs_fgets")
@@ -1371,6 +1376,12 @@ for each block that it touches. #cmd("bfree") goes down by what the block of the
 new last byte takes, and the call can fail with #cmd("UFSD_RC_NOSPACE") when
 there is no room.
 
+When a longer size fails, read the size with #cmd("ufs_stat"): it can be the old
+one, the end of the block that was the last one, or, with the code 52, also the
+new one. After a failed read or write, or a shortage of storage, blocks can also
+stay allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees them, on a
+disk that UFSD does not have mounted (@ref-fsck-repair).
+
 *The same size* does nothing. When the size changes, UFSD sets the three times
 of the file to the current time.
 
@@ -1416,13 +1427,21 @@ If the error flag of the handle is set from an earlier call (#cmd("ufs_ferror"),
 #cmd("ufs_clearerr") first. If sending the collected text fails, the function
 returns the code of that failure and does not send the request.
 
-UFSD reads what can fail before it changes anything: the request, the block that
-will end the file, and every indirect block that it will give back. A file
-whose block cannot be read stays as it was, with the code 52. A write error
-after UFSD has given back blocks is the exception: the call returns 52 and the
-inode no longer names the blocks that are free. The new size may or may not have
-been written; read it with #cmd("ufs_stat"). Where the size was not set, what is
-gone reads as holes.
+*When a shorter size fails:* before it gives anything back, UFSD reads the inode
+and, when the new end falls inside a block, that block. When one of them cannot
+be read, the file stays as it was, with the code 52. After a later read or write
+failure, or a shortage of storage, the call returns 52 too, and some blocks may
+already be free. The new size may or may not have been written\; read it with
+#cmd("ufs_stat").
+
+#note[*A defect* (ufsd\#329, ufsd\#479): UFSD gives blocks back before it has read
+every indirect block and before it has written the inode. A failed call can
+therefore leave a range of the file that reads as holes (ufsd\#329). After a
+failed read or write or a shortage of storage during the call, or when the server
+ends in the middle of it, the file on the disk can also name blocks that are free,
+and a file that is written later can get them (ufsd\#479). In that case unmount
+the disk and run
+#cmd("UFSFSCK") with #cmd("REPAIR") before it is used again.]
 
 === ufs_flock <ref-lib-flock>
 
