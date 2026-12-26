@@ -119,7 +119,13 @@ f2_layout(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
     unsigned sblkno = be32(sb + SB_SBLKNO);
     unsigned dblkno = be32(sb + SB_DBLKNO);
     unsigned odd    = f->frag - 1U;     /* the bits of a part of a block */
-    unsigned ncs, itab, g, k, nd, base, at;
+    unsigned ncs;
+    unsigned itab;
+    unsigned g;
+    unsigned k;
+    unsigned nd;
+    unsigned base;
+    unsigned at;
 
     if (be32(sb + SB_NINDIR) != bsz / 4U
         || be32(sb + SB_NSPF) != f->fsize / 512U
@@ -128,8 +134,8 @@ f2_layout(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
         || ((f->cblkno | f->cgoffset) & odd) != 0U
         || f->cgsize < CG_HDR_END || dblkno >= f->fpg)
         return 0;
-    /* fragments of an inode table: ipg * DI_INODE_SIZE / fsize */
-    itab = f->ipg >> (f->fshift - 7U);
+    /* fragments of an inode table; ipg is bounded, so the product fits */
+    itab = F2_NFRAG(f, f->ipg * DI_INODE_SIZE);
     if (sblkno > f->cblkno
         || f->cblkno - sblkno < F2_NFRAG(f, F2_SB_SIZE + f->fsize - 1U)
         || f->cblkno < F2_NFRAG(f, F2_SB_AT + F2_SB_SIZE + f->fsize - 1U)

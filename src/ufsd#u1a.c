@@ -61,7 +61,6 @@ a_tables(const UFSD_F2 *f, const unsigned char *c)
 {
     unsigned off[4];
     unsigned len[4];
-    unsigned i, j;
 
     off[0] = f2_get32(c + CG_IUSEDOFF);  len[0] = (f->ipg + 7U) / 8U;
     off[1] = f2_get32(c + CG_FREEOFF);
@@ -69,11 +68,11 @@ a_tables(const UFSD_F2 *f, const unsigned char *c)
     off[2] = f2_get32(c + CG_BTOTOFF);   len[2] = 4U * f->cpg;
     off[3] = f2_get32(c + CG_BOFF);      len[3] = 2U * f->cpg;
 
-    for (i = 0U; i < 4U; i++) {
+    for (unsigned i = 0U; i < 4U; i++) {
         if (off[i] < CG_HDR_END || off[i] > f->cgsize
             || len[i] > f->cgsize - off[i])
             return 0;
-        for (j = 0U; j < i; j++)
+        for (unsigned j = 0U; j < i; j++)
             if (off[i] >= off[j] ? off[i] - off[j] < len[j]
                                  : off[j] - off[i] < len[i])
                 return 0;
