@@ -120,12 +120,12 @@ Burned here: `TUFS110` (1.1.x, never released but accepted on a test system),
 `TUFS120` (1.2.0-1.2.2, `REC APP ACC` on mvsdev), `TUFS130` (1.3.0, released
 2026-09-14), `TUFS140` (1.4.0, released 2026-10-13), `TUFS150` (1.5.0,
 released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
-`release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`)
-`TUFS153` (1.5.3, released 2026-12-23 from `release-1.5.x`), and `TUFS2R1`
-(2.0.0-rc1, published 2026-12-25 as a pre-release, ufsd#418). `TUFS154` is
-assigned to 1.5.4 and spent once it is released. `TUFS160` and `TUFS170` go
-to no release: 1.6.0 and
-1.7.0 are not released, `main` ships as 2.0.0 (`TUFS200`). (A development
+`release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`),
+`TUFS153` (1.5.3, released 2026-12-23 from `release-1.5.x`), `TUFS154` (1.5.4,
+released 2026-12-26 from `release-1.5.x`), and `TUFS2R1` (2.0.0-rc1, published
+2026-12-25 as a pre-release, ufsd#418). `TUFS160` and `TUFS170` go to no
+release: 1.6.0 and 1.7.0 are not released, `main` ships as 2.0.0 (`TUFS200`).
+(A development
 build of `main` as 1.6.0-dev carried `TUFS160`; see the development-build
 section of `docs/uninstall.md`.) `TUFS121` and `TUFS122` are never assigned
 -- those releases shipped under `TUFS120` when the rule was one id per
