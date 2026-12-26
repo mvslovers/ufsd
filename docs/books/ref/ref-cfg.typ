@@ -327,9 +327,9 @@ each statement UFSD:
   the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
   writes the superblock with the mark "not clean" (the mark of the disk, see
   the chapter "Limits and Disk Format"). If the disk cannot be written (a block
-  size other than 4096, groups or group blocks that do not start on a block of
-  the data set, groups with cluster maps, no storage for the buffers, or an
-  I/O error on the mark), UFSD issues
+  size other than 4096, groups with cluster maps, superblock values that do not
+  agree with each other, no storage for the buffers, or an I/O error on the
+  mark), UFSD issues
   #cmd("UFSD164I dsn: FORMAT 2 DISK MOUNTED READ-ONLY") and goes on read only.
   When the storage is the cause, #cmd("UFSD183W") comes before it\; when the
   I/O error is the cause, #cmd("UFSD181W") does. The data set stays

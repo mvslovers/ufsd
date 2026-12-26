@@ -326,7 +326,8 @@ Five rules apply:
 A file system that is asked for read/write is mounted read/write and
 answered with the mode #cmd("RW") in #cmd("UFSD060I") (@ug-disks-f2-mount has
 the example). If the disk cannot be written, for instance because its groups have cluster maps, UFSD mounts it read
-only and says so first with #cmd("UFSD164I"). The example is the command
+only and says so first with #cmd("UFSD164I"). A damaged superblock can be the
+reason too (@ug-disks-f2-mount has them all). The example is the command
 #cmd("F UFSD,MOUNT DSN=IBMUSER.UFS1.IMAGE,PATH=/F2A,MODE=RW") on a disk of
 format 2 that #cmd("makefs") wrote:
 

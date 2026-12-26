@@ -521,14 +521,23 @@ the disk (#cmd("UFSD124E")) if one of these holds:
   than 512 bytes;
 - the number of inodes in a block is not the block size divided by 128;
 - the number of cylinder groups, of inodes in a group or of fragments in a group
-  is 0, or the number of cylinder groups is more than 240\;
-- the first block of inodes of a group or the number of fragments in a group is
-  not a multiple of the number of fragments in a block (the inode area and every
-  group must start on a block boundary)\;
+  is 0, or the number of cylinder groups is more than 240 or not the number that
+  the size of the file system gives\;
+- the group block, the first block of inodes, the shift of the groups or the
+  number of fragments in a group is not a multiple of the number of fragments in
+  a block (the group block, the inode table and every group must start on a
+  block boundary)\;
+- the parts of a cylinder group do not lie inside it in their order (copy of the
+  superblock, group block, inode table, data), or the summaries of the groups
+  lie over them or outside the file system\;
 - the group block is larger than a block, or the superblock places the summaries of
   the groups at fragment 0 or gives them less than 16 bytes for each group, or gives
   0 sectors or 0 cylinders for a group\;
+- the file system has more than 16,777,216 blocks, or another value of the
+  superblock is one that no file system has\;
 - the superblock or the summaries of the groups cannot be read.
+
+UFSD writes nothing to a disk that it refuses.
 
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
@@ -613,16 +622,13 @@ reports the mount. This is the case when
 
 - the block size of the disk is not 4096. #cmd("UFSFMT") formats a disk of
   8192 as well. UFSD reads it and does not write it\;
-- the groups of the disk do not start on blocks of the data set (the fields of
-  the superblock that place a group, and its group block, are not multiples of
-  the number of fragments in a block)\;
 - the groups of the disk have maps for the free blocks in runs (cluster maps),
   which UFSD does not keep. The groups of a disk that #cmd("UFSFMT") wrote have
   none. The program #cmd("makefs") of NetBSD writes them unless it is told
   otherwise.
 
 The disk of the examples in this chapter, which #cmd("makefs") wrote with the
-maps, shows the third case. The example asks for read/write and gets read
+maps, shows the second case. The example asks for read/write and gets read
 only:
 
 #screen(raw(read("../ex/ug-disks/f2-start.txt")))
@@ -637,15 +643,70 @@ then not issued. A mount that asked for read/write holds the data set with
 it. A mount of mode read only holds it with #cmd("DISP=SHR")
 (@ug-config-open).
 
+#idx("UFSD164I", "damaged superblock")
+#idx("superblock", "values that do not agree")
+#idx("damaged disk", "mounted read only")
+*A damaged disk can be mounted read only.* The superblock holds some values
+twice. UFSD also mounts a disk read only, with #cmd("UFSD164I"), when one of
+these holds:
+
+- the cylinders of a group times the sectors of a cylinder are not the sectors
+  of a group\;
+- a group has more fragments than its group block has bits\;
+- the inode table of a group does not end where the data of the group begins\;
+- the size of the file system is not a whole number of blocks.
+
+#cmd("UFSFMT") writes none of these, so on a disk that it formatted each of them
+is damage. The message is the same as for the cases above, and UFSD does not say
+which case it is. When a disk that #cmd("UFSFMT") formatted with blocks of 4096
+bytes gets #cmd("UFSD164I") without #cmd("UFSD183W") or #cmd("UFSD181W") before
+it, treat it as damaged:
+
++ Copy the files that you need off the disk, and check their content. On such a
+  disk a read can give wrong data or an error, too.
++ Unmount the disk (for the root, stop UFSD) and check it with #cmd("UFSFSCK")
+  and #cmd("CHECK") (@ug-recover-f2-check). #cmd("UFSFSCK") does not repair such
+  a disk.
++ Restore the data set from a copy, or format it again, which destroys what is on
+  it, and copy the files back.
+
+A mount that asks for #cmd("MODE(RO)") says nothing about such a disk.
+
 #idx("UFSD124E")
 When the disk is refused, UFSD gives #cmd("UFSD124E"). The example is an image of 4096-byte blocks that was
 written into a data set with blocks of 8192 bytes:
 
 #screen(raw(read("../ex/ug-disks/f2-refused.txt")))
 
-The mount fails, and UFSD releases the data set. At the start of the server, a
-child that is refused gives #cmd("UFSD123W") and the start goes on without it.
-Check the block size of the data set and the image (@ug-config-failure).
+The mount fails, and UFSD releases the data set without writing to it. At the
+start of the server, a child that is refused gives #cmd("UFSD123W") and the start
+goes on without it.
+
+#cmd("UFSD124E") alone does not mean that the disk is damaged. Do not format the
+disk before you have ruled out these causes:
+
+- *Storage.* The C library writes #cmd("Out of memory, bytes needed=n") and a
+  traceback before #cmd("UFSD124E"). Give UFSD a larger #cmd("REGION")
+  (@ug-config-proc), then stop UFSD and start it again. Nothing is wrong with
+  the disk.
+- *An input/output error.* #cmd("UFSD063E") comes before #cmd("UFSD124E"). Check
+  the data set, its volume and the device.
+- *The block size.* The data set does not have the block size of the disk, as in
+  the example, or it has one below 4096 or not a power of two. Allocate a data
+  set as @ug-disks-f2-ds says, and load the image into it again.
+- *A disk that UFSD does not take.* An image from another system can be sound
+  and still have more than 240 cylinder groups, more than 16 777 216 blocks, or
+  inodes of the old form. Make the image again within these limits. UFSFMT does
+  not format a disk of more than 240 groups. #cmd("UFSFSCK") with
+  #cmd("CHECK") shows the number of groups (#cmd("UFSFSC100I")).
+
+When none of these is the cause, check the disk with #cmd("UFSFSCK") and
+#cmd("CHECK") (@ug-recover-f2-check). Treat a disk that UFSFMT formatted as
+damaged only when #cmd("UFSFSCK") refuses its superblock too: it ends with
+#cmd("UFSFSC150E") and a text about the superblock, the fragments or the
+geometry. Then restore the data set from a copy, or format it again, which
+destroys what is on it. A #cmd("UFSFSC150E") about storage, the block size or a
+record that cannot be read does not say that the superblock is damaged.
 
 === The Clean Flag <ug-disks-f2-clean>
 
