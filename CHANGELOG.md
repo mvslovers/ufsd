@@ -137,7 +137,12 @@ Earlier releases are described on their GitHub release pages.
   code 44); only blocks that are freed afterwards can be used again. Reading
   still works.
 
-  The upgrade does not repair files that already share a block.
+  The upgrade does not repair files that already share a block. A list of free
+  blocks that such a scan wrote stays on the disk, and 1.5.4 hands out its
+  blocks without a new scan. They can include blocks of that file. If
+  `UFSD063E` has named a disk, or if in doubt, enter `F UFSD,REBUILD` right
+  after the upgrade, before programs write. If the inode still cannot be read,
+  `REBUILD` fails and nothing is handed out from the old list.
 
 - **A disk with a damaged inode count in its superblock is not mounted
   (#486).** The superblock names the number of inodes per block, which follows

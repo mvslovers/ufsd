@@ -107,7 +107,7 @@ full. There are no double or triple indirect blocks.
 #idx("free space")
 Two things can run out on a file system: the data blocks and the inodes. A
 write that finds no free block gets the return code 44. From release 1.5.4,
-this also happens on a disk with free blocks when an inode cannot be read
+this can also happen on a disk with free blocks when an inode cannot be read
 (@ref-cmd-rebuild). The creation of a file
 or a directory that finds no free inode gets the return code 48. Both counts
 are in the superblock of the disk, and #cmd("STATS") shows them with

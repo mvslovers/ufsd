@@ -846,7 +846,12 @@ directory. Release 1.5.4 refuses both endings.
 for free blocks skipped an inode that it could not read and counted the blocks of
 that file as free. `REBUILD` and the mount reported success, and files written
 later could overwrite the file. The upgrade does not repair files that already
-share a block.
+share a block. A list of free blocks that such a scan wrote stays on the disk,
+and 1.5.4 hands out its blocks without a new scan. They can include blocks of
+that file. If `UFSD063E` has named a disk, or if in doubt, enter
+`F UFSD,REBUILD` right after the upgrade, before programs write. If the inode
+still cannot be read, `REBUILD` fails and nothing is handed out from the old
+list.
 
 **An open file that was removed.** The upgrade does not repair a file or
 directory that an earlier release damaged when an open file was removed. Write

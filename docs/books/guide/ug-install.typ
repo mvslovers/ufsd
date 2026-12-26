@@ -722,10 +722,13 @@ that other files use. #cmd("REBUILD") does not correct it.
 free blocks skipped an inode that it could not read and counted the blocks of
 that file as free. #cmd("REBUILD") and the mount reported success, and files
 written later could overwrite the file. The upgrade does not repair files that
-already share a block. Write such a file again in the order given above for a
-failed open. On a disk that still has the unreadable block,
-#cmd("REBUILD") fails, and writes that need a new block can end with 44
-(@ug-ops-rebuild).
+already share a block. A list of free blocks that such a scan wrote stays on the
+disk, and 1.5.4 hands out its blocks without a new scan. They can include blocks
+of that file. If #cmd("UFSD063E") has named a disk, or if in doubt, enter
+#cmd("F UFSD,REBUILD") right after the upgrade, before programs write. If the
+inode still cannot be read, #cmd("REBUILD") fails, nothing is handed out from the
+old list, and writes that need a new block can end with 44 (@ug-ops-rebuild).
+Then write a damaged file again in the order given above for a failed open.
 
 #idx("removing an open file")
 *An open file that was removed.* The upgrade does not repair a file or directory

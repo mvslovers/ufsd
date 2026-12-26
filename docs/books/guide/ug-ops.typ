@@ -346,8 +346,10 @@ otherwise once the list is used up, #cmd("mkdir") and a write that needs a new
 block end with 44 (no space). Only blocks that are freed afterwards can be used
 again. The disk need not be full: the second number of #cmd("FREEBLK=") in
 #cmd("UFSD018I") can still show free blocks. Files whose inodes can be read can
-still be read. Remove the cause, for instance restore a damaged data set from a
-copy, and enter #cmd("F UFSD,REBUILD").
+still be read. Remove the cause and enter
+#cmd("F UFSD,REBUILD"). To restore a damaged data set from a copy, stop UFSD,
+which holds the data set, restore it, start UFSD again and enter
+#cmd("F UFSD,REBUILD").
 
 The example is a test disk on which one block of the inode list cannot be read.
 #cmd("REBUILD") fails for this file system, and the line of #cmd("STATS") that
