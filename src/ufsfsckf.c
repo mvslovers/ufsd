@@ -151,6 +151,8 @@ p16(unsigned char *p, unsigned v)
 #define DI_GEN          108U
 #define DI_SIZE         128U
 #define NDADDR           12U
+/* bytes of the pointer words, the most a link kept in the inode can use */
+#define F2_FASTLINK      60U
 
 #define IFMT        0170000U
 #define IFIFO       0010000U
@@ -1648,6 +1650,9 @@ read_super(CK *c)
     c->spc     = g32(sb + SB_SPC);
     c->nrpos   = g32(sb + SB_NRPOS);
     c->maxsymlen = g32(sb + SB_MAXSYMLEN);
+    /* no more than UFSD uses (src/ufsd#u1.c): a larger value would take a
+    ** link kept in a block for one kept in the inode and free the block */
+    if (c->maxsymlen > F2_FASTLINK) c->maxsymlen = F2_FASTLINK;
     c->contig  = g32(sb + SB_CONTIGSUM);
     c->clean   = sb[SB_CLEAN];
 
