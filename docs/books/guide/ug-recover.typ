@@ -350,9 +350,10 @@ Run it on a disk
   running (@ug-libufs-damaged),
 - after an I/O error on the data set of the disk, also when the disk says clean
   (a disk that is mounted read only keeps the mark that it had),
-- after an open for writing, or the growth of a file or a directory, failed
-  because a block could not be read or written or storage ran short, when the
-  space is wanted back (@ug-recover-f2-unused), and
+- after an open for writing, the growth of a file or a directory, or a
+  #cmd("ufs_ftruncate") to a shorter size failed because a block could not be
+  read or written or storage ran short, when the space is wanted back
+  (@ug-recover-f2-unused), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk
@@ -469,6 +470,8 @@ left behind (@ug-recover-f2-repair).]
 #idx("unused blocks")
 #idx("open for writing", "failed")
 #idx("file size", "growth failed")
+#idx("file size", "shortening failed")
+#idx("ufs_ftruncate", "failed")
 Blocks can stay allocated that belong to no file. This can happen when a read or
 a write fails, storage runs short, or the server ends in the middle of one of
 these operations:
@@ -481,13 +484,17 @@ these operations:
   short last block may have to move to other fragments. UFSD then writes the
   content and the inode for the new place to the disk before it frees the old
   fragments. What the request was to add can be missing, in whole or in part.
+- *#cmd("ufs_ftruncate") to a shorter size.* UFSD writes the indirect blocks
+  that stay and the new size to the disk before it gives the old blocks back.
+  The file has its old size or the new one. With the old size, what lay behind
+  the new end can read as zeros.
 
-No file is damaged by this, and no other file can get a block that is still
-named.
+No file can get a block that another file still names.
 
 Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1, could leave a
 file that was opened for writing naming blocks that were already free. The
-release candidate could do the same with a file or a directory that had grown.
+release candidate could do the same with a file or a directory that had grown,
+and with a file that #cmd("ufs_ftruncate") had made shorter.
 
 The space of blocks that no file uses is lost until the disk is repaired:
 
