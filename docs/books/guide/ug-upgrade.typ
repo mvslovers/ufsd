@@ -456,7 +456,9 @@ over 2.0.0. SMP refuses, because release 2.0.0 deleted 1.5.3:
 Release 2.0.0 deleted 1.5.4 as well, and SMP refuses its package in the same
 way (#cmd("HMA3792 ** SYSMOD TUFS154 SELECTED FOR APPLY IS DELETED")). Of the
 way back to 1.5.4, only this refusal was run\; for the steps below, put
-#cmd("TUFS154") in place of #cmd("TUFS153").
+#cmd("TUFS154") in place of #cmd("TUFS153"). If 1.5.4 was applied and never
+accepted, SMP stops earlier: the #cmd("RECV") step ends with the return code 8
+(#cmd("HMA3862 ** SYSMOD TUFS154 ALREADY RECEIVED")).
 
 The install job of 1.5.3 ends with the condition code 12: the #cmd("RECV") step
 received the function, the #cmd("APPLYCHK") step ended with the return code 12, and
@@ -806,7 +808,8 @@ accepted. When you no longer want to go back, delete
     [#cmd("UFSMIG101E") and #cmd("UFSMIG102E")],
       [The new disk holds files already. Format it again with #cmd("FORCE")
       (@ug-disks-migr-trouble).],
-    [#cmd("HMA3792") and return code 12 of the install job of a release 1.5.x],
+    [#cmd("HMA3792") and return code 12, or #cmd("HMA3862") and return code 8,
+      of the install job of a release 1.5.x],
       [You went back with a package. Use the fallback (@ug-upgrade-back-smp).],
     [HTTP 503 from mvsMF, under HTTPD 4.7.0 404 or 500, or a program whose
       #cmd("ufsnew") fails],
