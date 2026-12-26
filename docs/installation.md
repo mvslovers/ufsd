@@ -707,6 +707,15 @@ the member and the way back, is a walk-through with real output in the _UFSD Use
 Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
 SMP part of it, for every starting point.
 
+**If the DD statement `UFSDPRM` of your procedure is a concatenation, check it
+before you upgrade.** Release 1.5.3 and the release candidate 2.0.0-rc1 read
+only its first data set and say nothing about the others. 2.0.0 reads them all,
+so statements that were appended there are now carried out. The data sets must
+all have the same record format and record length, and the one with the largest
+block size comes first; UFSD does not report every violation of this rule. A
+member in a data set with spanned records (`VS`, `VBS`) ends the start with
+`UFSD106E`. The _UFSD Reference_ (ML05-0002), "The Member", has the details.
+
 **First ask SMP which FMID owns the modules**, because a release deletes only
 the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line and
 the release candidate 2.0.0-rc1:
@@ -1214,7 +1223,7 @@ Upgrade to 2.0.0: the SVC and the Clients").
 | `UFSD091E APF SETUP FAILED` | No RAKF (so no SVC 244) and no APF entry — see step 2 |
 | `S0C4` right after `UFSD047I`, only with an APF-authorized LINKLIB | Release 1.2.0 or earlier. Upgrade, or drop the APF entry and let SVC 244 do it |
 | `UFSD100W`, then `UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN` | The member cannot be opened: `D=` or `M=` is wrong, or the member is in a PARMLIB the procedure does not name. On TK5 this is usually `SYS2.PARMLIB` not existing — step 6. The text of `UFSD100W` says `USING DEFAULTS`, but there are none: the start ends with RC 8 |
-| `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end — a medium or DCB problem, not a configuration one |
+| `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end: an input/output error, a spanned record, a block that is too long or a damaged data set. In a concatenation, the data set with the largest block size must come first. The statements of the member are not the cause |
 | `UFSD105W PARMLIB: ROOT STATEMENT MISSING` and `UFSD061E` | The member has no `ROOT` statement |
 | `UFSD120E` for the root or a mount | The data set cannot be allocated: it does not exist, or it is in use. Create it first — step 7 |
 | `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR`, and for the root `UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN` | The data set is a disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. As the root it ends the start with RC 8. Convert it with `UFSMIGR` — section 10 |

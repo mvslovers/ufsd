@@ -162,10 +162,10 @@ mounted. All three are described in the section 1.5.3 below.
   characters included, and `UFSDSVC` still comes from `STEPLIB` only. Two
   things are different. A concatenated `UFSDPRM` DD is now read to its end,
   where only the first data set was read before; the data sets need the same
-  record format and length and the largest block size first, or the start ends
-  with `UFSD106E`. And a spanned record, one that a `VS` or `VBS` data set
-  splits into segments, is not read any more and ends the start with
-  `UFSD106E`.
+  record format and length and the largest block size first. A block that does
+  not fit ends the start with `UFSD106E`, but not every violation of this rule
+  is reported. And a spanned record, one that a `VS` or `VBS` data set splits
+  into segments, is not read any more and ends the start with `UFSD106E`.
 - `FREAD` reads zeros through a hole, up to the size of the file. It used to end
   the read at the first block-map entry of 0 inside the file.
 - The request block in common storage grows from 304 to 312 bytes, for the JES job id of
