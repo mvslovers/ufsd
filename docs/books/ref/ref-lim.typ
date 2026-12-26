@@ -131,7 +131,7 @@ short of the limit. A disk of 4096-byte blocks is smaller than 4 GB, because
 
 A block that cannot be read is an error, not the end of the file: when UFSD
 cannot read an indirect block of a file, #cmd("ufs_fread") and #cmd("ufs_fwrite") end
-with the return code 52 (IO). UFSD releases before 2.0.0 ended such a read short,
+with the return code 52 (IO). UFSD releases before 1.5.4 ended such a read short,
 without an error.
 
 UFSD gives the blocks of the indirect blocks back when a file is removed
@@ -672,8 +672,7 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       needs more blocks than the largest file has.],
     [48], [0030], [NOINODES], [No free inode.],
     [52], [0034], [IO], [An input/output error. An indirect block of a file that
-      cannot be read gives it as well (@ref-lim-file), and, from release 2.0.0,
-      a directory of a path that cannot be read (@ref-lib-links).],
+      cannot be read gives it as well (@ref-lim-file), and a directory of a path that cannot be read (@ref-lib-links).],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
     [60], [003C], [NOTEMPTY], [The directory is not empty.],
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 255 characters. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path of more than 59 characters, when it creates the mount points at the start (#cmd("UFSD122W")).],

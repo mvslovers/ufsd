@@ -324,7 +324,7 @@ each statement UFSD:
   checks the superblock of a disk of format 2, and one whose superblock is
   refused gets #cmd("UFSD124E")\;
 + reads the last block of the file system, before anything is written to the
-  data set (release 2.0.0 and later, @ref-cfg-mount-size)\;
+  data set (@ref-cfg-mount-size)\;
 + for a file system that was asked for with #cmd("MODE(RW)"), takes
   the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
   writes the superblock with the mark "not clean" (the mark of the disk, see
@@ -564,8 +564,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [No storage for the #cmd("MOUNT") statements], [#cmd("UFSD107E"), then #cmd("UFSD061E"), return code 8.],
     [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [#cmd("CGBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
-    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD041E"), #cmd("UFSD044E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8. #cmd("UFSD188E") (release 2.0.0 and later) is such a cause, too.],
-    [The data set of the root is shorter than its file system (release 2.0.0 and later)], [#cmd("UFSD063E") and #cmd("UFSD187W"). The start goes on (@ref-cfg-mount-size).],
+    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD041E"), #cmd("UFSD044E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8. #cmd("UFSD188E") is such a cause, too.],
+    [The data set of the root is shorter than its file system], [#cmd("UFSD063E") and #cmd("UFSD187W"). The start goes on (@ref-cfg-mount-size).],
     [Another file system cannot be mounted, for example a disk of format 1 (#cmd("UFSD041E"))], [The message of the cause, then #cmd("UFSD123W"). The start goes on without it.],
   )
 ]
