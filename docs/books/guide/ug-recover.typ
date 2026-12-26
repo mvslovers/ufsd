@@ -126,12 +126,13 @@ the old release before you install 2.0.0 (@ug-install-upgrade).
 If clients were still inside the SVC routine when the server died, the reclaim
 tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")),
 also those whose answer was ready but never posted. Their call returns
-#cmd("UFSD_RC_CORRUPT"). The reclaim then
-gives the others a short time to leave before it frees the routine. The time is
-about 12 seconds at most. If a count of clients still stands after that, the
-reclaim assumes that they will never leave (an address space that was
-cancelled while it was waiting cannot count itself out), prints
-#cmd("UFSD152W") and frees the storage anyway. The alternative would be to
+#cmd("UFSD_RC_CORRUPT"). Before it frees the
+routine, the reclaim gives the clients that were inside it a short time to
+leave, those that it has just told included. It waits about 12 seconds at
+most. If a count of clients still stands after that, the reclaim assumes that
+they will never leave (an address space that was cancelled while it was
+waiting cannot count itself out), prints #cmd("UFSD152W") and frees the
+storage anyway. The alternative would be to
 leave the storage where it is, and only an IPL could remove it then.
 
 If the dead server still holds the SVC slot, the reclaim gives it back and says
