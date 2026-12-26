@@ -28,7 +28,10 @@
 ** the caller sets it after each block.  The one change balloc makes to it is
 ** the one BSD makes: a short last block grows to a whole block before a later
 ** block, and the size becomes the end of that block.  dino->addr carries the
-** pointers, and addr[F2_ADDR_BLOCKS] the 512-byte units the file owns.  The
+** pointers, and addr[F2_ADDR_BLOCKS] the 512-byte units the file owns.  A
+** pointer it follows is checked before it is read from or handed out
+** (ufsd_f2_ptr_ok): UFSD_RC_CORRUPT, and nothing is allocated for that block.
+** The
 ** caller writes the inode, also after "no space" in the middle of a write.
 ** The one exception is a short last block that moves to a new run: balloc
 ** writes the groups and the inode before it frees the old run (#480), so
@@ -312,6 +315,7 @@ bal_grow(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
     int            named = 0;
     int            rc;
 
+    if (!ufsd_f2_ptr_ok(f, old, osize)) return UFSD_RC_CORRUPT;
     pref = ufsd_f2a_pref(disk, ino, lbn, lbn, lbn ? dino->addr[lbn - 1U] : 0U);
     rc = ufsd_f2a_realloc(disk, old, pref, osize, nsize, &nb, &moved);
     if (rc != UFSD_RC_OK) return rc;
@@ -358,6 +362,13 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
         return UFSD_RC_OK;
     osize = blksize(f, dino->filesize, last);
     if (osize < bsz) {
+        unsigned i;
+
+        /* a write into the indirect blocks under a root that names no data
+        ** changes nothing: it ends before the last block grows */
+        for (i = NDADDR; lbn >= NDADDR && i < F2_NADDR; i++)
+            if (dino->addr[i] != 0U && !ufsd_f2_ptr_ok(f, dino->addr[i], bsz))
+                return UFSD_RC_CORRUPT;
         rc = bal_grow(disk, ino, dino, last, osize, bsz);
         if (rc != UFSD_RC_OK) return rc;
     }
@@ -380,6 +391,7 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
     if (nb != 0U) {
         if (dino->filesize <= lbn * bsz) return UFSD_RC_CORRUPT;
         osize = blksize(f, dino->filesize, lbn);
+        if (!ufsd_f2_ptr_ok(f, nb, osize)) return UFSD_RC_CORRUPT;
         *phys = nb;
         if (size <= osize) return UFSD_RC_OK;
         rc = bal_grow(disk, ino, dino, lbn, osize, size);
@@ -498,14 +510,16 @@ bal_indirect(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 
     nb = dino->addr[NDADDR + slot];
     while (nb != 0U) {
+        /* an indirect block, or at the end of the way the data block */
+        if (!ufsd_f2_ptr_ok(f, nb, bsz)) return UFSD_RC_CORRUPT;
+        if (top == levels) {
+            *phys = nb;
+            return UFSD_RC_OK;
+        }
         if (ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
             return UFSD_RC_IO;
         child = ptr_get(ib, idx[top++]);
         if (child == 0U) break;
-        if (top == levels) {
-            *phys = child;
-            return UFSD_RC_OK;
-        }
         nb = child;
     }
 
@@ -722,6 +736,8 @@ cut_path(UFSD_DISK *disk, CUT *c, unsigned first)
     if (!c->node) return UFSD_RC_IO;
     for (d = 0U; d < deep && nb != 0U; d++) {
         node = c->node + d * bsz;
+        /* cut_write writes the blocks that stay */
+        if (!ufsd_f2_ptr_ok(f, nb, bsz)) return UFSD_RC_CORRUPT;
         if (ufsd_bc_read(disk, F2_FBLK(f, nb), node) != UFSD_RC_OK)
             return UFSD_RC_IO;
         c->nb[d]   = nb;
@@ -819,7 +835,7 @@ zero_tail(UFSD_DISK *disk, const UFSD_DINODE *old, unsigned length)
     int            rc;
 
     ufsd_bmap_init(&w, disk, old);
-    rc = ufsd_f2_bmap_get(&w, lbn, &phys);
+    rc = ufsd_f2_bmap_write(&w, lbn, &phys);
     ufsd_bmap_end(&w);
     if (rc != UFSD_RC_OK || phys == 0U) return rc;
     return f2_run_zero(disk, phys, off,

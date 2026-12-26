@@ -20,6 +20,7 @@ ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *disk, const UFSD_DINODE *dino)
     w->sblk = 0;
     w->dblk = 0;
     w->tblk = 0;
+    w->check = 0;
 }
 
 void

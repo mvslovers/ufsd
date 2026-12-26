@@ -11,7 +11,8 @@
 **     32-bit size reaches);
 **   - a short last block: written in place, grown, and grown by a write
 **     behind the end;
-**   - FTRUNCATE, which zeroes the rest of the block that holds the new end;
+**   - FTRUNCATE to a shorter size, which zeroes the rest of the block that
+**     holds the new end and writes the indirect blocks that stay;
 **   - a directory that takes one more name.
 **
 ** The request must end with UFSD_RC_CORRUPT, the named place must neither be
@@ -462,8 +463,11 @@ run_behind_into_tree(void)
 
 /* ---- FTRUNCATE ----------------------------------------------------------- */
 
+/* The pointer at `level` on the way to block lbn is damaged, the file is cut
+** to `length` bytes. */
 static void
-run_trunc(const char *name, unsigned lbn, unsigned level, int target)
+run_trunc(const char *name, unsigned lbn, unsigned level, unsigned length,
+          int target)
 {
     UFS           *ufs;
     int            fd;
@@ -481,7 +485,7 @@ run_trunc(const char *name, unsigned lbn, unsigned level, int target)
     (void)path_of(ino, lbn, p);
     damage(p[level], target_frag(target));
 
-    rc = trunc_to(fd, lbn * BSZ + 100U);
+    rc = trunc_to(fd, length);
     check_rc(rc, label);
     check_untouched(label);
 
@@ -633,9 +637,23 @@ main(void)
     run_behind_into_tree();
 
     for (t = 0; t < T_KINDS; t++) {
-        run_trunc("direct pointer", 0U, 0U, t);
-        run_trunc("data pointer, single indirect", LBN_SGL, 1U, t);
-        run_trunc("data pointer, double indirect", LBN_DBL, 2U, t);
+        run_trunc("direct pointer", 0U, 0U, 100U, t);
+        run_trunc("data pointer, single indirect", LBN_SGL, 1U,
+                  LBN_SGL * BSZ + 100U, t);
+        run_trunc("data pointer, double indirect", LBN_DBL, 2U,
+                  LBN_DBL * BSZ + 100U, t);
+        /* the blocks that stay are read and written */
+        run_trunc("single indirect root", LBN_SGL, 0U,
+                  LBN_SGL * BSZ + 100U, t);
+        run_trunc("double indirect root", LBN_DBL, 0U,
+                  LBN_DBL * BSZ + 100U, t);
+        run_trunc("second level, double indirect", LBN_DBL, 1U,
+                  LBN_DBL * BSZ + 100U, t);
+        /* the new end is in the last block the single tree reaches: the
+        ** double tree goes as a whole, and only the walk to the block that
+        ** is zeroed reads the single root */
+        run_trunc("single root, end in its last block", LBN_SGL, 0U,
+                  (LBN_DBL - 1U) * BSZ + 100U, t);
     }
 
     /* a pointer past the end makes the lookup before the create fail, which
