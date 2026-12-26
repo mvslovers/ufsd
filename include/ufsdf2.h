@@ -253,6 +253,14 @@ int  ufsd_f2a_ifree(UFSD_DISK *d, unsigned ino, int isdir)           asm("UFSD@U
 unsigned ufsd_f2a_pref(UFSD_DISK *d, unsigned ino, unsigned lbn,
                        unsigned indx, unsigned prev)                                asm("UFSD@U1P");
 
+/* ---- the pointers a write follows, ufsd#u1.c ----------------------------- */
+/* Non-zero: size bytes (whole fragments) at fragment address frag lie in the
+** data area (ufsd#555). */
+int  ufsd_f2_ptr_ok(const UFSD_F2 *f, unsigned frag, unsigned size)  asm("UFSD@U19");
+/* ufsd_f2_bmap_get for a write: UFSD_RC_CORRUPT for a pointer on the way, or
+** at its end, that names no data. */
+int  ufsd_f2_bmap_write(UFSD_BMWALK *w, unsigned lbn, unsigned *phys) asm("UFSD@U1X");
+
 /* ---- block map and inode, ufsd#u1w.c ------------------------------------ */
 /* Give logical block lbn of the inode room for size bytes (a whole block, or
 ** for a direct block at the end of the file a run of fragments); *phys is the

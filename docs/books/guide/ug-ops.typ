@@ -339,6 +339,40 @@ comes after #cmd("UFSD164I").
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.
 
+#idx("data set", "shorter than the file system")
+#idx("damaged disk", "data set too short")
+#idx("UFSD186E")
+#idx("UFSD187W")
+#idx("UFSD188E")
+*A data set that is too short.* From release 2.0.0, the mount reads the last
+block of the file system before it writes anything. The read fails when the data
+set is shorter than the file system, for example after a copy into a data set that
+is too small. A mount with #cmd("MODE=RW") then ends with these two messages,
+and nothing is mounted:
+
+#screen(```
+UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)
+UFSD186E MOUNT: dsn NOT MOUNTED, LAST BLOCK n CANNOT BE READ
+```)
+
+To save what is on such a disk:
+
++ Mount it read only: give the command again with #cmd("MODE=RO"). UFSD mounts
+  the disk and warns with #cmd("UFSD187W MOUNT: dsn LAST BLOCK n CANNOT BE READ").
++ Copy the files that you need off the disk. A copy that needs a block behind
+  the end of the data set ends with an error. A listing can show a file with the
+  size 0 when its inode lies behind the end.
++ Unmount the disk. Restore the data set from a copy. When the data set was made
+  too small, allocate one that holds the whole file system and
+  copy or load the disk again.
+
+A #cmd("MOUNT") statement of the member gets the same messages. After
+#cmd("UFSD186E") comes #cmd("UFSD123W"), and UFSD starts without that file
+system. The root is mounted with #cmd("UFSD187W") so that UFSD can start. UFSD
+writes to the root at the start as always, so restore it soon. With
+#cmd("UFSD188E") UFSD had no storage to read the block, and the disk is not
+mounted: give the step of UFSD a larger #cmd("REGION") (@ug-config-proc).
+
 A data set that holds a file system of format 1 is refused (@ug-ops-f1).
 
 #idx("UFSD184E")

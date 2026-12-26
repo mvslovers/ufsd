@@ -75,7 +75,9 @@ struct ufsd_f2 {
     unsigned  ncg;          /* cylinder groups                              */
     unsigned  ipg;          /* inodes per group                             */
     unsigned  fpg;          /* fragments per group                          */
+    unsigned  sblkno;       /* the superblock copy of a group, in fragments */
     unsigned  iblkno;       /* first inode block of a group, in fragments   */
+    unsigned  dblkno;       /* first data fragment of a group               */
     unsigned  cgoffset;     /* the group's stagger (fs_old_cgoffset)        */
     unsigned  cgmask;       /* fs_old_cgmask                                */
     unsigned  symlen;       /* a link shorter than this lives in the inode  */
@@ -90,6 +92,7 @@ struct ufsd_f2 {
     unsigned  size;         /* fragments of the file system (fs_size)       */
     unsigned  cblkno;       /* the group block, in fragments from the group */
     unsigned  csaddr;       /* the group summary area, a fragment address   */
+    unsigned  csend;        /* the first fragment behind it                 */
     unsigned  cssize;       /* its bytes (whole fragments)                  */
     unsigned  cgsize;       /* bytes of a group block (fs_cgsize)           */
     unsigned  cpg;          /* cylinders per group                          */

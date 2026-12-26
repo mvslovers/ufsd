@@ -13,6 +13,8 @@
 ** ufsd_f2_umount     give back what the mount took          (UFSD@U1U)
 ** ufsd_f2_ino_read   an inode as a UFSD_DINODE              (UFSD@U1I)
 ** ufsd_f2_bmap_get   logical block to fragment address      (UFSD@U1B)
+** ufsd_f2_bmap_write the same, for a write: checked         (UFSD@U1X)
+** ufsd_f2_ptr_ok     does a pointer name data?              (UFSD@U19)
 ** ufsd_f2_data_read  the data at a fragment address         (UFSD@U1R)
 ** ufsd_f2_dir_lookup a name in a directory                  (UFSD@U1L)
 ** ufsd_f2_dir_next   the next entry of a directory          (UFSD@U1N)
@@ -184,7 +186,28 @@ f2_layout(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
     if (f->fpg > 8U * f->cgsize || k != 0U || at != 0U
         || itab != dblkno - f->iblkno || (f->size & odd) != 0U)
         f->contig = 1U;
+    f->sblkno = sblkno;
+    f->dblkno = dblkno;
+    f->csend  = f->csaddr + ncs;
     return 1;
+}
+
+/* A pointer a write follows names data (ufsd#555): size bytes at fragment
+** address frag are a run inside one block, in the data area of one group --
+** behind its tables, or, from the second group on, before its copy of the
+** superblock -- and outside the summary area.  frag comes from an inode or an
+** indirect block of the disk; the values of *f are those f2_layout checked. */
+int
+ufsd_f2_ptr_ok(const UFSD_F2 *f, unsigned frag, unsigned size)
+{
+    unsigned n  = F2_NFRAG(f, size);
+    unsigned g  = frag / f->fpg;
+    unsigned o  = frag - g * f->fpg;
+    unsigned at = f->cgoffset * (g & ~f->cgmask);
+
+    return frag < f->size && F2_FOFF(f, frag) + n <= f->frag
+           && (o >= at + f->dblkno || (g != 0U && o + n <= at + f->sblkno))
+           && (frag >= f->csend || frag + n <= f->csaddr);
 }
 
 /* The group summaries (fs_cs): ncg x 16 bytes at csaddr, read into f->cs. */
@@ -438,6 +461,9 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 ** holds blksize / 4 pointers.  The walk keeps the last indirect block of
 ** each level it read, so a sequential read reads each of them once.  A
 ** pointer of 0 is a hole, and so is an index past the triple range.
+**
+** A read takes the pointers as they are.  A request that writes where they
+** lead walks with ufsd_f2_bmap_write (ufsd#555).
 ** ============================================================ */
 
 /* Makes *cache hold the block at fragment address frag. */
@@ -458,14 +484,16 @@ f2_load(UFSD_DISK *disk, char **buf, unsigned *cached, unsigned frag)
 
 /* Pointer idx of the indirect block at fragment address frag; 0 for a hole. */
 static int
-f2_ptr(UFSD_DISK *disk, char **buf, unsigned *cached, unsigned frag,
+f2_ptr(const UFSD_BMWALK *w, char **buf, unsigned *cached, unsigned frag,
        unsigned idx, unsigned *out)
 {
     int rc;
 
     *out = 0;
     if (frag == 0U) return UFSD_RC_OK;
-    rc = f2_load(disk, buf, cached, frag);
+    if (w->check && !ufsd_f2_ptr_ok(w->disk->f2, frag, F2_BSZ))
+        return UFSD_RC_CORRUPT;
+    rc = f2_load(w->disk, buf, cached, frag);
     if (rc != UFSD_RC_OK) return rc;
     *out = be32((const unsigned char *)*buf + 4U * idx);
     return UFSD_RC_OK;
@@ -474,8 +502,7 @@ f2_ptr(UFSD_DISK *disk, char **buf, unsigned *cached, unsigned frag,
 int
 ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 {
-    UFSD_DISK *disk = w->disk;
-    unsigned   n    = (unsigned)disk->blksize / 4U;
+    unsigned   n    = (unsigned)w->disk->blksize / 4U;
     unsigned   k;
     unsigned   p;
     int        rc;
@@ -489,26 +516,43 @@ ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 
     k = lbn - UFSD_F2_NDADDR;
     if (k < n) {                                    /* single indirect */
-        return f2_ptr(disk, &w->sbuf, &w->sblk, w->dino->addr[UFSD_F2_IND],
+        return f2_ptr(w, &w->sbuf, &w->sblk, w->dino->addr[UFSD_F2_IND],
                       k, phys);
     }
 
     k -= n;
     if (k / n < n) {                                /* double indirect */
-        rc = f2_ptr(disk, &w->dbuf, &w->dblk, w->dino->addr[UFSD_F2_IND + 1U],
+        rc = f2_ptr(w, &w->dbuf, &w->dblk, w->dino->addr[UFSD_F2_IND + 1U],
                     k / n, &p);
         if (rc != UFSD_RC_OK) return rc;
-        return f2_ptr(disk, &w->sbuf, &w->sblk, p, k % n, phys);
+        return f2_ptr(w, &w->sbuf, &w->sblk, p, k % n, phys);
     }
 
     k -= n * n;                                     /* triple indirect */
     if (k / n / n >= n) return UFSD_RC_OK;
-    rc = f2_ptr(disk, &w->tbuf, &w->tblk, w->dino->addr[UFSD_F2_IND + 2U],
+    rc = f2_ptr(w, &w->tbuf, &w->tblk, w->dino->addr[UFSD_F2_IND + 2U],
                 k / n / n, &p);
     if (rc != UFSD_RC_OK) return rc;
-    rc = f2_ptr(disk, &w->dbuf, &w->dblk, p, (k / n) % n, &p);
+    rc = f2_ptr(w, &w->dbuf, &w->dblk, p, (k / n) % n, &p);
     if (rc != UFSD_RC_OK) return rc;
-    return f2_ptr(disk, &w->sbuf, &w->sblk, p, k % n, phys);
+    return f2_ptr(w, &w->sbuf, &w->sblk, p, k % n, phys);
+}
+
+/* The walk of a request that writes where it leads: every pointer is checked
+** before the block it names is read, and the one handed out too. */
+int
+ufsd_f2_bmap_write(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
+{
+    int rc;
+
+    w->check = 1U;
+    rc = ufsd_f2_bmap_get(w, lbn, phys);
+    if (rc == UFSD_RC_OK && *phys != 0U
+        && !ufsd_f2_ptr_ok(w->disk->f2, *phys,
+                           f2_blksize(w->disk->f2, F2_BSZ,
+                                      w->dino->filesize, lbn)))
+        rc = UFSD_RC_CORRUPT;
+    return rc;
 }
 
 /* ============================================================

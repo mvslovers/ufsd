@@ -539,6 +539,10 @@ the disk (#cmd("UFSD124E")) if one of these holds:
 
 UFSD writes nothing to a disk that it refuses.
 
+The data set must also hold the whole file system. When the last block of the
+file system cannot be read, the disk is not mounted read/write
+(#cmd("UFSD186E"), release 2.0.0 and later, @ug-ops-mount).
+
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
 and Disk Format").
@@ -734,6 +738,9 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
   can be only half on the disk, however well the later writes went. This holds
   also when the request that failed only read, or had written nothing. Check
   the disk with #cmd("UFSFSCK") (@ug-recover-f2-io).
+- The read of the last block at the mount (#cmd("UFSD187W")) is the one
+  exception. A root disk that is too short can be marked clean again at the
+  stop, so the mark does not say that the disk is complete.
 - The root is written like a disk that is mounted read/write, although
   #cmd("MOUNT LIST") shows it as #cmd("RO"). It can get #cmd("UFSD182W") too.
 - When a write of the unmount or of the stop fails, UFSD says #cmd("UFSD130W")

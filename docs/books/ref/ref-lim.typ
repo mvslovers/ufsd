@@ -424,6 +424,12 @@ groups are where the superblock says. Besides the fields of the table it reads
 - the summaries of the groups do not lie inside the file system, or they share a
   fragment with the superblock or the tables of a group.
 
+#idx("data set", "shorter than the file system")
+*The size of the data set.* The data set must hold the whole file system. At the
+mount UFSD reads its last block. When it cannot, a read/write mount is refused
+with #cmd("UFSD186E"), and a read only mount and the root are mounted with the
+warning #cmd("UFSD187W") (@ref-cfg-mount-size).
+
 #idx("UFSD164I", "superblock values")
 #idx("superblock", "values that do not agree")
 *Values that do not agree* do not refuse the disk. UFSD mounts it read only, with
@@ -573,6 +579,57 @@ while a client had the file open, when the server stops before the last close,
 is not freed at the next mount. #cmd("UFSFSCK") (@ref-fsck)
 checks the disk and frees such an inode (@ref-stc-unlinked).
 
+=== A Damaged Block Pointer <ref-lim-badptr>
+
+#idx("damaged disk", "block pointer")
+#idx("block pointer", "damaged")
+Release 2.0.0 and later. Before a call that changes a file or a directory reads
+or writes through a block pointer, in the inode or in an indirect block, UFSD
+checks that the pointer names a place in the data area of a cylinder group. If it
+does not, the call ends with 8 (CORRUPT). UFSD writes nothing to the place that
+the pointer names, and it allocates no block for it.
+
+The calls that make the check are a write (#cmd("ufs_fwrite"), #cmd("ufs_fputs"),
+#cmd("ufs_fputc")), #cmd("ufs_ftruncate") to a shorter and to a longer size, and
+every call that adds, removes or renames a name (#cmd("ufs_fopen") when it
+creates a file, #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
+#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")).
+
+A call that adds, removes or renames a name looks the name up first, and that
+step only reads. When it meets a pointer of a directory that leads past the end
+of the disk, the call fails there with 52 (IO) and does not reach the check.
+
+#tab(caption: [What a call leaves that ends at a damaged block pointer])[
+  #table(columns: (1.3in, 1fr),
+    [Call], [Result],
+    [A write], [#cmd("ufs_fwrite") returns a short count, and #cmd("ufs_ferror")
+      gives 8. The bytes written before the damaged block stay in the file and
+      are counted. If the damaged pointer is the one of the first block that the
+      call would write, nothing is written and the size does not change.
+      #cmd("ufs_fputs") and #cmd("ufs_fputc") collect text and send it later, so
+      the 8 can show only then (@ref-lib-fputs).],
+    [#cmd("ufs_ftruncate")], [For a longer size, or when the damaged pointer is
+      on the way to the new end, it returns 8, and the file keeps its size and
+      its data. When the damaged pointer belongs to a block past the new end,
+      the file can already have the new size, and the code can be another one.
+      Read the size with #cmd("ufs_stat").],
+    [A new or removed name], [UFSD goes through the blocks of a directory in
+      their order. A new name is entered only if there is room for it before the
+      damaged block, and a name behind that block cannot be removed.],
+    [#cmd("ufs_rename")], [It can end with 8 after the new name has been
+      entered. The old name and the new name then both exist and lead to the
+      same file or directory. If the new name belonged to another file before, it
+      no longer leads to that file.],
+  )
+]
+
+The check does not find every damage. A pointer that leads into the data area, to
+a block of another file or to free space, passes it. A call that only reads does
+not make the check.
+
+#cmd("UFSFSCK") reports a pointer outside the data area with
+#cmd("UFSFSC212W") and does not repair it (@ref-fsck).
+
 == Return Codes of the Requests <ref-lim-rc>
 
 #idx("return codes", "requests")
@@ -593,7 +650,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       when UFSD ends gets it, too, and its request may have been carried out
       (@ref-stc-abend). From release 2.0.0 also when a call that changes the file
       system finds it damaged on the disk: stop UFSD, or unmount the disk, and
-      run #cmd("UFSFSCK") with #cmd("CHECK") (@ref-fsck).],
+      run #cmd("UFSFSCK") with #cmd("CHECK") (@ref-fsck). What a damaged block
+      pointer leaves behind is in @ref-lim-badptr.],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
     [16], [0010], [BADSESS], [The session token is not valid, or the session was
       opened by another address space, or by another job in the same address

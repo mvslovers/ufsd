@@ -865,11 +865,24 @@ about its blocks and inodes does not add up. UFSD goes on running, which tells
 this case from the one above. UFSD writes no message for it. (A damaged request
 block gives 8 as well, and then the console has #cmd("UFSD150E").)
 
+Part of the work of such a call can be done. A write can have stored the data
+before the damaged block: #cmd("ufs_fwrite") returns the number of items that it
+wrote, and #cmd("ufs_ferror") gives 8. A #cmd("ufs_rename") can leave the old
+name and the new name. The section "A Damaged Block Pointer" of the _UFSD
+Reference_ says what each call leaves.
+
 Do not repeat the call. Have the operator do this:
 
 + Stop UFSD, or unmount the disk that holds the file or directory of the call.
   The root cannot be unmounted, so for the root stop UFSD.
-+ Run #cmd("UFSFSCK") with #cmd("CHECK") on the disk (@ug-recover-f2).
++ Run #cmd("UFSFSCK") with #cmd("CHECK") on the disk (@ug-recover-f2). A block
+  pointer that leads out of the data area shows as #cmd("UFSFSC212W"), which
+  #cmd("REPAIR") does not repair. Restore the data set from a copy, or copy off
+  the files that you need and format the disk again.
+
+#note[*A defect* (ufsd\#506): UFSD can mark a disk clean although a call on it
+ended at a damaged block pointer. Do not take the mark as a sign that the disk
+is sound: run #cmd("UFSFSCK") after such a call.]
 
 A damaged disk does not always show as 8. A call that only reads can get 52
 (IO) on such a disk. A call that changes the file system can also get another

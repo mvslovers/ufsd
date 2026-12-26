@@ -126,12 +126,13 @@ the old release before you install 2.0.0 (@ug-install-upgrade).
 If clients were still inside the SVC routine when the server died, the reclaim
 tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")),
 also those whose answer was ready but never posted. Their call returns
-#cmd("UFSD_RC_CORRUPT"). The reclaim then
-gives the others a short time to leave before it frees the routine. The time is
-about 12 seconds at most. If a count of clients still stands after that, the
-reclaim assumes that they will never leave (an address space that was
-cancelled while it was waiting cannot count itself out), prints
-#cmd("UFSD152W") and frees the storage anyway. The alternative would be to
+#cmd("UFSD_RC_CORRUPT"). Before it frees the
+routine, the reclaim gives the clients that were inside it a short time to
+leave, those that it has just told included. It waits about 12 seconds at
+most. If a count of clients still stands after that, the reclaim assumes that
+they will never leave (an address space that was cancelled while it was
+waiting cannot count itself out), prints #cmd("UFSD152W") and frees the
+storage anyway. The alternative would be to
 leave the storage where it is, and only an IPL could remove it then.
 
 If the dead server still holds the SVC slot, the reclaim gives it back and says
@@ -347,7 +348,7 @@ Run it on a disk
 - after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
   (@ug-recover-f2-io),
 - after a call on the disk got the return code 8 (CORRUPT) while UFSD went on
-  running (@ug-libufs-damaged),
+  running (@ug-libufs-damaged), also when the disk says clean,
 - after an I/O error on the data set of the disk, also when the disk says clean
   (a disk that is mounted read only keeps the mark that it had),
 - after an open for writing, the growth of a file or a directory, or a
@@ -890,7 +891,8 @@ nothing:
   data set ends before the file system does, or its last record cannot be read.
   For an image that was loaded into a data set that is too small, allocate a
   larger one and load the image again (@ug-disks-f2-load). Otherwise check the
-  data set and its volume, or restore it from a copy.
+  data set and its volume, or restore it from a copy. The server refuses to
+  mount such a disk read/write (#cmd("UFSD186E"), @ug-ops-mount).
 
 === Mounting the Disk Again <ug-recover-f2-mount>
 

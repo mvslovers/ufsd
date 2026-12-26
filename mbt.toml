@@ -289,6 +289,18 @@ sources = ["test/host/tstufsfe.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSBP -- a write follows only a block pointer that names data (#555): each
+# pointer of the block map of an open file damaged in turn, then a write,
+# FTRUNCATE or a new name that goes through it. The fixture of TSTUFSFE.
+# Host-only (mvs = false).
+[test.TSTUFSBP]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsbp.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSOF -- an open that fails changes nothing and holds nothing (#509): the
 # file table full (256), the descriptors of the session used up (64), no storage
 # for the handle in libufs, and one failed read, write or allocation per run.

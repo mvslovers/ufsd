@@ -121,9 +121,13 @@ dw_close(DWALK *d)
 static int
 dw_block(DWALK *d, unsigned lbn)
 {
+    int rc;
+
     if (d->lbn == lbn) return UFSD_RC_OK;
     d->lbn = (unsigned)-1;
-    if (ufsd_f2_bmap_get(&d->w, lbn, &d->phys) != UFSD_RC_OK) return UFSD_RC_IO;
+    /* every change of an entry goes to a block this has read (ufsd#555) */
+    rc = ufsd_f2_bmap_write(&d->w, lbn, &d->phys);
+    if (rc != UFSD_RC_OK) return rc;
     if (d->phys != 0U
         && ufsd_f2_data_read(d->disk, d->phys, d->buf) != UFSD_RC_OK)
         return UFSD_RC_IO;
@@ -286,7 +290,9 @@ ufsd_f2_dir_remove(UFSD_DISK *disk, unsigned dir_ino, const char *name)
     if (rc != UFSD_RC_OK) return rc;
     rc = UFSD_RC_NOFILE;
     for (p = 0U; p < d.dino.filesize && rc == UFSD_RC_NOFILE; p += F2_DIRBLK) {
-        if (dw_block(&d, p / bsz) != UFSD_RC_OK) { rc = UFSD_RC_IO; break; }
+        int err = dw_block(&d, p / bsz);
+
+        if (err != UFSD_RC_OK) { rc = err; break; }
         if (d.phys == 0U) continue;
         off  = p % bsz;
         cend = off + F2_DIRBLK;
