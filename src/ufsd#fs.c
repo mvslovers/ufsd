@@ -2,6 +2,7 @@
 **             ufsdfs.h that are not a plain forward to format 2
 **
 ** ufsd_fs_detect         which format a data set holds (UFSD@FDT)
+** ufsd_fs_size_check     at mount: is the last record there? (UFSD@FSC)
 ** ufsd_fs_dir_isempty    only "." and ".." left? (UFSD@FDY)
 ** ufsd_fs_file_write     bytes into a file, block by block (UFSD@FFW)
 **
@@ -15,6 +16,7 @@
 #include "ufsd.h"
 #include <string.h>
 #include <stdlib.h>
+#include <mvs/wto.h>
 
 /* Where a UFS1 superblock keeps its magic number: fs_magic at offset 1372 of
 ** the superblock, which starts at byte 8192 (plan-2.0 B.3).  The number is
@@ -87,6 +89,46 @@ ufsd_fs_detect(UFSD_DISK *disk, UFSD_FMT_FOUND *found)
     disk->io_error = saved;
     free(buf);
     return fmt;
+}
+
+/* ============================================================
+** ufsd_fs_size_check
+**
+** A data set can be shorter than the file system its superblock names; this
+** reads the last record of the file system, the one UFSFSCK asks for.  It is
+** at most record X'FFFFFF' (ufsd_f2_mount refuses more records), so the three
+** bytes of a BDAM block number hold it.  The failed read has said UFSD063E;
+** its io_error is cleared on an accepted disk, so that the next one is
+** reported too.
+** ============================================================ */
+int
+ufsd_fs_size_check(UFSD_DISK *disk, const char *mountpath, unsigned mode)
+{
+    char     *buf;
+    unsigned  last;
+    int       rc;
+
+    buf = (char *)malloc(disk->blksize);
+    if (!buf) {
+        wtof("UFSD188E MOUNT: %s NOT MOUNTED, NO STORAGE FOR A BLOCK BUFFER",
+             disk->dsn);
+        return UFSD_RC_IO;
+    }
+    last = (disk->f2->size >> disk->f2->fragshift) - 1U;
+    rc   = ufsd_blk_read(disk, last, buf);
+    free(buf);
+    if (rc == UFSD_RC_OK) return rc;
+
+    /* mountpath is absolute: one character is the root */
+    if (mode == UFSD_MOUNT_RO || mountpath[1] == '\0') {
+        wtof("UFSD187W MOUNT: %s LAST BLOCK %u CANNOT BE READ",
+             disk->dsn, last);
+        disk->io_error = 0;
+        return UFSD_RC_OK;
+    }
+    wtof("UFSD186E MOUNT: %s NOT MOUNTED, LAST BLOCK %u CANNOT BE READ",
+         disk->dsn, last);
+    return rc;
 }
 
 /* ============================================================

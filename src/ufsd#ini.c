@@ -372,6 +372,13 @@ ufsd_disk_mount_dyn(UFSD_STC *stc, const char *dsname,
         return 8;
     }
 
+    /* Before the attach below, which writes. */
+    if (ufsd_fs_size_check(disk, mountpath, mode) != UFSD_RC_OK) {
+        close_disk(disk);
+        __dsfree(ddname);
+        return 8;
+    }
+
     /* A format 2 disk is written through the group cache and the block
     ** buffer (ufsdfs.h).  A volume the caches cannot hold (a block size
     ** other than 4096, a group block above 4096 bytes) or no storage for

@@ -39,6 +39,7 @@ int  ufsd_blk_write(UFSD_DISK *d, unsigned s, void *b) { (void)d; (void)s; (void
 void ufsd_bmap_init(UFSD_BMWALK *w, UFSD_DISK *d, const UFSD_DINODE *n) { (void)w; (void)d; (void)n; }
 void ufsd_bmap_end(UFSD_BMWALK *w) { (void)w; }
 void ufsd_bmap_reset(UFSD_BMWALK *w) { (void)w; }
+void wtof(const char *text, ...) { (void)text; }
 
 /* The block device.  Like ufsd_blk_read() on MVS, it warns once unless
 ** io_error is already set, and sets it. */
