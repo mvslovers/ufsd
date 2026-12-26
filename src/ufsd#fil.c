@@ -439,13 +439,12 @@ static int
 fopen_has_room(const UFSD_ANCHOR *anchor, const UFSD_SESSION *sess)
 {
     unsigned i;
-    int      j;
 
     for (i = 0; i < anchor->max_gfiles; i++)
         if (!(anchor->gfiles[i].flags & UFSD_GF_USED)) break;
     if (i >= anchor->max_gfiles) return 0;
 
-    for (j = 0; j < UFSD_MAX_FD; j++)
+    for (int j = 0; j < UFSD_MAX_FD; j++)
         if (sess->fd_table[j].gfile_idx == UFSD_FD_UNUSED) return 1;
     return 0;
 }

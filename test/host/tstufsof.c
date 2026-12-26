@@ -251,7 +251,7 @@ static void
 refused(const char *label, unsigned mine, unsigned others)
 {
     UFS     *ufs = fresh();
-    UFSFILE *fp;
+    const UFSFILE *fp;
 
     printf("  %s\n", label);
     fill_session(mine);
@@ -342,7 +342,7 @@ static void
 no_handle(const char *path, const char *mode)
 {
     UFS     *ufs = fresh();
-    UFSFILE *fp;
+    const UFSFILE *fp;
     unsigned sent;
     int      live;
 
@@ -373,7 +373,7 @@ static void
 holds_nothing(UFS *ufs, const char *path, const char *mode, const char *label)
 {
     int      live = g_lb_live;
-    UFSFILE *fp   = ufs_fopen(ufs, path, mode);
+    const UFSFILE *fp = ufs_fopen(ufs, path, mode);
     char     msg[160];
 
     snprintf(msg, sizeof msg, "%s: the open fails", label);
