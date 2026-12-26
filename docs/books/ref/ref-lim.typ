@@ -476,7 +476,7 @@ only the free counts of #cmd("fs_cstotal") (with the 64-bit copies, when
 #cmd("fs_old_flags") says that they exist), #cmd("fs_fmod") and #cmd("fs_clean").
 The copies of the superblock in the groups keep what UFSFMT or the host tool
 wrote. The summaries of the groups (#cmd("fs_cs"), 16 bytes for each group at
-#cmd("fs_csaddr")) are written with the counts. They are written after every
+#cmd("fs_old_csaddr")) are written with the counts. They are written after every
 request that changed a counter, at an unmount and at the stop.
 
 *The mark.* #cmd("fs_clean") is 0 while UFSD has the disk mounted

@@ -709,9 +709,19 @@ The program frees no block of an inode that it cannot follow. While a finding of
 marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A repair
 that leaves a finding marks the disk not clean.
 
-A disk with cluster maps, with shifted cylinder groups, or with other rotational
-tables than UFSD writes is checked and not repaired (#cmd("UFSFSC151W")). The
-run is then a #cmd("CHECK") and writes nothing, so the mark stays as it was.
+#idx("superblock", "values that do not agree")
+A disk with cluster maps, with shifted cylinder groups, with other rotational
+tables than UFSD writes, or with superblock values that do not agree with each
+other is checked and not repaired (#cmd("UFSFSC151W")). The run is then a
+#cmd("CHECK") and writes nothing, so the mark stays as it was. On a disk that
+UFSFMT wrote, #cmd("UFSFSC151W") means that the superblock is damaged: restore
+the data set from a copy. The findings of such a run can come from the wrong
+value alone, and a run without findings ends with return code 0.
+
+#note[*A defect* (ufsd\#540): when certain other values of the superblock are
+slightly wrong, #cmd("REPAIR") writes to the disk although the value stays wrong,
+and can end with return code 4 (_UFSD Reference_, "The UFSFSCK Utility"). Keep a copy of a
+data set whose superblock may be damaged before you run #cmd("REPAIR") on it.]
 
 The example is the copy of the disk on which the first block pointer of one
 file was set to the block of another, so that two files own one fragment.
@@ -768,8 +778,9 @@ code 12.
 #tab(caption: [The return codes of UFSFSCK])[
   #table(columns: (0.6in, 1fr),
     [Code], [Meaning],
-    [0], [Nothing was found. The disk is consistent. The mark may have been set.
-      ],
+    [0], [Nothing was found. The disk is consistent. Superblock values that do
+      not agree are no finding: a #cmd("REPAIR") names them with
+      #cmd("UFSFSC151W") (@ug-recover-f2-left). The mark may have been set.],
     [4], [Something was found, and all of it was repaired, and the disk is marked
       clean.],
     [8], [Something is left: a #cmd("CHECK") that found something, or a repair
@@ -793,13 +804,17 @@ data set that is not a disk of format 2 (the example is a disk of format 1,
 cause.
 
 #idx("damaged disk", "UFSFSCK")
-Two messages say that the program will not touch the disk. It has written
+Three messages say that the program will not touch the disk. It has written
 nothing:
 
 - #cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS"):
-  the superblock holds values that do not fit together, for example parts of a
-  cylinder group that overlap. #cmd("REPAIR") cannot put this right. Restore the
-  data set from a copy.
+  the superblock describes a layout that the program does not read, for example
+  parts of a cylinder group that overlap. #cmd("REPAIR") cannot put this right.
+  Restore the data set from a copy.
+- #cmd("UFSFSC150E THE FILE SYSTEM HAS n RECORDS, MORE THAN 16777216 CANNOT BE ADDRESSED"):
+  the superblock says that the file system has more blocks than BDAM can
+  address. When the data set is not that large, the superblock is damaged.
+  Restore the data set from a copy.
 - #cmd("UFSFSC150E CANNOT READ RECORD n, THE LAST ONE OF THE FILE SYSTEM"): the
   data set ends before the file system does, or its last record cannot be read.
   For an image that was loaded into a data set that is too small, allocate a
