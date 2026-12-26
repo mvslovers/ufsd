@@ -120,26 +120,6 @@ make_volume(const SHAPE *s)
     memcpy(g_snap, g_img, (size_t)s->nrec * BSZ);
 }
 
-/* The server ends: what was not written is lost. */
-static void
-server_ends(void)
-{
-    ufsd_cg_discard(&g_disk);
-    ufsd_bc_discard(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
-static void
-server_stops(void)
-{
-    (void)ufsd_fs_close(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
 /* ---- the runs ------------------------------------------------------------ */
 
 typedef struct tally {
