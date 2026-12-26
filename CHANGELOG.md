@@ -221,7 +221,7 @@ Earlier releases are described on their GitHub release pages.
   blocks of the file. When that failed, because of an I/O error or for want of
   storage, the write still reported success, and the file on disk could be
   shorter than what was written, or empty. Now the request (up to 4096 bytes of
-  an `ufs_fwrite`) fails with code 52, none of its bytes is counted, and the
+  a `ufs_fwrite`) fails with code 52, none of its bytes is counted, and the
   file position stays where it was. If only the superblock failed, the file may
   already have its new length. Blocks that such a request had taken can stay
   unused until `MODIFY UFSD,REBUILD`.
