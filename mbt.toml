@@ -264,6 +264,19 @@ sources = ["test/host/tstufsgr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSTR -- FTRUNCATE must not free a block that the inode on the disk still
+# names (#479): one failed read, write, allocation or block per run of a shorter
+# and a longer request (direct, short last fragment, single and double indirect),
+# then a second file takes every free block; the image is checked. The fixture
+# of TSTUFSOT. Host-only (mvs = false).
+[test.TSTUFSTR]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufstr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSFE -- a write whose data cannot be written must not leave an inode on the
 # disk that names a block the disk has as free (#538): an append and a write into
 # a hole, 8 block buffers and 1, then reads that push the inode out. The fixture
