@@ -236,9 +236,8 @@ same. If the scan itself fails, the list stays empty and nothing is written\; th
 that needs a block scans again. If only the write of the superblock fails, the list in memory
 is complete, but the disk may not carry the mark. Remove the cause and enter
 #cmd("F UFSD,REBUILD"). An inode that cannot be read has a consequence for new files and
-writes (@ug-ops-rebuild). The Reference lists both messages. A failed scan was not
-provoked in a test, so there is no screen of #cmd("UFSD159W"): its text is the
-one in the source.
+writes (@ug-ops-rebuild), where a screen shows #cmd("UFSD159W"). The Reference lists
+both messages.
 
 #idx("UFSD184E")
 #cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path") refuses a data set that is
@@ -349,6 +348,18 @@ again. The disk need not be full: the second number of #cmd("FREEBLK=") in
 #cmd("UFSD018I") can still show free blocks. Files whose inodes can be read can
 still be read. Remove the cause, for instance restore a damaged data set from a
 copy, and enter #cmd("F UFSD,REBUILD").
+
+The example is a test disk on which one block of the inode list cannot be read.
+#cmd("REBUILD") fails for this file system, and the line of #cmd("STATS") that
+follows shows no free block in the cache, although the second number counts 14:
+
+#screen(raw(read("../ex/ug-ops/rebuild-unreadable.txt")))
+
+This is the mount of a second disk with the same damage, on a list without the
+end mark. #cmd("UFSD126W") has nothing to do with it: the mount point of the
+example does not exist.
+
+#screen(raw(read("../ex/ug-ops/mount-unreadable.txt")))
 
 In the example, a further file system was mounted with #cmd("MODE=RO"). The
 names #cmd("UFD00001") and so on are the DD names that UFSD gave the data sets
