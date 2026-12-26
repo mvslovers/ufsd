@@ -1194,15 +1194,16 @@ interrupted has no superblock, and UFSD does not mount it.
 superblock is not the one of this section: the magic, the inode format, a
 block size that is not the record size, less than 4096 or not a power of two,
 a fragment size or `fs_inopb` that does not fit, a field above marked "refused", or a
-block or inode table that is not on a block boundary. A disk with more than
-240 groups is refused; `UFSFMT` does not write one (`UFSFMT105E`).
+block or inode table, a group block or a group shift that is not on a block
+boundary (`fs_cblkno` or `fs_old_cgoffset` not a multiple of `fs_frag`). A disk
+with more than 240 groups is refused; `UFSFMT` does not write one
+(`UFSFMT105E`).
 
 **Mounted read only (`UFSD164I`)** although `MODE(RW)` was asked: a block
-size other than 4096, a start of a group or a group block that is not on a
-block (`fs_old_cgoffset`, `fs_old_cgmask` or `fs_cblkno` not a multiple of
-`fs_frag`), `fs_contigsumsize` above 0 (the `makefs` default), and no storage
-for the buffers. A read-only mount of format 2 reads these disks without
-those limits.
+size other than 4096, superblock values that must agree and do not,
+`fs_contigsumsize` above 0 (the `makefs` default), no storage for the buffers,
+and an I/O error that keeps the clean mark on the disk. A read-only mount of
+format 2 reads these disks without those limits.
 
 **The clean flag.** A read/write mount that finds `fs_clean` 1 sets it to 0 and
 writes the superblock at once; the unmount and the stop set it to 1 again, if it

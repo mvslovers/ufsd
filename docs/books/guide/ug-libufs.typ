@@ -854,6 +854,31 @@ decide. The #cmd("errno") of 1 for an unauthorised caller was what LIBC/370
 2.0.0. Earlier LIBC/370 releases ended the step with a system abend S047
 instead. The programs of this chapter were built with 2.25.1.
 
+=== When the Disk Is Damaged <ug-libufs-damaged>
+
+#idx("UFSD_RC_CORRUPT", "damaged disk")
+#idx("damaged disk")
+From release 2.0.0, a call that changes the file system (one that creates,
+writes, truncates, renames or removes) also gets #cmd("UFSD_RC_CORRUPT") (8)
+when UFSD finds that the file system on the disk is damaged: what the disk says
+about its blocks and inodes does not add up. UFSD goes on running, which tells
+this case from the one above. UFSD writes no message for it. (A damaged request
+block gives 8 as well, and then the console has #cmd("UFSD150E").)
+
+Do not repeat the call. Have the operator do this:
+
++ Stop UFSD, or unmount the disk that holds the file or directory of the call.
+  The root cannot be unmounted, so for the root stop UFSD.
++ Run #cmd("UFSFSCK") with #cmd("CHECK") on the disk (@ug-recover-f2).
+
+A damaged disk does not always show as 8. A call that only reads can get 52
+(IO) on such a disk. A call that changes the file system can also get another
+code, or succeed.
+
+#note[*A defect* (ufsd\#391): a call that creates a file, a directory or a
+symbolic link gets 48 (NOINODES) when UFSD cannot take an inode for it, also
+when the reason is a damaged disk and inodes are free.]
+
 == Linking Again After an Upgrade <ug-libufs-relink>
 
 #idx("libufs", "relink")
@@ -1156,8 +1181,9 @@ meanwhile.
     [Asking again], [A handle that holds a lock and asks again converts it. Without
       #cmd("UFS_LOCK_NB") the old lock is given up while the call waits.],
     [The end of the lock], [#cmd("UFS_LOCK_UN"), #cmd("ufs_fclose"),
-      #cmd("ufsfree"), and the end of the address space. A job that abends or is
-      cancelled leaves nothing locked.],
+      #cmd("ufsfree"), the end of the address space, and an #cmd("UNMOUNT") of the
+      file system, after which #cmd("ufs_flock") gives 52 (IO). A job that abends
+      or is cancelled leaves nothing locked.],
     [Waiting calls], [At most 16 at a time, for all the programs of the system. The 17th
       gets 4 (NOREQ), and so does the 5th of one session. They are served oldest first among
       those that can be granted, so a shared lock can be granted before an older request
@@ -1221,11 +1247,13 @@ ones that were measured in the output of @ug-libufs-errors (the program
       message. Call #cmd("ufs_fsync") and look at #cmd("ufs_ferror") before it, as
       the first program does.],
     [A failed open for writing], [When #cmd("ufs_fopen") with the mode
-      #cmd("w") returns NULL for a file that exists, the file can be empty,
-      also with the code 4 (NOREQ, too many open files\; *a defect*, ufsd\#509).
-      Do not count on the old content. From release 2.0.0 it is either as it was or empty\; releases
-      1.5.3 and earlier, and the release candidate 2.0.0-rc1, could damage
-      it. The entry of #cmd("ufs_fopen") in the _UFSD
+      #cmd("w") returns NULL for a file that exists, the file can be empty, for
+      example with the code 52 (IO). Do not count on the old content. From
+      release 2.0.0 it is either as it was or empty. It is as it was with the
+      code 4 (NOREQ, too many open files), and when the program has no memory
+      for the handle\; for the second, link the program with the #cmd("libufs")
+      of 2.0.0. Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1,
+      emptied the file in both cases, and could damage it. The entry of #cmd("ufs_fopen") in the _UFSD
       Reference_ has the codes. Blocks that stay unused after such a failure are
       freed by #cmd("UFSFSCK") (@ug-recover-f2-unused).],
     [Partial writes], [If UFSD takes only a part of the text that
@@ -1269,7 +1297,9 @@ ones that were measured in the output of @ug-libufs-errors (the program
       #cmd("ufs_get_cwd") still returns the old text. A current directory that
       is renamed or moved stays the current one. Releases before 2.0.0 went on
       using the removed directory: once a new directory had taken its place on
-      the disk, relative paths started in the new one.],
+      the disk, relative paths started in the new one. The same 28 (NOFILE) comes,
+      from release 2.0.0, when the operator unmounts the file system of the
+      current directory (@ug-ops-mount).],
     [Long paths], [Keep a path to 255 characters. The library refuses a longer
       path before it sends a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path
@@ -1309,7 +1339,7 @@ ones a program meets, with what was measured on the test system:
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
       as files. The 256 files that all sessions together may have open give
-      the same code.],
+      the same code. From release 2.0.0 such a call changes no file.],
     [Paths of #cmd("ufs_rename") and #cmd("ufs_link"): 254 together], [The two
       paths travel in one request of 256 bytes, each with its end mark. A pair
       of paths that is longer than 254 characters in all gets 20 (INVALID) from
@@ -1539,6 +1569,11 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       not to wait (@ug-libufs-lock).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
       path does not exist.],
+    [#cmd("ufs_ferror") gives 52 on a file that worked before], [Release 2.0.0
+      and later: the operator may have unmounted the file system. The console
+      shows #cmd("UFSD064I"). Close the file and, once the file system is
+      mounted again, open it anew. Without #cmd("UFSD064I"), look for
+      #cmd("UFSD063E"), which names a failed read or write of the disk.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of
       the program is exhausted (@ug-libufs-limits).],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],

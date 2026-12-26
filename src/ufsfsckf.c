@@ -116,6 +116,7 @@ p16(unsigned char *p, unsigned v)
 #define SB_INODEFMT   1324U
 #define SB_NRPOS      1360U
 #define SB_MAGIC      1372U
+#define SB_BYTES      1380U             /* up to and with fs_magic */
 #define F2_MAGIC      0x00011954U
 #define F2_SB_AT      8192U
 #define F2_FLAGS_UPDATED 0x80U
@@ -150,6 +151,8 @@ p16(unsigned char *p, unsigned v)
 #define DI_GEN          108U
 #define DI_SIZE         128U
 #define NDADDR           12U
+/* bytes of the pointer words, the most a link kept in the inode can use */
+#define F2_FASTLINK      60U
 
 #define IFMT        0170000U
 #define IFIFO       0010000U
@@ -173,6 +176,7 @@ p16(unsigned char *p, unsigned v)
 
 #define ROOT_INO          2U
 #define NOREC    0xFFFFFFFFU
+#define MAXREC       16777216U    /* BDAM: a block number of 3 bytes */
 #define CSUM_BYTES       16U
 #define DEV_BSIZE       512U
 #define NDUP              32U      /* duplicate fragments remembered a window */
@@ -221,6 +225,8 @@ struct ck {
     unsigned       io_err;
     unsigned       sbdirty;          /* the superblock record changed      */
     unsigned       keepleaks;        /* inodes with damaged pointers: free no block */
+    unsigned       shifted;          /* a group's tables are moved up     */
+    unsigned       csclaimed;        /* an inode claims the summary area  */
 };
 
 /* ============================================================
@@ -525,7 +531,17 @@ tab_fits(const CK *c, unsigned off, unsigned need)
     return off >= CG_HDRSIZE && off <= c->cgsize && need <= c->cgsize - off;
 }
 
-/* The header is sound: magic, number, the sizes, the tables inside the block.
+/* Two tables of a group block share no byte.  An empty one shares none.
+** Differences, not sums: the offsets come from the disk. */
+static int
+tabs_apart(unsigned a, unsigned alen, unsigned b, unsigned blen)
+{
+    if (alen == 0U || blen == 0U) return 1;
+    return a < b ? b - a >= alen : a - b >= blen;
+}
+
+/* The header is sound: magic, number, the sizes, the tables inside the block
+** and apart from each other.
 ** nrpos comes from the superblock unbounded and is limited before the product;
 ** cpg, ipg and fpg are bounded by the time a group is read. */
 static const char *
@@ -533,6 +549,7 @@ cg_bad(const CK *c, unsigned g, const unsigned char *cg)
 {
     unsigned bt = g32(cg + CG_BTOTOFF), bo = g32(cg + CG_BOFF);
     unsigned iu = g32(cg + CG_IUSEDOFF), fr = g32(cg + CG_FREEOFF);
+    unsigned off[4], len[4], i, j;
 
     if (g32(cg + CG_MAGIC_AT) != CG_MAGIC) return "BAD MAGIC";
     if (g32(cg + CG_CGX) != g) return "WRONG GROUP NUMBER";
@@ -544,6 +561,14 @@ cg_bad(const CK *c, unsigned g, const unsigned char *cg)
         || c->nrpos > c->cgsize / (2U * c->cpg)
         || !tab_fits(c, bo, 2U * c->cpg * c->nrpos))
         return "TABLES OUTSIDE THE GROUP BLOCK";
+    off[0] = iu;  len[0] = howmany(c->ipg, 8U);
+    off[1] = fr;  len[1] = howmany(c->fpg, 8U);
+    off[2] = bt;  len[2] = 4U * c->cpg;
+    off[3] = bo;  len[3] = 2U * c->cpg * c->nrpos;
+    for (i = 0U; i < 3U; i++)
+        for (j = i + 1U; j < 4U; j++)
+            if (!tabs_apart(off[i], len[i], off[j], len[j]))
+                return "TABLES OVERLAP";
     return NULL;
 }
 
@@ -885,9 +910,8 @@ pass_links(CK *c)
     if (win > c->total) win = c->total;
 
     if (lf_find(c)) return 1;
-    for (i0 = 0U; i0 < c->total; i0 += win) {
-        i1 = i0 + win;
-        if (i1 > c->total) i1 = c->total;
+    for (i0 = 0U; i0 < c->total; i0 = i1) {
+        i1 = c->total - i0 > win ? i0 + win : c->total;
         c->res->pass_links++;
         if (c->verbose)
             say(c, "UFSFSC110I LINKS: INODES %u TO %u", i0, i1 - 1U);
@@ -1201,6 +1225,9 @@ cb_mark(CK *c, void *arg, unsigned lbn, unsigned frag, unsigned nfrag,
 
     (void)lbn; (void)level;
     if (!ok) return 0;
+    if (frag < c->csaddr + howmany(c->cssize, c->fsize)
+        && frag + nfrag > c->csaddr)
+        c->csclaimed = 1U;
     if (frag + nfrag <= m->lo || frag >= m->hi) return 0;
     mark_range(c, m, frag, frag + nfrag, 1);
     return 0;
@@ -1433,8 +1460,10 @@ pass_summary(CK *c)
 
     sum[0] = sum[1] = sum[2] = sum[3] = 0U;
     for (g = 0U; g < c->ncg; g++) {
-        at  = c->csaddr * c->fsize + g * CSUM_BYTES;
-        rec = at / c->bsz;
+        /* from the record of the area: its byte address on the disk would
+        ** not have to fit 32 bits */
+        at  = ((c->csaddr & (c->frag - 1U)) << c->fshift) + g * CSUM_BYTES;
+        rec = (c->csaddr >> c->fragshift) + at / c->bsz;
         off = at % c->bsz;
         if (rec != cur) {
             if (dirty && wr(c, cur, c->db)) return 1;
@@ -1450,12 +1479,14 @@ pass_summary(CK *c)
             if (g32(e + 4U * i) != want) bad = 1U;
         }
         if (bad) {
-            found(c, UFSFSCK_K_CSUM, 1,
+            found(c, UFSFSCK_K_CSUM, !c->csclaimed,
                   "GROUP %u: SUMMARY %u/%u/%u/%u SHOULD BE %u/%u/%u/%u "
                   "(DIRS/FREE BLKS/INODES/FRAGS)", g,
                   g32(e), g32(e + 4U), g32(e + 8U), g32(e + 12U),
                   c->cs[4U * g], c->cs[4U * g + 1U], c->cs[4U * g + 2U],
                   c->cs[4U * g + 3U]);
+            /* a file holds these bytes: they are its data, not ours */
+            if (c->csclaimed) continue;
             for (i = 0U; i < 4U; i++) p32(e + 4U * i, c->cs[4U * g + i]);
             dirty = 1U;
         }
@@ -1510,6 +1541,71 @@ fatal(CK *c, const char *fmt, ...)
     c->msg(c->marg, line);
 }
 
+/* Values the superblock holds twice agree: a group is cpg cylinders of spc
+** sectors, its inode table ends where the data starts, and the file system
+** ends with a whole block.  Where one of them is wrong the passes look for the
+** groups or their tables at the wrong place, or rebuild them for the wrong
+** number of inodes.  fpg, nspf and the inode table are bounded by the caller's
+** checks; spc is compared with a quotient, as cpg * spc would wrap. */
+static int
+values_agree(const CK *c)
+{
+    unsigned sectors = c->fpg * c->nspf;          /* of a group */
+
+    return sectors % c->cpg == 0U && c->spc == sectors / c->cpg
+           && (c->ipg / c->inopb) * c->frag == c->dblkno - c->iblkno
+           && c->size % c->frag == 0U;
+}
+
+/* The parts of every group are in the order UFSD, UFSFMT, makefs and newfs lay
+** them out -- superblock copy, group block, inode table, data -- and lie inside
+** their group.  The passes write to these places, so a disk where they do not
+** is not one to write to.  Values from the disk are subtracted and divided, not
+** added or multiplied: a sum or a product would wrap.  The product of ipg and
+** frag is bounded: ipg is checked before. */
+static int
+parts_ok(const CK *c)
+{
+    unsigned copy = howmany(SB_BYTES, c->fsize);
+
+    return c->sblkno <= c->cblkno && c->cblkno - c->sblkno >= copy
+           /* group 0: the group block lies behind the superblock */
+           && c->cblkno >= howmany(F2_SB_AT + SB_BYTES, c->fsize)
+           && c->cblkno <= c->iblkno && c->iblkno - c->cblkno >= c->frag
+           && c->iblkno <= c->dblkno
+           && (c->ipg / c->inopb) * c->frag <= c->dblkno - c->iblkno;
+}
+
+/* Every group, with the shift of its tables (cgoffset, cgmask): they end inside
+** the group, and the summary area shares no fragment with them.  Notes a
+** shifted group in c->shifted. */
+static int
+groups_ok(CK *c)
+{
+    unsigned n = howmany(c->cssize, c->fsize);
+    unsigned g, k, nd, lo, hi;
+
+    for (g = 0U; g < c->ncg; g++) {
+        nd = cg_ndblk(c, g);
+        k  = g & ~c->cgmask;
+        if (c->dblkno > nd
+            || (k != 0U && c->cgoffset > (nd - c->dblkno) / k))
+            return 0;
+        if (k != 0U && c->cgoffset != 0U) c->shifted = 1U;
+        meta_range(c, g, &lo, &hi);
+        if (c->csaddr < cgbase(c, g) + hi
+            && c->csaddr + n > cgbase(c, g) + lo)
+            return 0;
+    }
+    return 1;
+}
+
+static void
+bad_geometry(CK *c)
+{
+    fatal(c, "THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS");
+}
+
 static int
 read_super(CK *c)
 {
@@ -1554,6 +1650,9 @@ read_super(CK *c)
     c->spc     = g32(sb + SB_SPC);
     c->nrpos   = g32(sb + SB_NRPOS);
     c->maxsymlen = g32(sb + SB_MAXSYMLEN);
+    /* no more than UFSD uses (src/ufsd#u1.c): a larger value would take a
+    ** link kept in a block for one kept in the inode and free the block */
+    if (c->maxsymlen > F2_FASTLINK) c->maxsymlen = F2_FASTLINK;
     c->contig  = g32(sb + SB_CONTIGSUM);
     c->clean   = sb[SB_CLEAN];
 
@@ -1579,8 +1678,7 @@ read_super(CK *c)
         || c->ipg % c->inopb != 0U || c->ipg > 32767U
         || c->fpg % c->frag != 0U || c->iblkno % c->frag != 0U
         || c->cblkno % c->frag != 0U || c->cgoffset % c->frag != 0U
-        || c->dblkno <= c->iblkno || c->dblkno >= c->fpg
-        || c->sblkno >= c->dblkno
+        || c->dblkno >= c->fpg || !parts_ok(c)
         || c->cgsize < CG_HDRSIZE || c->cgsize > c->bsz
         /* from here on divide and subtract: a product or a sum of values
         ** from the disk would wrap */
@@ -1589,27 +1687,51 @@ read_super(CK *c)
         || c->ncg > 0xFFFFFFFFU / c->ipg              /* inodes, ncg * ipg   */
         || c->ncg > c->cssize / CSUM_BYTES            /* a summary a group   */
         || c->cssize > 0xFFFFFFFFU - c->fsize         /* howmany() below     */
+        || c->size < c->frag                          /* a record at least   */
         || c->csaddr == 0U || c->csaddr >= c->size
         || howmany(c->cssize, c->fsize) > c->size - c->csaddr) {
-        fatal(c, "THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS");
+        bad_geometry(c);
         return 1;
     }
     fs = c->size / c->frag;
+    if (fs > MAXREC) {
+        /* the block number of a record above this is that of another one */
+        fatal(c, "THE FILE SYSTEM HAS %u RECORDS, MORE THAN %u CANNOT BE "
+                 "ADDRESSED", fs, MAXREC);
+        return 1;
+    }
     nrec = c->nrecs;
-    if (nrec == 0U) c->nrec = fs;
-    else if (nrec < fs) {
+    if (nrec == 0U) {
+        /* The number of records is not known: the last one the file system
+        ** uses must be there.  Read before anything is written, and before
+        ** the loop over the groups, whose number is then that of a disk that
+        ** exists.  Not counted: the report counts the records of the passes. */
+        if (c->io.read(c->io.arg, fs - 1U, c->db) != 0) {
+            fatal(c, "CANNOT READ RECORD %u, THE LAST ONE OF THE FILE SYSTEM",
+                  fs - 1U);
+            return 1;
+        }
+        c->nrec = fs;
+    } else if (nrec < fs) {
         fatal(c, "THE DATA SET HAS %u RECORDS, THE FILE SYSTEM USES %u", nrec,
               fs);
         return 1;
     } else c->nrec = nrec;
+    if (!groups_ok(c)) {
+        bad_geometry(c);
+        return 1;
+    }
     c->total = c->ncg * c->ipg;
 
     /* What a repair rewrites must be what UFSD and UFSFMT lay out: no
-    ** cluster maps, one rotational position, tables that fit the block. */
-    c->canfix = c->contig == 0U && c->nrpos == 1U && c->spc != 0U
+    ** cluster maps, no shifted group, one rotational position, tables that fit
+    ** the block, values that agree.  fpg is bounded first, so that neither the
+    ** sum below nor the product in values_agree() wraps. */
+    c->canfix = c->contig == 0U && !c->shifted && c->nrpos == 1U
+                && c->fpg <= 8U * c->cgsize
                 && CG_HDRSIZE + 6U * c->cpg + howmany(c->ipg, 8U)
                    + howmany(c->fpg, 8U) <= c->cgsize
-                && c->cpg * c->spc / c->nspf >= c->fpg
+                && values_agree(c)
                 && c->cpg * 6U <= c->cgsize;
     return 0;
 }

@@ -10,7 +10,6 @@
 ** ufsd_f2_ino_free        zero an inode and give it back      (UFSD@U1Z)
 ** ufsd_f2_ino_release     the end of an inode                 (UFSD@U12)
 ** ufsd_f2_balloc          room for a block of a file          (UFSD@U1O)
-** ufsd_f2_bmap_free_from  free every block from a block on    (UFSD@U1X)
 ** ufsd_f2_bmap_free_all   free the whole block map            (UFSD@U1Y)
 ** ufsd_f2_trunc           set the size of a file              (UFSD@U1T)
 ** ufsd_f2_file_write      write bytes at a position           (UFSD@U1V)
@@ -58,6 +57,11 @@ ptr_get(const unsigned char *ib, unsigned i)
 static inline void
 ptr_put(unsigned char *ib, unsigned i, unsigned v)
 { f2_put32(ib + 4U * i, v); }
+
+/* f2_blksize() as a call, for code size: this file has six places for it */
+static unsigned __attribute__((noinline))
+blksize(const UFSD_F2 *f, unsigned size, unsigned lbn)
+{ return f2_blksize(f, F2_BSZ, size, lbn); }
 
 /* ============================================================
 ** Times
@@ -343,7 +347,7 @@ static int
 bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       last;
     unsigned       osize;
     int            rc;
@@ -352,7 +356,7 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
     last = (dino->filesize - 1U) / bsz;
     if (last >= NDADDR || last >= lbn || dino->addr[last] == 0U)
         return UFSD_RC_OK;
-    osize = f2_blksize(f, bsz, dino->filesize, last);
+    osize = blksize(f, dino->filesize, last);
     if (osize < bsz) {
         rc = bal_grow(disk, ino, dino, last, osize, bsz);
         if (rc != UFSD_RC_OK) return rc;
@@ -367,7 +371,7 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
            unsigned size, unsigned *phys, int *fresh)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned       nb = dino->addr[lbn];
     unsigned       osize;
     unsigned       nsize;
@@ -375,7 +379,7 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 
     if (nb != 0U) {
         if (dino->filesize <= lbn * bsz) return UFSD_RC_CORRUPT;
-        osize = f2_blksize(f, bsz, dino->filesize, lbn);
+        osize = blksize(f, dino->filesize, lbn);
         *phys = nb;
         if (size <= osize) return UFSD_RC_OK;
         rc = bal_grow(disk, ino, dino, lbn, osize, size);
@@ -404,41 +408,15 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 /* ============================================================
 ** The indirect part of ufsd_f2_balloc
 **
-** The path from the inode to block lbn is up to three indirect blocks.  Each
-** block the call allocates is noted; on an error they are freed again and
-** the first of them is cut off the inode or the block it hangs on, so that a
-** failed call leaves no indirect block that the file's size does not reach.
+** The path from the inode to block lbn is up to three indirect blocks and
+** the data block.  All that is missing of it is allocated first, and the new
+** indirect blocks are written whole, each with the pointer to the next one:
+** nothing on the disk names them yet.  Then the cylinder groups are written,
+** and only after that the one pointer that makes the new blocks part of the
+** file is set, in the indirect block that is there already or, for a new
+** root, in the inode (#490).
 ** ============================================================ */
-#define BAL_NEWMAX  4U      /* the top of the tree and three levels below it at most */
-
-typedef struct bal_undo {
-    unsigned newblk[BAL_NEWMAX];
-    unsigned nnew;
-    unsigned anch_blk;      /* the indirect block the first new block hangs on */
-    unsigned anch_idx;
-    int      anch_inode;    /* ... or the inode, slot */
-    unsigned slot;
-} BAL_UNDO;
-
-static void
-bal_undo(UFSD_DISK *disk, UFSD_DINODE *dino, BAL_UNDO *u, unsigned char *ib)
-{
-    const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned       k;
-
-    for (k = 0U; k < u->nnew; k++) {
-        (void)ufsd_f2a_free(disk, u->newblk[k], bsz);
-        dino->addr[F2_ADDR_BLOCKS] -= bsz / 512U;
-    }
-    if (u->nnew == 0U) return;
-    if (u->anch_inode) {
-        dino->addr[NDADDR + u->slot] = 0U;
-    } else if (ufsd_bc_read(disk, F2_FBLK(f, u->anch_blk), ib) == UFSD_RC_OK) {
-        ptr_put(ib, u->anch_idx, 0U);
-        (void)ufsd_bc_write(disk, F2_FBLK(f, u->anch_blk), ib);
-    }
-}
+#define BAL_NEWMAX  4U      /* three indirect blocks and the data block */
 
 /* Where block lbn (>= NDADDR) is in the tree: the number of levels, the slot
 ** of the root in the inode, and the index at each level.  0: past the tree. */
@@ -463,110 +441,109 @@ bal_path(unsigned lbn, unsigned *slot, unsigned *idx)
     return 3U;
 }
 
-/* Allocate a whole block, enter it in the node at ib (block nb) at index ix,
-** write the node, and note it for the undo. */
+/* Give back the new blocks of a call that enters none of them. */
+static void
+bal_drop(UFSD_DISK *disk, const unsigned *newb, unsigned n)
+{
+    while (n != 0U)
+        (void)ufsd_f2a_free(disk, newb[--n], F2_BSZ);
+}
+
+/* Enter block newb at index ix of the indirect block nb, which is part of the
+** file already.  When the write fails, what the disk holds is not known, and
+** the pointer is taken out again; *unnamed stays 1 only when the disk
+** certainly does not name newb. */
 static int
-bal_enter(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, BAL_UNDO *u,
-          unsigned char *ib, unsigned nb, unsigned ix, unsigned lbn,
-          unsigned *out)
+bal_enter(UFSD_DISK *disk, unsigned nb, unsigned ix, unsigned newb,
+          unsigned char *ib, int *unnamed)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned       newb;
-    int            rc;
 
-    rc = ufsd_f2a_alloc(disk, ufsd_f2a_pref(disk, ino, lbn, ix,
-                        ix ? ptr_get(ib, ix - 1U) : 0U), bsz, &newb);
-    if (rc != UFSD_RC_OK) return rc;
-    if (u->nnew == 0U) {
-        u->anch_inode = 0;
-        u->anch_blk   = nb;
-        u->anch_idx   = ix;
-    }
+    if (ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
+        return UFSD_RC_IO;
     ptr_put(ib, ix, newb);
-    dino->addr[F2_ADDR_BLOCKS] += bsz / 512U;
-    if (u->nnew >= BAL_NEWMAX) return UFSD_RC_CORRUPT;
-    u->newblk[u->nnew++] = newb;
-    rc = ufsd_bc_write(disk, F2_FBLK(f, nb), ib);
-    *out = newb;
-    return rc == UFSD_RC_OK ? UFSD_RC_OK : UFSD_RC_IO;
+    if (ufsd_bc_write(disk, F2_FBLK(f, nb), ib) == UFSD_RC_OK)
+        return UFSD_RC_OK;
+    ptr_put(ib, ix, 0U);
+    *unnamed = ufsd_bc_write(disk, F2_FBLK(f, nb), ib) == UFSD_RC_OK;
+    return UFSD_RC_IO;
 }
 
-static int
-bal_ind_walk(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, BAL_UNDO *u,
-             unsigned levels, const unsigned *idx, unsigned lbn,
-             unsigned *phys, int *fresh)
-{
-    const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned char *ib = (unsigned char *)ufsd_cg_dibuf(disk);
-    unsigned       nb = dino->addr[NDADDR + u->slot];
-    unsigned       newb;
-    unsigned       k;
-    int            loaded = 0;
-    int            rc;
-
-    if (!ib) return UFSD_RC_IO;
-    for (k = 0U; k < levels; k++) {
-        if (nb == 0U) {                         /* the top of the tree is new */
-            rc = ufsd_f2a_alloc(disk, ufsd_f2a_pref(disk, ino, 0U, 0U, 0U),
-                                bsz, &nb);
-            if (rc != UFSD_RC_OK) return rc;
-            dino->addr[NDADDR + u->slot] = nb;
-            dino->addr[F2_ADDR_BLOCKS] += bsz / 512U;
-            if (u->nnew >= BAL_NEWMAX) return UFSD_RC_CORRUPT;
-            u->newblk[u->nnew++] = nb;
-            u->anch_inode = 1;
-            memset(ib, 0, bsz);
-            loaded = 1;
-            if (ufsd_bc_write(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
-                return UFSD_RC_IO;
-        } else if (!loaded) {
-            if (ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
-                return UFSD_RC_IO;
-        }
-        loaded = 0;
-        newb = ptr_get(ib, idx[k]);
-        if (newb == 0U) {
-            rc = bal_enter(disk, ino, dino, u, ib, nb, idx[k],
-                           k == levels - 1U ? lbn : 0U, &newb);
-            if (rc != UFSD_RC_OK) return rc;
-            if (k == levels - 1U) {
-                *fresh = 1;
-            } else {
-                memset(ib, 0, bsz);
-                if (ufsd_bc_write(disk, F2_FBLK(f, newb), ib) != UFSD_RC_OK)
-                    return UFSD_RC_IO;
-                loaded = 1;
-            }
-        }
-        if (k == levels - 1U) {
-            *phys = newb;
-            return UFSD_RC_OK;
-        }
-        nb = newb;
-    }
-    return UFSD_RC_CORRUPT;
-}
-
+/* Depth 0 is the root of the tree, depth `levels` the data block.  A failed
+** call changes nothing in *dino. */
 static int
 bal_indirect(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
              unsigned *phys, int *fresh)
 {
-    BAL_UNDO u;
-    unsigned idx[3];
-    unsigned levels;
-    int      rc;
+    const UFSD_F2 *f = disk->f2;
+    const unsigned bsz = F2_BSZ;
+    unsigned char *ib = (unsigned char *)ufsd_cg_dibuf(disk);
+    unsigned       newb[BAL_NEWMAX];
+    unsigned       idx[3];
+    unsigned       slot;
+    unsigned       levels;
+    unsigned       nb;          /* the last block of the path that is there */
+    unsigned       top = 0U;    /* the depth of the first new block         */
+    unsigned       n;           /* how many are new                         */
+    unsigned       child;
+    unsigned       i;
+    unsigned       d;
+    unsigned       ix;
+    int            unnamed = 1; /* the disk does not name the new blocks    */
+    int            rc;
 
-    memset(&u, 0, sizeof u);
-    levels = bal_path(lbn, &u.slot, idx);
+    levels = bal_path(lbn, &slot, idx);
     if (levels == 0U) return UFSD_RC_NOSPACE;
-    rc = bal_ind_walk(disk, ino, dino, &u, levels, idx, lbn, phys, fresh);
-    if (rc != UFSD_RC_OK) {
-        *fresh = 0;
-        bal_undo(disk, dino, &u, (unsigned char *)ufsd_cg_dibuf(disk));
+    if (!ib) return UFSD_RC_IO;
+
+    nb = dino->addr[NDADDR + slot];
+    while (nb != 0U) {
+        if (ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+        child = ptr_get(ib, idx[top++]);
+        if (child == 0U) break;
+        if (top == levels) {
+            *phys = child;
+            return UFSD_RC_OK;
+        }
+        nb = child;
     }
-    return rc;
+
+    /* ib holds nb, which the preference of the first new block looks at */
+    n = levels + 1U - top;
+    for (i = 0U; i < n; i++) {
+        d  = top + i;
+        ix = d ? idx[d - 1U] : 0U;
+        rc = ufsd_f2a_alloc(disk,
+                ufsd_f2a_pref(disk, ino, d == levels ? lbn : 0U, ix,
+                              (i == 0U && ix) ? ptr_get(ib, ix - 1U) : 0U),
+                bsz, &newb[i]);
+        if (rc != UFSD_RC_OK) {
+            bal_drop(disk, newb, i);
+            return rc;
+        }
+    }
+    for (i = 0U; i + 1U < n; i++) {
+        memset(ib, 0, bsz);
+        ptr_put(ib, idx[top + i], newb[i + 1U]);
+        if (ufsd_bc_write(disk, F2_FBLK(f, newb[i]), ib) != UFSD_RC_OK) {
+            bal_drop(disk, newb, n);
+            return UFSD_RC_IO;
+        }
+    }
+
+    rc = ufsd_cg_flush(disk) == UFSD_RC_OK ? UFSD_RC_OK : UFSD_RC_IO;
+    if (rc == UFSD_RC_OK && nb != 0U)
+        rc = bal_enter(disk, nb, idx[top - 1U], newb[0], ib, &unnamed);
+    if (rc != UFSD_RC_OK) {
+        if (unnamed) bal_drop(disk, newb, n);   /* else they stay taken */
+        return rc;
+    }
+    if (nb == 0U) dino->addr[NDADDR + slot] = newb[0];
+    dino->addr[F2_ADDR_BLOCKS] += n * (bsz / 512U);
+    *phys  = newb[n - 1U];
+    *fresh = 1;
+    return UFSD_RC_OK;
 }
 
 /* ============================================================
@@ -577,7 +554,7 @@ ufsd_f2_balloc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                unsigned lbn, unsigned size, unsigned *phys, int *fresh)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     int            rc;
 
     *phys  = 0U;
@@ -595,132 +572,297 @@ ufsd_f2_balloc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
 /* ============================================================
 ** Freeing blocks (BSD ffs_truncate, ffs_indirtrunc)
 **
-** ind_free frees every block of the indirect tree at blk, `level` levels
-** deep (1: it points to data), whose relative block number is `first` or
-** more; with first 0 the whole tree, which the caller then frees itself.  A
-** block it frees is counted off *blocks.  The one indirect buffer holds one
-** node at a time, so a node is read again after each child.  *empty is 1
-** when no pointer is left in the node.  Depth three at most.
+** ind_free frees every block of the indirect tree at blk, `level` levels deep
+** (1: it points to data); the caller then frees blk.  A block is counted off
+** *blocks.  The one indirect buffer holds one node at a time, so a node is
+** read again after each child.  Depth three at most.
+**
+** how says what the disk still knows of the tree.  IND_NAMED: the inode may
+** name it, so a pointer to an indirect block below is zeroed as that goes.
+** IND_GONE: nothing names it any more, no node is written.  IND_COUNT: nothing
+** is freed, the blocks are only counted.
 ** ============================================================ */
+#define IND_NAMED   0
+#define IND_GONE    1
+#define IND_COUNT   2
+
 static int
-ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned first,
-         unsigned *blocks, int *empty)
+ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
+         int how)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned       n = bsz / 4U;
+    const unsigned bsz = F2_BSZ;
     unsigned char *ib = (unsigned char *)ufsd_cg_dibuf(disk);
-    unsigned       span = 1U;
     unsigned       i;
     unsigned       p;
-    unsigned       sub;
-    int            ch = 0;
-    int            sub_empty;
     int            rc;
 
-    for (i = 1U; i < level; i++) span *= n;
-    *empty = 0;
     if (!ib || ufsd_bc_read(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
         return UFSD_RC_IO;
-    for (i = 0U; i < n; i++) {
+    for (i = 0U; i < bsz / 4U; i++) {
         p = ptr_get(ib, i);
-        if (p == 0U || (i + 1U) * span <= first) continue;
-        sub = (i * span >= first) ? 0U : first - i * span;
+        if (p == 0U) continue;
         if (level > 1U) {
-            rc = ind_free(disk, p, level - 1U, sub, blocks, &sub_empty);
+            rc = ind_free(disk, p, level - 1U, blocks, how);
             if (rc != UFSD_RC_OK) return rc;
             if (ufsd_bc_read(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
                 return UFSD_RC_IO;
-            if (!sub_empty) continue;
         }
-        rc = ufsd_f2a_free(disk, p, bsz);
-        if (rc != UFSD_RC_OK) return rc;
+        if (how != IND_COUNT) {
+            rc = ufsd_f2a_free(disk, p, bsz);
+            if (rc != UFSD_RC_OK) return rc;
+        }
         *blocks -= bsz / 512U;
-        ptr_put(ib, i, 0U);
-        ch = 1;
-        /* The node is read again after the next child, so the zeroed
-        ** pointer must be on disk by then. */
-        if (level > 1U
-            && ufsd_bc_write(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
-            return UFSD_RC_IO;
+        if (how == IND_NAMED && level > 1U) {
+            /* the node is read again after the next child, so the zeroed
+            ** pointer must be on disk by then */
+            ptr_put(ib, i, 0U);
+            if (ufsd_bc_write(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
+                return UFSD_RC_IO;
+        }
     }
-    for (i = 0U; i < n && ptr_get(ib, i) == 0U; i++) ;
-    *empty = (i == n);
-    if (ch && first != 0U && !*empty
-        && ufsd_bc_write(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
-        return UFSD_RC_IO;
     return UFSD_RC_OK;
 }
 
-/* One root of the tree (slot 0, 1, 2 of the inode) whose first block is
-** lbn0: free what lies at first or later. */
+/* A subtree that goes as a whole: blk is a data block (level 0) or an
+** indirect block with that many levels below it. */
 static int
-free_root(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned slot, unsigned lbn0,
-          unsigned span, unsigned first)
+tree_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
+          int how)
 {
-    unsigned bsz = F2_BSZ;
-    unsigned root = dino->addr[NDADDR + slot];
-    unsigned rel;
-    int      empty;
-    int      rc;
+    int rc = UFSD_RC_OK;
 
-    if (root == 0U || first >= lbn0 + span) return UFSD_RC_OK;
-    rel = first > lbn0 ? first - lbn0 : 0U;
-    rc = ind_free(disk, root, slot + 1U, rel,
-                  &dino->addr[F2_ADDR_BLOCKS], &empty);
-    if (rc != UFSD_RC_OK) return rc;
-    if (!empty) return UFSD_RC_OK;
-    rc = ufsd_f2a_free(disk, root, bsz);
-    if (rc != UFSD_RC_OK) return rc;
-    dino->addr[NDADDR + slot] = 0U;
-    dino->addr[F2_ADDR_BLOCKS] -= bsz / 512U;
-    return UFSD_RC_OK;
+    if (level != 0U) rc = ind_free(disk, blk, level, blocks, how);
+    if (rc == UFSD_RC_OK && how != IND_COUNT)
+        rc = ufsd_f2a_free(disk, blk, F2_BSZ);
+    if (rc == UFSD_RC_OK) *blocks -= F2_BSZ / 512U;
+    return rc;
 }
 
 /* ============================================================
-** ufsd_f2_bmap_free_from
+** ufsd_f2_bmap_free_all
 **
-** Free every block of the file from logical block first on: the indirect
-** trees from the highest down, then the direct blocks (a short last one is
-** a run of fragments, sized from dino->filesize, the size before the cut).
-** The pointers freed are zero in *dino; the caller writes the inode.  A
-** short last block that stays is the caller's: ufsd_f2_trunc.
+** Free every block of a file that goes as a whole: the indirect trees from the
+** highest down, then the direct blocks (a short last one is a run of
+** fragments).  The pointers freed are zero in *dino.  A file that stays is
+** made shorter by ufsd_f2_trunc, which frees in the order that needs.
 ** ============================================================ */
 int
-ufsd_f2_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned first)
+ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
 {
     const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned       n = bsz / 4U;
-    unsigned       lbn;
+    unsigned       i;
     unsigned       size;
-    int            rc;
+    int            rc = UFSD_RC_OK;
 
-    if ((dino->mode & UFSD_IFMT) == UFSD_IFLNK && dino->filesize < f->symlen) {
-        if (first == 0U) memset(dino->addr, 0, F2_NADDR * sizeof dino->addr[0]);
-        return UFSD_RC_OK;
+    if ((dino->mode & UFSD_IFMT) == UFSD_IFLNK && dino->filesize < f->symlen)
+        memset(dino->addr, 0, F2_NADDR * sizeof dino->addr[0]);
+    for (i = 3U; rc == UFSD_RC_OK && i != 0U; ) {
+        i--;
+        if (dino->addr[NDADDR + i] == 0U) continue;
+        rc = tree_free(disk, dino->addr[NDADDR + i], i + 1U,
+                       &dino->addr[F2_ADDR_BLOCKS], IND_NAMED);
+        if (rc == UFSD_RC_OK) dino->addr[NDADDR + i] = 0U;
     }
-    rc = free_root(disk, dino, 2U, NDADDR + n + n * n, n * n * n, first);
-    if (rc == UFSD_RC_OK) rc = free_root(disk, dino, 1U, NDADDR + n, n * n, first);
-    if (rc == UFSD_RC_OK) rc = free_root(disk, dino, 0U, NDADDR, n, first);
-    for (lbn = NDADDR; rc == UFSD_RC_OK && lbn > first; ) {
-        lbn--;
-        if (dino->addr[lbn] == 0U) continue;
-        size = f2_blksize(f, bsz, dino->filesize, lbn);
-        rc = ufsd_f2a_free(disk, dino->addr[lbn], size);
+    for (i = NDADDR; rc == UFSD_RC_OK && i != 0U; ) {
+        i--;
+        if (dino->addr[i] == 0U) continue;
+        size = blksize(f, dino->filesize, i);
+        rc = ufsd_f2a_free(disk, dino->addr[i], size);
         if (rc != UFSD_RC_OK) break;
-        dino->addr[lbn] = 0U;
+        dino->addr[i] = 0U;
         dino->addr[F2_ADDR_BLOCKS] -= size / 512U;
+    }
+    if (rc == UFSD_RC_OK) dino->addr[F2_ADDR_BLOCKS] = 0U;
+    return rc;
+}
+
+/* ============================================================
+** A shorter file (ufsd#479)
+**
+** The inode on the disk stops naming a block before the block is free.  What
+** goes is first only worked out: the pointers of the inode, and at most three
+** indirect blocks on the way to the new end, of which copies are held.  Then
+** the indirect blocks that stay are written without what goes, then the inode,
+** and both are on the disk (ufsd_f2_sync) before anything is given back.  A
+** failure can leave blocks taken that nobody names; UFSFSCK gets them back.
+** ============================================================ */
+typedef struct cut {
+    UFSD_DINODE    old;         /* the inode as it was                      */
+    unsigned char *node;        /* copies of the path to the new end        */
+    unsigned       nb[3];       /* where those blocks are                   */
+    unsigned       from[3];     /* their pointers from here on go           */
+    unsigned       kept;        /* how many of them stay, from the root     */
+    unsigned       levels;      /* of the tree they are in                  */
+    unsigned       slot;        /* and its root in the inode                */
+} CUT;
+
+/* The tree that holds block `first` stays in part when `first` is not its
+** first block: read the blocks on the way to it and say where each is cut.
+** One with no pointer left before its cut goes, with the pointer to it. */
+static int
+cut_path(UFSD_DISK *disk, CUT *c, unsigned first)
+{
+    const UFSD_F2 *f = disk->f2;
+    const unsigned bsz = F2_BSZ;
+    unsigned char *node;
+    unsigned       idx[3];
+    unsigned       deep;
+    unsigned       nb;
+    unsigned       d;
+    unsigned       i;
+
+    c->levels = bal_path(first, &c->slot, idx);
+    deep = c->levels;
+    while (deep != 0U && idx[deep - 1U] == 0U) deep--;
+    if (deep == 0U) return UFSD_RC_OK;          /* the tree goes as a whole */
+    nb = c->old.addr[NDADDR + c->slot];
+    if (nb == 0U) return UFSD_RC_OK;
+    c->node = (unsigned char *)f2_workbuf(disk, deep * bsz);
+    if (!c->node) return UFSD_RC_IO;
+    for (d = 0U; d < deep && nb != 0U; d++) {
+        node = c->node + d * bsz;
+        if (ufsd_bc_read(disk, F2_FBLK(f, nb), node) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+        c->nb[d]   = nb;
+        c->from[d] = idx[d] + (d + 1U < deep ? 1U : 0U);
+        nb = ptr_get(node, idx[d]);
+    }
+    while (d != 0U) {
+        node = c->node + (d - 1U) * bsz;
+        for (i = 0U; i < c->from[d - 1U] && ptr_get(node, i) == 0U; i++) ;
+        if (i < c->from[d - 1U]) break;
+        if (--d != 0U) c->from[d - 1U]--;
+    }
+    c->kept = d;
+    return UFSD_RC_OK;
+}
+
+/* What the new inode `in` no longer names: counted off *blocks (IND_COUNT) or
+** given back (IND_GONE). */
+static int
+cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
+         unsigned *blocks, int how)
+{
+    const UFSD_F2       *f = disk->f2;
+    const unsigned bsz = F2_BSZ;
+    const unsigned char *node;
+    unsigned             osize;
+    unsigned             keep;
+    unsigned             p;
+    unsigned             d;
+    unsigned             i;
+    int                  rc = UFSD_RC_OK;
+
+    for (i = 0U; rc == UFSD_RC_OK && i < 3U; i++) {
+        p = c->old.addr[NDADDR + i];
+        if (p != 0U && in->addr[NDADDR + i] == 0U)
+            rc = tree_free(disk, p, i + 1U, blocks, how);
+    }
+    for (d = 0U; rc == UFSD_RC_OK && d < c->kept; d++) {
+        node = c->node + d * bsz;
+        for (i = c->from[d]; rc == UFSD_RC_OK && i < bsz / 4U; i++) {
+            p = ptr_get(node, i);
+            if (p != 0U)
+                rc = tree_free(disk, p, c->levels - 1U - d, blocks, how);
+        }
+    }
+    /* direct blocks, and the fragments the new short last one gives back */
+    for (i = 0U; rc == UFSD_RC_OK && i < NDADDR; i++) {
+        p = c->old.addr[i];
+        if (p == 0U) continue;
+        osize = blksize(f, c->old.filesize, i);
+        keep  = in->addr[i] != 0U ? blksize(f, in->filesize, i) : 0U;
+        if (keep >= osize) continue;
+        if (how != IND_COUNT)
+            rc = ufsd_f2a_free(disk, p + F2_NFRAG(f, keep), osize - keep);
+        if (rc == UFSD_RC_OK) *blocks -= (osize - keep) / 512U;
     }
     return rc;
 }
 
-int
-ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
+/* The blocks of the path that stay, without what goes.  They name nothing
+** new, so they may be written at once. */
+static int
+cut_write(UFSD_DISK *disk, const CUT *c)
 {
-    int rc = ufsd_f2_bmap_free_from(disk, dino, 0U);
+    const UFSD_F2       *f = disk->f2;
+    const unsigned bsz = F2_BSZ;
+    unsigned char       *ib = (unsigned char *)ufsd_cg_dibuf(disk);
+    const unsigned char *node;
+    unsigned             d;
+    unsigned             i;
 
-    if (rc == UFSD_RC_OK) dino->addr[F2_ADDR_BLOCKS] = 0U;
+    for (d = 0U; d < c->kept; d++) {
+        node = c->node + d * bsz;
+        for (i = c->from[d]; i < bsz / 4U && ptr_get(node, i) == 0U; i++) ;
+        if (i == bsz / 4U) continue;                    /* it loses nothing */
+        if (!ib) return UFSD_RC_IO;
+        memset(ib, 0, bsz);
+        memcpy(ib, node, 4U * c->from[d]);
+        if (ufsd_bc_write(disk, F2_FBLK(f, c->nb[d]), ib) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+    }
+    return UFSD_RC_OK;
+}
+
+/* The rest of the block that now ends the file reads as zeros later. */
+static int
+zero_tail(UFSD_DISK *disk, const UFSD_DINODE *old, unsigned length)
+{
+    const UFSD_F2 *f = disk->f2;
+    const unsigned bsz = F2_BSZ;
+    unsigned       lbn = length / bsz;
+    unsigned       off = length % bsz;
+    unsigned       phys;
+    UFSD_BMWALK    w;
+    int            rc;
+
+    ufsd_bmap_init(&w, disk, old);
+    rc = ufsd_f2_bmap_get(&w, lbn, &phys);
+    ufsd_bmap_end(&w);
+    if (rc != UFSD_RC_OK || phys == 0U) return rc;
+    return f2_run_zero(disk, phys, off,
+                       blksize(f, old->filesize, lbn) - off);
+}
+
+static int
+trunc_shorter(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
+              unsigned length)
+{
+    const unsigned bsz = F2_BSZ;
+    unsigned    first = length / bsz + (length % bsz != 0U ? 1U : 0U);
+    unsigned    gone = 0U;          /* the first tree that goes as a whole */
+    unsigned    freed = 0U;         /* counted into the inode beforehand   */
+    unsigned    i;
+    UFSD_DINODE in = *dino;
+    CUT         c;
+    int         rc = UFSD_RC_OK;
+
+    memset(&c, 0, sizeof c);
+    c.old = *dino;
+    if (first > NDADDR) {
+        rc = cut_path(disk, &c, first);
+        gone = c.levels == 0U ? 3U : c.slot + (c.kept != 0U ? 1U : 0U);
+    }
+    in.filesize = length;
+    for (i = first; i < NDADDR; i++) in.addr[i] = 0U;
+    for (i = gone; i < 3U; i++) in.addr[NDADDR + i] = 0U;
+
+    if (rc == UFSD_RC_OK)
+        rc = cut_walk(disk, &c, &in, &in.addr[F2_ADDR_BLOCKS], IND_COUNT);
+    if (rc == UFSD_RC_OK && length % bsz != 0U)
+        rc = zero_tail(disk, &c.old, length);
+    if (rc == UFSD_RC_OK) rc = cut_write(disk, &c);
+    if (rc == UFSD_RC_OK) {
+        /* from here on the caller's inode is the new one, as the indirect
+        ** blocks are */
+        *dino = in;
+        rc = ufsd_f2_ino_write(disk, ino, dino);
+    }
+    if (rc == UFSD_RC_OK) rc = ufsd_f2_sync(disk);
+    if (rc == UFSD_RC_OK) rc = cut_walk(disk, &c, dino, &freed, IND_GONE);
+    free(c.node);
     return rc;
 }
 
@@ -729,44 +871,16 @@ ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
 **
 ** Shorter: the part of the block that holds the new end past `length` is
 ** zeroed, the blocks after it are freed, and a short last block gives back
-** the fragments it no longer needs.  Longer: the last block is allocated, as
-** BSD does, so that the file ends in a block of its own; what lies between
-** is a hole.  The caller writes the inode.
+** the fragments it no longer needs; the inode is written before anything is
+** freed (above).  Longer: the last block is allocated, as BSD does, so that
+** the file ends in a block of its own; what lies between is a hole.  The
+** caller writes the inode and syncs.
 ** ============================================================ */
-static int
-trunc_tail(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned length)
-{
-    const UFSD_F2 *f = disk->f2;
-    unsigned       bsz = F2_BSZ;
-    unsigned       lbn = length / bsz;
-    unsigned       off = length % bsz;
-    unsigned       osize;
-    unsigned       nsize;
-    unsigned       phys;
-    UFSD_BMWALK    w;
-    int            rc;
-
-    ufsd_bmap_init(&w, disk, dino);
-    rc = ufsd_f2_bmap_get(&w, lbn, &phys);
-    ufsd_bmap_end(&w);
-    if (rc != UFSD_RC_OK) return rc;
-    if (phys == 0U) return UFSD_RC_OK;
-    osize = f2_blksize(f, bsz, dino->filesize, lbn);
-    rc = f2_run_zero(disk, phys, off, osize - off);
-    if (rc != UFSD_RC_OK || lbn >= NDADDR) return rc;
-    nsize = F2_FSROUND(f, off);
-    if (nsize < osize) {
-        rc = ufsd_f2a_free(disk, phys + F2_NFRAG(f, nsize), osize - nsize);
-        if (rc == UFSD_RC_OK) dino->addr[F2_ADDR_BLOCKS] -= (osize - nsize) / 512U;
-    }
-    return rc;
-}
-
 int
 ufsd_f2_trunc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
               unsigned length)
 {
-    unsigned bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     unsigned phys;
     int      fresh;
     int      rc;
@@ -779,14 +893,7 @@ ufsd_f2_trunc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
         if (rc == UFSD_RC_OK) dino->filesize = length;
         return rc;
     }
-    if (length % bsz != 0U) {
-        rc = trunc_tail(disk, dino, length);
-        if (rc != UFSD_RC_OK) return rc;
-    }
-    rc = ufsd_f2_bmap_free_from(disk, dino, length / bsz
-                                + (length % bsz != 0U ? 1U : 0U));
-    if (rc == UFSD_RC_OK) dino->filesize = length;
-    return rc;
+    return trunc_shorter(disk, ino, dino, length);
 }
 
 /* ============================================================
@@ -802,7 +909,7 @@ ufsd_f2_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                    unsigned *pos, const char *src, unsigned count,
                    unsigned *written)
 {
-    unsigned bsz = F2_BSZ;
+    const unsigned bsz = F2_BSZ;
     char    *blk;
     unsigned lbn;
     unsigned off;
@@ -873,8 +980,9 @@ f2_write_cs(UFSD_DISK *disk)
         f2_put32(e + 4U,  (unsigned)f->cs[i].nbfree);
         f2_put32(e + 8U,  (unsigned)f->cs[i].nifree);
         f2_put32(e + 12U, (unsigned)f->cs[i].nffree);
-        at = (f->csaddr << f->fshift) + i * 16U;
-        if (ufsd_bc_update(disk, at / F2_BSZ,
+        /* from the record of the area, as f2_read_cs */
+        at = (F2_FOFF(f, f->csaddr) << f->fshift) + i * 16U;
+        if (ufsd_bc_update(disk, F2_FBLK(f, f->csaddr) + at / F2_BSZ,
                            at % F2_BSZ, e, 16U, 0)
             != UFSD_RC_OK)
             return UFSD_RC_IO;

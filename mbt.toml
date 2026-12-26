@@ -264,6 +264,71 @@ sources = ["test/host/tstufsgr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSTR -- FTRUNCATE must not free a block that the inode on the disk still
+# names (#479): one failed read, write, allocation or block per run of a shorter
+# and a longer request (direct, short last fragment, single and double indirect),
+# then a second file takes every free block; the image is checked. The fixture
+# of TSTUFSOT. Host-only (mvs = false).
+[test.TSTUFSTR]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufstr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSFE -- a write whose data cannot be written must not leave an inode on the
+# disk that names a block the disk has as free (#538): an append and a write into
+# a hole, 8 block buffers and 1, then reads that push the inode out. The fixture
+# of TSTUFSGR. Host-only (mvs = false).
+[test.TSTUFSFE]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsfe.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSOF -- an open that fails changes nothing and holds nothing (#509): the
+# file table full (256), the descriptors of the session used up (64), no storage
+# for the handle in libufs, and one failed read, write or allocation per run.
+# The fixture of TSTUFSCL; lballoc.c is libufs with the test's calloc() and
+# free(). Host-only (mvs = false).
+[test.TSTUFSOF]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsof.c", "test/host/lballoc.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSIB -- a block appended through an indirect block must not be named on
+# the disk before it is marked allocated (#490): one failed read, write,
+# allocation or block per run of an append through the single and the double
+# indirect tree and of FTRUNCATE larger, then a second file takes every free
+# block; the image is checked. The fixture of TSTUFSOT. Host-only
+# (mvs = false).
+[test.TSTUFSIB]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsib.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
+# TSTUFSWA -- no inode goes to disk ahead of its cylinder group (#491): every
+# group write fails while a request allocates, then more requests push the
+# inode out, or the disk is stopped, unmounted or abends; with 8 buffers and
+# with 1. The image is checked before every block write and at the end. The
+# fixture of TSTUFSOT. Host-only (mvs = false).
+[test.TSTUFSWA]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufswa.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSLU -- a lookup that cannot read the directory, or gets no work buffer,
 # is not "no such entry" (#393): one failed read or allocation per run of a
 # request on names that exist, of the identity load and of the search check above
@@ -460,12 +525,14 @@ sources = ["test/host/tstufsmg.c", "src/ufsmgrs.c", "src/ufsmgri.c", "src/ufsmgr
 # writes through the real file, naming, directory and format 2 layers over two RAM
 # volumes (a second filesystem mounted at /m), and an audit (a small fsck, with the
 # checker of ufsf2chk.h) checks every volume, also frozen at each block write of a
-# request. Also the directories of the mount points and their link counts (#396).
-# Host-only (mvs = false): needs the stand-in headers and its own stubs.
+# request. Also the directories of the mount points and their link counts (#396),
+# and UNMOUNT of one of three filesystems (#400) with open files, locks and current
+# directories on the others. Host-only (mvs = false): needs the stand-in headers and
+# its own stubs.
 [test.TSTUFSNM]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+sources = ["test/host/tstufsnm.c", "client/libufs.c", "src/ufsd#umn.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
            "src/ufsd#mnt.c", "src/ufsd#bmp.c", "src/ufsfmtf.c", "src/ufsd#fs.c", "src/ufsd#u1.c", "src/ufsd#u1a.c", "src/ufsd#u1w.c",
            "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c", "src/ufsd#own.c", "src/ufsd#ids.c",
@@ -548,7 +615,7 @@ sources = ["test/mvs/tstufsmx.c", "client/libufs.c"]
 rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: BDAM, DYNALLOC
 parm = { batch = "run", tso = "skip" }   # the data sets are allocated DISP=OLD, once
-sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
+sources = ["test/mvs/tstufsms.c", "src/ufsd#ini.c", "src/ufsd#umn.c", "src/ufsd#blk.c", "src/ufsd#fs.c",
            "src/ufsd#bmp.c", "src/ufsd#dir.c",
            "src/ufsd#nam.c", "src/ufsd#sym.c", "src/ufsd#prm.c", "src/ufsd#mnt.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1d.c", "src/ufsd#u1w.c", "src/ufsd#bbf.c",
@@ -801,7 +868,7 @@ sources = ["test/host/tstufsfl.c", "src/ufsd#flk.c"]
 [test.TSTUFSBC]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs its own ufsd_blk_read/write
-sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c"]
+sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSCG — the cylinder group cache and the indirect block buffer of format 2
 # (#254). Links the real src/ufsd#cgc.c over one RAM volume per mount whose

@@ -780,14 +780,7 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     if (memcmp(ddname, "UFD", 3) == 0)
         __dsfree(ddname);
 
-    /* Compact the array.  The mount point table is indexed the same
-    ** way, so it has to move with it (issue #52) -- and before
-    ** ndisks drops, which is the table's own bound. */
-    ufsd_mount_remove(stc->mountpt, stc->ndisks, (unsigned)found);
-
-    for (i = (unsigned)found; i < stc->ndisks - 1U; i++)
-        stc->disks[i] = stc->disks[i + 1U];
-    stc->disks[--stc->ndisks] = NULL;
+    ufsd_disk_remove(stc->anchor, stc, (unsigned)found);
 
     return 0;
 }

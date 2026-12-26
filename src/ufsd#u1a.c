@@ -51,8 +51,38 @@ cgbase(const UFSD_F2 *f, unsigned c)
 ** The group in hand
 ** ============================================================ */
 
+/* The four tables of a group block: each starts behind the header and ends
+** inside the block, and no two share a byte, or a write to one would change
+** the other (ufsd#524).  Differences, not sums: the offsets come from the
+** disk.  The mount bounds cpg and ipg; fpg is rounded up without adding to
+** it. */
+static inline int
+a_tables(const UFSD_F2 *f, const unsigned char *c)
+{
+    unsigned off[4];
+    unsigned len[4];
+
+    off[0] = f2_get32(c + CG_IUSEDOFF);  len[0] = (f->ipg + 7U) / 8U;
+    off[1] = f2_get32(c + CG_FREEOFF);
+    len[1] = f->fpg / 8U + (f->fpg % 8U != 0U);
+    off[2] = f2_get32(c + CG_BTOTOFF);   len[2] = 4U * f->cpg;
+    off[3] = f2_get32(c + CG_BOFF);      len[3] = 2U * f->cpg;
+
+    for (unsigned i = 0U; i < 4U; i++) {
+        if (off[i] < CG_HDR_END || off[i] > f->cgsize
+            || len[i] > f->cgsize - off[i])
+            return 0;
+        for (unsigned j = 0U; j < i; j++)
+            if (off[i] >= off[j] ? off[i] - off[j] < len[j]
+                                 : off[j] - off[i] < len[i])
+                return 0;
+    }
+    return 1;
+}
+
 /* The group block of cgx, held, or NULL (f->ioerr says why).  What it shows
-** must fit the geometry, so that no offset below leaves the block. */
+** must fit the geometry, so that no offset below leaves the block and no table
+** lies over another. */
 static unsigned char *
 a_cget(UFSD_DISK *d, unsigned cgx)
 {
@@ -66,10 +96,7 @@ a_cget(UFSD_DISK *d, unsigned cgx)
         return NULL;
     }
     if (f2_get32(c + CG_MAGIC_AT) != CG_MAGIC || f2_get32(c + CG_CGX) != cgx
-        || f2_get32(c + CG_IUSEDOFF) + (f->ipg + 7U) / 8U > f->cgsize
-        || f2_get32(c + CG_FREEOFF) + (f->fpg + 7U) / 8U > f->cgsize
-        || f2_get32(c + CG_BTOTOFF) + 4U * f->cpg > f->cgsize
-        || f2_get32(c + CG_BOFF) + 2U * f->cpg > f->cgsize) {
+        || !a_tables(f, c)) {
         (void)ufsd_cg_put(d, c, 0);
         f->ioerr = UFSD_RC_CORRUPT;
         return NULL;
@@ -84,19 +111,19 @@ a_cput(UFSD_DISK *d, unsigned char *c, int modified)
         d->f2->ioerr = UFSD_RC_IO;
 }
 
-static unsigned char *
+static inline unsigned char *
 a_fmap(const unsigned char *c)
 { return (unsigned char *)c + f2_get32(c + CG_FREEOFF); }
 
 /* The fs_frag bits of the block that starts at group-relative fragment
 ** fno: a block never straddles a byte, as fs_frag is 1, 2, 4 or 8. */
-static unsigned
+static inline unsigned
 a_bits(const UFSD_F2 *f, const unsigned char *map, unsigned fno)
 {
     return ((unsigned)map[fno >> 3] >> (fno & 7U)) & ((1U << f->frag) - 1U);
 }
 
-static int
+static inline int
 a_isblock(const UFSD_F2 *f, const unsigned char *map, unsigned fno)
 { return a_bits(f, map, fno) == (1U << f->frag) - 1U; }
 
@@ -286,7 +313,7 @@ a_alloccg(UFSD_DISK *d, unsigned cg, unsigned bpref, unsigned size)
 ** a_fragextend: grow the run at bprev in place; bprev, or 0 when the
 ** fragments behind it are not free or the run would cross a block.
 ** ============================================================ */
-static unsigned
+static inline unsigned
 a_fragextend(UFSD_DISK *d, unsigned cg, unsigned bprev, unsigned osize,
              unsigned nsize)
 {
@@ -395,7 +422,7 @@ a_hashalloc(UFSD_DISK *d, unsigned cg, unsigned pref, unsigned arg, A_FN fn)
 
 /* The answer of a failed allocation: the error the groups gave, else "no
 ** space" (or "no inodes"). */
-static int
+static inline int
 a_fail(const UFSD_F2 *f, int nospace)
 {
     return f->ioerr != 0 ? f->ioerr : nospace;
@@ -507,10 +534,16 @@ ufsd_f2a_realloc(UFSD_DISK *d, unsigned bprev, unsigned pref, unsigned osize,
     *bno   = 0U;
     *moved = 0;
     f->ioerr = 0;
+    /* A block pointer of the disk into a group the volume does not have:
+    ** f->cs has no entry for it (fs_size is a value of the disk too). */
+    if (bprev / f->fpg >= f->ncg) return UFSD_RC_CORRUPT;
     if (osize == 0U || nsize > F2_BSZ || nsize <= osize
         || (osize & (f->fsize - 1U)) != 0U || (nsize & (f->fsize - 1U)) != 0U
         || bprev == 0U || bprev >= f->size)
         return UFSD_RC_INVALID;
+    /* A run never crosses a block: the caller copies osize bytes out of one. */
+    if (F2_FOFF(f, bprev) + F2_NFRAG(f, osize) > f->frag)
+        return UFSD_RC_CORRUPT;
     if (a_freespace(f) <= 0) return UFSD_RC_NOSPACE;
     cg = bprev / f->fpg;
     nb = a_fragextend(d, cg, bprev, osize, nsize);
@@ -549,7 +582,7 @@ ufsd_f2a_pref(UFSD_DISK *d, unsigned ino, unsigned lbn, unsigned indx,
 
 /* A group for a new directory: the fewest directories among the groups with
 ** at least the average of free inodes and free blocks (an inode number). */
-static unsigned
+static inline unsigned
 a_dirpref(const UFSD_F2 *f)
 {
     int      avgifree = (int)(f->nifree / f->ncg);

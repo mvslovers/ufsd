@@ -399,12 +399,12 @@ What the two jobs leave behind:
 
 | | After `UFSDINS` | After `UFSDACC` |
 |---|---|---|
-| Job end | first install: CC 0000, every step RC 00. Upgrade: CC 0004, `APPLY` RC 04 (`HMA2461`) | CC 0000: `GUARD`, `ACCEPT`, `CLEANUP` RC 00 |
+| Job end | first install: CC 0000, every step RC 00. Upgrade: CC 0004, `APPLY` RC 04 (`HMA2461`). Over a release candidate that was never accepted: CC 0000 ([Coming from 2.0.0-rc1](#coming-from-200-rc1)) | CC 0000: `GUARD`, `ACCEPT`, `CLEANUP` RC 00 |
 | `<fmid>` in the target zone (CDS) | `REC APP` | `REC APP ACC` |
 | `<fmid>` in the distribution zone (ACDS) | not found | `REC APP ACC RGN` |
-| the previous release (upgrade) | CDS: mark only (`DELBY = <fmid>`). ACDS: still `REC APP ACC RGN` | mark only, in both zones |
+| the previous release (upgrade) | CDS: mark only (`DELBY = <fmid>`). ACDS: still `REC APP ACC RGN`, but nothing for a release candidate that was never accepted ([Coming from 2.0.0-rc1](#coming-from-200-rc1)) | mark only, in both zones |
 | `UFSD.LINKLIB` | the new modules | the new modules |
-| `UFSD.AUFSDLOD` | first install: empty. Upgrade: the previous release's modules | the new modules, the same as in `UFSD.LINKLIB` |
+| `UFSD.AUFSDLOD` | first install: empty. Upgrade: the modules of the last accepted release; empty if there was none | the new modules, the same as in `UFSD.LINKLIB` |
 | `UFSD.UFSDLOAD` (staging library) | present | scratched |
 
 Until the accept job has run, the function is `REC APP`, the staging library is
@@ -724,17 +724,18 @@ function is only applied, and the staging library is still there (step 5,
 ## 9. Recovery
 
 A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, a stop
-that found clients still at work, or a stop that could not give the SVC number
+that could not let every client go, or a stop that could not give the SVC number
 back (`UFSD170W`), the CSA is deliberately **retained**, so that a dump still
-has something to describe. The console shows
-`UFSD098W` for the stop with clients, and `UFSD098E` and then `UFSD097W` for a
-cancel or an abend. The SVC number is given back first, and a message says so:
-in `UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
-names no SVC when the abend came before UFSD took the SVC, and for a stop with
-clients `UFSD169I` comes before `UFSD098W`. A start that finds the storage of a
-server that ended without giving the number back gives it back (`UFSD144I`). It
-leaves the entry alone, and says `UFSD175W`, if the entry no longer names the
-routine of that server.
+has something to describe. A stop cannot let a client go when, after about 10
+seconds, the client is still at work, or the answer to a caller that has been
+cancelled, detached or abended has not arrived. The console shows `UFSD098W` for
+such a stop, and `UFSD098E` and then `UFSD097W` for a cancel or an abend. The
+SVC number is given back first, and a message says so: in `UFSD097W` the text is
+"SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it names no SVC when the abend
+came before UFSD took the SVC, and for a stop with clients `UFSD169I` comes
+before `UFSD098W`. A start that finds the storage of a server that ended without
+giving the number back gives it back (`UFSD144I`). It leaves the entry alone,
+and says `UFSD175W`, if the entry no longer names the routine of that server.
 
 You do not normally have to do anything about it: `/S UFSD` reclaims the
 retained CSA and the stale SSCT before it registers. Just start it again.
@@ -925,9 +926,9 @@ block stay as they are. Read
 "Read this first" in `CHANGELOG.md` before you upgrade a system whose disks
 ran an earlier release under load.
 
-**Expect RC 04 from the APPLY, and let it stand.** A deleted FMID has no
-backup entry in `SYS1.SMPSCDS` and never will, so the step reports success and
-*then* a 4:
+**Expect RC 04 from the APPLY, and let it stand.** A deleted FMID that was
+accepted has no backup entry in `SYS1.SMPSCDS` and never will, so the step
+reports success and *then* a 4:
 
 ```
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200

@@ -223,26 +223,6 @@ make_volume(void)
     memcpy(g_snap, g_img, (size_t)NREC * BSZ);
 }
 
-/* The server ends: what was not written is lost. */
-static void
-server_ends(void)
-{
-    ufsd_cg_discard(&g_disk);
-    ufsd_bc_discard(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
-static void
-server_stops(void)
-{
-    (void)ufsd_fs_close(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
 /* The fragments the bitmaps of the image have as free.  The counters are no
 ** measure here: a server that ended between the groups and the summaries
 ** left them behind, on a disk that is not marked clean. */

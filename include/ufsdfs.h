@@ -99,7 +99,9 @@ struct ufsd_f2 {
     unsigned  fsbtodb;      /* log2 of the sectors per fragment             */
     unsigned  fragshift;    /* log2 of the fragments per block              */
     unsigned  fshift;       /* log2 of the fragment size in bytes           */
-    unsigned  contig;       /* fs_contigsumsize: cluster maps in the groups  */
+    unsigned  contig;       /* not 0: the disk is not written -- it has
+                            ** cluster maps (fs_contigsumsize), or values that
+                            ** do not agree (ufsd#u1.c) */
     unsigned  wide;         /* 1: the superblock carries 64-bit counters    */
     unsigned  dirty;        /* 1: counters changed since the last write     */
     unsigned  wasclean;     /* 1: fs_clean was set when the mount began      */
@@ -189,12 +191,11 @@ int  ufsd_f2_ino_alloc(UFSD_DISK *disk, unsigned parent, int isdir,
 int  ufsd_f2_ino_free(UFSD_DISK *disk, unsigned ino, int isdir)      asm("UFSD@U1Z");
 /* The same for an inode in use: it finds out itself whether it is a directory. */
 int  ufsd_f2_ino_release(UFSD_DISK *disk, unsigned ino)              asm("UFSD@U12");
-/* Free every block from logical block first on, or all of them; *dino is
-** changed, the caller writes it.  Its filesize is the size before the cut. */
-int  ufsd_f2_bmap_free_from(UFSD_DISK *disk, UFSD_DINODE *dino,
-                            unsigned first)                          asm("UFSD@U1X");
+/* Free every block of a file that goes; *dino is changed, the caller writes
+** it.  Its filesize says how long the last run of fragments is. */
 int  ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)       asm("UFSD@U1Y");
-/* Set the size of a file or directory; the caller writes the inode. */
+/* Set the size of a file or directory; the caller writes the inode and syncs.
+** A shorter one is already written and synced when blocks are freed. */
 int  ufsd_f2_trunc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
                    unsigned length)                                  asm("UFSD@U1T");
 /* Write count bytes at *pos; *written, *pos and dino->filesize say how far it
@@ -356,12 +357,6 @@ ufsd_fs_bmap_end(UFSD_BMWALK *w)        { ufsd_bmap_end(w); }
 static inline int
 ufsd_fs_bmap_free_all(UFSD_DISK *d, UFSD_DINODE *dino)
 { return ufsd_f2_bmap_free_all(d, dino); }
-/* Free every block from logical block first_lbn on (holes are skipped, an
-** indirect block that is left empty goes too); the inode keeps the rest. */
-static inline int
-ufsd_fs_bmap_free_from(UFSD_DISK *d, UFSD_DINODE *dino, unsigned first_lbn)
-{ return ufsd_f2_bmap_free_from(d, dino, first_lbn); }
-
 /* The longest symbolic link target ufsd_fs_link_make can store. */
 static inline unsigned
 ufsd_fs_link_max(const UFSD_DISK *d)    { return (unsigned)d->blksize - 1U; }

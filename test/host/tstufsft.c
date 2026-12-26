@@ -564,18 +564,17 @@ test_unreadable(void)
         srv_close(fd);
     }
 
-    /* The second single indirect block under the double one: the first was
-    ** freed before the read of the second failed. */
+    /* The second single indirect block under the double one: every block is
+    ** read before one is freed, so nothing changes. */
     g_fail_rrec = second / (BSZ / 1024U);
     fd = srv_open_mode("/w/u", UFSD_OPEN_READ);
     CHECK(fd >= 0, "unreadable: opened again");
     if (fd >= 0) {
-        unsigned before = free_frags();
-
         g_gfiles[g_sess.fd_table[fd].gfile_idx].open_mode = UFSD_OPEN_WRITE;
         CHECK_EQ(srv_trunc(fd, 20U * 4096U), UFSD_RC_IO,
                  "unreadable: the cut is refused with I/O (second single)");
-        CHECK(free_frags() > before, "unreadable: what was read before the error is freed");
+        CHECK(snap_same(ufs, "/w/u", &s),
+              "unreadable: no block is freed before every one is read");
         inode_of(ufs, "/w/u", &d);
         CHECK_EQ(d.filesize, (unsigned)BLK(NB), "unreadable: the size stays");
         audit_image("unreadable, partial cut");

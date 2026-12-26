@@ -113,11 +113,14 @@ if it was clean at the mount and nothing failed since then
 without an unmount before it.
 
 #idx("UFSD182W")
-From release 2.0.0 there is
-#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")
-in the place of #cmd("UFSD131I") for a disk on which a read or a write failed,
-or on which a request got no storage for a work buffer, at any time since the
-mount. UFSD has written what it held, but the disk stays not clean. Check it
+From release 2.0.0, a disk can get #cmd("UFSD182W") in the place of
+#cmd("UFSD131I"):
+
+#block(inset: (left: 1em))[#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")]
+
+That is a disk on which a read or a write failed, or on which a request got no
+storage for a work buffer, at any time since the mount. UFSD has written what it
+held, but the disk stays not clean. Check it
 with #cmd("UFSFSCK") before the next start (@ug-recover-f2-io).
 
 If one of these writes fails, there is
@@ -129,14 +132,24 @@ as a damaged file system, and check it with #cmd("UFSFSCK") before the next
 start (@ug-recover-f2).
 
 After #cmd("UFSD130W"), UFSD tries once more to write what the buffers still
-hold. When that fails for the block buffers,
-#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...") follows. When it
-fails for the group buffers, or a group block was dropped unwritten earlier,
-#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...") follows.
+hold, the group blocks first. When a block of the block buffers cannot be
+written, or the block buffers are not written because the group blocks cannot
+be, this follows:
+
+#block(inset: (left: 1em))[#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")]
+
+When it fails for the group buffers, or a group block was dropped unwritten
+earlier, this follows:
+
+#block(inset: (left: 1em))[#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...")]
 
 A clean stop frees all common storage. If clients were still at work when the
-time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with
-#cmd("UFSD099I"). The next start frees it. The stop also waits for an answer
+time of about 10 seconds ran out, UFSD says #cmd("UFSD098W"):
+
+#block(inset: (left: 1em))[#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")]
+
+It then keeps the storage and ends with #cmd("UFSD099I"). The next start frees
+the storage. The stop also waits for an answer
 that is still on its way to a client that has been cancelled, detached or
 abended meanwhile, and ends the same way if it does not arrive in that time.
 
@@ -313,7 +326,8 @@ Five rules apply:
 A file system that is asked for read/write is mounted read/write and
 answered with the mode #cmd("RW") in #cmd("UFSD060I") (@ug-disks-f2-mount has
 the example). If the disk cannot be written, for instance because its groups have cluster maps, UFSD mounts it read
-only and says so first with #cmd("UFSD164I"). The example is the command
+only and says so first with #cmd("UFSD164I"). A damaged superblock can be the
+reason too (@ug-disks-f2-mount has them all). The example is the command
 #cmd("F UFSD,MOUNT DSN=IBMUSER.UFS1.IMAGE,PATH=/F2A,MODE=RW") on a disk of
 format 2 that #cmd("makefs") wrote:
 
@@ -400,8 +414,30 @@ upper case.
 
 The root
 cannot be unmounted (#cmd("UFSD132E")), and a path with nothing mounted on it
-gets #cmd("UFSD133E"). Unmount a file system only when no client has a file
-open on it.
+gets #cmd("UFSD133E").
+
+#idx("UNMOUNT", "file system in use")
+Unmount a file system only when no client uses it: UFSD does not check, and does
+not refuse the command. #cmd("F UFSD,SESSIONS") (@ug-ops-stats) shows how many
+files each client has open, but not on which file system. From release 2.0.0 a
+client that was still using the file system sees this:
+
+- A read or a write on a file that it holds open there fails with 52
+  (#cmd("UFSD_RC_IO")). A #cmd("ufs_flock") that waits for such a file returns
+  52 as well. Closing the file works.
+- If its current directory was there, a relative path fails with 28
+  (#cmd("UFSD_RC_NOFILE")) until it changes to another directory with an
+  absolute path.
+- A new #cmd("MOUNT"), also of the same data set, does not bring the open file
+  back. The client has to open it again.
+- Clients of the other file systems notice nothing.
+
+#note[In releases before 2.0.0, the release candidate 2.0.0-rc1 included, an
+open file or a current directory can point to another file system after an
+#cmd("UNMOUNT"). This happens to those on the removed file system itself and to
+those on file systems that were mounted after it. A write can land in the other
+file system and report success. In these releases, unmount only when no client
+uses UFSD.]
 
 === A Disk of Format 1 Is Refused <ug-ops-f1>
 
@@ -505,10 +541,12 @@ opened gets the new one, so a program has to end, and start again, to see a
 change of its user. If both files are gone, the table is empty, and every program
 that is not authorized is #cmd("nobody").
 
-#note[*A defect* (ufsd\#421): a file that UFSD cannot read counts as empty, and the
-new table replaces the old one all the same. Read the counts of
-#cmd("UFSD176I") after a #cmd("REFRESH"). If they are too low, remove the cause and
-give the command again.]
+If UFSD cannot read one of the two files, the table in use stays. There is
+#cmd("UFSD177W") with #cmd("CANNOT BE READ"), then
+#cmd("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT"), and no
+#cmd("IDENTITY REFRESHED"). A right that you took away in the files stays in
+force until a #cmd("REFRESH") succeeds. Remove the cause and give the command
+again.
 
 == Things to Know <ug-ops-know>
 

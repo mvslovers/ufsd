@@ -17,6 +17,10 @@
 **              kinds expected), then repaired: what the inodes decide is put
 **              back to the byte, a second check is clean, and what they do not
 **              decide is reported and the superblock stays "not clean".
+**   agreement  superblock values that do not agree with each other (the
+**              fragments of a group and the cylinder values, the inodes of a
+**              group and its inode table, a size of whole blocks) are checked
+**              and not repaired; more records than BDAM addresses are refused
 **   windows    a work area so small that the groups and the inodes are read
 **              in several passes gives the same findings
 **   failures   a record that cannot be read ends the run with RC 12
@@ -43,6 +47,7 @@
 static unsigned char *g_img;            /* the image under test                */
 static unsigned char *g_orig;           /* the image before the damage         */
 static unsigned       g_nrec;
+static unsigned       g_nrec_unknown;   /* call as the job step does: nrec 0   */
 static unsigned       g_bsz = BSZ;
 static unsigned       g_writes;
 static unsigned       g_failread;       /* fail the Nth read (0: never)        */
@@ -98,8 +103,8 @@ run(unsigned flags, unsigned work)
     g_nline = 0;
     g_writes = 0;
     g_reads = 0;
-    g_last_rc = (unsigned)ufsfsck_run(&g_io, g_nrec, g_bsz, flags, work, msgfn,
-                                      NULL, &g_res);
+    g_last_rc = (unsigned)ufsfsck_run(&g_io, g_nrec_unknown ? 0U : g_nrec,
+                                      g_bsz, flags, work, msgfn, NULL, &g_res);
     return (int)g_last_rc;
 }
 
@@ -1102,6 +1107,382 @@ wrap_suite(void)
     g_img = g_orig = NULL;
 }
 
+/* ============================================================
+** A disk whose group layout does not add up (ufsd#510).  Every case runs as
+** the job step calls the checker, with the number of records unknown, and
+** with the number known.
+** ============================================================ */
+typedef struct change {
+    const char *name;
+    struct { unsigned off, val; } set[2];   /* fields of the superblock */
+} CHANGE;
+
+static void
+apply(const CHANGE *c)
+{
+    for (unsigned j = 0; j < 2U && c->set[j].off; j++)
+        set32(g_img + 8192 + c->set[j].off, c->set[j].val);
+}
+
+/* CHECK and REPAIR end with rc, write nothing, say id */
+static void
+untouched(const char *name, unsigned rc_check, unsigned rc_repair,
+          const char *id)
+{
+    unsigned char *copy = (unsigned char *)malloc(img_bytes());
+    char           what[160];
+
+    memcpy(copy, g_img, img_bytes());
+    for (g_nrec_unknown = 0U; g_nrec_unknown < 2U; g_nrec_unknown++) {
+        const char *how = g_nrec_unknown ? "records unknown" : "records known";
+
+        snprintf(what, sizeof what, "%s, %s, CHECK: RC %u", name, how, rc_check);
+        CHECK_EQ((unsigned)run(0, 0), rc_check, what);
+        snprintf(what, sizeof what, "%s, %s, REPAIR: RC %u", name, how,
+                 rc_repair);
+        CHECK_EQ((unsigned)run(UFSFSCK_REPAIR, 0), rc_repair, what);
+        snprintf(what, sizeof what, "%s, %s: nothing written, %s said", name,
+                 how, id);
+        CHECK(g_writes == 0 && memcmp(copy, g_img, img_bytes()) == 0
+              && said(id), what);
+        snprintf(what, sizeof what, "%s, %s: nothing reported as repaired",
+                 name, how);
+        CHECK_EQ(g_res.repaired, 0U, what);
+    }
+    g_nrec_unknown = 0U;
+    free(copy);
+}
+
+static void
+layout_load(const char *img)
+{
+    CHECK(load_gz(img, &g_img, &g_nrec), "the image loads");
+    read_geo();
+    snapshot();
+}
+
+static void
+layout_free(void)
+{
+    free(g_img);
+    free(g_orig);
+    g_img = g_orig = NULL;
+}
+
+/* parts of a group out of order, or the summary area in the tables of a group:
+** refused, the disk is not touched */
+static void
+order_suite(void)
+{
+    /* one group: sblkno 16, cblkno 24, iblkno 28, 44 fragments of inodes,
+    ** dblkno 72 = csaddr, 8192 fragments */
+    static const CHANGE one[] = {
+        { "fs_cblkno 32, behind the inode table's start", { { 12U, 32U } } },
+        { "fs_cblkno 28, on the inode table",             { { 12U, 28U } } },
+        { "fs_cblkno 8, on the superblock",    { { 8U, 0U }, { 12U, 8U } } },
+        { "fs_sblkno 24, on the group block",             { { 8U, 24U } } },
+        { "fs_sblkno 23, the copy reaches into the group block",
+                                                          { { 8U, 23U } } },
+        { "fs_iblkno 64, the inodes reach into the data", { { 16U, 64U } } },
+        { "fs_dblkno 68, inside the inode table",         { { 20U, 68U } } },
+        { "fs_dblkno 4000, the summary area is before the data",
+                                                          { { 20U, 4000U } } },
+        { "fs_csaddr 64, inside the inode table",         { { 152U, 64U } } },
+        { "fs_csaddr 71, the last fragment of the tables", { { 152U, 71U } } },
+    };
+    /* two groups of 24452 fragments, the second one 16508 long, dblkno 52 */
+    static const CHANGE two[] = {
+        { "fs_csaddr in the tables of group 1",   { { 152U, 24452U + 16U } } },
+        { "fs_csaddr at the end of the tables of group 1",
+                                                  { { 152U, 24452U + 51U } } },
+        { "a shift that leaves group 1 by one block",
+                                       { { 24U, 16460U }, { 28U, 0U } } },
+        { "a shift that wraps 32 bits",
+                                  { { 24U, 0xFFFFFFFCU }, { 28U, 0U } } },
+    };
+    unsigned i;
+
+    printf("  group layout out of order\n");
+    layout_load("ufs1-wtest.img.gz");
+    for (i = 0; i < sizeof one / sizeof one[0]; i++) {
+        apply(&one[i]);
+        untouched(one[i].name, UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+                  "UFSFSC150E THE GEOMETRY");
+        restore();
+    }
+    layout_free();
+    layout_load("ufs1-wmulti.img.gz");
+    for (i = 0; i < sizeof two / sizeof two[0]; i++) {
+        apply(&two[i]);
+        untouched(two[i].name, UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+                  "UFSFSC150E THE GEOMETRY");
+        restore();
+    }
+    layout_free();
+}
+
+/* a shifted group is in order but is no layout UFSD, UFSFMT or makefs write:
+** checked, not repaired */
+static void
+shift_suite(void)
+{
+    static const CHANGE two[] = {
+        { "fs_old_cgoffset 4000, fs_old_cgmask 0",
+                                        { { 24U, 4000U }, { 28U, 0U } } },
+        { "a shift that just fits group 1",
+                                       { { 24U, 16456U }, { 28U, 0U } } },
+    };
+    unsigned i;
+
+    printf("  shifted groups\n");
+    layout_load("ufs1-wmulti.img.gz");
+    for (i = 0; i < sizeof two / sizeof two[0]; i++) {
+        apply(&two[i]);
+        untouched(two[i].name, UFSFSCK_RC_LEFT, UFSFSCK_RC_LEFT, "UFSFSC200W");
+        CHECK(said("UFSFSC151W"), "and REPAIR says it checks only");
+        restore();
+    }
+    layout_free();
+}
+
+/* the file system names more records than the data set has: refused before
+** anything is written, also when the number of records is not known */
+static void
+size_suite(void)
+{
+    static const CHANGE two[] = {
+        { "fs_old_size 45056, 1024 records too many", { { 36U, 45056U } } },
+        { "fs_old_size 40964, one record too many",   { { 36U, 40964U } } },
+    };
+    unsigned i;
+
+    printf("  a file system larger than the data set\n");
+    layout_load("ufs1-wmulti.img.gz");
+    for (i = 0; i < sizeof two / sizeof two[0]; i++) {
+        apply(&two[i]);
+        untouched(two[i].name, UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+                  "UFSFSC150E");
+        restore();
+    }
+    g_nrec--;                               /* the data set is one short */
+    untouched("a data set one record short", UFSFSCK_RC_FATAL,
+              UFSFSCK_RC_FATAL, "UFSFSC150E");
+    CHECK_EQ(run(0, 0), UFSFSCK_RC_FATAL, "records known: RC 12");
+    CHECK(said("UFSFSC150E THE DATA SET HAS 10239 RECORDS"),
+          "records known: the message gives both numbers");
+    g_nrec_unknown = 1U;
+    CHECK_EQ(run(0, 0), UFSFSCK_RC_FATAL, "records unknown: RC 12");
+    CHECK(said("UFSFSC150E CANNOT READ RECORD 10239, THE LAST ONE"),
+          "records unknown: the message names the record");
+    g_nrec_unknown = 0U;
+    g_nrec++;
+    layout_free();
+}
+
+/* superblock values that do not agree with each other (ufsd#527): the groups
+** would be looked for, or rebuilt, at the wrong place.  Checked, not
+** repaired. */
+static void
+agree_suite(void)
+{
+    /* two groups of 24452 fragments: cpg 1, spc 48904, nspf 2; ipg 192,
+    ** iblkno 28, dblkno 52; 40960 fragments, 4 to a block */
+    static const CHANGE two[] = {
+        { "fs_fpg 24448",                        { { 188U, 24448U } } },
+        { "fs_fpg 24428",                        { { 188U, 24428U } } },
+        { "fs_fpg 24204",                        { { 188U, 24204U } } },
+        { "fs_fpg 23428",                        { { 188U, 23428U } } },
+        { "fs_fpg 24456",                        { { 188U, 24456U } } },
+        /* cpg * spc is fpg * nspf again when it wraps */
+        { "fs_old_cpg 4, fs_old_spc 0x40002fc2",
+                                  { { 180U, 4U }, { 172U, 0x40002FC2U } } },
+        { "fs_ipg 160",                          { { 184U, 160U } } },
+        { "fs_old_size 40961, no whole block",   { { 36U, 40961U } } },
+        { "fs_old_size 40959, no whole block",   { { 36U, 40959U } } },
+    };
+    static const CHANGE one[] = {
+        { "fs_ipg 320",                          { { 184U, 320U } } },
+    };
+    unsigned i;
+
+    printf("  superblock values that do not agree\n");
+    layout_load("ufs1-wmulti.img.gz");
+    for (i = 0; i < sizeof two / sizeof two[0]; i++) {
+        apply(&two[i]);
+        untouched(two[i].name, UFSFSCK_RC_LEFT, UFSFSCK_RC_LEFT,
+                  "UFSFSC151W");
+        restore();
+    }
+    /* the summary area in the part of a block: its record is not there */
+    set32(g_img + 8192 + 36, 40963U);
+    set32(g_img + 8192 + 152, 40960U);
+    untouched("fs_old_size 40963, the summary area behind the last block",
+              UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+              "UFSFSC150E READ OR WRITE OF RECORD 10240");
+    restore();
+    layout_free();
+    layout_load("ufs1-wtest.img.gz");
+    for (i = 0; i < sizeof one / sizeof one[0]; i++) {
+        apply(&one[i]);
+        untouched(one[i].name, UFSFSCK_RC_LEFT, UFSFSCK_RC_LEFT,
+                  "UFSFSC151W");
+        restore();
+    }
+    layout_free();
+}
+
+/* BDAM takes a block number of 3 bytes: a file system of more records than
+** that addresses is refused before any of them is read */
+static void
+addressable_suite(void)
+{
+    /* 2745 groups of 24452 fragments, their summaries at 52 */
+    static const CHANGE over = {
+        "16777217 records", { { 36U, 16777217U * 4U }, { 44U, 2745U } }
+    };
+    static const CHANGE most = {
+        "16777216 records", { { 36U, 16777216U * 4U }, { 44U, 2745U } }
+    };
+
+    printf("  more records than a block number of 3 bytes\n");
+    layout_load("ufs1-wmulti.img.gz");
+    apply(&over);
+    set32(g_img + 8192 + 156, 2745U * 16U);
+    untouched(over.name, UFSFSCK_RC_FATAL, UFSFSCK_RC_FATAL,
+              "UFSFSC150E THE FILE SYSTEM HAS 16777217 RECORDS");
+    restore();
+    apply(&most);
+    set32(g_img + 8192 + 156, 2745U * 16U);
+    g_nrec_unknown = 1U;
+    CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FATAL,
+             "16777216 records: RC 12, the data set is too small");
+    CHECK(said("UFSFSC150E CANNOT READ RECORD 16777215, THE LAST ONE")
+          && g_writes == 0, "16777216 records are not over the limit");
+    g_nrec_unknown = 0U;
+    restore();
+    layout_free();
+}
+
+/* two tables of a group block that share bytes: reported, rebuilt */
+static void
+overlap_suite(void)
+{
+    /* makefs: btot 168 (4 bytes), boff 172 (2), iused 174 (44), free 218 */
+    static const struct { const char *name; unsigned off, val; } bad[] = {
+        { "cg_freeoff 210, on the inode map",      96U, 210U },
+        { "cg_freeoff 217, one byte on the inode map", 96U, 217U },
+        { "cg_freeoff 174, the inode map itself",  96U, 174U },
+        { "cg_iusedoff 173, one byte on cg_b",     92U, 173U },
+        { "cg_iusedoff 1000, on the fragment map", 92U, 1000U },
+        { "cg_boff 171, one byte on cg_btot",      88U, 171U },
+        { "cg_btotoff 171, on cg_b and the inode map", 84U, 171U },
+    };
+    unsigned i;
+    char     what[160];
+
+    printf("  tables of a group block that overlap\n");
+    layout_load("ufs1-wtest.img.gz");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        for (g_nrec_unknown = 0U; g_nrec_unknown < 2U; g_nrec_unknown++) {
+            const char *how = g_nrec_unknown ? "records unknown"
+                                             : "records known";
+
+            set32(cgp(0) + bad[i].off, bad[i].val);
+            snprintf(what, sizeof what, "%s, %s, CHECK: RC 8", bad[i].name,
+                     how);
+            CHECK_EQ(run(0, 0), UFSFSCK_RC_LEFT, what);
+            CHECK(g_writes == 0 && g_res.found == 1U
+                  && g_res.kind[UFSFSCK_K_HDR] == 1U
+                  && said("UFSFSC200W GROUP 0: GROUP BLOCK TABLES OVERLAP"),
+                  "one finding, the group block; nothing written");
+            snprintf(what, sizeof what, "%s, %s, REPAIR: RC 4", bad[i].name,
+                     how);
+            CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FIXED, what);
+            snprintf(what, sizeof what, "%s, %s: the next CHECK is clean",
+                     bad[i].name, how);
+            CHECK_EQ(run(0, 0), UFSFSCK_RC_CLEAN, what);
+            restore();
+        }
+        g_nrec_unknown = 0U;
+    }
+    layout_free();
+}
+
+/* a summary area that lies in the data of a file: the file is not written */
+static void
+summary_in_file_suite(void)
+{
+    unsigned f, fsize;
+
+    printf("  summary area in the data of a file\n");
+    layout_load("ufs1-wtest.img.gz");
+    fsize = g_geo.fsize;
+    f = db(lookup("hello.txt"), 0);
+    CHECK(f > 72U, "the file has a fragment in the data area");
+    set32(g_img + 8192 + 152, f);
+    for (g_nrec_unknown = 0U; g_nrec_unknown < 2U; g_nrec_unknown++) {
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_LEFT,
+                 "REPAIR: RC 8, the fragment is claimed twice");
+        CHECK(memcmp(fragp(f), g_orig + (size_t)f * fsize, fsize) == 0,
+              "REPAIR does not write the summary into the file");
+        CHECK_EQ(run(0, 0), UFSFSCK_RC_LEFT, "and the next CHECK says so too");
+    }
+    g_nrec_unknown = 0U;
+    layout_free();
+}
+
+/* fs_maxsymlen above the 60 bytes of the pointer words (ufsd#541): a link
+** kept in a block is not taken for one kept in the inode.  The server uses no
+** more than 60, so CHECK and REPAIR answer as with the right value and only the
+** damaged field stays as it is. */
+static void
+maxsymlen_suite(const char *img)
+{
+    static const unsigned bad[] = { 200U, 0xFFFFFFFFU };
+    unsigned char *sb;
+    unsigned       slow, good, f, g, i;
+    char           what[160];
+
+    printf("  fs_maxsymlen too large, %s\n", img);
+    layout_load(img);
+    sb = g_img + 8192;
+    good = be32(sb + 1320);
+    CHECK_EQ(good, 60U, "the image has fs_maxsymlen 60");
+    slow = lookup("link-slow");
+    CHECK(slow != 0U && be32(ip(slow) + 12) > 60U && db(slow, 0) != 0U,
+          "the image has a symbolic link kept in a block");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        set32(sb + 1320, bad[i]);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x, CHECK: RC 0", bad[i]);
+        CHECK_EQ(run(0, 0), UFSFSCK_RC_CLEAN, what);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x, REPAIR: RC 0", bad[i]);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_CLEAN, what);
+        CHECK_EQ(g_writes, 0U, "REPAIR writes nothing");
+        set32(sb + 1320, good);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x: the disk is as it was",
+                 bad[i]);
+        CHECK(memcmp(g_img, g_orig, img_bytes()) == 0, what);
+        restore();
+
+        /* with something to repair: a free fragment marked in use */
+        f = free_block();
+        CHECK(f != 0U, "the image has a free block");
+        g = f / g_geo.fpg;
+        fmap(g)[(f % g_geo.fpg + 1U) >> 3] &=
+            (unsigned char)~(1U << ((f % g_geo.fpg + 1U) & 7));
+        set32(sb + 1320, bad[i]);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x and a lost fragment, "
+                 "REPAIR: RC 4", bad[i]);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FIXED, what);
+        set32(sb + 1320, good);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x: repaired to the byte",
+                 bad[i]);
+        CHECK(memcmp(g_img, g_orig, img_bytes()) == 0, what);
+        restore();
+    }
+    layout_free();
+}
+
 typedef struct vol {
     const char *name;
     unsigned    sixteenth_mb, bsize, fsize, group_mb, nbpi;
@@ -1203,6 +1584,15 @@ main(void)
     geometry_suite();
     wrap_suite();
     offset_suite();
+    order_suite();
+    shift_suite();
+    size_suite();
+    agree_suite();
+    addressable_suite();
+    overlap_suite();
+    summary_in_file_suite();
+    maxsymlen_suite("ufs1-wtest.img.gz");
+    maxsymlen_suite("ufs1-wmulti.img.gz");
     work_range_suite();
     return mbt_test_summary("TSTUFSCK");
 }

@@ -122,7 +122,9 @@ holds many mount points, the root above all.
 
 File systems may be nested. UFSD sorts the statements by the depth of the
 path and mounts the shallow ones first, so the order in the member does not
-matter. In the example the path #cmd("/u/ibmuser") needs the directory
+matter for nesting. It matters when two statements name one data set and one of
+them writes it: only the one that UFSD mounts first stays (see "Mounting at the
+Start" in the _UFSD Reference_). In the example the path #cmd("/u/ibmuser") needs the directory
 #cmd("/u"), which UFSD creates in the root.
 
 A file system mounted at a place hides what its parent holds under that
@@ -438,7 +440,8 @@ UFSD176I IDENTITY: 3 USERS 3 GROUPS 2 MEMBERS 92 BYTES
     [#cmd("UFSD176I IDENTITY: n USERS n GROUPS n MEMBERS n BYTES")], [What UFSD kept, and the storage the table takes. 0 bytes: there is no table.],
     [#cmd("UFSD176I IDENTITY REFRESHED")], [The answer to #cmd("REFRESH"), after the line above.],
     [#cmd("UFSD177W /ETC/file NOT FOUND")], [There is no such file, or it is not a regular file. Without #cmd("passwd") every program that is not authorized is #cmd("nobody"). Without #cmd("group") no program gets a further group.],
-    [#cmd("UFSD177W /ETC/file CANNOT BE READ")], [UFSD could not read the file, or a directory on the way to it. In the second case it does not know whether the file is there.],
+    [#cmd("UFSD177W /ETC/file CANNOT BE READ")], [UFSD could not read the file, or a directory on the way to it. In the second case it does not know whether the file is there. At the start the file counts as empty. At a #cmd("REFRESH") the table that was there stays.],
+    [#cmd("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT")], [A #cmd("REFRESH") could not read one of the two files. Rights that you took away in the files stay in force until a #cmd("REFRESH") succeeds.],
     [#cmd("UFSD178W /ETC/file LINE n: text")], [UFSD skipped the line. The text is #cmd("LINE TOO LONG"), #cmd("TOO FEW FIELDS") (fewer than four fields in #cmd("passwd"), fewer than three in #cmd("group")), #cmd("BAD NAME"), #cmd("BAD NUMBER"), #cmd("TABLE FULL") or #cmd("TOO MANY MEMBERSHIPS").],
     [#cmd("UFSD179E IDENTITY: NO STORAGE FOR n BYTES")], [UFSD could not get the storage. At the start it ends with the return code 8. At a #cmd("REFRESH") the table that was there stays.],
   )
@@ -710,10 +713,14 @@ unmount or at the stop (#cmd("UFSD182W"), @ug-recover-f2-io).
 When UFSD unmounts a file system or stops, it writes what the buffers hold for
 that file system before it marks the disk clean. If a write of this close
 fails, the console shows #cmd("UFSD130W"), the disk is not marked clean, and
-UFSD tries once more to write what the buffers still hold. If that fails, too,
-the console shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
-unmount or the stop goes on, and the changes that were not written are lost.
-Check the file system before you use it again (@ug-recover).
+UFSD tries once more to write what the buffers still hold, the group blocks
+first (@ug-config-cgbuf). If a block of the block buffers cannot be written
+then either, the console shows
+#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The same message
+comes when the group blocks cannot be written: UFSD then writes none of the
+blocks that the block buffers hold for the file system. The unmount or the stop
+goes on, and the changes that were not written are lost. Check the file system
+before you use it again (@ug-recover).
 
 == Setting the Number of Group Buffers <ug-config-cgbuf>
 
@@ -760,7 +767,9 @@ this close fails, the console shows #cmd("UFSD130W"), the disk is not marked
 clean, and UFSD tries once more to write what the buffers still hold. If a
 group block cannot be written then either, or one was dropped unwritten
 earlier, the console shows
-#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The unmount or the
+#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). #cmd("UFSD163W")
+comes before it, because the block buffers of the file system are not written
+then (@ug-config-blkbuf). The unmount or the
 stop goes on, and the changes that were not written are lost. Check the file
 system before you use it again (@ug-recover).
 

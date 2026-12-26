@@ -10,6 +10,7 @@
 ** ufsd_flk_destroy  (UFSD@LKF)  free it
 ** ufsd_flk_op       (UFSD@LKO)  FLOCK: lock, convert, unlock, wait
 ** ufsd_flk_close    (UFSD@LKC)  an open file goes: its lock and waiter end
+** ufsd_flk_disk_gone (UFSD@LKU) a disk is unmounted: its locks and waiters end
 ** ufsd_flk_abandon  (UFSD@LKD)  a session's address space ended
 ** ufsd_flk_drop_gone (UFSD@LKG) a waiting call's task ended
 */
@@ -197,6 +198,8 @@ ufsd_flk_op(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned gidx, unsigned op)
     g = &anchor->gfiles[gidx];
     if (!(g->flags & UFSD_GF_USED) || (g->flags & UFSD_GF_DIR))
         return UFSD_RC_BADFD;
+    /* Its filesystem is unmounted (ufsd#umn.c): there is nothing to lock. */
+    if (g->disk_idx < 0) return UFSD_RC_IO;
 
     /* One request per file waits at a time; one whose task has ended does
     ** not count, and does not take up a place among the waiters. */
@@ -257,6 +260,44 @@ ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)
     }
     flk_set(&anchor->gfiles[gidx], 0U);
     flk_wake(anchor, t);
+}
+
+void
+ufsd_flk_disk_gone(UFSD_ANCHOR *anchor, int disk_idx)
+{
+    UFSD_FLKTAB *t;
+    UFSREQ      *req;
+    unsigned     i;
+    int          rc;
+
+    t = flk_tab(anchor);
+    if (!t || !anchor->gfiles) return;
+
+    (void)flk_drop_gone(anchor, t);
+
+    /* All waiters of the disk are answered before any lock goes, so that
+    ** none of them is granted on the way. */
+    i = 0;
+    while (i < t->nwait) {
+        if (anchor->gfiles[t->wait[i].gidx].disk_idx != disk_idx) {
+            i++;
+            continue;
+        }
+        req = t->wait[i].req;
+        rc  = flk_alive(anchor, t, &t->wait[i]) ? UFSD_RC_IO
+                                                : UFSD_FLK_ABANDON;
+        flk_remove(t, i);
+        t->post(anchor, req, rc);
+    }
+
+    /* A waiter conflicts only with a lock of its own file, so there is nobody
+    ** left to wake. */
+    for (i = 0; i < anchor->max_gfiles; i++) {
+        UFSD_GFILE *g = &anchor->gfiles[i];
+
+        if ((g->flags & UFSD_GF_USED) && g->disk_idx == disk_idx)
+            flk_set(g, 0U);
+    }
 }
 
 unsigned

@@ -540,19 +540,28 @@ test_refusals(void)
     unmount_image();
 
     /* A group offset that is not a whole block moves the inode table by a
-    ** fragment; the last inode of a block then lies past the block, and it
-    ** is an error, not a read of what follows the buffer. */
+    ** fragment: the mount refuses it (ufsd#524).  The last inode of a block
+    ** then lies past the block; the reader keeps its own check, so it is put
+    ** into the mounted geometry too: an error, not a read of what follows the
+    ** buffer. */
     {
         unsigned char save[8];
         UFSD_DINODE   dino;
         unsigned      ipg;
+        int           rc;
 
         memcpy(save, sb + 24, 8);
         ipg = ((unsigned)sb[184] << 24) | ((unsigned)sb[185] << 16)
               | ((unsigned)sb[186] << 8) | sb[187];
         put32(sb + 24, 1U);
         put32(sb + 28, 0U);
-        CHECK(mount_image() == UFSD_RC_OK, "a group offset of 1 fragment mounts");
+        rc = mount_image();
+        CHECK(rc == UFSD_RC_INVALID && g_disk.f2 == NULL,
+              "a group offset of 1 fragment is refused");
+        memcpy(sb + 24, save, 8);
+        CHECK(mount_image() == UFSD_RC_OK, "mounted again");
+        g_disk.f2->cgoffset = 1U;
+        g_disk.f2->cgmask   = 0U;
         CHECK(ufsd_fs_ino_read(&g_disk, ipg + 31U, &dino) == UFSD_RC_IO,
               "the last inode of a block that is moved past it is an I/O error");
         unmount_image();

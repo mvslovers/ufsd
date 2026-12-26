@@ -126,6 +126,7 @@ f2_put16(unsigned char *p, unsigned v)
 #define SB_FSBTODB      100U
 #define SB_NINDIR       116U
 #define SB_INOPB        120U
+#define SB_NSPF         124U
 #define SB_OLD_CSADDR   152U
 #define SB_CSSIZE       156U
 #define SB_CGSIZE       160U
@@ -185,6 +186,7 @@ f2_put16(unsigned char *p, unsigned v)
 #define CG_BOFF         88U
 #define CG_IUSEDOFF     92U
 #define CG_FREEOFF      96U
+#define CG_HDR_END      168U            /* the header: tables start behind   */
 #define CG_MAGIC        0x090255U
 
 /* ---- a directory entry (struct direct) --------------------------------- */

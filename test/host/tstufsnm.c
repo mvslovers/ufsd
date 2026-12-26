@@ -42,6 +42,12 @@
 ** stays the current one.  rmdir and a rename over a directory are then run
 ** with a failing block write, for every write of the request.
 **
+** UNMOUNT of one filesystem (#400) is checked with a root and two more, A and
+** B, with the same inode numbers and different contents: what ufsd#umn.c
+** leaves of handles, locks, waiting locks and current directories on both,
+** right after the UNMOUNT and again after a new filesystem has taken the free
+** slot, and that no access through A changes a byte of any volume.
+**
 ** The images and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -79,8 +85,8 @@ typedef struct vol {
     unsigned       nrec;
 } VOL;
 
-static VOL       g_vol[2];
-static UFSD_DISK g_disk[2];
+static VOL       g_vol[4];              /* 2 and 3: UNMOUNT (#400) only */
+static UFSD_DISK g_disk[4];
 static unsigned  g_writes;              /* block writes since arm_crash()    */
 static unsigned  g_fail_at;             /* this write and every later one fail */
 static int       g_fail_once;           /* ... or this write alone             */
@@ -2665,6 +2671,534 @@ test_removed_cwd(void)
     cw_case_other_disk();
 }
 
+/* ============================================================
+** UNMOUNT of one filesystem (#400)
+** ============================================================ */
+
+#define UM_ROOT 0       /* volumes */
+#define UM_A    1
+#define UM_B    2
+#define UM_C    3
+#define UM_SIZE 3000U
+
+static unsigned char *g_um_img[3];     /* what the images held before    */
+static unsigned char *g_um_img_a;      /* A as UNMOUNT left it           */
+
+static int      g_um_posts;            /* parked requests answered       */
+static int      g_um_post_rc;          /* ... the last answer            */
+static unsigned g_um_post_token;       /* ... and whose it was           */
+
+static void
+um_post(UFSD_ANCHOR *a, UFSREQ *req, int rc)
+{
+    (void)a;
+    g_um_posts++;
+    g_um_post_rc    = rc;
+    g_um_post_token = req->session_token;
+    free(req);
+}
+
+/* Write what the caches hold for every mounted disk. */
+static void
+um_flush(void)
+{
+    for (unsigned i = 0; i < g_stc.ndisks; i++) {
+        CHECK_EQ(ufsd_fs_sync(g_stc.disks[i]), UFSD_RC_OK, "unmount: sync");
+        CHECK_EQ(ufsd_bc_flush(g_stc.disks[i]), UFSD_RC_OK, "unmount: buffers");
+        CHECK_EQ(ufsd_cg_flush(g_stc.disks[i]), UFSD_RC_OK, "unmount: groups");
+    }
+}
+
+/* Remember the images of the mounted disks, by their slot. */
+static void
+um_snap(void)
+{
+    um_flush();
+    for (unsigned i = 0; i < g_stc.ndisks; i++) {
+        const VOL *v = vol_of(g_stc.disks[i]);
+
+        free(g_um_img[i]);
+        g_um_img[i] = (unsigned char *)malloc((size_t)v->nrec * BSZ);
+        memcpy(g_um_img[i], v->img, (size_t)v->nrec * BSZ);
+    }
+}
+
+/* No byte of a mounted disk, or of the one that was unmounted, has changed
+** since um_snap(). */
+static void
+um_unchanged(const char *tag, const char *what)
+{
+    char msg[200];
+
+    um_flush();
+    for (unsigned i = 0; i < g_stc.ndisks; i++) {
+        const VOL *v = vol_of(g_stc.disks[i]);
+
+        snprintf(msg, sizeof msg, "%s: %s leaves %s as it was", tag, what,
+                 g_stc.disks[i]->mountpath);
+        CHECK(memcmp(g_um_img[i], v->img, (size_t)v->nrec * BSZ) == 0, msg);
+    }
+    if (g_um_img_a != NULL) {
+        snprintf(msg, sizeof msg, "%s: %s leaves the unmounted disk as it was",
+                 tag, what);
+        CHECK(memcmp(g_um_img_a, g_vol[UM_A].img,
+                     (size_t)g_vol[UM_A].nrec * BSZ) == 0, msg);
+    }
+}
+
+/* What UNMOUNT does (ufsd_disk_umount): close the filesystem, give back its
+** buffers, take it out of the tables. */
+static void
+um_unmount(unsigned slot)
+{
+    UFSD_DISK *d = g_stc.disks[slot];
+
+    CHECK_EQ(ufsd_fs_close(d), UFSD_RC_OK, "unmount: close");
+    CHECK_EQ(ufsd_bc_detach(&g_stc, d), UFSD_RC_OK, "unmount: buffers gone");
+    CHECK_EQ(ufsd_cg_detach(&g_stc, d), UFSD_RC_OK, "unmount: groups gone");
+    ufsd_f2_umount(d);
+    ufsd_disk_remove(&g_anchor, &g_stc, slot);
+}
+
+/* A formatted disk on the directory `path` of the root, in the next slot. */
+static int
+um_mount(UFS *ufs, UFSD_DISK *d, const char *path)
+{
+    UFSDLIST st;
+    unsigned slot = g_stc.ndisks;
+
+    if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return 0;
+    g_stc.disks[slot]         = d;
+    g_stc.mountpt[slot].pdisk = 0;
+    g_stc.mountpt[slot].ino   = st.inode_number;
+    g_stc.mountpt[slot].pino  = UFSD_ROOT_INO;
+    g_stc.ndisks              = slot + 1U;
+    if (ufsd_fs_mount(d) != UFSD_RC_OK) return 0;
+    return ufsd_fs_attach(&g_stc, d) == UFSD_RC_OK;
+}
+
+/* The same layout on every filesystem, so that the same inode numbers hold
+** different things: the files f and w, the directory d with a file that names
+** the filesystem. */
+static int
+um_fill(UFS *ufs, const char *mnt, const char *tag, int seed)
+{
+    char path[64];
+
+    snprintf(path, sizeof path, "%s/f", mnt);
+    if (!nm_put_file(ufs, path, UM_SIZE, seed)) return 0;
+    snprintf(path, sizeof path, "%s/w", mnt);
+    if (!nm_put_file(ufs, path, UM_SIZE, seed + 1)) return 0;
+    snprintf(path, sizeof path, "%s/d", mnt);
+    if (ufs_mkdir(ufs, path) != UFSD_RC_OK) return 0;
+    snprintf(path, sizeof path, "%s/d/in_%s", mnt, tag);
+    return nm_put_file(ufs, path, 100U, seed + 2);
+}
+
+#define SEED_ROOT 10
+#define SEED_A    20
+#define SEED_B    30
+#define SEED_C    40
+
+/* The root with /a, /b and /c, A mounted on /a (slot 1) and B on /b (slot 2),
+** three sessions, the lock table. */
+static UFS *
+um_start(void)
+{
+    UFS *ufs;
+    int  i;
+
+    arm_crash(1);
+    stop_server();
+    free(g_um_img_a);
+    g_um_img_a = NULL;
+    format_vol(UM_ROOT, NREC0, "/");
+    format_vol(UM_A, NREC1, "/a");
+    format_vol(UM_B, NREC1, "/b");
+    strcpy(g_disk[UM_A].dsn, "TEST.A");
+    strcpy(g_disk[UM_B].dsn, "TEST.B");
+    reset_server();
+    g_stc.anchor = &g_anchor;           /* as in the server: what stands before
+                                        ** disks[] is not a null pointer   */
+    g_um_posts = 0;
+    ufsd_flk_destroy(g_stc.flk);
+    g_stc.flk = ufsd_flk_create(um_post, NULL, NULL);
+    if (g_stc.flk == NULL || !mount_vol(UM_ROOT)) return NULL;
+
+    ufs = ufsnew();
+    if (ufs == NULL) return NULL;
+    if (ufs_mkdir(ufs, "/a") != UFSD_RC_OK
+        || ufs_mkdir(ufs, "/b") != UFSD_RC_OK
+        || ufs_mkdir(ufs, "/c") != UFSD_RC_OK
+        || !um_mount(ufs, &g_disk[UM_A], "/a")
+        || !um_mount(ufs, &g_disk[UM_B], "/b")
+        || !um_fill(ufs, "", "root", SEED_ROOT)
+        || !um_fill(ufs, "/a", "a", SEED_A)
+        || !um_fill(ufs, "/b", "b", SEED_B)) {
+        ufsfree(&ufs);
+        return NULL;
+    }
+    CHECK_EQ(nm_ino_of(ufs, "/a/f"), nm_ino_of(ufs, "/b/f"),
+             "unmount: /a/f and /b/f have the same inode number");
+
+    for (i = 0; i < 3; i++) {
+        g_tabufs[i]    = g_ufs;
+        g_tab[i]       = g_sess;
+        g_tab[i].ufs   = &g_tabufs[i];
+        g_tab[i].token = TOKEN + (unsigned)i;
+    }
+    g_anchor.sessions     = g_tab;
+    g_anchor.max_sessions = 3U;
+    cw_use(CW_A);
+    return ufs;
+}
+
+/* A new filesystem C on /c, filled like the others: it takes the slot the
+** UNMOUNT left free. */
+static int
+um_mount_c(UFS *ufs)
+{
+    format_vol(UM_C, NREC1, "/c");
+    strcpy(g_disk[UM_C].dsn, "TEST.C");
+    return um_mount(ufs, &g_disk[UM_C], "/c")
+           && um_fill(ufs, "/c", "c", SEED_C);
+}
+
+/* FOPEN: the descriptor, or the return code as a negative number. */
+static int
+um_fopen(const char *path, unsigned mode)
+{
+    char     data[UFSREQ_MAX_INLINE];
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen;
+    int      rc;
+
+    memcpy(data, &mode, 4U);
+    strcpy(data + 4, path);
+    rc = dh_request(UFSREQ_FOPEN, data, 5U + (unsigned)strlen(path), resp,
+                    &rlen);
+    return rc == UFSD_RC_OK ? *(int *)resp : -rc;
+}
+
+/* FREAD of `n` bytes (at most 200): are they the ones at `off` of the stream
+** `seed`?  The return code goes to *rc. */
+static int
+um_read_is(int fd, unsigned off, unsigned n, int seed, int *rc)
+{
+    unsigned char want[UM_SIZE];
+    char          resp[UFSREQ_MAX_INLINE];
+    unsigned      rlen;
+
+    *rc = dh_fd_request(UFSREQ_FREAD, fd, n, 8U, resp, &rlen);
+    if (*rc != UFSD_RC_OK) return 0;
+    nm_fill(want, UM_SIZE, seed);
+    return *(unsigned *)resp == n && memcmp(resp + 4, want + off, n) == 0;
+}
+
+/* FWRITE of the `n` bytes at `off` of the stream `seed`, inline. */
+static int
+um_write(int fd, unsigned off, unsigned n, int seed)
+{
+    unsigned char all[UM_SIZE];
+    char          data[UFSREQ_MAX_INLINE];
+    char          resp[UFSREQ_MAX_INLINE];
+    unsigned      rlen;
+    unsigned      ufd = (unsigned)fd;
+
+    nm_fill(all, UM_SIZE, seed);
+    memcpy(data, &ufd, 4U);
+    memcpy(data + 4, &n, 4U);
+    memcpy(data + 8, all + off, n);
+    return dh_request(UFSREQ_FWRITE, data, 8U + n, resp, &rlen);
+}
+
+/* A request with a descriptor and one word; only the return code matters. */
+static int
+um_fd(unsigned func, int fd, unsigned arg, unsigned len)
+{
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen;
+
+    return dh_fd_request(func, fd, arg, len, resp, &rlen);
+}
+
+static int
+um_flock(int fd, unsigned op)
+{
+    return um_fd(UFSREQ_FLOCK, fd, op, 8U);
+}
+
+/* A FLOCK that may wait: the request stays with the table, um_post() takes
+** it. */
+static int
+um_flock_wait(int fd, unsigned op)
+{
+    UFSREQ  *req = (UFSREQ *)calloc(1, sizeof *req);
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned word[2];
+    unsigned rlen = 0;
+    int      rc;
+
+    word[0] = (unsigned)fd;
+    word[1] = op;
+    memcpy(req->eye, "UFSREQ__", 8);
+    req->func          = UFSREQ_FLOCK;
+    req->session_token = g_rig_sess->token;
+    req->data_len      = 8U;
+    memcpy(req->data, word, sizeof word);
+    rc = ufsd_fil_dispatch(&g_anchor, g_rig_sess, req, resp, &rlen);
+    if (rc != UFSD_RC_PARKED) free(req);
+    return rc;
+}
+
+/* Is the next entry of the directory handle that is not "." or ".." `name`? */
+static int
+um_entry_is(int fd, const char *name)
+{
+    char     resp[UFSREQ_MAX_INLINE];
+    unsigned rlen;
+
+    for (;;) {
+        if (dh_fd_request(UFSREQ_DIRREAD, fd, 0, 4U, resp, &rlen)
+            != UFSD_RC_OK || rlen < UFSD_DIRREAD_RLEN
+            || *(unsigned *)resp == 0U) return 0;
+        if (strcmp(resp + 12, ".") != 0 && strcmp(resp + 12, "..") != 0)
+            return strcmp(resp + 12, name) == 0;
+    }
+}
+
+/* The handles a session holds on one filesystem. */
+typedef struct um_handles {
+    int r;          /* f, open for reading, 100 bytes read, locked */
+    int w;          /* w, open for writing, 100 bytes written      */
+    int d;          /* d, open as a directory                      */
+} UM_HANDLES;
+
+static void
+um_hold(UM_HANDLES *h, const char *mnt, int seed, const char *tag)
+{
+    char path[64];
+    char msg[160];
+    int  rc;
+
+    snprintf(path, sizeof path, "%s/f", mnt);
+    h->r = um_fopen(path, UFSD_OPEN_READ);
+    snprintf(path, sizeof path, "%s/w", mnt);
+    h->w = um_fopen(path, UFSD_OPEN_WRITE);
+    snprintf(path, sizeof path, "%s/d", mnt);
+    h->d = dh_open(path);
+    snprintf(msg, sizeof msg, "%s: the three handles are open", tag);
+    CHECK(h->r >= 0 && h->w >= 0 && h->d >= 0, msg);
+    snprintf(msg, sizeof msg, "%s: first read", tag);
+    CHECK(um_read_is(h->r, 0U, 100U, seed, &rc), msg);
+    snprintf(msg, sizeof msg, "%s: first write", tag);
+    CHECK_EQ(um_write(h->w, 0U, 100U, seed + 5), UFSD_RC_OK, msg);
+    snprintf(msg, sizeof msg, "%s: lock", tag);
+    CHECK_EQ(um_flock(h->r, UFSD_LOCK_EX), UFSD_RC_OK, msg);
+}
+
+/* UNMOUNT of A with handles, locks, waiting locks and current directories on
+** A and B; `remount`: C is mounted into the free slot before anything is
+** tried. */
+static void
+um_case_a(int remount)
+{
+    const char *tag = remount ? "after a new MOUNT" : "after UNMOUNT";
+    UM_HANDLES  ha, hb;
+    UFSDLIST    st;
+    UFS        *ufs = um_start();
+    char        msg[200];
+    int         wait_a, wait_b, other;
+    int         rc;
+
+#define UM_EQ(call, want, what) \
+    do { \
+        snprintf(msg, sizeof msg, "%s: %s", tag, what); \
+        CHECK_EQ((call), (want), msg); \
+    } while (0)
+#define UM_OK(expr, what) \
+    do { \
+        snprintf(msg, sizeof msg, "%s: %s", tag, what); \
+        CHECK((expr), msg); \
+    } while (0)
+
+    UM_OK(ufs != NULL, "setup");
+    if (ufs == NULL) return;
+
+    /* session A stands on A, session B on B, session C holds no directory
+    ** and waits for locks */
+    UM_EQ(ufs_chgdir(ufs, "/a/d"), UFSD_RC_OK, "chdir of the session on A");
+    cw_use(CW_B);
+    UM_EQ(ufs_chgdir(ufs, "/b/d"), UFSD_RC_OK, "chdir of the session on B");
+
+    cw_use(CW_B);
+    um_hold(&hb, "/b", SEED_B, "holder on B");
+    cw_use(CW_A);
+    um_hold(&ha, "/a", SEED_A, "holder on A");
+
+    cw_use(CW_C);
+    wait_a = um_fopen("/a/f", UFSD_OPEN_READ);
+    wait_b = um_fopen("/b/f", UFSD_OPEN_READ);
+    UM_EQ(um_flock_wait(wait_a, UFSD_LOCK_EX), UFSD_RC_PARKED, "a lock waits on A");
+    UM_EQ(um_flock_wait(wait_b, UFSD_LOCK_EX), UFSD_RC_PARKED, "a lock waits on B");
+
+    um_unmount(1U);
+    free(g_um_img_a);
+    g_um_img_a = (unsigned char *)malloc((size_t)g_vol[UM_A].nrec * BSZ);
+    memcpy(g_um_img_a, g_vol[UM_A].img, (size_t)g_vol[UM_A].nrec * BSZ);
+    if (remount) {
+        cw_use(CW_C);
+        UM_OK(um_mount_c(ufs), "C is mounted on /c");
+    }
+    um_snap();
+
+    /* the waiting locks */
+    UM_EQ(g_um_posts, 1, "one waiting lock was answered");
+    UM_EQ(g_um_post_rc, UFSD_RC_IO, "the lock that waited on A fails");
+    UM_EQ(g_um_post_token, TOKEN + CW_C, "... to the session that waited");
+
+    /* the handles on A */
+    cw_use(CW_A);
+    um_read_is(ha.r, 100U, 100U, SEED_A, &rc);
+    UM_EQ(rc, UFSD_RC_IO, "FREAD through a handle on A fails");
+    um_unchanged(tag, "that FREAD");
+    UM_EQ(um_write(ha.w, 100U, 100U, SEED_A + 5), UFSD_RC_IO,
+          "FWRITE through a handle on A fails");
+    um_unchanged(tag, "that FWRITE");
+    UM_EQ(um_fd(UFSREQ_FTRUNCATE, ha.w, 10U, 8U), UFSD_RC_IO,
+          "FTRUNCATE through a handle on A fails");
+    um_unchanged(tag, "that FTRUNCATE");
+    UM_EQ(um_fd(UFSREQ_DIRREAD, ha.d, 0U, 4U), UFSD_RC_IO,
+          "DIRREAD through a handle on A fails");
+    UM_EQ(um_fd(UFSREQ_DIRNAME, ha.d, 0U, 8U), UFSD_RC_IO,
+          "DIRNAME through a handle on A fails");
+    UM_EQ(um_flock(ha.r, UFSD_LOCK_SH), UFSD_RC_IO,
+          "a new FLOCK on a handle on A is refused");
+
+    /* relative paths of the session that stood on A */
+    UM_EQ(um_fopen("in_a", UFSD_OPEN_READ), -UFSD_RC_NOFILE,
+          "a relative open from the directory on A fails");
+    UM_EQ(um_fopen("new", UFSD_OPEN_WRITE), -UFSD_RC_NOFILE,
+          "a relative create from the directory on A fails");
+    UM_EQ(ufs_mkdir(ufs, "q"), UFSD_RC_NOFILE, "a relative mkdir fails");
+    um_unchanged(tag, "the relative requests");
+    UM_EQ(ufs_stat(ufs, "/b/f", &st), UFSD_RC_OK, "an absolute path works");
+    UM_EQ(ufs_chgdir(ufs, "/b/d"), UFSD_RC_OK, "chdir works");
+    UM_EQ(ufs_stat(ufs, "in_b", &st), UFSD_RC_OK,
+          "after chdir a relative path works");
+    UM_OK(nm_file_is(ufs, "in_b", 100U, SEED_B + 2), "... and reads B");
+
+    /* closing the handles of A releases them and touches nothing */
+    um_snap();
+    UM_EQ(um_fd(UFSREQ_FCLOSE, ha.r, 0U, 4U), UFSD_RC_OK, "close, read handle on A");
+    UM_EQ(um_fd(UFSREQ_FCLOSE, ha.w, 0U, 4U), UFSD_RC_OK, "close, write handle on A");
+    UM_EQ(um_fd(UFSREQ_DIRCLOSE, ha.d, 0U, 4U), UFSD_RC_OK, "close, directory on A");
+    UM_EQ(um_fd(UFSREQ_FCLOSE, ha.r, 0U, 4U), UFSD_RC_BADFD, "... and it is free");
+    UM_EQ(um_fd(UFSREQ_DIRCLOSE, ha.d, 0U, 4U), UFSD_RC_BADFD, "... the directory too");
+    um_unchanged(tag, "closing the handles of A");
+
+    /* B goes on as before */
+    cw_use(CW_B);
+    UM_OK(um_read_is(hb.r, 100U, 100U, SEED_B, &rc), "FREAD on B reads B");
+    UM_EQ(um_write(hb.w, 100U, 100U, SEED_B + 5), UFSD_RC_OK, "FWRITE on B");
+    UM_OK(um_entry_is(hb.d, "in_b"), "the open directory of B lists B");
+    UM_OK(nm_file_is(ufs, "in_b", 100U, SEED_B + 2),
+          "the relative path of the session on B reads B");
+    other = um_fopen("/b/f", UFSD_OPEN_READ);
+    UM_EQ(um_flock(other, UFSD_LOCK_SH | UFSD_LOCK_NB), UFSD_RC_WOULDBLOCK,
+          "the lock on B is still held");
+    UM_EQ(um_fd(UFSREQ_FCLOSE, hb.r, 0U, 4U), UFSD_RC_OK, "close of the lock holder");
+    UM_EQ(g_um_posts, 2, "the lock that waited on B is answered then");
+    UM_EQ(g_um_post_rc, UFSD_RC_OK, "... and granted");
+    cw_use(CW_C);
+    UM_EQ(um_fd(UFSREQ_FCLOSE, wait_b, 0U, 4U), UFSD_RC_OK, "close of the waiter");
+    cw_use(CW_B);
+    UM_EQ(um_flock(other, UFSD_LOCK_SH | UFSD_LOCK_NB), UFSD_RC_OK,
+          "with both closed the file of B can be locked");
+    UM_EQ(um_fd(UFSREQ_FCLOSE, other, 0U, 4U), UFSD_RC_OK, "close");
+    UM_EQ(um_fd(UFSREQ_FCLOSE, hb.w, 0U, 4U), UFSD_RC_OK, "close, write handle on B");
+    UM_EQ(um_fd(UFSREQ_DIRCLOSE, hb.d, 0U, 4U), UFSD_RC_OK, "close, directory on B");
+    cw_use(CW_C);
+    UM_EQ(um_fd(UFSREQ_FCLOSE, wait_a, 0U, 4U), UFSD_RC_OK, "close of the failed waiter");
+
+    UM_OK(nm_file_is(ufs, "/b/f", UM_SIZE, SEED_B), "/b/f is what it was");
+    {
+        unsigned char want[200], got[200];
+        UFSFILE      *fp = ufs_fopen(ufs, "/b/w", "r");
+        unsigned      n  = fp ? ufs_fread(got, 1, sizeof got, fp) : 0U;
+
+        nm_fill(want, sizeof want, SEED_B + 5);
+        UM_OK(n == sizeof got && memcmp(got, want, n) == 0,
+              "/b/w holds what was written before and after");
+        if (fp) ufs_fclose(&fp);
+    }
+    UM_OK(nm_file_is(ufs, "/f", UM_SIZE, SEED_ROOT), "/f is what it was");
+    if (remount)
+        UM_OK(nm_file_is(ufs, "/c/f", UM_SIZE, SEED_C)
+              && nm_file_is(ufs, "/c/w", UM_SIZE, SEED_C + 1), "C is what it was");
+
+    um_flush();
+    check_clean(UM_ROOT, tag);
+    check_clean(UM_B, tag);
+    if (remount) check_clean(UM_C, tag);
+    ufsfree(&ufs);
+}
+
+/* The other way round: UNMOUNT of B, the higher slot, leaves A and the root
+** alone. */
+static void
+um_case_b(void)
+{
+    const char *tag = "UNMOUNT of B";
+    UM_HANDLES  ha, hr;
+    UFS        *ufs = um_start();
+    char        msg[200];
+    int         hb;
+    int         rc;
+
+    UM_OK(ufs != NULL, "setup");
+    if (ufs == NULL) return;
+    UM_EQ(ufs_chgdir(ufs, "/a/d"), UFSD_RC_OK, "chdir to A");
+    um_hold(&ha, "/a", SEED_A, "holder on A");
+    cw_use(CW_B);
+    UM_EQ(ufs_chgdir(ufs, "/d"), UFSD_RC_OK, "chdir to the root");
+    um_hold(&hr, "", SEED_ROOT, "holder on the root");
+    hb = um_fopen("/b/f", UFSD_OPEN_READ);
+
+    um_unmount(2U);
+
+    um_read_is(hb, 0U, 100U, SEED_B, &rc);
+    UM_EQ(rc, UFSD_RC_IO, "the handle on B fails");
+    UM_OK(um_read_is(hr.r, 100U, 100U, SEED_ROOT, &rc), "the root handle reads on");
+    UM_OK(um_entry_is(hr.d, "in_root"), "the root directory handle reads on");
+    UM_OK(nm_file_is(ufs, "in_root", 100U, SEED_ROOT + 2),
+          "the relative path on the root works");
+    cw_use(CW_A);
+    UM_OK(um_read_is(ha.r, 100U, 100U, SEED_A, &rc), "the handle on A reads on");
+    UM_EQ(um_write(ha.w, 100U, 100U, SEED_A + 5), UFSD_RC_OK, "and writes");
+    UM_OK(um_entry_is(ha.d, "in_a"), "the directory handle on A reads on");
+    UM_OK(nm_file_is(ufs, "in_a", 100U, SEED_A + 2),
+          "the relative path on A works");
+    um_flush();
+    check_clean(UM_ROOT, tag);
+    check_clean(UM_A, tag);
+    ufsfree(&ufs);
+}
+
+#undef UM_EQ
+#undef UM_OK
+
+static void
+test_unmount(void)
+{
+    printf("\n--- UNMOUNT of one filesystem (ufsd#400) ---\n");
+    um_case_a(0);
+    um_case_a(1);
+    um_case_b();
+    ufsd_flk_destroy(g_stc.flk);
+    g_stc.flk = NULL;
+}
+
 int
 main(void)
 {
@@ -2683,5 +3217,6 @@ main(void)
     test_rmdir_dot();
     test_removed_cwd();
     test_cwd_write_errors();
+    test_unmount();
     return mbt_test_summary("TSTUFSNM");
 }

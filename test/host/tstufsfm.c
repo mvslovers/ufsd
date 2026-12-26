@@ -476,6 +476,8 @@ mount_check(const UFSFMT_F2 *g)
     g_disk.mount_mode = UFSD_MOUNT_RO;
     strcpy(g_disk.mountpath, "/");
     CHECK(ufsd_fs_mount(&g_disk) == UFSD_RC_OK, "UFSD mounts the volume");
+    CHECK(g_disk.f2 != NULL && g_disk.f2->contig == 0U,
+          "nothing in it keeps UFSD from writing it (ufsd#524)");
     CHECK(ufsd_fs_ino_read(&g_disk, UFSD_ROOT_INO, &root) == UFSD_RC_OK
           && (root.mode & UFSD_IFMT) == UFSD_IFDIR, "inode 2 is a directory");
     while ((rc = ufsd_fs_dir_next(&g_disk, &root, &pos, &item)) == UFSD_RC_OK) {

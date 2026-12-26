@@ -36,8 +36,9 @@
 //* 16 bytes for each group of the disk; the report (UFSFSC090I) says
 //* what it took.
 //*
-//* A disk with cluster maps, or with rotational tables other than
-//* UFSD writes, is checked and not repaired.
+//* A disk with cluster maps, with shifted cylinder groups, with other
+//* rotational tables than UFSD writes, or with superblock values that
+//* do not agree with each other, is checked and not repaired.
 //*
 //* Comments use slash-star and star-slash, and must not start in
 //* column 1 of an instream SYSIN.  PARM= is not supported.

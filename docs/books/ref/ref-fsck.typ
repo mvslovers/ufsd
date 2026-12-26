@@ -208,7 +208,10 @@ each kind of finding:
       named #cmd("#inode") in #cmd("/lost+found"), link count 1
       (@ref-fsck-lf).],
     [#cmd("UFSFSC240W"), #cmd("UFSFSC241W")], [Sets the summary of the group and
-      the totals of the superblock.],
+      the totals of the superblock. When a file claims a part of the summary area
+      (#cmd("UFSFSC220W")), no summary of a group is written, because the bytes are
+      the data of that file\; #cmd("UFSFSC240W") then ends with
+      #cmd("NOT REPAIRED"). The totals of the superblock are set all the same.],
   )
 ]
 
@@ -223,6 +226,11 @@ not a multiple of 512 (#cmd("UFSFSC215W")). It never frees the blocks of an inod
 that has a pointer it cannot follow or a type it does not know. The directories
 are not touched, except that a lost file is named in #cmd("/lost+found").
 
+#idx("UFSFSC214W")
+One #cmd("UFSFSC214W") is harmless: the one that is left when UFSD ended while a
+file grew. It stays after #cmd("REPAIR"), so the run ends with return code 8.
+@apx-messages-fsck-find says when the finding is that one and what to do.
+
 The mark of the superblock is set after the passes. When #cmd("REPAIR") ends with
 nothing left, the mark is set to clean and the program says
 #cmd("UFSFSC102I SUPERBLOCK MARKED CLEAN") if it was not. When something is left,
@@ -231,8 +239,9 @@ repair writes the superblock only when a count of it or the mark changed, and
 the other blocks only when they changed. A repair that finds nothing and need not
 set the mark writes nothing.
 
-A disk that has cluster maps (a nonzero #cmd("fs_contigsumsize")), other
-rotational tables than UFSD writes, or a group block that the tables do not fit,
+A disk that has cluster maps (a nonzero #cmd("fs_contigsumsize")), a shifted
+cylinder group, other rotational tables than UFSD writes, a group block that
+the tables do not fit, or superblock values that do not agree with each other,
 is checked and not repaired. #cmd("REPAIR") says #cmd("UFSFSC151W") and runs as
 #cmd("CHECK") (@ref-fsck-limits).
 
@@ -336,15 +345,61 @@ the program reads:
   to a block and the shifts agree.
 - The numbers of the geometry are in range: the groups, the inodes and fragments
   of a group (at most 32,767 inodes a group), the cylinders of a group, the
-  summary area inside the disk. A superblock for which this is not so ends with
-  #cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS") and
-  return code 12, in #cmd("CHECK") and in #cmd("REPAIR"), and nothing is written.
+  summary area inside the disk.
+- The file system has at most 16,777,216 blocks, which are the records of the
+  data set: a block number of BDAM has 3 bytes. At a block size of 4096 this is
+  64 GB.
+- In every cylinder group the parts stand in this order and do not overlap: the
+  copy of the superblock, the group block, the inode table, the data. They lie
+  inside their group, also in a shorter last group and in a shifted one, and the
+  summary area shares no fragment with the tables of a group.
+- The data set holds the whole file system. The job step does not know the number
+  of records of the data set, so it reads the last record of the file system
+  before the passes begin. If it cannot, it ends with
+  #cmd("UFSFSC150E CANNOT READ RECORD n, THE LAST ONE OF THE FILE SYSTEM"). This
+  read is not counted in #cmd("UFSFSC090I").
 - The map of the fragments of one group fits the work area.
 
+A superblock with a number out of range, or with groups that are not laid out as
+described here, ends with
+#cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS"). A
+file system with too many blocks ends with
+#cmd("UFSFSC150E THE FILE SYSTEM HAS n RECORDS, MORE THAN 16777216 CANNOT BE ADDRESSED").
+After these messages, and after the one about the last record, the return code is
+12, in #cmd("CHECK") and in #cmd("REPAIR"), and nothing is written.
+
+#idx("shifted cylinder group")
 A disk that passes this is checked. It is repaired only when it also has no
-cluster maps, one rotational position, tables that fit the group block, and
-cylinders that hold the fragments of a group. Else #cmd("REPAIR") says
-#cmd("UFSFSC151W") and checks only.
+cluster maps, no shifted group, one rotational position, tables that fit the
+group block, and superblock values that agree with each other. Else
+#cmd("REPAIR") says #cmd("UFSFSC151W") and checks only. A group is shifted when
+#cmd("fs_old_cgoffset") and #cmd("fs_old_cgmask") of the superblock move its
+tables away from the start of the group. A disk that UFSFMT wrote has no shifted
+group.
+
+#idx("superblock", "values that do not agree")
+The superblock holds some values twice. They agree when all of these are true:
+
+- The cylinders of a group times the sectors of a cylinder are the sectors of a
+  group: #cmd("fs_old_cpg") times #cmd("fs_old_spc") equals #cmd("fs_fpg") times
+  #cmd("fs_old_nspf").
+- The inode table of a group ends where its data starts: #cmd("fs_ipg") divided
+  by #cmd("fs_inopb"), times #cmd("fs_frag"), equals #cmd("fs_dblkno") minus
+  #cmd("fs_iblkno").
+- The size of the file system, #cmd("fs_old_size"), is a whole number of blocks.
+
+The values of a disk that UFSFMT wrote agree, so a disk of UFSFMT where they do
+not is damaged. The program then looks for the groups or their tables at the
+wrong place, and the findings of the run can come from the wrong value alone. A
+run that finds nothing ends with return code 0, also after #cmd("UFSFSC151W").
+Restore the data set from a copy.
+
+#note[*A defect* (ufsd\#540): #cmd("UFSFSCK") has no second value for some fields of
+the superblock. When #cmd("fs_sblkno"), #cmd("fs_cblkno"), #cmd("fs_old_csaddr"),
+#cmd("fs_cssize") or #cmd("fs_old_size") (by whole blocks) is slightly wrong,
+#cmd("REPAIR") writes to the disk although the value stays wrong, and can end with
+return code 4. Keep a copy of a data set whose superblock may be damaged before
+you run #cmd("REPAIR") on it.]
 
 A disk of format 1 is not read. The program ends with return code 12 and the message #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)").
 
@@ -407,8 +462,10 @@ the same run (_UFSD User's Guide_, "An Inode Without a Name").
 #tab(caption: [The return codes of UFSFSCK])[
   #table(columns: (0.6in, 1fr),
     [Code], [Meaning],
-    [0], [Nothing was found. The disk is consistent. The mark of the superblock may
-      still have been set (#cmd("UFSFSC102I")), or be not clean (#cmd("UFSFSC101I")).],
+    [0], [Nothing was found. The disk is consistent. Superblock values that do
+      not agree are no finding: a #cmd("REPAIR") names them with
+      #cmd("UFSFSC151W") (@ref-fsck-limits). The mark of the superblock may still
+      have been set (#cmd("UFSFSC102I")), or be not clean (#cmd("UFSFSC101I")).],
     [4], [A run of #cmd("REPAIR") found something and repaired all of it, and the
       disk is marked clean. Also #cmd("HELP").],
     [8], [Findings are left: a #cmd("CHECK") that found something, or a

@@ -101,6 +101,92 @@ f2_geometry(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
     return UFSD_RC_OK;
 }
 
+/* The groups are where the superblock says (ufsd#524).  The server writes
+** inodes, group blocks and summaries to the places these values name, so it
+** draws the line UFSFSCK draws (ufsfsckf.c, read_super): 0, and the disk is
+** not mounted, when the parts of a group are not in order inside it --
+** superblock copy, group block, inode table, data, with the shift of the
+** group -- or the summary area shares a fragment with them, or a value is one
+** no file system has.  Where two values that must agree do not, the groups may
+** be somewhere else: f->contig is set, and the disk is not written, as UFSFSCK
+** does not repair it.  Nothing is divided by a value of the disk (a division
+** is long code here): the divisors are powers of two, or the answer is found
+** without one.  No sum or product of disk values can wrap; ncg is bounded by
+** the caller. */
+static int
+f2_layout(UFSD_F2 *f, const unsigned char *sb, unsigned bsz)
+{
+    unsigned sblkno = be32(sb + SB_SBLKNO);
+    unsigned dblkno = be32(sb + SB_DBLKNO);
+    unsigned odd    = f->frag - 1U;     /* the bits of a part of a block */
+    unsigned ncs;
+    unsigned itab;
+    unsigned g;
+    unsigned k;
+    unsigned nd;
+    unsigned base;
+    unsigned at;
+
+    if (be32(sb + SB_NINDIR) != bsz / 4U
+        || be32(sb + SB_NSPF) != f->fsize / 512U
+        || (f->ipg & (bsz / DI_INODE_SIZE - 1U)) != 0U || f->ipg > 32767U
+        || f->cpg > 0xFFFFU || f->cpg * 6U > bsz
+        || ((f->cblkno | f->cgoffset) & odd) != 0U
+        || f->cgsize < CG_HDR_END || dblkno >= f->fpg)
+        return 0;
+    /* fragments of an inode table; ipg is bounded, so the product fits */
+    itab = F2_NFRAG(f, f->ipg * DI_INODE_SIZE);
+    if (sblkno > f->cblkno
+        || f->cblkno - sblkno < F2_NFRAG(f, F2_SB_SIZE + f->fsize - 1U)
+        || f->cblkno < F2_NFRAG(f, F2_SB_AT + F2_SB_SIZE + f->fsize - 1U)
+        || f->cblkno > f->iblkno || f->iblkno - f->cblkno < f->frag
+        || f->iblkno > dblkno || itab > dblkno - f->iblkno)
+        return 0;
+    /* The file system: its records (a BDAM block number has three bytes)
+    ** and its summary area. */
+    if (f->size < f->frag || (f->size >> f->fragshift) > 0x1000000U
+        || f->cssize > 0xFFFFFFFFU - f->fsize || f->csaddr >= f->size)
+        return 0;
+    ncs = F2_NFRAG(f, F2_FSROUND(f, f->cssize));
+    if (ncs > f->size - f->csaddr) return 0;
+
+    for (g = 0U, base = 0U; g < f->ncg; g++, base += f->fpg) {
+        /* ncg is the number of groups of the size: a group has a successor
+        ** exactly when more than one group of the file system is left */
+        nd = f->size - base;
+        if (g + 1U < f->ncg) {
+            if (nd <= f->fpg) return 0;
+            nd = f->fpg;
+        } else if (nd > f->fpg) {
+            return 0;
+        }
+        /* k < UFSD_F2_MAXCG, so the product of a shift below 2^24 fits */
+        k  = g & ~f->cgmask;
+        at = 0U;
+        if (k != 0U) {
+            if (f->cgoffset > 0xFFFFFFU) return 0;
+            at = f->cgoffset * k;
+        }
+        if (dblkno > nd || at > nd - dblkno) return 0;
+        /* group 0 begins with the boot blocks and the superblock */
+        at += base;
+        if (f->csaddr < at + dblkno
+            && f->csaddr + ncs > (g != 0U ? at + sblkno : 0U))
+            return 0;
+    }
+
+    /* A group of cpg cylinders holds spc sectors each: taken off one by one,
+    ** as cpg * spc could wrap (cpg is bounded above, spc is not 0).  A group
+    ** beyond the bits of a group block is wrong too, and the bound keeps the
+    ** sectors of a group small. */
+    at = f->fpg * (f->fsize / 512U);
+    for (k = f->cpg; k != 0U && at >= f->spc; k--) at -= f->spc;
+    if (f->fpg > 8U * f->cgsize || k != 0U || at != 0U
+        || itab != dblkno - f->iblkno || (f->size & odd) != 0U)
+        f->contig = 1U;
+    return 1;
+}
+
 /* The group summaries (fs_cs): ncg x 16 bytes at csaddr, read into f->cs. */
 static int
 f2_read_cs(UFSD_DISK *disk, UFSD_F2 *f, unsigned char *buf)
@@ -113,8 +199,10 @@ f2_read_cs(UFSD_DISK *disk, UFSD_F2 *f, unsigned char *buf)
 
     last = (unsigned)-1;
     for (i = 0; i < f->ncg; i++) {
-        at  = (f->csaddr << f->fshift) + i * 16U;
-        rec = at / (unsigned)disk->blksize;
+        /* from the record of the area: its byte address on the disk does
+        ** not have to fit 32 bits */
+        at  = (F2_FOFF(f, f->csaddr) << f->fshift) + i * 16U;
+        rec = F2_FBLK(f, f->csaddr) + at / (unsigned)disk->blksize;
         off = at % (unsigned)disk->blksize;
         if (rec != last) {
             if (ufsd_bc_read(disk, rec, buf) != UFSD_RC_OK) return UFSD_RC_IO;
@@ -133,9 +221,10 @@ f2_read_cs(UFSD_DISK *disk, UFSD_F2 *f, unsigned char *buf)
 **
 ** Rejects what UFSD cannot read: a block size that is not the record size
 ** of the data set (and at least 4096, the least UFS1 allows), inodes of the
-** old 16-bit-id form, geometry that is zero or does not add up, more groups
-** than the fixed part of a mount holds.  The mount takes one allocation: the
-** geometry and the group summaries (16 bytes a group).
+** old 16-bit-id form, geometry that is zero or does not add up (f2_layout),
+** more groups than the fixed part of a mount holds.  The mount takes one
+** allocation: the geometry and the group summaries (16 bytes a group).
+** Nothing is written.
 ** ============================================================ */
 int
 ufsd_f2_mount(UFSD_DISK *disk)
@@ -177,7 +266,8 @@ ufsd_f2_mount(UFSD_DISK *disk)
     rc = f2_geometry(f, buf + off, bsz);
     if (rc == UFSD_RC_OK && (f->csaddr == 0U || f->cssize < ncg * 16U
                              || f->cgsize > bsz || f->cpg == 0U
-                             || f->spc == 0U || f->fragshift > 3U || (1U << f->fragshift) != f->frag))
+                             || f->spc == 0U || f->fragshift > 3U || (1U << f->fragshift) != f->frag
+                             || !f2_layout(f, buf + off, bsz)))
         rc = UFSD_RC_INVALID;
     if (rc == UFSD_RC_OK) rc = f2_read_cs(disk, f, buf);
     free(buf);

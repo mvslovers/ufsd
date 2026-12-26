@@ -133,6 +133,27 @@ unmount_vol(void)
     ufsd_f2_umount(&g_disk);
 }
 
+/* The server ends: what was not written is lost, the mount is gone. */
+static inline void
+server_ends(void)
+{
+    ufsd_cg_discard(&g_disk);
+    ufsd_bc_discard(&g_disk);
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
+/* The server stops: as unmount_vol(), for a run that may have failed. */
+static inline void
+server_stops(void)
+{
+    (void)ufsd_fs_close(&g_disk);
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
 /* A new volume of nrec records, mounted. */
 static inline void
 format(unsigned nrec)

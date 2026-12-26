@@ -41,11 +41,6 @@ int
 ufsd_f2_bmap_free_all(UFSD_DISK *d, UFSD_DINODE *n)
 { (void)d; (void)n; return UFSD_RC_IO; }
 #endif
-#ifndef F2STUB_OWN_ufsd_f2_bmap_free_from
-int
-ufsd_f2_bmap_free_from(UFSD_DISK *d, UFSD_DINODE *n, unsigned f)
-{ (void)d; (void)n; (void)f; return UFSD_RC_IO; }
-#endif
 #ifndef F2STUB_OWN_ufsd_f2_data_read
 int
 ufsd_f2_data_read(UFSD_DISK *d, unsigned f, void *b)

@@ -192,7 +192,7 @@ points where an error is listed, and the task is not usable then.
       way to the authority. The recovery from an abend is active from here
       on.],
     [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD143E"), #cmd("UFSD144I") to
-      #cmd("UFSD148I"), #cmd("UFSD152W") to #cmd("UFSD154I")],
+      #cmd("UFSD148I"), #cmd("UFSD175W"), #cmd("UFSD152W") to #cmd("UFSD154I")],
       [The reclaim of an earlier run (@ref-stc-reclaim). They appear only if an
       anchor of an earlier run exists.],
     [#cmd("UFSD002E"), #cmd("UFSD003E")], [The reclaim found a running server, an anchor
@@ -279,6 +279,8 @@ Release 2.0.0 and later. A file that is open when its last name is removed
 keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
 While the server runs, an open count in the table of open files keeps the
 inode and frees it, with its blocks, at the last close or when the session ends.
+If the file system is unmounted while the file is still open, the last close
+frees nothing (@ref-lib-unmount): the inode stays in use, as after a stop.
 
 If UFSD stops first, no one has the file open at the next start, and nothing
 names the inode. UFSD does not look for such inodes at a mount: the mount of a
@@ -316,9 +318,10 @@ wait for the clients, give the SVC back, free the storage.
       #cmd("UFSD130W") says that a write of the close failed. After either one
       the disk is not marked clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
-      that uses block buffers. What the buffers still held for a file system
-      could not be written. One message for each such file system, after its
-      #cmd("UFSD130W").],
+      that uses block buffers. Not all that the buffers still held for a file
+      system was written: a write failed, or its group blocks could not be
+      written and UFSD therefore wrote none of them. One message for
+      each such file system, after its #cmd("UFSD130W").],
     [#cmd("UFSD165W")], [Release 2.0.0 and later, and only for a file system
       that uses group buffers. What the group buffers still held for a file
       system could not be written. One message for each such file system,
@@ -366,7 +369,7 @@ A message without the SVC says that UFSD had not taken the slot yet.
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
 system that is written back. #cmd("UFSD182W") is not issued on this path.
 #cmd("UFSD163W") and #cmd("UFSD165W") can follow a #cmd("UFSD130W") here\; no
-request was in progress then. #cmd("UFSD165W") can also follow a
+request was in progress then. Both can also follow a
 #cmd("UFSD131I"): a request was in progress, and a group block of the file
 system had been dropped unwritten earlier.
 
@@ -450,7 +453,8 @@ program reads no input and takes no parameter. Start the procedure with
       free.],
     [#cmd("UFSD155W"), #cmd("UFSD157W")], [8], [The server is running. Nothing was freed.],
     [#cmd("UFSD143E")], [8], [The program could not enter supervisor state.],
-    [#cmd("UFSD144I") to #cmd("UFSD148I")], [], [The steps of the reclaim.],
+    [#cmd("UFSD144I") to #cmd("UFSD148I"), #cmd("UFSD175W")], [], [The steps of
+      the reclaim.],
     [#cmd("UFSD152W"), #cmd("UFSD153W"), #cmd("UFSD154I")], [], [A count of clients
       that never reached zero; an anchor that is not valid and is not freed (the
       entry of the subsystem is removed); no anchor to free.],

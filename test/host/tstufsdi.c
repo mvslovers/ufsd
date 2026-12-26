@@ -20,8 +20,8 @@
 **     block; lookup, listing, remove, reuse of freed slots, rmdir;
 **   - a volume that fills up while the indirect chain is built leaves no block
 **     taken by the call that fails;
-**   - the block-range truncation (ufsd_fs_bmap_free_from) frees exactly the
-**     blocks from an index on, and the indirect blocks that become empty;
+**   - a shorter file (ufsd_f2_trunc) gives back exactly the blocks from the
+**     new end on, and the indirect blocks that become empty;
 **   - an indirect block that cannot be read is an error, not a hole;
 **   - a 100 MB file is written, read back, compared and removed, and a file
 **     that takes the whole volume gets exactly the space that was free.
@@ -407,7 +407,7 @@ test_chain_full(void)
 }
 
 /* ============================================================
-** The block-range truncation
+** A shorter file
 ** ============================================================ */
 
 static void
@@ -420,43 +420,44 @@ truncate_to(unsigned k)
     unsigned     before, expect, kept = k < NB ? k : NB;
     char         msg[160];
 
-    snprintf(msg, sizeof msg, "free from %u: session and /w", k);
+    snprintf(msg, sizeof msg, "cut at %u: session and /w", k);
     CHECK(ufs != NULL, msg);
     if (!ufs) return;
 
     before = free_frags();
     CHECK_EQ(put_file(ufs, "/w/t", (unsigned)BLK(NB), 9), (unsigned)BLK(NB),
-             "free from: written");
-    CHECK_EQ(ufs_stat(ufs, "/w/t", &st), UFSD_RC_OK, "free from: stat");
+             "cut at: written");
+    CHECK_EQ(ufs_stat(ufs, "/w/t", &st), UFSD_RC_OK, "cut at: stat");
     CHECK_EQ(ufsd_fs_ino_read(&g_disk, st.inode_number, &d), UFSD_RC_OK,
-             "free from: inode read");
+             "cut at: inode read");
 
-    CHECK_EQ(ufsd_fs_bmap_free_from(&g_disk, &d, k), UFSD_RC_OK, "free from: ran");
-    if (k < NB) d.filesize = (unsigned)BLK(k);
+    CHECK_EQ(ufsd_f2_trunc(&g_disk, st.inode_number, &d, (unsigned)BLK(kept)),
+             UFSD_RC_OK, "cut at: ran");
     CHECK_EQ(ufsd_fs_ino_write(&g_disk, st.inode_number, &d), UFSD_RC_OK,
-             "free from: inode written");
+             "cut at: inode written");
 
     expect = units_for(BLK(kept));
-    snprintf(msg, sizeof msg, "free from %u: the inode holds %u units", k, expect);
+    snprintf(msg, sizeof msg, "cut at %u: the inode holds %u units", k, expect);
     CHECK_EQ(inode_units(&d), expect, msg);
-    snprintf(msg, sizeof msg, "free from %u: the others went to the free count", k);
+    snprintf(msg, sizeof msg, "cut at %u: the others went to the free count", k);
     CHECK_EQ(before - free_frags(), expect / 2U, msg);
-    snprintf(msg, sizeof msg, "free from %u: single indirect block iff past 12", k);
+    snprintf(msg, sizeof msg, "cut at %u: single indirect block iff past 12", k);
     CHECK_EQ(d.addr[NDIR] != 0, k > NDIR && NB > NDIR, msg);
-    snprintf(msg, sizeof msg, "free from %u: double indirect block iff past the single range", k);
+    snprintf(msg, sizeof msg, "cut at %u: double indirect block iff past the single range", k);
     CHECK_EQ(d.addr[NDIR + 1U] != 0, k > SINGLE, msg);
-    snprintf(msg, sizeof msg, "free from %u: what is left reads back", k);
+    snprintf(msg, sizeof msg, "cut at %u: what is left reads back", k);
     CHECK_EQ(check_file(ufs, "/w/t", (unsigned)BLK(kept), 9), 0, msg);
-    audit_image("free from");
+    audit_image("cut at");
 
-    /* Again from the same index: nothing more to do. */
-    CHECK_EQ(ufsd_fs_bmap_free_from(&g_disk, &d, k), UFSD_RC_OK, "free from: again");
-    CHECK_EQ(inode_units(&d), expect, "free from: again changes nothing");
-    CHECK_EQ(before - free_frags(), expect / 2U, "free from: again frees nothing");
+    /* Again to the same length: nothing more to do. */
+    CHECK_EQ(ufsd_f2_trunc(&g_disk, st.inode_number, &d, (unsigned)BLK(kept)),
+             UFSD_RC_OK, "cut at: again");
+    CHECK_EQ(inode_units(&d), expect, "cut at: again changes nothing");
+    CHECK_EQ(before - free_frags(), expect / 2U, "cut at: again frees nothing");
 
-    CHECK_EQ(ufs_remove(ufs, "/w/t"), UFSD_RC_OK, "free from: removed");
-    CHECK_EQ(free_frags(), before, "free from: the rest goes with it");
-    audit_image("free from, removed");
+    CHECK_EQ(ufs_remove(ufs, "/w/t"), UFSD_RC_OK, "cut at: removed");
+    CHECK_EQ(free_frags(), before, "cut at: the rest goes with it");
+    audit_image("cut at, removed");
     ufsfree(&ufs);
 }
 
@@ -552,11 +553,12 @@ test_indirect_unreadable(void)
     CHECK(phys != 0, "unreadable: and gives its block");
     ufsd_fs_bmap_end(&w);
     before = free_frags();
-    CHECK_EQ(ufsd_fs_bmap_free_from(&g_disk, &d, 150U), UFSD_RC_IO,
-             "unreadable: free_from through a bad single under the double");
+    CHECK_EQ(ufsd_f2_trunc(&g_disk, st.inode_number, &d, (unsigned)BLK(150U)),
+             UFSD_RC_IO,
+             "unreadable: a cut with a bad single under the double");
     CHECK_EQ(d.addr[NDIR + 1U], dblk, "unreadable: the double pointer is kept");
-    CHECK(free_frags() > before,
-          "unreadable: the first single and its blocks were freed before the failure");
+    CHECK_EQ(free_frags(), before,
+             "unreadable: every block is read before one is freed");
     g_fail_rrec = 0U;
     CHECK_EQ(ufsd_fs_ino_write(&g_disk, st.inode_number, &d), UFSD_RC_OK,
              "unreadable: inode written (double)");

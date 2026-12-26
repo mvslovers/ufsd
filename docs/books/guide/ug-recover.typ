@@ -346,10 +346,13 @@ Run it on a disk
   which say that something that UFSD held was not written,
 - after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
   (@ug-recover-f2-io),
+- after a call on the disk got the return code 8 (CORRUPT) while UFSD went on
+  running (@ug-libufs-damaged),
 - after an I/O error on the data set of the disk, also when the disk says clean
   (a disk that is mounted read only keeps the mark that it had),
-- after an open for writing failed because a block could not be read or
-  written or storage ran short, when the space of the old content is wanted back
+- after an open for writing, the growth of a file or a directory, or a
+  #cmd("ufs_ftruncate") to a shorter size failed because a block could not be
+  read or written or storage ran short, when the space is wanted back
   (@ug-recover-f2-unused), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
@@ -416,16 +419,84 @@ run #cmd("UFSFSCK") and mount it again.
 when the mark could not be written because a block could not be read.
 #cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
 
+#idx("old content", "after a failed write")
+#idx("failed write", "old content in a file")
+#idx("UFSD_RC_CORRUPT", "after a failed write")
+#idx("UFSD_RC_INVALID", "after a failed write")
+#note[*A defect* (ufsd\#539): when a write or #cmd("ufs_ftruncate") adds a whole
+block to a file and the data of the block cannot be written, the block stays
+part of the file. It still holds what was stored in it before, which can be data
+of a removed file of another user. The request fails or is cut short. What
+follows depends on where the block is:
+
+- *Before the end of the file,* where the file had a hole: a read returns the
+  old content instead of zeros.
+- *Past the end of the file, after the first 12 blocks* (48 KB at the block size
+  4096): nothing shows at once. Writing on at the end of the file overwrites the
+  old content. A later write that skips bytes of this block, a write further
+  behind, or #cmd("ufs_ftruncate") to a longer size can make it visible.
+- *Past the end of the file, among the first 12 blocks:* as long as the file
+  ends before the block, another write to it fails with
+  #cmd("UFSD_RC_CORRUPT") (8), and the next open for writing can fail with
+  #cmd("UFSD_RC_INVALID") (20). That open leaves the file empty all the same. A
+  write further behind, or #cmd("ufs_ftruncate") to a longer size, can make old
+  content visible.
+
+A block after the first 12 can also be left in this way, without a failed write,
+when UFSD ends by an abend, a cancel or a failure of the system while a file
+grows or a hole in it is filled. In a hole, the old content shows at once.
+#cmd("UFSFSCK") then reports a wrong block count (#cmd("UFSFSC213W")), and
+#cmd("REPAIR") corrects the count only. The old content stays, and after that
+#cmd("UFSFSCK") reports nothing for the file.
+
+To put it right, remove the cause, open the file for writing and write it again
+from its source. If the open fails, open it a second time. Do not remove the
+file before it has been opened for writing: among the first 12 blocks, the
+remove can fail and leave an inode that no directory names.
+
+#cmd("UFSFSCK") does not see old content, but it can see a block past the end of
+the file. While the file ends before the block, it reports #cmd("UFSFSC214W"),
+with a #cmd("NUMBER") below 12 for a block among the first 12 and of 12 or more
+for a block after them. With 12 or more, the finding does no harm to the file as
+it is, but the block can still hold old content (@ug-recover-f2-left).
+After a failed write, #cmd("UFSFSCK") reports nothing for a block in a hole, or
+once the file has grown past the block. So note which files had a failed write,
+and which files were being written when UFSD ended. After the files are written
+again, #cmd("UFSFSCK") with #cmd("REPAIR") frees the blocks that a failed open
+left behind (@ug-recover-f2-repair).]
+
 === Blocks That No File Uses <ug-recover-f2-unused>
 
 #idx("unused blocks")
 #idx("open for writing", "failed")
-An open for writing of an existing file empties it: UFSD first writes the empty
-inode and then frees the old blocks. When a read or a write fails, or storage
-runs short, in the middle of this, the file is left empty or as it was, and
-blocks can stay allocated that belong to no file. No file is damaged by this, and no other file
-can get a block that is still named. The space is lost until the disk is
-repaired:
+#idx("file size", "growth failed")
+#idx("file size", "shortening failed")
+#idx("ufs_ftruncate", "failed")
+Blocks can stay allocated that belong to no file. This can happen when a read or
+a write fails, storage runs short, or the server ends in the middle of one of
+these operations:
+
+- *An open for writing of an existing file.* It empties the file: UFSD first
+  writes the empty inode and then frees the old blocks. The file is left empty or
+  as it was.
+- *The growth of a file or a directory:* an append, a write behind the end,
+  #cmd("ufs_ftruncate") to a longer size, or a new name in a directory. The
+  short last block may have to move to other fragments. UFSD then writes the
+  content and the inode for the new place to the disk before it frees the old
+  fragments. What the request was to add can be missing, in whole or in part.
+- *#cmd("ufs_ftruncate") to a shorter size.* UFSD writes the indirect blocks
+  that stay and the new size to the disk before it gives the old blocks back.
+  The file has its old size or the new one. With the old size, what lay behind
+  the new end can read as zeros.
+
+No file can get a block that another file still names.
+
+Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1, could leave a
+file that was opened for writing naming blocks that were already free. The
+release candidate could do the same with a file or a directory that had grown,
+and with a file that #cmd("ufs_ftruncate") had made shorter.
+
+The space of blocks that no file uses is lost until the disk is repaired:
 
 + Unmount the disk, or stop UFSD (@ug-ops-stop). The root cannot be unmounted,
   so for the root disk UFSD has to be stopped. After a failed read or write, or
@@ -439,8 +510,7 @@ repaired:
 + Mount the disk again, or start UFSD (@ug-recover-f2-mount).
 
 #cmd("F UFSD,REBUILD") does not free them: it does not scan a disk of format 2
-(@ug-ops-rebuild). Releases 1.5.3 and earlier, and the release candidate
-2.0.0-rc1, could instead leave the file naming blocks that were already free.
+(@ug-ops-rebuild).
 
 === Before You Run It <ug-recover-f2-before>
 
@@ -674,14 +744,55 @@ ends with return code 8:
 - a size that ends before the last block of the file (#cmd("UFSFSC214W")) and a
   directory size that is not a multiple of 512 (#cmd("UFSFSC215W"));
 - a wrong block count of an inode that also has a pointer outside the disk
-  (#cmd("UFSFSC213W")).
+  (#cmd("UFSFSC213W"));
+- a wrong summary of a group, when a file claims a part of the summary area of
+  the disk (#cmd("UFSFSC240W"), with #cmd("UFSFSC220W")).
 
 The program frees no block of an inode that it cannot follow. While a finding of
 #cmd("UFSFSC210W") or #cmd("UFSFSC212W") stands, the fragments that are free but
-marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A disk with
-cluster maps, or with other rotational tables than UFSD writes, is checked and
-not repaired (#cmd("UFSFSC151W")). In every one of these cases the disk stays
-marked not clean.
+marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A repair
+that leaves a finding marks the disk not clean.
+
+#idx("UFSFSC214W")
+#idx("UFSFSCK", "after UFSD ended while a file grew")
+One #cmd("UFSFSC214W") is harmless. When UFSD ends by an abend, a cancel or a
+failure of the system while a file grows, the new block can be part of the file
+on the disk before the new size is. This happens only past the first 12 blocks of
+a file, so the message shows a #cmd("NUMBER") of 12 or more. The block belongs to
+the file and is marked as used, and the file has the size it had before the write
+that did not finish.
+
+#cmd("REPAIR") repairs what comes with it, such as the block count
+(#cmd("UFSFSC213W")) and the summaries, and leaves this finding. The run ends
+with return code 8, and so do later runs while the file stays as it is. The disk
+stays marked not clean, and UFSD still mounts it (@ug-recover-f2-mount). Read the
+other lines of each report all the same: a new finding ends with the same return
+code.
+
+This holds for this course of events only. With another cause, #cmd("UFSFSC214W")
+can mean that the size is damaged and that the file holds data that the size does
+not reach.
+
+To get rid of the harmless finding, repair a copy of the disk with
+#cmd("fsck_ffs -y") on a host (@ug-recover-f2-host). #cmd("fsck_ffs") reports
+#cmd("PARTIALLY TRUNCATED INODE"), gives the block past the size back and keeps
+the size. When the size is the damaged part, this gives away data: use this way
+only when UFSD ended as described here, and keep an unchanged copy of the
+downloaded disk.
+
+#idx("superblock", "values that do not agree")
+A disk with cluster maps, with shifted cylinder groups, with other rotational
+tables than UFSD writes, or with superblock values that do not agree with each
+other is checked and not repaired (#cmd("UFSFSC151W")). The run is then a
+#cmd("CHECK") and writes nothing, so the mark stays as it was. On a disk that
+UFSFMT wrote, #cmd("UFSFSC151W") means that the superblock is damaged: restore
+the data set from a copy. The findings of such a run can come from the wrong
+value alone, and a run without findings ends with return code 0.
+
+#note[*A defect* (ufsd\#540): when certain other values of the superblock are
+slightly wrong, #cmd("REPAIR") writes to the disk although the value stays wrong,
+and can end with return code 4 (_UFSD Reference_, "The UFSFSCK Utility"). Keep a copy of a
+data set whose superblock may be damaged before you run #cmd("REPAIR") on it.]
 
 The example is the copy of the disk on which the first block pointer of one
 file was set to the block of another, so that two files own one fragment.
@@ -738,15 +849,16 @@ code 12.
 #tab(caption: [The return codes of UFSFSCK])[
   #table(columns: (0.6in, 1fr),
     [Code], [Meaning],
-    [0], [Nothing was found. The disk is consistent. The mark may have been set.
-      ],
+    [0], [Nothing was found. The disk is consistent. Superblock values that do
+      not agree are no finding: a #cmd("REPAIR") names them with
+      #cmd("UFSFSC151W") (@ug-recover-f2-left). The mark may have been set.],
     [4], [Something was found, and all of it was repaired, and the disk is marked
       clean.],
     [8], [Something is left: a #cmd("CHECK") that found something, or a repair
       that could not do all.],
     [12], [The disk was not checked: a statement error, a data set that is not a
-      disk of format 2, a block that cannot be read, or too little storage.
-      Read #cmd("SYSTERM").],
+      disk of format 2 or that the program cannot read as one, a block that cannot
+      be read, or too little storage. Read #cmd("SYSTERM").],
   )
 ]
 
@@ -761,6 +873,24 @@ data set that is not a disk of format 2 (the example is a disk of format 1,
 #cmd("UFSFSC150E")), and a block size of the data set that is neither 4096 nor
 8192 (#cmd("UFSFSC020E")). The _UFSD Reference_ lists every message with its
 cause.
+
+#idx("damaged disk", "UFSFSCK")
+Three messages say that the program will not touch the disk. It has written
+nothing:
+
+- #cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS"):
+  the superblock describes a layout that the program does not read, for example
+  parts of a cylinder group that overlap. #cmd("REPAIR") cannot put this right.
+  Restore the data set from a copy.
+- #cmd("UFSFSC150E THE FILE SYSTEM HAS n RECORDS, MORE THAN 16777216 CANNOT BE ADDRESSED"):
+  the superblock says that the file system has more blocks than BDAM can
+  address. When the data set is not that large, the superblock is damaged.
+  Restore the data set from a copy.
+- #cmd("UFSFSC150E CANNOT READ RECORD n, THE LAST ONE OF THE FILE SYSTEM"): the
+  data set ends before the file system does, or its last record cannot be read.
+  For an image that was loaded into a data set that is too small, allocate a
+  larger one and load the image again (@ug-disks-f2-load). Otherwise check the
+  data set and its volume, or restore it from a copy.
 
 === Mounting the Disk Again <ug-recover-f2-mount>
 

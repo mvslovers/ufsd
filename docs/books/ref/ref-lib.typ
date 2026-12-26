@@ -48,6 +48,12 @@ value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror"). A call that waits for
 its answer when UFSD ends returns #cmd("UFSD_RC_CORRUPT"), and its request may
 have been carried out (@ref-stc-abend).
 
+#idx("damaged disk")
+From release 2.0.0, a function that creates, writes, truncates, renames or
+removes can also get #cmd("UFSD_RC_CORRUPT") when UFSD finds the file system on
+the disk damaged, whether its entry lists the code or not (@ref-lim-rc). A
+function that only reads can get #cmd("UFSD_RC_IO") on such a disk.
+
 #idx("session", "binding")
 From release 2.0.0, a session belongs to the job that opened it, in the address
 space of that job. A request that carries the token of a session from another
@@ -532,8 +538,8 @@ UFSD, and UFSD resolves it name by name:
   file system is the one of the longest mount point that is a prefix of the
   path, by whole names; if there is none, it is the root file system. Any other
   path starts at the working directory of the session, on the file system that
-  holds it. If that directory has been removed, the path gives 28 (NOFILE)
-  (@ref-lib-chgdir).
+  holds it. If that directory has been removed, or its file system unmounted,
+  the path gives 28 (NOFILE) (@ref-lib-chgdir, @ref-lib-unmount).
 + *The names.* Repeated slashes count as one. A name has at most 255 characters
   (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
@@ -637,6 +643,9 @@ absolute path to a directory that exists, relative paths work again. The field
 renamed or moved stays the working directory. Releases before 2.0.0 went on
 using the removed directory: once a new directory had taken its inode, relative
 paths started in the new one.
+
+The session loses its working directory in the same way when the file system
+that holds it is unmounted (@ref-lib-unmount).
 
 === ufs_mkdir <ref-lib-mkdir>
 
@@ -1158,20 +1167,34 @@ be read or the program has no memory for the handle. A path of 256 characters or
 or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was (a path
 of 252 characters or more before release 2.0.0).
 
+#idx("memory for the handle")
+*No memory for the handle.* From release 2.0.0, #cmd("ufs_fopen") takes the
+storage for the handle before it sends the request. Without it, the call returns
+NULL with #cmd("UFSD_RC_IO") and sends nothing: an existing file is unchanged,
+and no file is created. The code is #cmd("UFSD_RC_IO") also where UFSD would
+have refused the open: a missing file in mode #cmd("r") then gives
+#cmd("UFSD_RC_IO"), not #cmd("UFSD_RC_NOFILE"). This is part of #cmd("libufs"):
+a program has it once it is linked with the #cmd("libufs") of release 2.0.0. A
+program that is linked with that of 2.0.0-rc1 has to be linked again.
+
 #idx("open for writing", "failed")
 #idx("unused blocks")
 *A failed open for writing.* From release 2.0.0, when an open for writing of an
 existing file fails, the file is either as it was or empty. No other file can
-get a block that it names. It is as it was after a code that UFSD finds before
-it touches the file, such as #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and
-#cmd("UFSD_RC_EACCES"). It can be empty after these:
+get a block that it names.
 
-- #cmd("UFSD_RC_IO"): a block could not be read or written, storage ran short,
-  or the program had no memory for the handle. In the last case the file is
-  empty.
-- #cmd("UFSD_RC_NOREQ"): UFSD empties the file before it takes the entry for the
-  open file. With 64 files open in the session, or 256 in all sessions, the call
-  returns NULL and the file is empty.
+It is as it was in these cases, and a missing file is not created:
+
+- A code that UFSD finds before it touches the file, such as
+  #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and #cmd("UFSD_RC_EACCES").
+- #cmd("UFSD_RC_NOREQ"), for example with 64 files open in the session, or 256
+  in all sessions.
+- No memory for the handle (#cmd("UFSD_RC_IO"), see above).
+
+It can be empty after these:
+
+- #cmd("UFSD_RC_IO"): a block could not be read or written, or UFSD ran short of
+  storage.
 - #cmd("UFSD_RC_CORRUPT"): UFSD ended while the call waited for its answer, or
   UFSD found the disk damaged while it freed the old blocks.
 - #cmd("UFSD_RC_INVALID"): only when the disk is damaged, and the old file names
@@ -1180,16 +1203,14 @@ it touches the file, such as #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and
 
 Check a damaged disk with #cmd("UFSFSCK") (@ref-fsck).
 
-#note[*A defect* (ufsd\#509): an open for writing that fails with
-#cmd("UFSD_RC_NOREQ") because too many files are open empties the file all the
-same. Close a file before you open an existing one for writing.]
-
 After a failed read or write, or a shortage of storage, in the middle of the
 request, blocks can stay allocated that belong to no file. They stay unused until
 #cmd("UFSFSCK") with #cmd("REPAIR") frees them, on a disk that UFSD does not
 have mounted (@ref-fsck-repair). Releases 1.5.3 and earlier, and the release
 candidate 2.0.0-rc1, could leave the blocks free while the file still named
-them, and files written later overwrote it.
+them, and files written later overwrote it. They also emptied an existing file,
+or created a missing one, when the open then failed because too many files were
+open or because the program had no memory for the handle.
 
 === ufs_fclose <ref-lib-fclose>
 
@@ -1287,6 +1308,11 @@ the disk was full. No byte of that request counts, although its data may be on
 the disk in whole or in part, and the file position stays where the request
 began. UFSD releases before 2.0.0 reported such a write as successful.
 
+When a file has to grow and a read or a write fails, or storage runs short,
+blocks can stay allocated that belong to no file. #cmd("UFSFSCK") with
+#cmd("REPAIR") frees them, on a disk that UFSD does not have mounted
+(@ref-fsck-repair).
+
 === ufs_fgets <ref-lib-fgets>
 
 #idx("ufs_fgets")
@@ -1371,6 +1397,12 @@ for each block that it touches. #cmd("bfree") goes down by what the block of the
 new last byte takes, and the call can fail with #cmd("UFSD_RC_NOSPACE") when
 there is no room.
 
+When a longer size fails, read the size with #cmd("ufs_stat"): it can be the old
+one, the end of the block that was the last one, or, with the code 52, also the
+new one. After a failed read or write, or a shortage of storage, blocks can also
+stay allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees them, on a
+disk that UFSD does not have mounted (@ref-fsck-repair).
+
 *The same size* does nothing. When the size changes, UFSD sets the three times
 of the file to the current time.
 
@@ -1407,7 +1439,8 @@ by UFSD does not set the error flag of the handle, which stays usable.
       for this reason, because the 32-bit size ends before the block map does.
       A longer size takes the block of the new last byte and gives this code
       when none is free above the reserve (@ref-lim-format2-write).],
-    [#cmd("UFSD_RC_IO") (52)], [An input/output error.],
+    [#cmd("UFSD_RC_IO") (52)], [An input/output error, or the file system of the
+      file has been unmounted (@ref-lib-unmount).],
   )
 ]
 
@@ -1416,13 +1449,23 @@ If the error flag of the handle is set from an earlier call (#cmd("ufs_ferror"),
 #cmd("ufs_clearerr") first. If sending the collected text fails, the function
 returns the code of that failure and does not send the request.
 
-UFSD reads what can fail before it changes anything: the request, the block that
-will end the file, and every indirect block that it will give back. A file
-whose block cannot be read stays as it was, with the code 52. A write error
-after UFSD has given back blocks is the exception: the call returns 52 and the
-inode no longer names the blocks that are free. The new size may or may not have
-been written; read it with #cmd("ufs_stat"). Where the size was not set, what is
-gone reads as holes.
+*When a shorter size fails:* before it changes anything, UFSD reads the inode,
+every indirect block that names something which goes and, when the new end falls
+inside a block, that block. When one of them cannot be read, or there is no
+storage for the copies of the indirect blocks, the file stays as it was, with the
+code 52. UFSD then writes the indirect blocks that stay and the new size to the
+disk, and only then gives the old blocks back. After a later failure the call
+returns 52 too, and the file has its old size or the new one\; read it with
+#cmd("ufs_stat"). With the old size, what lay behind the new end can read as
+zeros.
+
+A failed call, or a server that ends in the middle of one, can leave blocks
+allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees
+them, on a disk that UFSD does not have mounted (@ref-fsck-repair). No file can
+get a block that another file still names. The release candidate 2.0.0-rc1 gave
+blocks back before it had written the new size. When a call failed there, or the
+server ended in the middle of it, the file could be left naming free blocks, and
+a file that was written later could get them.
 
 === ufs_flock <ref-lib-flock>
 
@@ -1457,7 +1500,8 @@ There are no locks on a part of a file. #cmd("op") is one of:
 
 *The lock belongs to the handle*, not to the program. Two handles of one file
 conflict, also in one program and in one session. A lock ends with
-#cmd("UFS_LOCK_UN"), with #cmd("ufs_fclose") of the handle, with #cmd("ufsfree"), and
+#cmd("UFS_LOCK_UN"), with #cmd("ufs_fclose") of the handle, with #cmd("ufsfree"),
+when the file system of the file is unmounted (@ref-lib-unmount), and
 when the address space of the program ends (the end of the job, a cancel, an
 abend): a program that abends leaves nothing locked. A handle that holds a lock and
 asks again converts it: without #cmd("UFS_LOCK_NB") the old lock is given up while
@@ -1485,7 +1529,9 @@ fails).
 was given and another handle holds a conflicting lock. #cmd("UFSD_RC_NOREQ") (4):
 16 calls wait already, or 4 of this session. #cmd("UFSD_RC_BUSY") (92): another call of this handle waits.
 #cmd("UFSD_RC_BADFD") (56): the handle is not an open file, or it was closed while
-the call waited. #cmd("UFSD_RC_INVALID") (20): #cmd("op") is not one of the values
+the call waited. #cmd("UFSD_RC_IO") (52): the file system of the file has been
+unmounted, before the call or while it waited (@ref-lib-unmount).
+#cmd("UFSD_RC_INVALID") (20): #cmd("op") is not one of the values
 above. -1 means that the request did not reach UFSD. The code of the handle's error flag is returned if the handle has failed
 before.
 
@@ -1524,6 +1570,45 @@ void  ufs_sync(UFS *ufs);
 
 #cmd("ufs_fseek") always returns -1 and does nothing. There is no function that
 returns the position. #cmd("ufs_sync") does nothing.
+
+=== After an UNMOUNT <ref-lib-unmount>
+
+#idx("UNMOUNT", "open handles")
+#idx("directory", "current, unmounted")
+Release 2.0.0 and later. The operator can unmount a file system while programs
+use it, and UFSD does not refuse the command (@ref-cmd-umount). Handles, locks
+and working directories on the file systems that stay mounted are not affected.
+For a handle on the unmounted file system the table applies.
+
+#tab(caption: [A handle on a file system that has been unmounted])[
+  #table(columns: (2.1in, 1fr),
+    [Function], [Result],
+    [#cmd("ufs_fread"), #cmd("ufs_fgets"), #cmd("ufs_fgetc")], [No more data
+      from UFSD, and #cmd("ufs_ferror") gives 52. #cmd("ufs_fgets") and
+      #cmd("ufs_fgetc") first return the bytes that they have read ahead.],
+    [#cmd("ufs_fwrite")], [Writes nothing, and #cmd("ufs_ferror") gives 52.],
+    [#cmd("ufs_fputs"), #cmd("ufs_fputc"), #cmd("ufs_fsync")], [Text that the
+      program has collected and not yet sent is lost. #cmd("ufs_fputs") and
+      #cmd("ufs_fputc") can succeed until the text is sent\; then
+      #cmd("ufs_ferror") gives 52. #cmd("ufs_fclose") does not report it.],
+    [#cmd("ufs_ftruncate")], [Returns 52.],
+    [#cmd("ufs_flock")], [Returns 52, also for #cmd("UFS_LOCK_UN")\: UFSD has
+      given up the locks of the file system. A call that was waiting returns 52.],
+    [#cmd("ufs_dirread")], [Not affected. The list was read by
+      #cmd("ufs_diropen") and is in the memory of the program.],
+    [#cmd("ufs_fclose"), #cmd("ufs_dirclose")], [Work, and release the handle.],
+  )
+]
+
+A later #cmd("MOUNT"), also of the same data set, does not bring a handle back.
+Close it and open the file again. Until it is closed, the handle counts as an
+open file of the session.
+
+A session whose working directory was on the unmounted file system has none, as
+after the removal of that directory (@ref-lib-chgdir): a relative path ends with
+#cmd("UFSD_RC_NOFILE") (28), also #cmd(".") and #cmd(".."), until a
+#cmd("ufs_chgdir") with an absolute path to a directory that exists. Absolute
+paths work. #cmd("ufs_get_cwd") keeps its text.
 
 == Handle Fields and Stubs <ref-lib-fields>
 

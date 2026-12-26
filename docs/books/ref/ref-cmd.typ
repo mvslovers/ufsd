@@ -269,8 +269,10 @@ and Unmounting" of the _UFSD User's Guide_ has the example.
 The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM path"), a file system that is not read only is closed (#cmd("UFSD131I")\;
 #cmd("UFSD182W") when something failed since the mount; or #cmd("UFSD130W")
 when a write of the close failed), in release 2.0.0 and later
-what the block buffers and the group buffers still hold for the file system is
-written (#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set
+what the group buffers and the block buffers still hold for the file system is
+written, the group blocks first (#cmd("UFSD163W") or #cmd("UFSD165W") if that
+fails\; when the group blocks cannot be written, the block buffers are not
+written either, and #cmd("UFSD163W") says so), and the data set
 is freed. The close of a file system of format 2 writes what UFSD still holds
 of the groups, the summaries, the superblock and the block buffers. Only when
 every one of these writes went through does UFSD write the mark that says the
@@ -281,8 +283,29 @@ not marked clean, and the data set is freed all the same. Check it with #cmd("UF
 mount it again. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
-#cmd("UFSD021E UNMOUNT: PATH IS EMPTY"). UFSD does not check whether a client has a file open on the
-file system. Unmount only when no client uses it.
+#cmd("UFSD021E UNMOUNT: PATH IS EMPTY").
+
+#idx("UNMOUNT", "file system in use")
+UFSD does not check whether a client uses the file system, and does not refuse
+the command. Unmount only when no client uses it. When a client does, release
+2.0.0 and later behave as follows:
+
+- Clients of the file systems that stay mounted are not affected.
+- On the unmounted file system, a read, a write, a truncation, a directory read
+  and a #cmd("FLOCK") on an open handle end with #cmd("UFSD_RC_IO") (52), and so
+  does a #cmd("FLOCK") that was waiting. Closing the handle works.
+- A session whose current directory was on it gets #cmd("UFSD_RC_NOFILE") (28)
+  for relative paths until a #cmd("ufs_chgdir") with an absolute path. Absolute
+  paths work.
+- A later #cmd("MOUNT"), also of the same data set, does not bring an old handle
+  back.
+
+What this means for each #cmd("libufs") function is in @ref-lib-unmount. In
+releases before 2.0.0, the release candidate 2.0.0-rc1 included, an open handle
+or a current directory could point to another file system afterwards. This
+applied to those on the removed file system itself and to those on file systems
+that were mounted after it: a read returned data of the other file system, and a
+write could land in it and report success.
 
 == TRACE <ref-cmd-trace>
 
@@ -395,11 +418,23 @@ A session that is open keeps the identity it was given. The next session gets th
 #cmd("SETUSER") that maps a user ID. If UFSD has not the storage for the new table, it says
 #cmd("UFSD179E"), the old table stays in use, and #cmd("UFSD176I IDENTITY REFRESHED") is not given.
 
-#note[*A defect* (ufsd\#421): REFRESH replaces the table also when one of the two files could not be
-read. After #cmd("UFSD177W") with #cmd("CANNOT BE READ") that file counts as empty in the new table.
-UFSD reads each file twice, and a failure in the second read gives no message: the entries of the
-file are missing, and only the counts of #cmd("UFSD176I") show it. Remove the cause and give
-#cmd("REFRESH") again. A failure in the second read is silent at the start too.]
+*A file that cannot be read.* REFRESH takes the new table into use only when UFSD could read
+both files. When it cannot read one of them, the table in use stays. UFSD says
+#cmd("UFSD177W") with #cmd("CANNOT BE READ") for the file, and then
+#cmd("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT"). No #cmd("UFSD176I")
+message follows. Nothing that you changed in either file is in effect: a right that you took
+away stays in force until a REFRESH succeeds. Remove the cause and give REFRESH again.
+
+A file that does not exist is no read error. UFSD says #cmd("UFSD177W") with
+#cmd("NOT FOUND") and replaces the table, in which that file counts as empty.
+
+The table is new only when #cmd("UFSD176I IDENTITY REFRESHED") comes. If UFSD has no storage
+for the buffer that it reads the files with, it gives no message of its own, and the table in
+use stays. The console then has only #cmd("Out of memory, bytes needed=n") and a traceback,
+which the C library writes.
+
+At the start there is no older table to keep. A file that cannot be read counts as empty, and
+#cmd("UFSD176I") says what UFSD kept.
 
 == HELP <ref-cmd-help>
 
