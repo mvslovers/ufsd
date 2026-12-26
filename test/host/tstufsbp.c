@@ -989,6 +989,7 @@ run_emptied_dir(int kind)
     unsigned ino;
     char     path[220];
 
+    if (kind < 0 || kind >= R_KINDS) return;
     if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, 193U)) {
         CHECK(0, "good disk: the directory is filled");
         return;
@@ -1039,6 +1040,19 @@ run_release_good(int kind)
     (void)audit_image(g_rel_name[kind]);
     ufsfree(&ufs);
     unmount_vol();
+}
+
+/* The emptiness check of one request that removes a directory. */
+static void
+run_dir_checks(int kind)
+{
+    unsigned j;
+    int      t;
+
+    run_emptied_dir(kind);
+    for (j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
+        for (t = 0; t < T_KINDS; t++)
+            run_refused_dir(&g_dir[j], kind, t);
 }
 
 /* ---- undamaged disks ----------------------------------------------------- */
@@ -1186,12 +1200,7 @@ main(void)
         for (unsigned j = i == R_CUT ? 1U : 0U; j < ncase; j++)
             for (t = 0; t < T_KINDS; t++)
                 run_release(&cases[j], (int)i, t);
-        if (dir) {
-            run_emptied_dir((int)i);
-            for (unsigned j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
-                for (t = 0; t < T_KINDS; t++)
-                    run_refused_dir(&g_dir[j], (int)i, t);
-        }
+        if (dir) run_dir_checks((int)i);
     }
 
     free(g_snap);
