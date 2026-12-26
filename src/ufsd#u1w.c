@@ -777,8 +777,9 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
 **
 ** Free every block of a file that goes as a whole: the indirect trees from the
 ** highest down, then the direct blocks (a short last one is a run of
-** fragments).  A walk that only counts comes first: a damaged pointer ends the
-** call there, with every block still taken (ufsd#575).  The pointers freed are
+** fragments).  A walk that only counts comes first: a damaged pointer, or a
+** block it cannot read, ends the call there, with every block still taken
+** (ufsd#575).  The pointers freed are
 ** zero in *dino.  A file that stays is made shorter by ufsd_f2_trunc, which
 ** frees in the order that needs.
 ** ============================================================ */
@@ -788,7 +789,7 @@ ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
     const UFSD_F2 *f = disk->f2;
     unsigned       i;
     unsigned       size;
-    int            rc = UFSD_RC_OK;
+    int            rc;
     UFSD_DINODE    none;            /* what names the blocks afterwards */
     CUT            c;
     unsigned       n = 0U;          /* the count of cut_walk, not used  */
@@ -798,8 +799,8 @@ ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
     memset(&none, 0, sizeof none);
     memset(&c, 0, sizeof c);
     c.old = *dino;
-    if (cut_walk(disk, &c, &none, &n, IND_COUNT) == UFSD_RC_CORRUPT)
-        return UFSD_RC_CORRUPT;
+    rc = cut_walk(disk, &c, &none, &n, IND_COUNT);
+    if (rc != UFSD_RC_OK) return rc;
     for (i = 3U; rc == UFSD_RC_OK && i != 0U; ) {
         i--;
         if (dino->addr[NDADDR + i] == 0U) continue;

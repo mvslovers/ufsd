@@ -873,6 +873,11 @@ name and the new name. A #cmd("ufs_remove"), a #cmd("ufs_rmdir") or a
 file or directory all the same. The section "A Damaged Block Pointer" of the
 _UFSD Reference_ says what each call leaves.
 
+A #cmd("ufs_rmdir"), or a #cmd("ufs_rename") onto a directory, can also return
+#cmd("UFSD_RC_NOTEMPTY") (60) for a directory that shows no entries: UFSD does
+not remove a directory that it cannot read safely. Treat that like the 8 and
+have the disk checked.
+
 Do not repeat the call. Have the operator do this:
 
 + Stop UFSD, or unmount the disk that holds the file or directory of the call.

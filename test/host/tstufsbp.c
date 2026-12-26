@@ -18,12 +18,15 @@
 **   - a directory that takes one more name.
 **
 ** The calls that release blocks (#575) follow: an open for write of a file
-** that is there, a remove, a shorter FTRUNCATE (to 0 and to one block), a rename onto the file, the
-** last close of a removed one, rmdir and a rename onto a directory.  They
+** that is there, a remove, a shorter FTRUNCATE (to 0 and to one block), a
+** rename onto the file, the last close of a removed one, rmdir and a rename
+** onto a directory.  They
 ** must release no block at all, so that no block is in two files afterwards.
 ** Where the request empties or removes the file or directory, UFSFSCK with
 ** REPAIR must leave a disk that CHECK finds clean; FTRUNCATE leaves the disk
-** as it was, and UFSFSCK reports the pointer as before.
+** as it was, and UFSFSCK reports the pointer as before.  rmdir and a rename
+** onto a directory first read it to see that it is empty: a damaged pointer
+** there refuses the request, and nothing changes.
 **
 ** A write request must end with UFSD_RC_CORRUPT, the named place must neither be
 ** read nor written, and the disk must be as it was: nothing is allocated for
@@ -840,7 +843,6 @@ static void
 run_release(const RCASE *c, int kind, int target)
 {
     UFS           *ufs;
-    UFSDLIST       st;
     int            fd;
     int            other;
     unsigned       ino;
@@ -891,7 +893,6 @@ run_release(const RCASE *c, int kind, int target)
     check_msg(n == 8U, "another file is written", label);
     if (other >= 0) srv_close(other);
     if (cuts(kind)) srv_close(fd);
-    memset(&st, 0, sizeof st);
     ufsfree(&ufs);
     unmount_vol();
 
@@ -904,45 +905,102 @@ run_release(const RCASE *c, int kind, int target)
     }
 }
 
-/* The first block of a directory is damaged.  A directory read takes the
-** pointer as it is (#555), so what is there is read as its entries.  Where
-** that reads as empty the request removes the directory and ends with CORRUPT
-** as for every other pointer; where the block cannot be read, past the end of
-** the disk, it is refused before anything is released. */
+/* A directory whose only name, `links` names of 200 characters after the
+** first, lies in its last block; with no name it is empty.  16 of them fill a
+** block. */
+typedef struct dcase {
+    const char *name;
+    unsigned    links;          /* names entered before all but the last go */
+    unsigned    lbn;            /* the block the last one is in            */
+    unsigned    level;          /* which pointer of the way is damaged     */
+} DCASE;
+
+static const DCASE g_dir[] = {
+    { "direct pointer 0 of an empty directory",   0U,   0U,   0U },
+    { "direct pointer 0",                         1U,   0U,   0U },
+    { "direct pointer 1",                         17U,  1U,   0U },
+    { "single indirect root",                     193U, NDIR, 0U },
+    { "data pointer, single indirect",            193U, NDIR, 1U },
+};
+
+static int
+fill_dir(UFS *ufs, unsigned links)
+{
+    char     path[220];
+    unsigned i;
+    int      fd;
+
+    fd = srv_open("/w/s");
+    if (fd < 0) return 0;
+    srv_close(fd);
+    for (i = 0U; i < links; i++) {
+        snprintf(path, sizeof path, "/w/d/%0200u", i);
+        if (ufs_link(ufs, "/w/s", path) != UFSD_RC_OK) return 0;
+    }
+    for (i = 0U; i + 1U < links; i++) {
+        snprintf(path, sizeof path, "/w/d/%0200u", i);
+        if (ufs_remove(ufs, path) != UFSD_RC_OK) return 0;
+    }
+    return 1;
+}
+
+/* A pointer the emptiness check of rmdir and of a rename onto a directory
+** follows is damaged (#575): the request is refused and the disk is as it
+** was. */
 static void
-run_release_dir0(int kind, int target)
+run_refused_dir(const DCASE *c, int kind, int target)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    unsigned char *p[3];
+    UFSDLIST       st;
+    char           label[160];
+
+    snprintf(label, sizeof label, "%s, %s names the %s", g_rel_name[kind],
+             c->name, g_target_name[target]);
+    if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, c->links)) {
+        check_msg(0, "the directories are made", label);
+        return;
+    }
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(ufs, "/w/d", &st) == UFSD_RC_OK
+          && (c->links == 0U || (st.filesize - 1U) / BSZ == c->lbn),
+          "the name lies in the block the case says");
+    (void)path_of(ino, c->lbn, p);
+    damage(p[c->level], target_frag(target));
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_NOTEMPTY, label);
+    /* the record of the summary area also holds the first directories, which
+    ** the lookup reads */
+    if (target == T_CSUM) g_t_reads = 0U;
+    check_untouched(label);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_LEFT, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_LEFT, label);
+}
+
+/* An undamaged directory that once had names in more blocks is still empty. */
+static void
+run_emptied_dir(int kind)
 {
     UFS     *ufs;
     int      fd;
     unsigned ino;
-    char     label[160];
-    int      past = target == T_END || target == T_FAR;
+    char     path[220];
 
-    snprintf(label, sizeof label, "%s, direct pointer 0 names the %s",
-             g_rel_name[kind], g_target_name[target]);
-    if (!make_victim(&ufs, kind, &fd, &ino)) {
-        check_msg(0, "the directories are made", label);
+    if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, 193U)) {
+        CHECK(0, "good disk: the directory is filled");
         return;
     }
-    damage(di_ptr(ino, 0U), target_frag(target));
-    CHECK_EQ(release_rc(ufs, kind, fd),
-             past ? UFSD_RC_NOTEMPTY : UFSD_RC_CORRUPT, label);
-    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
-    if (past)
-        check_msg(memcmp(g_img, g_snap, (size_t)NREC * BSZ) == 0,
-                  "the disk is as it was", label);
-    else
-        check_msg(named_as_it_was(kind, target, ino),
-                  "the named block is as it was", label);
-    check_msg(free_frags() == g_free, "no block is released", label);
+    snprintf(path, sizeof path, "/w/d/%0200u", 192U);
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_NOTEMPTY,
+             "good disk: one name keeps the directory");
+    CHECK(ufs_remove(ufs, path) == UFSD_RC_OK, "good disk: the last name");
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, g_rel_name[kind]);
+    (void)audit_image("emptied directory");
     ufsfree(&ufs);
-    if (past)               /* a failed read: the mount is not marked clean */
-        server_stops();
-    else
-        unmount_vol();
-    CHECK_EQ(fsck(UFSFSCK_REPAIR),
-             past ? UFSFSCK_RC_LEFT : UFSFSCK_RC_FIXED, label);
-    CHECK_EQ(fsck(0U), past ? UFSFSCK_RC_LEFT : UFSFSCK_RC_CLEAN, label);
+    unmount_vol();
 }
 
 /* An undamaged file of every shape goes through every request. */
@@ -1128,9 +1186,12 @@ main(void)
         for (unsigned j = i == R_CUT ? 1U : 0U; j < ncase; j++)
             for (t = 0; t < T_KINDS; t++)
                 run_release(&cases[j], (int)i, t);
-        if (dir)
-            for (t = 0; t < T_KINDS; t++)
-                run_release_dir0((int)i, t);
+        if (dir) {
+            run_emptied_dir((int)i);
+            for (unsigned j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
+                for (t = 0; t < T_KINDS; t++)
+                    run_refused_dir(&g_dir[j], (int)i, t);
+        }
     }
 
     free(g_snap);

@@ -687,6 +687,8 @@ Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
 (@ref-lib-diropen). Nor does a session that has it as its working directory:
 that session loses it (@ref-lib-chgdir).
+Release 2.0.0 and later: a directory with a damaged block pointer can give
+#cmd("UFSD_RC_NOTEMPTY") although it shows no entries (@ref-lim-badptr).
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_NOTDIR"), #cmd("UFSD_RC_NOTEMPTY"), #cmd("UFSD_RC_INVALID") (the

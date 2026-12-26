@@ -83,6 +83,11 @@ ufsd_f2_dir_next(UFSD_DISK *d, const UFSD_DINODE *dir, unsigned *pos,
                  UFSD_DIRITEM *o)
 { (void)d; (void)dir; (void)pos; (void)o; return UFSD_RC_IO; }
 #endif
+#ifndef F2STUB_OWN_ufsd_f2_dir_isempty
+int
+ufsd_f2_dir_isempty(UFSD_DISK *d, unsigned dir)
+{ (void)d; (void)dir; return 0; }
+#endif
 #ifndef F2STUB_OWN_ufsd_f2_link_make
 int
 ufsd_f2_link_make(UFSD_DISK *d, const char *t, unsigned l, UFSD_DINODE *n)
