@@ -118,7 +118,8 @@ slot_victim(const UFSD_BCACHE *bc)
 
     for (i = 0; i < bc->nbuf; i++)
         if (!bc->slot[i].disk) return (int)i;
-    tried[0] = tried[1] = 0U;
+    tried[0] = 0U;
+    tried[1] = 0U;
     for (;;) {
         unsigned best = 0;
         unsigned best_age = 0;

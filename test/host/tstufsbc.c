@@ -351,7 +351,8 @@ test_attach_detach(void)
 }
 
 /* The group of disk a lies in record 100, that of disk b in record 200. */
-static UFSD_DISK g_wa, g_wb;
+static UFSD_DISK g_wa;
+static UFSD_DISK g_wb;
 
 static unsigned
 wa_cgrec(UFSD_DISK *disk, unsigned cgx)
