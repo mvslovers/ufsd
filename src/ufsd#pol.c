@@ -12,7 +12,7 @@
 ** UFSD#CDS, so test/host/tstufspl.c can drive these two functions with a
 ** CDS stand-in that lets another "CPU" run between snapshot and swap.
 **
-** No writable static: UFSD and UFSDSSIR are AC(1) (CLAUDE.md, 7).
+** No writable static: UFSD is AC(1) (CLAUDE.md, 7).
 **
 ** Stale reads are harmless.  A pop reads the successor of the item it saw
 ** at the head; by then that item may belong to someone else and hold

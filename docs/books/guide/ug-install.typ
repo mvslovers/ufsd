@@ -293,14 +293,17 @@ its own (@ug-install-accept).
 
 On a new installation, every step ends with #cmd("COND CODE 0000"). In an
 upgrade the #cmd("APPLY") ends with 4 and so does the job
-(@ug-install-from153). In the SMP
+(@ug-install-from153). The one exception is
+an upgrade over a release candidate that was never accepted
+(@ug-install-fromrc1). In the SMP
 output of the #cmd("APPLY") step, #cmd("HMA2380") appears once for each module
 and the step ends with return code 0:
 
 #screen(raw(read("../ex/ug-install/apply-new.txt")))
 
 The step then prints more reports; the screen shows the first. The status
-lines #cmd("DELETED") of the screen (the ids of every release 1.5.x) also appear
+lines #cmd("DELETED") of the screen (the ids of every release 1.5.x and of the
+release candidate 2.0.0-rc1) also appear
 on a new installation, because the SYSMOD names those ids in its
 #cmd("DELETE") operand. The
 #cmd("ACCEPT") step of the accept job has the same messages for the library
@@ -349,8 +352,9 @@ name is the place of the member on the volume and differs from library to librar
 If the list is empty although the job said success, the #cmd("APPLY") printed
 #cmd("NOT SEL") instead of #cmd("HMA2380"). Another SYSMOD owns the module
 names in the SMP inventory. A release deletes only the FMIDs of its
-#cmd("DELETE") list (for 2.0.0: #cmd("TUFS153") to #cmd("TUFS150")), so the owner
-goes away with the installation only if you come from one of them. The usual
+#cmd("DELETE") list (for 2.0.0: #cmd("TUFS153") to #cmd("TUFS150"), and #cmd("TUFS2R1") of the
+release candidate 2.0.0-rc1), so the owner goes away with the installation only
+if you come from one of them. The usual
 cause is a skipped release (@ug-install-upgrade).
 The command #cmd("LIST CDS MOD(UFSD) .") names the owner. The UCLIN job of the
 fallback in the removal chapter (@ug-remove-uclin) removes it.
@@ -502,7 +506,8 @@ What the system looks like between the two jobs, and after the second:
 #tab(caption: [The state after each job])[
   #table(columns: (1.9in, 1fr, 1fr),
     [], [After #cmd("UFSDINS")], [After #cmd("UFSDACC")],
-    [Job end], [First install: 0000. Upgrade: 0004 (#cmd("HMA2461")).],
+    [Job end], [First install: 0000. Upgrade: 0004 (#cmd("HMA2461")). Over a
+      release candidate that was never accepted: 0000 (@ug-install-fromrc1).],
       [0000.],
     [FMID in the target zone (CDS)], [#cmd("REC APP")], [#cmd("REC APP ACC")],
     [FMID in the distribution zone (ACDS)], [not found],
@@ -534,7 +539,7 @@ another one, whether the accept job has run or not (@ug-remove-why). After a
 #cmd("RESTORE") the accept job does not run: #cmd("GUARD") ends with RC 4, the
 step #cmd("NOTAPPL") ends with RC 8 so that the step #cmd("ACCEPT") does not run,
 and nothing is accepted or scratched. Run the install job again first. A
-#cmd("RESTORE") leaves the marks of #cmd("TUFS150") to #cmd("TUFS153") in the
+#cmd("RESTORE") leaves the marks of the ids of the #cmd("DELETE") list in the
 target zone, so a #cmd("RESTORE") after that second install is refused as in an
 upgrade (@ug-remove-why).
 
@@ -559,7 +564,11 @@ from its published package), the accept job after both, a second run, a
 it. The refusal of #cmd("RESTORE") before the accept was measured on the upgrade.
 The UFSD server of the image (1.4.0) was stopped before the libraries were
 changed. Not measured: the accept job on MVS/CE, and on a system with more than
-one SMP product in the zones.
+one SMP product in the zones. The listing of the #cmd("APPLY") of a first
+install and the two #cmd("LIST") screens of the FMID were taken again, with the
+#cmd("DELETE") list of the release, which also names #cmd("TUFS2R1"): the first
+on a first install, the two others on an upgrade from the accepted release
+candidate 2.0.0-rc1.
 
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
@@ -581,6 +590,8 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 #tab(caption: [What the owner of MOD(UFSD) tells you])[
   #table(columns: (1in, 1fr),
     [Owner], [What to do],
+    [#cmd("TUFS2R1")], [From the release candidate 2.0.0-rc1
+      (@ug-install-fromrc1).],
     [#cmd("TUFS153")], [An upgrade from 1.5.3. Stop UFSD, run the install
       job, start UFSD.],
     [#cmd("TUFS152")], [From 1.5.2. This release deletes it as well, so the
@@ -599,8 +610,9 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 ]
 
 Every release has an FMID of its own. #cmd("TUFS200"), the FMID of this
-release, deletes #cmd("TUFS153") (1.5.3) and the FMIDs of the releases before it
-in the 1.5.x line: #cmd("TUFS152"), #cmd("TUFS151") and #cmd("TUFS150"). There is
+release, deletes #cmd("TUFS153") (1.5.3), the FMIDs of the releases before it
+in the 1.5.x line (#cmd("TUFS152"), #cmd("TUFS151") and #cmd("TUFS150")), and
+#cmd("TUFS2R1"), the FMID of the release candidate 2.0.0-rc1. There is
 no release 1.6.0 and no release 1.7.0: what was planned for them ships with
 2.0.0. An owner of #cmd("MOD(UFSD)") that is not in that list (1.4.0 and older)
 stays, and then SMP installs nothing.
@@ -642,7 +654,7 @@ with the #cmd("UFSDCLNP") of the old release before the upgrade
 (@ug-recover-ssname).
 
 *Every client is linked again.* A program that was linked with the
-library of an earlier release asks for the subsystem #cmd("UFS1") and finds
+library of a release 1.x asks for the subsystem #cmd("UFS1") and finds
 nothing, and a program linked with the library of 2.0.0 does the same the other
 way round. A mixed pair does nothing but fail at the first call. Link every
 client again with the library of 2.0.0, and put the new UFSD and the new
@@ -676,7 +688,7 @@ after the upgrade: no #cmd("UFSFMT") for this, and no change in the member.
 #idx("UFSD041E")
 #idx("UFSFMT", "default format")
 Release 2.0.0 mounts disks of format 2 only (@ug-disks-f2). An upgrade changes
-nothing on the disks you have, but every disk that an earlier release made is a
+nothing on the disks you have, but every disk that a release 1.x made is a
 disk of format 1, and UFSD 2.0.0 refuses it, as the root and as a mount
 (@ug-config-f1). It reads the disk only to tell what it is, and it never writes
 it. The refusal of a root looks like this:
@@ -760,6 +772,41 @@ serve. What is new:
   for a name that is in none of them (@ug-disks-convert). Look at the owners after the
   conversion, too.
 
+=== From 2.0.0-rc1 <ug-install-fromrc1>
+
+#idx("upgrade", "from 2.0.0-rc1")
+#idx("release candidate")
+#idx("TUFS2R1")
+The release candidate 2.0.0-rc1 has an FMID of its own, #cmd("TUFS2R1"). It
+installs into #cmd("UFSD.*") through the DD name #cmd("UFSLINK"), like this
+release, and this release deletes it. There is nothing to allocate. The
+candidate mounts disks of format 2 only, so there is nothing to convert. Stop
+UFSD with #cmd("/P UFSD"), run the install job (@ug-install-upload,
+@ug-install-job) and the accept job (@ug-install-accept), start UFSD with
+#cmd("/S UFSD"), and read #cmd("UFSD000I"): it must name the version and the
+commit you just installed.
+
+This is the #cmd("APPLY") step over a candidate that was accepted. It ends with
+RC 04:
+
+#screen(raw(read("../ex/ug-install/apply-rc1.txt")))
+
+Both #cmd("HMA2240") (the delete) and #cmd("HMA2380") (the copy) name
+#cmd("UFSLINK"). The element report of the job shows each module as
+#cmd("APPLIED") under #cmd("TUFS200"), with a second line below it that reads
+#cmd("NOT SEL") for the deleted #cmd("TUFS2R1"). That line is normal.
+
+*A candidate that was installed and never accepted* is upgraded in the same
+way. The #cmd("APPLY") then ends with RC 00 and prints no #cmd("HMA2461"). The
+accept job of the candidate is not needed first.
+
+Afterwards #cmd("LIST CDS MOD(UFSD)") names #cmd("TUFS200"). After the accept
+job, #cmd("TUFS2R1") is left as a mark (#cmd("DELBY = TUFS200")) in both zones.
+
+Both cases were run on TK5 test systems, with the published package of
+2.0.0-rc1 and a package of 2.0.0 built from the source of the release. Running
+the server on its disks after these upgrades was not part of the runs.
+
 === From 1.5.3 <ug-install-from153>
 
 An upgrade from the release just before is the steps in @ug-install-upload
@@ -792,8 +839,8 @@ change, and the SYSMOD removes its predecessor itself.
   #cmd("/S UFSD") after it. A running task keeps its own copy of the load
   module in storage and goes on using it, so an upgrade without this stop
   looks as if it had done nothing.
-- *Expect RC 04 from the APPLY and let it stand.* A deleted FMID has no
-  backup entry in #cmd("SYS1.SMPSCDS") and never will. The step reports
+- *Expect RC 04 from the APPLY and let it stand.* A deleted FMID that
+  was accepted has no backup entry in #cmd("SYS1.SMPSCDS") and never will. The step reports
   success, and then a 4:
 
 #screen(raw(read("../ex/ug-install/apply-upgrade.txt")))
@@ -853,7 +900,8 @@ above is the run from 1.5.3.
 
 1.4.0 (#cmd("TUFS140")) installs into #cmd("UFSD.*") like this release, so
 there is nothing to allocate and no #cmd("STEPLIB") to change. But this
-release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS153")) only, and a
+release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS153")) and
+#cmd("TUFS2R1") only, and a
 system that went from 1.4.0 straight to 2.0.0 never had any of them.
 #cmd("TUFS140") still owns #cmd("MOD(UFSD)"):
 
@@ -913,7 +961,8 @@ loads it. The removal of UFSD lists it once more (@ug-remove-dummy).
 
 1.3.0 (#cmd("TUFS130")) installs into #cmd("UFSD.*") already, so no name
 changes, and there is nothing to allocate and no #cmd("STEPLIB") to change.
-But this release deletes the 1.5.x FMIDs only, so #cmd("TUFS130") still owns
+But this release deletes the 1.5.x FMIDs and #cmd("TUFS2R1") only, so
+#cmd("TUFS130") still owns
 #cmd("MOD(UFSD)"), and a plain install prints #cmd("NOT SEL") and ends with
 RC 00 with nothing copied.
 
@@ -1053,8 +1102,11 @@ That case has not been run.
       (@ug-install-parmlib). The text of #cmd("UFSD100W") says
       #cmd("USING DEFAULTS"), but there are none: the start ends with RC 8.],
     [#cmd("UFSD106E") instead of #cmd("UFSD100W").], [The member was found, but
-      it could not be read to the end. This is a medium or DCB problem, not a
-      question of configuration.],
+      it could not be read to the end: an input/output error, a spanned record,
+      a block that is too long or a damaged data set. In a concatenation, the
+      data set with the largest block size must come first (section "The
+      Member" in the _UFSD Reference_). The statements of the member are not
+      the cause.],
     [#cmd("UFSD105W PARMLIB: ROOT STATEMENT MISSING") and #cmd("UFSD061E").], [The member has
       no #cmd("ROOT") statement.],
     [#cmd("UFSD120E") for the root or a mount.], [The data set cannot be

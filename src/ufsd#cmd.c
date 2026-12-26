@@ -74,14 +74,10 @@ ufsd_process_cib(UFSD_STC *ufsd, CIB *cib)
             ** of one, and not enough storage leaves the old one in place.  A
             ** session that is open keeps its identity; the next open gets
             ** the new one. */
-            UFSD_IDTAB *t = NULL;
             UFSD_IDINFO info;
 
-            if (ufsd_idr_load(ufsd, &t, &info) == UFSD_RC_OK) {
-                ufsd_idn_free(ufsd->idtab);
-                ufsd->idtab = t;
+            if (ufsd_idr_refresh(ufsd, &ufsd->idtab, &info) == UFSD_RC_OK)
                 wtof("UFSD176I IDENTITY REFRESHED");
-            }
         } else {
             wtof("UFSD021E UNKNOWN COMMAND: %s", buf);
             wtof("UFSD020I COMMANDS: STATS, SESSIONS, MOUNT, UNMOUNT, TRACE, REBUILD, REFRESH, HELP, SHUTDOWN");

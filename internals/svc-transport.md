@@ -285,6 +285,11 @@ caller that parks after this one walk takes itself back (section 2, #492). The
 last WTO of the abend path (`UFSD097W`) says whether the slot was given back; the
 CSA is retained and the next start reclaims it (`UFSD004I`).
 
+*An entry that is not ours* (it no longer names the routine of the anchor) is
+never written. `svc_taken` then stays set, so that the stop (`UFSD170W`), the
+ESTAE (`UFSD097W`, "NOT GIVEN BACK") and the reclaim (`UFSD175W`) report a slot
+that was not given back.
+
 *The order is measured.* The first version gave the slot back before it cleared
 `ACTIVE`. A loop of callers that does not look at the anchor then met the
 invalid-SVC routine of the system (abend `FEE` on MVS/CE, PSW inside `00CCC8`)
@@ -300,9 +305,11 @@ counted out already, because the count goes down before the caller has left the
 module and the 0.2 s settle is for that, #451; with nobody there nothing is
 waited for), **the slot back if the dead server still held it** (`UFSD144I`; only an
 entry that still names the routine of that anchor is written), SSCT, module,
-pools, anchor. The slot is held after an ESTAE that did not run (no SDWA under
-RTM, a server killed before it was set); `FORCE` is not available on this
-system, so the test makes that state by hand.
+pools, anchor. A reclaim that cannot enter key 0 for the slot ends there
+(`UFSD143E`): freeing the routine would leave the entry pointing into free CSA.
+The slot is held after an ESTAE that did not run (no SDWA under RTM, a server
+killed before it was set); `FORCE` is not available on this system, so the test
+makes that state by hand.
 
 **The window every dynamic SVC has.** libufs looks at the anchor before it issues
 the SVC. A caller the dispatcher holds back between that look and its `SVC`

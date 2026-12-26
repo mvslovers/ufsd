@@ -20,8 +20,7 @@
 ** that lets another "CPU" run between the read and the swap.
 **
 ** Callers are in key 0 (the queue words and the requests are CSA); no
-** state switch here.  No writable static: UFSD and UFSDSSIR are AC(1)
-** (CLAUDE.md, 7).
+** state switch here.  No writable static: UFSD is AC(1) (CLAUDE.md, 7).
 */
 
 #include <stddef.h>

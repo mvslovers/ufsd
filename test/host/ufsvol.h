@@ -2,7 +2,7 @@
 **
 ** Shared by the tests that drive libufs through the real file, directory,
 ** inode and allocator layers (src/ufsd#fil.c, #dir.c, #u1*.c, ...).  Only the
-** two ends are stand-ins: libufs_transport() plays the SSI router and
+** two ends are stand-ins: libufs_transport() plays the SVC routine and
 ** ufsd_dispatch's response copying, and ufsd_blk_read/write keep the volume in
 ** a RAM image of 4096-byte records.  The volume is formatted the way UFSFMT
 ** formats a format 2 disk (ufsfmt_f2_write()), mounted read/write over the

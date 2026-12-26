@@ -24,9 +24,10 @@
 #include <s370/atomic.h>
 
 /* Give the slot back; key 0 is held.  1 = the entry was written back, 0 =
-** there was nothing to write.  The entry is written back only if it still
-** names our routine: one that has been changed since is not ours to
-** overwrite.  svc_taken goes to zero either way. */
+** nothing was written.  The entry is written back only if it still names
+** our routine: one that has been changed since is not ours to overwrite.
+** svc_taken then stays set: the slot was not given back, and that is what
+** the stop (UFSD097W, UFSD170W) and the reclaim (UFSD175W) report. */
 static int
 restore_locked(UFSD_ANCHOR *anchor)
 {
@@ -36,19 +37,19 @@ restore_locked(UFSD_ANCHOR *anchor)
     if (!anchor->svc_taken || !slot) return 0;
     if (slot->svcepa == anchor->svc_epa) {
         memcpy(slot, anchor->svc_saved, 8);
+        anchor->svc_taken = 0;
         given = 1;
     }
-    anchor->svc_taken = 0;
     return given;
 }
 
 /* ============================================================
 ** ufsd_svc_restore
 **
-** Give the slot back.  1 = given back here, 0 = there was nothing to give
-** back, -1 = key 0 unreachable and the slot is still ours.  No message and
-** no wait: the ESTAE has one WTO to spend, so its caller folds this into
-** it.
+** Give the slot back.  1 = given back here, 0 = nothing was written (not
+** taken, or the entry no longer names our routine), -1 = key 0 unreachable
+** and the slot is still ours.  No message and no wait: the ESTAE has one
+** WTO to spend, so its caller folds this into it.
 **
 ** __super() skips the MODESET when the task is already supervisor, but
 ** __prob() MODESETs to problem state unconditionally, so the plain pair

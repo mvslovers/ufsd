@@ -16,11 +16,24 @@ The DD statement #cmd("UFSDPRM") names a member of a partitioned data set or a
 sequential data set with record length of up to 511 characters. The records
 may be fixed (F, FB), variable (V, VB) or of undefined length (U). A spanned
 record, one that a VS or VBS data set splits into segments, is not read and
-ends the start with #cmd("UFSD106E"). Concatenated data sets are read one after another. They must
-have the same record format and record length, and the one with the largest
-block size comes first; otherwise the start ends with #cmd("UFSD106E"). The
-procedure
-in the sample library builds the name from two symbolic parameters:
+ends the start with #cmd("UFSD106E").
+
+#idx("concatenation")
+#idx("UFSDPRM", "concatenated")
+The DD statement may be a concatenation. Release 2.0.0 and later reads all its
+data sets, one after another. They must all have the same record format and
+the same record length, and the one with the largest block size comes first.
+UFSD does not report every violation of this rule. A block that is longer than
+the block size, in a concatenation that of the first data set, ends the start
+with #cmd("UFSD106E"). A data set with another record format or record length
+can be read wrongly instead: UFSD starts, and a #cmd("MOUNT") statement of that
+data set can lose its #cmd("OWNER") (#cmd("UFSD104W") then shows the rest of
+the line), or it can be missing without any message. After a change of the
+concatenation, check the answer of #cmd("F UFSD,MOUNT LIST")
+(@ref-cfg-errors).
+
+The procedure in the sample library builds the name from two symbolic
+parameters:
 
 #tab(caption: [The DD statement UFSDPRM in the sample procedure])[
   #table(columns: (1.4in, 1fr),
@@ -495,7 +508,7 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [Fault], [Result],
     [The DD statement is missing, or the member cannot be opened], [#cmd("UFSD100W"), then #cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN"). The step ends with return code 8. Despite the text of #cmd("UFSD100W"), UFSD does not use defaults.],
     [No #cmd("ROOT") with a #cmd("DSN")], [#cmd("UFSD105W"), then #cmd("UFSD061E"), return code 8.],
-    [An input/output error while reading], [#cmd("UFSD106E"), then #cmd("UFSD061E"), return code 8. UFSD does not start with the part it has read.],
+    [The member cannot be read to the end: an input/output error, a spanned record, a block that is too long or a damaged data set (@ref-cfg-member)], [#cmd("UFSD106E"), then #cmd("UFSD061E"), return code 8. UFSD does not start with the part it has read.],
     [A statement that is neither #cmd("ROOT") nor #cmd("MOUNT")], [#cmd("UFSD104W"). The line is skipped; the start goes on.],
     [An #cmd("SVC") statement without #cmd("NUMBER()")], [#cmd("UFSD174E"), then, after the member is read, #cmd("UFSD061E"), return code 8.],
     [An #cmd("SVC") number below 200 or above 255], [#cmd("UFSD172E"), then, after the member is read, #cmd("UFSD061E"), return code 8.],
