@@ -191,8 +191,8 @@ data set name to 44. The mode is #cmd("RW") or #cmd("RO"), and #cmd("OWNER=")
 appears only if the mount has an owner. Release 2.0.0 and later: #cmd("FORMAT=2")
 ends every line, because every file system that UFSD mounts is of format 2 (the section "Disks of Format 2" of the _UFSD User's Guide_).
 
-#cmd("MOUNT DSN=...") mounts a data set while UFSD runs. Release 2.0.0 and
-later: when the data set does not hold the whole file system, a mount with
+#cmd("MOUNT DSN=...") mounts a data set while UFSD runs. When
+the data set does not hold the whole file system, a mount with
 #cmd("MODE=RW") is refused with #cmd("UFSD186E"), and a read only mount is made
 with the warning #cmd("UFSD187W") (@ref-cfg-mount-size).
 
@@ -233,7 +233,7 @@ system asked for with #cmd("MODE=RW") that UFSD cannot write,
 in #cmd("UFSD060I") is #cmd("RO"). When there is no storage for the disk
 buffers, #cmd("UFSD183W") comes before #cmd("UFSD164I"). If the mount point
 does not exist
-in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is made all the same. Release 2.0.0 and later: if a directory on the way cannot be read, the text is #cmd("UFSD126W MOUNT POINT path CANNOT BE READ ON PARENT DISK"). The causes of failure are the
+in the file system above it, #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK") comes first, and the mount is made all the same. If a directory on the way cannot be read, the text is #cmd("UFSD126W MOUNT POINT path CANNOT BE READ ON PARENT DISK"). The causes of failure are the
 messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),

@@ -756,8 +756,7 @@ and #cmd("ufs_lstat") when the library refuses the call before it sends a
 request (a NULL argument, an empty path, a path of 256 characters or more).
 #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
 #cmd("ufs_symlink") and #cmd("ufs_readlink") store 20 (INVALID) for an empty path
-or a path of 256 characters or more. Release 2.0.0 and later:
-#cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
+or a path of 256 characters or more. #cmd("ufs_rmdir") also gives 20 (INVALID) for a path whose last name is
 #cmd(".") or #cmd(".."), with or without a slash at its end, and removes
 nothing. Name the directory as its parent lists it. #cmd("ufs_rename"), #cmd("ufs_link"),
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case, also 20
@@ -1261,8 +1260,8 @@ ones that were measured in the output of @ug-libufs-errors (the program
       the first program does.],
     [A failed open for writing], [When #cmd("ufs_fopen") with the mode
       #cmd("w") returns NULL for a file that exists, the file can be empty, for
-      example with the code 52 (IO). Do not count on the old content. From
-      release 2.0.0 it is either as it was or empty. It is as it was with the
+      example with the code 52 (IO). Do not count on the old content. It is
+      either as it was or empty. It is as it was with the
       code 4 (NOREQ, too many open files), and when the program has no memory
       for the handle\; for the second, link the program with the #cmd("libufs")
       of 2.0.0. Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1,

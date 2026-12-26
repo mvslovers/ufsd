@@ -544,8 +544,8 @@ UFSD, and UFSD resolves it name by name:
   (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
   exist gives 28 (NOFILE), one that is a file gives 36 (NOTDIR). Before release
-  2.0.0 a longer name gave 28 (NOFILE), and a file in the directory part was
-  read as a directory: its data blocks were taken for entries.
+  2.0.0 a longer name gave 28 (NOFILE). Releases before 1.5.4 read a file in
+  the directory part as a directory: its data blocks were taken for entries.
 + *Mounts.* A mount point is the root of the file system that is mounted on it,
   also in the middle of a path. #cmd("..") in the root of a mounted file system
   is the directory that holds the mount point.
@@ -602,13 +602,15 @@ a path, in addition to the codes of its entry. So can 52 (IO).
 
 #idx("UFSD_RC_IO")
 #idx("I/O error", "in a path")
-Release 2.0.0 and later: UFSD answers 52 when it cannot read a directory or an
+UFSD answers 52 when it cannot read a directory or an
 inode that it needs to resolve the path, or has no storage to read it. A name
 counts as not there only after UFSD has read its whole directory, so a call that
 gets 52 here has created no name. 52 comes also if a link on the disk is
 damaged: its size is more than 255 or more than a block, its block is missing or
 cannot be read, or its target holds a null character. A link of the size 0 gives
-28 (NOFILE).
+28 (NOFILE). Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1,
+took a directory that could not be read for one without the name, and could
+create the name a second time.
 
 A link is an inode of its own and holds its target in one data block
 (@ref-lim-format). A target is stored as it was given and is not checked when
@@ -680,9 +682,11 @@ int ufs_rmdir(UFS *ufs, const char *path);
 Removes an empty directory. A symbolic link is not removed by this call, not
 even one that leads to a directory: use #cmd("ufs_remove"). #cmd("path") ends
 with the name of the directory.
-Release 2.0.0 and later: a path whose last name is #cmd(".") or #cmd("..") is
+A path whose last name is #cmd(".") or #cmd("..") is
 refused with #cmd("UFSD_RC_INVALID"), also with a slash at its end, and nothing
-is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE").
+is changed. A path that does not exist gives #cmd("UFSD_RC_NOFILE"). In releases
+before 1.5.4 a path that ends in #cmd(".") could succeed and damage the file
+system.
 Release 2.0.0 and later: the number of links of the parent goes down by 1, but
 not below 2. A handle that is open on the directory does not stop the removal
 (@ref-lib-diropen). Nor does a session that has it as its working directory:
@@ -716,7 +720,8 @@ open handles go on reading and writing. The blocks are freed at the last
 (@ref-cmd-sessions), or, if UFSD stops first, when #cmd("UFSFSCK") frees the
 inode (@ref-stc-unlinked). Only open files count, those of all sessions
 together\; an open directory does not. The same holds for a
-#cmd("ufs_rename") that replaces a file. Earlier releases freed the blocks at the
+#cmd("ufs_rename") that replaces a file. Release 1.5.4 keeps such a
+file until its last close, too. Releases before 1.5.4 freed the blocks at the
 removal, also for a file that was open.
 
 #note[The session of a batch program that ends without #cmd("ufs_fclose") and
@@ -1168,7 +1173,7 @@ or a NULL argument, returns NULL and leaves #cmd("ufs_last_rc") as it was (a pat
 of 252 characters or more before release 2.0.0).
 
 #idx("memory for the handle")
-*No memory for the handle.* From release 2.0.0, #cmd("ufs_fopen") takes the
+*No memory for the handle.* #cmd("ufs_fopen") takes the
 storage for the handle before it sends the request. Without it, the call returns
 NULL with #cmd("UFSD_RC_IO") and sends nothing: an existing file is unchanged,
 and no file is created. The code is #cmd("UFSD_RC_IO") also where UFSD would
@@ -1179,7 +1184,7 @@ program that is linked with that of 2.0.0-rc1 has to be linked again.
 
 #idx("open for writing", "failed")
 #idx("unused blocks")
-*A failed open for writing.* From release 2.0.0, when an open for writing of an
+*A failed open for writing.* When an open for writing of an
 existing file fails, the file is either as it was or empty. No other file can
 get a block that it names.
 
@@ -1306,7 +1311,7 @@ If UFSD then cannot write the inode, or cannot complete the request on the disk
 (bitmaps, superblock, buffered blocks), the code is #cmd("UFSD_RC_IO"), also if
 the disk was full. No byte of that request counts, although its data may be on
 the disk in whole or in part, and the file position stays where the request
-began. UFSD releases before 2.0.0 reported such a write as successful.
+began. UFSD releases before 1.5.4 reported such a write as successful.
 
 When a file has to grow and a read or a write fails, or storage runs short,
 blocks can stay allocated that belong to no file. #cmd("UFSFSCK") with

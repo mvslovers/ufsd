@@ -114,7 +114,7 @@ and a directory entry on that file system, so a file system without a free
 inode cannot hold a mount point. If the directory cannot be created, UFSD says
 #cmd("UFSD122W") and tries the mount anyway. The file system is then
 reachable by its path, but UFSD may not find the mount point on the file
-system above and say #cmd("UFSD126W"). Release 2.0.0 and later: if a directory
+system above and say #cmd("UFSD126W"). If a directory
 on the way cannot be read, #cmd("UFSD122W") ends with #cmd("(RC=52)"), and
 #cmd("UFSD126W") says #cmd("CANNOT BE READ ON PARENT DISK"): check the data set
 of that file system. Keep free inodes on a file system that
@@ -798,8 +798,7 @@ Some faults in the member make the start fail, and some are only reported.
       format 1 (#cmd("UFSD041E"), @ug-config-f1), a data set that is not a
       file system (#cmd("UFSD044E")), or a superblock that UFSD does not accept
       (#cmd("UFSD124E"), @ug-disks-f2-ds).],
-    [The data set of the root is shorter than its file system (release 2.0.0 and
-      later).], [UFSD says #cmd("UFSD063E") and #cmd("UFSD187W") and starts.
+    [The data set of the root is shorter than its file system.], [UFSD says #cmd("UFSD063E") and #cmd("UFSD187W") and starts.
       Restore the data set soon (@ug-ops-mount).],
     [A child cannot be mounted.], [#cmd("UFSD123W CANNOT MOUNT DSN=... ON ...") and the
       same messages as for the root, #cmd("UFSD041E") for a disk of format 1
