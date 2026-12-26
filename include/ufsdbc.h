@@ -35,6 +35,14 @@
 **     whole record, goes to disk at once and refreshes the copy.
 **   - A filesystem is flushed (ufsd_bc_flush) at every sync of the storage
 **     layer, at unmount and at stop; ufsd_bc_detach does the last two.
+**   - A changed record goes to disk only after the cylinder groups of its
+**     disk (#491): an inode in it may name fragments that only the groups in
+**     storage mark as taken.  A caller of ufsd_bc_flush writes the groups
+**     first; a push-out and ufsd_bc_detach do that themselves.  When the
+**     groups cannot be written, the record is held and a detach drops it.
+**     When every buffer is held, ufsd_bc_read reads past the buffer, and
+**     ufsd_bc_update writes past it for a disk whose groups can be written
+**     and fails for the others.
 **   - A record the buffer holds is the newest copy: the data, inode and
 **     indirect blocks of a format 2 volume are read and written only through
 **     it, so a block given back to the allocator and handed out again is seen
@@ -104,9 +112,11 @@ void         ufsd_bc_destroy(UFSD_BCACHE *bc)                        asm("UFSD@B
 int  ufsd_bc_attach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@BCA");
 
 /* Write what disk has waiting, forget its records, and release the buffer
-** when it was the last user.  Call before the disk is closed.  Returns
-** UFSD_RC_IO if a record could not be written (the records are dropped
-** anyway: the disk is going away). */
+** when it was the last user.  Call before the disk is closed, and before its
+** group cache is detached.  Returns UFSD_RC_IO if a record could not be
+** written, or if the groups could not be and the changed records were
+** therefore not written at all (the records are dropped in both cases: the
+** disk is going away). */
 int  ufsd_bc_detach(UFSD_STC *stc, UFSD_DISK *disk)                  asm("UFSD@BCT");
 
 /* Read a whole record into buf (disk->blksize bytes). */
