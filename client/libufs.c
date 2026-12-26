@@ -192,7 +192,7 @@ path_req(unsigned func, unsigned token, const char *path)
 ** release_req
 **
 ** Hand a server-side resource back on a failure path: SESS_CLOSE
-** (handle_len 0) or DIRCLOSE/FCLOSE (handle_len 4).  Both session
+** (handle_len 0) or DIRCLOSE (handle_len 4).  Both session
 ** and file slots are finite server-side, so dropping one without
 ** this leaks it until the server restarts.
 **
@@ -1409,28 +1409,30 @@ ufs_fopen(UFS *ufs, const char *path, const char *mode_str)
         ufscall.data_len         = 1U + pathlen;
     }
 
-    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
-        ufs->last_rc = -1;
-        return NULL;
-    }
-    if (ufscall.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufscall.rc;
-        return NULL;
-    }
-    if (ufscall.data_len < (unsigned)sizeof(int)) return NULL;
-
-    ufs->last_rc = UFSD_RC_OK;
+    /* The handle comes first: an open for writing empties the file, and the
+    ** library must not run short of storage after that (#509). */
     fp = (UFSFILE *)calloc(1, sizeof(UFSFILE));
     if (!fp) {
-        /* FOPEN already took one of the server's global file slots.
-        ** last_rc was set to OK three lines up; leaving it there would
-        ** give the caller a NULL return with a success code. */
-        release_req(UFSREQ_FCLOSE, ufs->token,
-                    (unsigned)*(int *)ufscall.data, 4U);
         ufs->last_rc = UFSD_RC_IO;
         return NULL;
     }
 
+    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
+        ufs->last_rc = -1;
+        free(fp);
+        return NULL;
+    }
+    if (ufscall.rc != UFSD_RC_OK) {
+        ufs->last_rc = ufscall.rc;
+        free(fp);
+        return NULL;
+    }
+    if (ufscall.data_len < (unsigned)sizeof(int)) {
+        free(fp);
+        return NULL;
+    }
+
+    ufs->last_rc = UFSD_RC_OK;
     memcpy(fp->eye, "LIBUFSFP", 8);
     fp->token = ufs->token;
     fp->fd    = *(int *)ufscall.data;

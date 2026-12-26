@@ -264,6 +264,19 @@ sources = ["test/host/tstufsgr.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSOF -- an open that fails changes nothing and holds nothing (#509): the
+# file table full (256), the descriptors of the session used up (64), no storage
+# for the handle in libufs, and one failed read, write or allocation per run.
+# The fixture of TSTUFSCL; lballoc.c is libufs with the test's calloc() and
+# free(). Host-only (mvs = false).
+[test.TSTUFSOF]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsof.c", "test/host/lballoc.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSLU -- a lookup that cannot read the directory, or gets no work buffer,
 # is not "no such entry" (#393): one failed read or allocation per run of a
 # request on names that exist, of the identity load and of the search check above

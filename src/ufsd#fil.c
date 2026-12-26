@@ -428,11 +428,35 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 }
 
 /* ============================================================
+** fopen_has_room
+**
+** Whether an open gets an entry of the file table and a descriptor of the
+** session (#509).  do_fopen asks before it changes anything on the disk and
+** takes the two at its end.  Nothing uses them up in between: the server
+** handles one request or command at a time, in one task.
+** ============================================================ */
+static int
+fopen_has_room(const UFSD_ANCHOR *anchor, const UFSD_SESSION *sess)
+{
+    unsigned i;
+    int      j;
+
+    for (i = 0; i < anchor->max_gfiles; i++)
+        if (!(anchor->gfiles[i].flags & UFSD_GF_USED)) break;
+    if (i >= anchor->max_gfiles) return 0;
+
+    for (j = 0; j < UFSD_MAX_FD; j++)
+        if (sess->fd_table[j].gfile_idx == UFSD_FD_UNUSED) return 1;
+    return 0;
+}
+
+/* ============================================================
 ** do_fopen
 **
 ** Open (or create) a file.
 ** UFSD_OPEN_WRITE: create if absent, truncate if present.
 ** UFSD_OPEN_READ:  file must exist.
+** An open that is refused with UFSD_RC_NOREQ has changed nothing.
 ** Returns fd number (>=0) in resp_data[0..3] on success.
 ** ============================================================ */
 static int
@@ -510,6 +534,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             rc = ufsd_prm_check(sess, &dino, UFSD_PRM_W
                     | ((mode & UFSD_OPEN_READ) ? UFSD_PRM_R : 0U));
             if (rc != UFSD_RC_OK) return rc;
+            if (!fopen_has_room(anchor, sess)) return UFSD_RC_NOREQ;
             /* The empty inode goes to the disk before a block of the file
             ** is freed (#462).  The inode write only reaches the block
             ** buffer, and a sync writes the groups before it, so the sync
@@ -539,6 +564,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             memset(&dino, 0, sizeof(dino));
             rc = ufsd_prm_new(sess, &pdino, &dino, UFSD_IFREG, perm);
             if (rc != UFSD_RC_OK) return rc;
+            if (!fopen_has_room(anchor, sess)) return UFSD_RC_NOREQ;
             if (ufsd_fs_ino_alloc(disk, parent_ino, 0, &new_ino) != UFSD_RC_OK)
                 return UFSD_RC_NOINODES;
             dino.nlink = 1;
