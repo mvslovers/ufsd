@@ -738,7 +738,7 @@ test_transport_failure(void)
 ** ============================================================ */
 
 static void
-test_router_refusal(void)
+test_svc_refusal(void)
 {
     UFS      *ufs;
     UFSDLIST  st;
@@ -2278,7 +2278,7 @@ test_flock_wire(void)
         CHECK_EQ(ufs_flock(fp, UFS_LOCK_SH), -1, "flock: transport failure");
         begin();
         s_refused(8);
-        CHECK(ufs_flock(fp, UFS_LOCK_SH) != UFSD_RC_OK, "flock: router refusal");
+        CHECK(ufs_flock(fp, UFS_LOCK_SH) != UFSD_RC_OK, "flock: refused by the SVC routine");
 
         /* write-behind goes first, in its own request, so that whoever gets
         ** the file next reads it */
@@ -2567,13 +2567,13 @@ test_identity(void)
 int
 main(void)
 {
-    printf("=== TSTLIBUF: libufs through a stubbed SSI ===\n");
+    printf("=== TSTLIBUF: libufs through a stubbed transport ===\n");
 
     test_stub_conditions();
     test_wire();
     test_permissions();
     test_transport_failure();
-    test_router_refusal();
+    test_svc_refusal();
     test_server_error();
     test_short_response();
     test_success();

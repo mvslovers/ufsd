@@ -397,9 +397,9 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     /* --- Write result + post client ECB (key 0 for CSA write + __xmpost) ---
     ** __xmpost uses CVT0PT01 (POST branch entry), not SVC 2.
     ** It works for cross-AS POST and must be called from supervisor state.
-    ** req->client_ecb_ptr -> the client's key-8 stack ECB (in the caller's
-    ** address space), posted cross-AS via CVT0PT01.
-    ** req->client_ascb is the waiting task's ASCB (saved by ufsdssir).
+    ** req->client_ecb_ptr -> the ECB in the request block itself (CSA), on
+    ** which the SVC routine WAITs in the caller's address space.
+    ** req->client_ascb is the caller's ASCB, stored by the SVC routine.
     */
     if (!__super(PSWKEY0, &savekey)) {
         req->rc        = rc;
@@ -439,8 +439,8 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
         }
 
         /* Reserved FREAD buffer that carries no data (error, EOF, inline
-        ** answer, no staging): back to the pool, and the router must not
-        ** see it. */
+        ** answer, no staging): back to the pool, and the SVC routine must
+        ** not see it. */
         if (req->func == UFSREQ_FREAD && req->buf != NULL && !keep_buf) {
             ufsd_buf_free(anchor, req->buf);
             req->buf = NULL;

@@ -6,7 +6,7 @@
 #idx("upgrade", "from 1.5.3")
 Release 2.0.0 is not a plain replacement of the release before it. The
 server mounts disks of format 2 only, a client reaches the server in a new
-way, and every disk that an earlier release made is a disk of format 1. An
+way, and every disk that a release 1.x made is a disk of format 1. An
 upgrade therefore has more steps than the installation of a new release:
 new disks, a conversion, a new member. This chapter walks the whole way once,
 from release 1.5.3 to release 2.0.0, and the way back.
@@ -47,7 +47,8 @@ data sets are those of that system. Use your own.
 1.5.2 are the same upgrade: release 2.0.0 deletes them as well
 (@ug-install-from15). An older release needs more work with SMP before step 4
 (@ug-install-upgrade). The steps after step 4 were not run from an older
-release.
+release. A system with the release candidate 2.0.0-rc1 has disks of format 2
+already, and needs no conversion (@ug-install-fromrc1).
 
 *The room.* The new data sets are new, so for a time the old and the new disks
 are on the system together. Make each new data set at least as large as the old
@@ -76,6 +77,21 @@ tracks were used.
 *The clients.* HTTPD, FTPD, mvsMF and every program of your own that is linked
 with the library of an earlier release do not find a UFSD of release 2.0.0
 (@ug-install-svc). Plan their stop and their relink with the stop of UFSD.
+
+#idx("upgrade", "concatenated member")
+#idx("UFSDPRM", "concatenated")
+*The DD statement #cmd("UFSDPRM").* If it is a concatenation in your procedure,
+read all its data sets before the upgrade. Release 1.5.3 reads the first one
+only and says nothing about the others. Release 2.0.0 reads them all, so
+statements that you appended there are now carried out. Remove what you do not
+want. A disk that only such a statement names was not mounted until now, and it
+is a disk of format 1 until you convert it.
+
+The data sets of a concatenation must all have the same record format and record
+length, and the one with the largest block size comes first. UFSD does not
+report every violation of this rule (section "The Member" in the _UFSD
+Reference_). A member in a data set with spanned records (VS, VBS) ends the
+start with #cmd("UFSD106E").
 
 *The time.* UFSD is down from step 2 to step 9, and the clients from step 2
 until they are linked again. How long the conversion takes depends on the
@@ -740,6 +756,9 @@ accepted. When you no longer want to go back, delete
       again, and one of the two mounts is read/write. Release 1.5.3 made both
       mounts. Remove the #cmd("MOUNT") statement that you do not need
       (@ug-ops-mount).],
+    [#cmd("UFSD106E") and #cmd("UFSD061E") at the start, return code 8],
+      [The member could not be read to the end, for example because the data
+      sets of a concatenation are in the wrong order (@ug-upgrade-plan).],
     [#cmd("UFSMIG121E") and #cmd("UFSMIG122E")],
       [The old disk has names that the new one does not know (step 6).],
     [#cmd("UFSMIG131E")],

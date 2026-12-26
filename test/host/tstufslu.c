@@ -345,6 +345,17 @@ put_text(UFS *ufs, const char *path, const char *text)
     return ok;
 }
 
+/* The volume mounted again, with empty caches. */
+static void
+remount(int buffered)
+{
+    unmount_vol();
+    CHECK(mount_vol(), "mounted with empty caches");
+    if (!buffered)
+        CHECK(ufsd_bc_detach(&g_stc, &g_disk) == UFSD_RC_OK && !g_disk.bc,
+              "the mount runs without a block buffer");
+}
+
 /* The volume with /etc as `etc` says it, mounted again with empty caches. */
 static void
 start_etc(int buffered, void (*etc)(UFS *ufs))
@@ -356,11 +367,7 @@ start_etc(int buffered, void (*etc)(UFS *ufs))
     CHECK(ufs != NULL, "session");
     if (ufs) etc(ufs);
     ufsfree(&ufs);
-    unmount_vol();
-    CHECK(mount_vol(), "mounted with empty caches");
-    if (!buffered)
-        CHECK(ufsd_bc_detach(&g_stc, &g_disk) == UFSD_RC_OK && !g_disk.bc,
-              "the mount runs without a block buffer");
+    remount(buffered);
 }
 
 static void
@@ -470,6 +477,57 @@ each_failure_etc(int buffered, int alloc)
     CHECK_EQ(other, 0U, msg);
 }
 
+/* One failed read per REFRESH, every read of it in turn, so each file in
+** each of the two passes: the table in use stays (#421). */
+static void
+each_failure_refresh(int buffered)
+{
+    unsigned runs = 0U, dropped = 0U, pw_io = 0U, gr_io = 0U;
+    char     how[100];
+    char     msg[160];
+
+    snprintf(how, sizeof how, "REFRESH, %s block buffer, one failed read",
+             buffered ? "with" : "without");
+    for (unsigned n = 1U; ; n++) {
+        UFSD_IDTAB  *t = NULL, *old;
+        UFSD_IDINFO  info;
+        unsigned     hits;
+        int          rc;
+
+        start_etc(buffered, etc_files);
+        CHECK_EQ(ufsd_idr_load(&g_stc, &t, &info), UFSD_RC_OK, how);
+        old = t;
+        remount(buffered);
+        g_nth = n;
+        g_seen = 0U;
+        g_hits = 0U;
+        g_rfail = fail_read_nth;
+        rc = ufsd_idr_refresh(&g_stc, &t, &info);
+        no_failure();
+        hits = g_hits;
+
+        if (hits == 0U) {               /* there is no n-th one */
+            snprintf(msg, sizeof msg, "%s: nothing failed, refreshed", how);
+            CHECK(rc == UFSD_RC_OK && info.users == 1U && info.groups == 1U, msg);
+        } else {
+            runs++;
+            if (rc != UFSD_RC_IO || t != old) dropped++;
+            if (info.passwd_rc == UFSD_RC_IO) pw_io++;
+            if (info.group_rc == UFSD_RC_IO) gr_io++;
+        }
+        ufsd_idn_free(t);
+        stop();
+        if (hits == 0U) break;
+    }
+
+    printf("  %s: %u runs, %u replaced the table, passwd 52 in %u, "
+           "group 52 in %u\n", how, runs, dropped, pw_io, gr_io);
+    snprintf(msg, sizeof msg, "%s: the table in use is kept", how);
+    CHECK_EQ(dropped, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: passwd and group both fail in some run", how);
+    CHECK(pw_io > 0U && gr_io > 0U, msg);
+}
+
 /* ---- the directories above a mount point ------------------------------- */
 
 static void
@@ -557,6 +615,7 @@ main(void)
         no_file("/etc is a file", buffered, etc_file);
         each_failure_etc(buffered, 0);
         each_failure_etc(buffered, 1);
+        each_failure_refresh(buffered);
         each_failure_above_mount(buffered, 0);
         each_failure_above_mount(buffered, 1);
     }

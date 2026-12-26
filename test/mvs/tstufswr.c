@@ -1,6 +1,6 @@
 /* TSTUFSWR.C - writing format 2 disks against a running UFSD (plan-2.0 step B, #235)
 **
-** MVS-only: the client calls go through libufs and the SSI into the server, so
+** MVS-only: the client calls go through libufs and the SVC into the server, so
 ** what is written goes through the real mount, the real block buffer and group
 ** cache, the real BDAM device and the real session.  The host counterpart over
 ** RAM images is test/host/tstufsw2.c; this one answers what a RAM image cannot

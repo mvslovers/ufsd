@@ -540,8 +540,8 @@ first code of step B (reading format 2, #233, and the shared group cache, #254).
 
 The code limits are absolute, not a delta over this commit. The board's fixed
 upper bound for the UFSD module of 2.0.0 is 233,472 bytes (set on 2026-12-23,
-lowered on 2026-12-24; see "Rules", 1); `LIMIT_UFSD` was that figure until S3
-and is 225,280 since. It is a total
+lowered on 2026-12-24; see "Rules", 1); `LIMIT_UFSD` was that figure until S3,
+225,280 from S3 and is 192,512 since S4. It is a total
 and does not move with the base commit, so the step
 B code that the commit already holds (#233, #254) is inside it and not counted
 twice. At the base 34,424 bytes are left for the rest of steps B and C
@@ -576,6 +576,12 @@ and `UFSDCLNP` from 44,680 to 31,120. `UFSFMT` and `UFSMIGR`, which keep
 `printf` for their reports, carry the second formatter beside it and are about
 4,700 bytes longer. `tools/check-wtof-formats.py` refuses the conversions the
 new formatter does not do.
+
+**The stdio block leaves the module (S4, ufsd#339).** `DD:UFSDPRM` is read with
+BSAM and `UFSDSVC` is loaded without `__loadhi()`, so no file function of
+libc370 is linked into UFSD. Both sides built with cc370 1.6.5 and libc370
+2.30.0: 222,992 bytes before, 185,432 after, 37,560 less. How it was found and
+what it changes: `internals/size-s4-stdio.md`.
 
 **Reproduce** (host only, no MVS; needs mbt, cc370, ld370 and gcc):
 
@@ -630,10 +636,10 @@ that follow from it, and the script's `vsize()`:
 
 ### Rules
 
-1. **Code**: the UFSD load module is at most 225,280 bytes (`LIMIT_UFSD`, 55
-   pages of 4,096). The fixed upper bound the board set for 2.0.0 is 233,472,
-   and S3 lowered the limit from there by the rule at the end of this item
-   (220,392 measured). The bound was
+1. **Code**: the UFSD load module is at most 192,512 bytes (`LIMIT_UFSD`, 47
+   pages of 4,096). The fixed upper bound the board set for 2.0.0 is 233,472;
+   S3 (220,392 measured) and S4 (185,432) lowered the limit from there by the
+   rule at the end of this item. The bound was
    higher on 2026-12-23 (the 172,944 of `b6cce58` plus step B at most 57,344
    plus step C at most 12,288) and the board lowered it on 2026-12-24 so that
    the saving of the stdio step (S4) is not given away. The limit is a total and
@@ -666,7 +672,7 @@ that follow from it, and the script's `vsize()`:
 
 | Row | Ist | Limit 2.0.0 | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 233,472 as set by the board; 225,280 (`LIMIT_UFSD`) since S3 | below |
+| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 233,472 as set by the board; 192,512 (`LIMIT_UFSD`) since S4 | below |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
 | libufs, in every client program | 26,816 (own 15,520) | 29,528 (`LIMIT_LIBUFS`: 29,096 + 432 for `FTRUNCATE`) | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
@@ -1335,14 +1341,18 @@ in `ufsd#cmd.c`, `UFSREQ_GETUSER` for a client to ask who it is.
   than 16 groups, or a length that does not fit the count, is `INVALID`.
 - **`F UFSD,REFRESH`** builds a new table beside the old, replaces the old
   when it is complete (`UFSD176I`), and keeps the old one when there is no
-  storage (`UFSD179E`). A session that is open keeps the identity it was
+  storage (`UFSD179E`) or when one of the two files cannot be read, in either
+  pass (`UFSD185W`, #421); a file that is not there is read as empty. At the
+  start there is no old table, and the server starts with what it could read.
+  A session that is open keeps the identity it was
   given; the next open gets the new one. The server runs one request or one
   command at a time, so no request sees half a table.
 - **What is said.** `UFSD176I` what was read (users, groups, memberships,
   bytes); `UFSD177W` a file that is not there or cannot be read, and every
   unauthorized caller is then `nobody`; `UFSD178W` a line that is skipped, with
   file, line number and the reason (too few fields, bad name, bad number, line
-  over 255 characters, table full, too many memberships); `UFSD179E` no storage.
+  over 255 characters, table full, too many memberships); `UFSD179E` no storage;
+  `UFSD185W` a `REFRESH` that kept the table in use.
 - **UFSFMT** writes `/etc/passwd` and `/etc/group` on a new format 2 root
   (`ufsfmt_f2_write_etc`): `root`, `nobody`, and the `OWNER` and `GROUP` of the
   job with the `UID` and `GID` of the root directory; `fsck_ffs` is clean on the

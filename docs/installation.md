@@ -321,6 +321,7 @@ TUFS150  DELETED   FUNCTION
 TUFS151  DELETED   FUNCTION
 TUFS152  DELETED   FUNCTION
 TUFS153  DELETED   FUNCTION
+TUFS2R1  DELETED   FUNCTION
 TUFS200  APPLIED   FUNCTION  TUFS200
 ```
 
@@ -358,8 +359,9 @@ from 1.5.x `UFSDSSIR` is gone, because the SYSMOD deletes it (`HMA2240`, see
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
 the SMP inventory. A release deletes **only the FMIDs of its `DELETE` list**
-(for 2.0.0: `TUFS153` to `TUFS150`), so the owner is cleared as part of the
-install only when you come from one of them. The usual cause is skipping a release: a
+(for 2.0.0: `TUFS153` to `TUFS150`, and `TUFS2R1` of the release candidate
+2.0.0-rc1), so the owner is cleared as part of the install only when you come
+from one of them. The usual cause is skipping a release: a
 system still on 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
 installing 2.0.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
@@ -655,30 +657,33 @@ chapter 3, "The UFSFMT Utility".
 ```
 
 A healthy start ends in `UFSD001I … READY`. The set of lines depends on your
-configuration; this is the console of a system with three filesystems, from a
+configuration; this is the console of a system with six filesystems, from a
 build of the source tree before release 2.0.0 (the version reads `2.0.0-RC1`
 there). The version, the build stamps and the addresses are those of that
 system:
 
 ```
-UFSD000I UFSD 2.0.0-RC1 (9F1500F) STARTING
+UFSD000I UFSD 2.0.0-RC1 (34D4433) STARTING
 UFSD005I LIBC370 2.30.0 (5522140)
 UFSD007I AUTHORIZED BY SVC (MODULE KEY 8)
-UFSD030I CSA ALLOCATED: ANCHOR=009D6F48
+UFSD030I CSA ALLOCATED: ANCHOR=00A7F338
 UFSD031I   REQUEST POOL: 32 BLOCKS, 10K
 UFSD032I   BUFFER POOL:  16 BLOCKS, 64K
 UFSD033I   TRACE BUFFER: 256 ENTRIES, 4K
 UFSD034I SSCT REGISTERED, SUBSYSTEM NAME=UFS2
-UFSD035I SVC ROUTINE LOADED AT 009D6348, 2416 BYTES
+UFSD035I SVC ROUTINE LOADED AT 00A7F648, 2448 BYTES
 UFSD045I SESSION TABLE: 64 SLOTS
 UFSD047I GLOBAL FILE TABLE: 256 SLOTS
 UFSD060I MOUNTED UFSD.ROOT ON / (ROOT)
+UFSD060I MOUNTED HTTPD.WEBROOT ON /www (RO)
 UFSD060I MOUNTED UFSD.SCRATCH ON /tmp (RW)
-UFSD060I MOUNTED HERC01.UFSHOME ON /u/herc01 (RW, OWNER=HERC01)
-UFSD040I 3 FILESYSTEM(S) MOUNTED
+UFSD060I MOUNTED IBMUSER.UFSHOME ON /u/ibmuser (RW, OWNER=IBMUSER)
+UFSD060I MOUNTED MVSCE01.UFSHOME ON /u/mvsce01 (RW, OWNER=MVSCE01)
+UFSD060I MOUNTED MVSCE02.UFSHOME ON /u/mvsce02 (RW, OWNER=MVSCE02)
+UFSD040I 6 FILESYSTEM(S) MOUNTED
 UFSD176I IDENTITY: 3 USERS 3 GROUPS 2 MEMBERS 92 BYTES
-UFSD167I SVC 238 TAKEN, ENTRY WAS 00017068 80000000, ROUTINE AT 009D6348
-UFSD001I UFSD 2.0.0-RC1 READY -- 3 DISKS, 79K CSA, 64 SESSIONS, 256 FILES
+UFSD167I SVC 238 TAKEN, ENTRY WAS 0000CCC8 80000000, ROUTINE AT 00A7F648
+UFSD001I UFSD 2.0.0-RC1 READY -- 6 DISKS, 79K CSA, 64 SESSIONS, 256 FILES
 ```
 
 The registration is the name `UFS2` (`UFSD034I`; releases before 2.0.0 say
@@ -763,8 +768,18 @@ Where UFSD runs under a user ID of its own, check that a rule lets it update eac
 of them before the first start of 2.0.0: see [RAKF: let UFSD update the
 disks](#rakf-let-ufsd-update-the-disks).
 
+**If the DD statement `UFSDPRM` of your procedure is a concatenation, check it
+before you upgrade.** Release 1.5.3 and the release candidate 2.0.0-rc1 read
+only its first data set and say nothing about the others. 2.0.0 reads them all,
+so statements that were appended there are now carried out. The data sets must
+all have the same record format and record length, and the one with the largest
+block size comes first; UFSD does not report every violation of this rule. A
+member in a data set with spanned records (`VS`, `VBS`) ends the start with
+`UFSD106E`. The _UFSD Reference_ (ML05-0002), "The Member", has the details.
+
 **First ask SMP which FMID owns the modules**, because a release deletes only
-the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
+the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line and
+the release candidate 2.0.0-rc1:
 
 ```
 //LIST    EXEC SMPAPP
@@ -774,6 +789,8 @@ the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
 /*
 ```
 
+- **`TUFS2R1`:** the release candidate 2.0.0-rc1. See [Coming from
+  2.0.0-rc1](#coming-from-200-rc1).
 - **`TUFS153`:** an upgrade from 1.5.3. Run `/P UFSD`, the install job, then `/S UFSD`.
 - **`TUFS152`, `TUFS151`, `TUFS150`:** 1.5.2, 1.5.1 and 1.5.0 — this release
   deletes them as well, so the upgrade is direct: no 1.5.3 first. Run `/P UFSD`,
@@ -790,12 +807,13 @@ the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line:
   such a system, with UFSD 1.5.2: see [TK5 Update 6](#tk5-update-6).
 
 Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS153`
-(1.5.3) and the FMIDs of the releases before it in the 1.5.x line: `TUFS152`,
-`TUFS151` and `TUFS150`. An owner of `MOD(UFSD)` that is not in that list (1.4.0
-and older) is left in place, and then SMP installs nothing.
+(1.5.3), the FMIDs of the releases before it in the 1.5.x line (`TUFS152`,
+`TUFS151` and `TUFS150`), and `TUFS2R1`, the FMID of the release candidate
+2.0.0-rc1. An owner of `MOD(UFSD)` that is not in that list (1.4.0 and older) is
+left in place, and then SMP installs nothing.
 
 **Release 2.0.0 mounts disks of format 2 only.** An upgrade changes nothing on the
-disks you have, but every disk of the earlier releases is a disk of format 1, and
+disks you have, but every disk of a release 1.x is a disk of format 1, and
 UFSD 2.0.0 refuses it, as the root and as a mount. It reads such a data set only to
 tell what it is, and it never writes it. The root gives
 
@@ -868,12 +886,12 @@ harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
 deletes the ones it replaces — 2.0.0 is `TUFS200` and its `++VER` reads
-`DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes the predecessor's load modules from the target
-library and copies the new ones in, and the module entries in its inventory
-become this release's. The removal in
-[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md)
-is for **removing** UFSD, not for replacing it — its dummy function would empty
-and its last step would scratch the datasets you are installing into.
+`DELETE(TUFS2R1,TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes the predecessor's
+load modules from the target library and copies the new ones in, and the module
+entries in its inventory become this release's. The removal in
+[uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md) is
+for **removing** UFSD, not for replacing it — its dummy function would empty and
+its last step would scratch the datasets you are installing into.
 
 **Install `UFSD`, `UFSDSVC` and `UFSDCLNP` together.** The three modules use
 the same layout of the control blocks in common storage, so all three must come
@@ -1113,10 +1131,11 @@ is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
 **Only 1.3.0 deletes `TUFS120`.** A release deletes only the FMIDs of its
-`DELETE` list, so this release (`TUFS200`, `DELETE(TUFS153,TUFS152,TUFS151,TUFS150)`)
-leaves `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every
-module that `TUFS120` owns, does not copy it and ends `RC 00`: the trap described under
-section 5 of this guide. Release the inventory by hand first, in step 2.
+`DELETE` list, so this release (`TUFS200`,
+`DELETE(TUFS2R1,TUFS153,TUFS152,TUFS151,TUFS150)`) leaves `TUFS120` owning
+`MOD(UFSD)`. SMP then prints `NOT SEL` for every module that `TUFS120` owns,
+does not copy it and ends `RC 00`: the trap described under section 5 of this
+guide. Release the inventory by hand first, in step 2.
 
 1. `/P UFSD`.
 2. **The fallback in [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
@@ -1191,12 +1210,42 @@ job, as these releases have it) and the package of 2.0.0: the `APPLY` ended RC 0
 `TUFS200` as owner, and both libraries listed the six modules of 2.0.0 and no
 `UFSDSSIR`. The server was not started in these runs.
 
+### Coming from 2.0.0-rc1
+
+The release candidate (`TUFS2R1`) installs into `UFSD.*` through the DD name
+`UFSLINK`, like this release, and this release deletes it. Run `/P UFSD`, the
+install job (steps 3 and 5) and the accept job, then `/S UFSD`, and read
+`UFSD000I` (step 8): it must name the version and commit you just installed.
+There is nothing to allocate, and the candidate's disks are of format 2 already,
+so there is nothing to convert. The `APPLY` ends with RC 04, and both the delete
+and the copy name `UFSLINK`:
+
+```
+HMA2240    SUCCESSFULLY DELETED LMOD UFSD ON UFSLINK LIBRARY
+HMA2380    COPY SUCCESSFUL - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=00
+HMA2461    SYSMOD TUFS2R1 NOT FOUND ON SMPSCDS LIBRARY
+```
+
+The first two lines come once for each of the six modules. The element report
+shows each module as `APPLIED` under `TUFS200`, with a second line `NOT SEL` for
+`TUFS2R1 DELETED` below it, which is normal. Afterwards `LIST CDS MOD(UFSD)`
+names `TUFS200`, and `TUFS2R1` is left as a mark (`DELBY = TUFS200`) in both
+zones.
+
+If the candidate was installed but never accepted, the upgrade works the same
+way, but the `APPLY` ends with RC 00 and prints no `HMA2461`. The accept job of
+the candidate is not needed first.
+
+Both cases were run on TK5 test systems over the published package of 2.0.0-rc1,
+with a package of 2.0.0 built from this source tree. Running the server on its
+disks after these upgrades was not part of the runs.
+
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x
-FMIDs (`TUFS150` to `TUFS153`) only, and a system that went from 1.4.0 straight
-to 2.0.0 never had any of them. `TUFS140` still owns `MOD(UFSD)`:
+to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x FMIDs
+(`TUFS150` to `TUFS153`) and `TUFS2R1` only, and a system that went from 1.4.0
+straight to 2.0.0 never had any of them. `TUFS140` still owns `MOD(UFSD)`:
 
 ```
  LIST CDS  MOD(UFSD) .
@@ -1269,9 +1318,9 @@ The removal of UFSD then lists it once more (uninstall.md, step 2).
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs only, so
-`TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL` for the
-modules it owns and ends `RC 00` without installing the server.
+1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs and `TUFS2R1`
+only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL`
+for the modules it owns and ends `RC 00` without installing the server.
 
 Either install 1.4.0 and 1.5.0 first and then this release (three
 ordinary upgrades), or release the inventory by hand:
@@ -1389,7 +1438,7 @@ Upgrade to 2.0.0: the SVC and the Clients").
 | `UFSD091E APF SETUP FAILED` | No RAKF (so no SVC 244) and no APF entry — see step 2 |
 | `S0C4` right after `UFSD047I`, only with an APF-authorized LINKLIB | Release 1.2.0 or earlier. Upgrade, or drop the APF entry and let SVC 244 do it |
 | `UFSD100W`, then `UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN` | The member cannot be opened: `D=` or `M=` is wrong, or the member is in a PARMLIB the procedure does not name. On TK5 this is usually `SYS2.PARMLIB` not existing — step 6. The text of `UFSD100W` says `USING DEFAULTS`, but there are none: the start ends with RC 8 |
-| `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end — a medium or DCB problem, not a configuration one |
+| `UFSD106E` instead of `UFSD100W` | The member was found but could not be read to the end: an input/output error, a spanned record, a block that is too long or a damaged data set. In a concatenation, the data set with the largest block size must come first. The statements of the member are not the cause |
 | `UFSD105W PARMLIB: ROOT STATEMENT MISSING` and `UFSD061E` | The member has no `ROOT` statement |
 | `UFSD120E` for the root or a mount | The data set cannot be allocated: it does not exist, or it is in use. Create it first — step 7 |
 | `UFSD041E ddname: FORMAT 1 DISK, CONVERT IT WITH UFSMIGR`, and for the root `UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN` | The data set is a disk of format 1, which UFSD 2.0.0 does not mount. Nothing was written to it. As the root it ends the start with RC 8. Convert it with `UFSMIGR` — section 10 |

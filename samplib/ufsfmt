@@ -79,13 +79,21 @@
 //* FRAGSIZE (512 to 4096, default 1024) and GROUPSIZE (1 to 64
 //* megabytes, default 16) are the other statements of format 2; SYSIN
 //* with none of them, or DUMMY, writes 4096-byte blocks, 1024-byte
-//* fragments and 16 MB groups.  OWNER and GROUP are statements of
-//* format 1 and are refused with a message, and nothing is written.
-//* The report always shows the values actually used.
+//* fragments and 16 MB groups.  The report always shows the values
+//* actually used.
 //*
-//* UID and GID are numbers and metadata: who may write to the filesystem
-//* is decided by OWNER() on the UFSD parmlib MOUNT statement, not by
-//* them.
+//* OWNER and GROUP are optional names of 1 to 8 characters.  A format
+//* 2 disk stores numbers only, so UFSFMT puts the names into the files
+//* it writes on the new disk, next to root and nobody: OWNER into
+//* /etc/passwd with the numbers UID and GID, GROUP into /etc/group
+//* with the number GID.  Give UID and GID together with the names:
+//* with the UID 0 and GID 0 of this sample, OWNER ALICE becomes a
+//* second name for uid 0, the superuser (ALICE:x:0:0:...).
+//*
+//* The root directory has mode 755 (rwxr-xr-x): only the user UID and
+//* uid 0 make files and directories in it.  OWNER() on the UFSD
+//* parmlib MOUNT statement is a separate limit on who may write to the
+//* mount at all; no statement of UFSFMT sets it.
 //*
 //* Comments use slash-star and star-slash, and must not start in
 //* column 1 of an instream SYSIN -- that would end the input.

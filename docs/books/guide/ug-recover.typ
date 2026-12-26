@@ -40,6 +40,14 @@ running inside the SVC routine or touching the pools, and freeing them at that
 moment would abend that address space. The storage is therefore freed later,
 when no one can be using it. This is by design and not a defect.
 
+A client whose answer UFSD had ready, but had not yet posted, is told in the
+same way, so its job does not stay waiting. A request that UFSD was working on,
+or had answered, may have been carried out, although the call returns
+#cmd("UFSD_RC_CORRUPT"). Look at the file or directory before you repeat such a
+request. If UFSD ended without its recovery, or the recovery stopped with
+#cmd("UFSD096E") or #cmd("UFSD097E"), the clients wait until the next start of
+UFSD or #cmd("UFSDCLNP") tells them.
+
 A client that has looked at the anchor and is just about to issue the SVC when
 UFSD gives the slot back reaches an SVC that is no longer defined. MVS ends the
 task of that client with an abend of its own, and UFSD is not affected. Every SVC
@@ -55,7 +63,8 @@ system completion code of the cancel is S222:
 The last message of the abend path says what state the storage and the SVC are
 in. The message of the screen above says that the SVC was given back. If the
 abend came before UFSD took the SVC, the number is not in the message. If the
-slot could not be given back, the message says that, and it is the one to
+slot was not given back, for example because the entry no longer names the
+routine of UFSD and was left alone, the message says that, and it is the one to
 read:
 
 #screen(```
@@ -116,7 +125,9 @@ of release 2.0.0 sees such a leftover, so free it with the #cmd("UFSDCLNP") of
 the old release before you install 2.0.0 (@ug-install-upgrade).
 
 If clients were still inside the SVC routine when the server died, the reclaim
-tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")) and
+tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")),
+also those whose answer was ready but never posted. Their call returns
+#cmd("UFSD_RC_CORRUPT"). The reclaim then
 gives the others a short time to leave before it frees the routine. The time is
 about 12 seconds at most. If a count of clients still stands after that, the
 reclaim assumes that they will never leave (an address space that was
@@ -125,12 +136,13 @@ cancelled while it was waiting cannot count itself out), prints
 leave the storage where it is, and only an IPL could remove it then.
 
 If the dead server still holds the SVC slot, the reclaim gives it back and says
-#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). An abend or a cancel gave it back
-already, as the screen shows, so there is no #cmd("UFSD144I") in it. An end that
-does not run the recovery of UFSD leaves the slot
-taken. If the entry no longer names the routine of that server, the reclaim
-leaves it alone and says #cmd("UFSD175W"). This path was read
-from the source and has not been run.
+#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). After an abend or a cancel the slot is
+normally back already, as the screen shows, so there is no #cmd("UFSD144I") in
+it. An end that does not run the recovery of UFSD leaves the slot taken. If the
+entry no longer names the routine of that server, the reclaim leaves it alone and
+says #cmd("UFSD175W"). That also happens after an abend or a cancel that found
+the entry changed: the #cmd("UFSD097W") of that end says
+#cmd("NOT GIVEN BACK").
 
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
@@ -789,8 +801,9 @@ MVS is as it was until you load the copy back.
       next start frees it. This is the last message of an abend. It says whether
       the SVC was given back.],
     [#cmd("UFSD170W")], [A clean stop could not give the SVC slot back (no key 0
-      for the step, or the entry does not read as it was found). The storage is
-      kept, and the next start reclaims it.],
+      for the step, or the entry does not read as it was found, which includes
+      an entry that somebody else has changed). The storage is kept, and the next
+      start reclaims it.],
     [#cmd("UFSD097E")], [Supervisor state could not be entered at the end. The
       storage is kept and the active flag stays set. The next start reclaims
       it when the server's address space is gone. If it refuses with

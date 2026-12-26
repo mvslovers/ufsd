@@ -4,8 +4,8 @@
 ** ESTAE, where nothing can be retried:
 **
 **   ufsd_svc_restore   the SVC entry is written back only while it still
-**                      names our routine, and svc_taken goes to zero either
-**                      way, so a second call changes nothing
+**                      names our routine, and only then svc_taken goes to
+**                      zero; a second call changes nothing either way
 **   ufsd_svc_wake      a parked block moves to STOP by a CS and only the one
 **                      that wins is counted; a block that is DONE or FREE is
 **                      not touched; a caller whose address space is gone is
@@ -130,7 +130,10 @@ test_restore(void)
     g_slot.svcepa = g_other;
     CHECK_EQ(ufsd_svc_restore(&g_anchor), 0, "restore: an entry that is not ours is left");
     CHECK(g_slot.svcepa == (void *)g_other, "restore: and is left as it is");
-    CHECK_EQ((int)g_anchor.svc_taken, 0, "restore: but we no longer claim it");
+    CHECK_EQ((int)g_anchor.svc_taken, 1, "restore: it stays reported as not given back");
+    CHECK_EQ(ufsd_svc_restore(&g_anchor), 0, "restore: a second call says the same");
+    CHECK(g_slot.svcepa == (void *)g_other, "restore: and still leaves it");
+    CHECK_EQ((int)g_anchor.svc_taken, 1, "restore: still not given back");
 
     /* never taken */
     fixture();
@@ -356,6 +359,20 @@ test_close(void)
 
     /* once more, as ufsd_shutdown() does after ufsd_recover() */
     CHECK_EQ(ufsd_svc_close(&g_anchor), 0, "close: idempotent");
+    CHECK_EQ((int)g_anchor.svc_taken, 0, "close: and still given back");
+
+    /* an entry somebody else changed: ufsd_shutdown() picks the form of
+    ** UFSD097W by svc_taken, after both calls */
+    fixture();
+    g_slot.svcepa   = g_other;
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    CHECK_EQ(ufsd_svc_close(&g_anchor), 0, "close, not ours: nothing given back");
+    CHECK((g_anchor.flags & UFSD_ANCHOR_ACTIVE) == 0, "close, not ours: ACTIVE is off");
+    CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "close, not ours: the caller is told");
+    CHECK_EQ((int)g_anchor.svc_taken, 1, "close, not ours: reported as not given back");
+    CHECK_EQ(ufsd_svc_close(&g_anchor), 0, "close, not ours: a second call says the same");
+    CHECK(g_slot.svcepa == (void *)g_other, "close, not ours: the entry is left");
+    CHECK_EQ((int)g_anchor.svc_taken, 1, "close, not ours: still not given back");
 }
 
 int

@@ -424,7 +424,7 @@ struct ufsd_anchor {
     ** (svc_no), and what the stop, the ESTAE and the reclaim need to give
     ** the slot back (svc_slot, svc_saved: the eight bytes found there). */
     unsigned        svc_no;         /* SVC number taken, 0 = none  */
-    unsigned        svc_taken;      /* 1 while the entry is ours   */
+    unsigned        svc_taken;      /* 1 until the entry is put back */
     void           *svc_epa;        /* entry point written to it   */
     void           *svc_slot;       /* the SVCENTRY of svc_no      */
     unsigned        svc_saved[2];   /* the entry as it was found   */
@@ -807,9 +807,10 @@ int  ufsd_process_cib(UFSD_STC *ufsd, CIB *cib);
 **                   clear ANCHOR_ACTIVE, wake the parked callers, drain
 **                   in-flight clients, give the SVC slot back, then
 **                   release CSA.
-** UFSD_SHUT_ABEND   ESTAE recovery path: give the SVC slot back FIRST (the
-**                   step whose absence costs an IPL), clear ANCHOR_ACTIVE
-**                   and wake the parked callers.  No drain (STIMER under
+** UFSD_SHUT_ABEND   ESTAE recovery path: clear ANCHOR_ACTIVE, give the SVC
+**                   slot back (the step whose absence costs an IPL) and
+**                   wake the parked callers, in this order
+**                   (ufsd_svc_close).  No drain (STIMER under
 **                   RTM is unsafe) and no CSA release -- the state of
 **                   in-flight clients is unknown, and freeing CSA
 **                   that a foreign PSW may be executing is exactly
@@ -825,9 +826,9 @@ void ufsd_shutdown(UFSD_STC *ufsd, int mode);
 ** startup and the standalone UFSDCLNP utility.
 **
 ** Finds a registered UFSD_SSNAME SSCT and, unless it belongs to a UFSD
-** that is still running, quiesces and frees it: give the SVC slot back,
-** clear ANCHOR_ACTIVE, wake the parked callers, drain inflight with the
-** SVC routine still present, then deregister and free all CSA.
+** that is still running, quiesces and frees it: clear ANCHOR_ACTIVE, wake
+** the parked callers, drain inflight with the SVC routine still present,
+** give the SVC slot back, then deregister and free all CSA.
 **
 ** Still running is decided in two steps (#53).  Every shutdown path
 ** clears ANCHOR_ACTIVE before the STC ends, so the flag being CLEAR is
@@ -899,8 +900,9 @@ void ufsd_ssct_free(UFSD_ANCHOR *anchor)                             asm("UFSD@S
 ** ufsd_svc_take    check that slot n still holds the invalid-SVC entry
 **                  and reserve it; 0 = taken, -1 = refused (message issued)
 ** ufsd_svc_restore give the slot back if it is ours: 1 = given back,
-**                  0 = nothing to give back, -1 = key 0 unreachable.  Safe
-**                  from an ESTAE (no message, no wait)
+**                  0 = nothing written (svc_taken stays set if the entry
+**                  is no longer ours), -1 = key 0 unreachable.  Safe from
+**                  an ESTAE (no message, no wait)
 ** ufsd_svc_close   the door shut by an abend, in one key-0 window: ACTIVE off,
 **                  the slot back, the parked callers told (the ESTAE)
 ** ufsd_client_alive is the caller's address space of a request still there?
@@ -975,6 +977,13 @@ int           ufsd_disk_umount(UFSD_STC *stc,
 /* ufsd#cfg.c (AP-3a) -- parmlib configuration */
 int           ufsd_cfg_read(UFSD_CONFIG *cfg)                        asm("UFSD@CFR");
 void          ufsd_cfg_free(UFSD_CONFIG *cfg)                        asm("UFSD@CFF");
+
+/* ufsd#cfi.c -- the line source of ufsd_cfg_read(): a DD read with BSAM */
+typedef struct ufsd_cfi UFSD_CFI;
+UFSD_CFI     *ufsd_cfi_open(const char *ddname)                      asm("UFSD@CIO");
+int           ufsd_cfi_gets(UFSD_CFI *cfi, char *line,
+                            unsigned size)                           asm("UFSD@CIG");
+void          ufsd_cfi_close(UFSD_CFI *cfi)                          asm("UFSD@CIC");
 
 /* ufsd#blk.c (AP-1e) -- BDAM block I/O */
 int  ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)      asm("UFSD@BRD");
