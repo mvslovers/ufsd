@@ -29,9 +29,11 @@
 **   turns new callers away, and wakes the callers parked in it.
 **   - UFSD_SHUT_NORMAL (clean STOP / startup fail): then drains the
 **     anchor->inflight counter to zero (waking whoever parks in the
-**     meantime), gives the SVC slot back and releases the CSA.  A drain
+**     meantime), gives the SVC slot back, lets the settle time pass once
+**     more, reads the counter again (#520) and releases the CSA.  A drain
 **     timeout gives the slot back all the same but retains the CSA
-**     rather than freeing storage a client may still be executing.
+**     rather than freeing storage a client may still be executing, and so
+**     does a counter that is not zero after the slot is back.
 **   - UFSD_SHUT_ABEND (ESTAE): clears the flag, gives the SVC slot back
 **     (the step whose absence costs an IPL) and wakes the parked callers,
 **     in this order, and percolates for the MVS dump.  Under RTM the state
@@ -342,6 +344,17 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
         }
         wtof("UFSD169I SVC %u GIVEN BACK, ENTRY READS %08X %08X",
              n, back0, back1);
+
+        /* The slot named the routine until just now, so a caller may have
+        ** come in after the drain looked: ACTIVE is off and it is turned
+        ** away, but it may still be in the module.  Nobody can come in any
+        ** more.  Let the settle time pass and look again (#520); after a
+        ** drain that ran out the CSA is kept anyway.  Time, not proof:
+        ** internals/svc-transport.md. */
+        if (drained) {
+            ufsd_pause(UFSD_DRAIN_SETTLE);
+            drained = (*(volatile unsigned *)&anchor->inflight == 0);
+        }
     }
 
     if (!drained) {
