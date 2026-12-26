@@ -346,7 +346,12 @@ bal_grow(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
 }
 
 /* A short last block (direct, a run of fragments) grows to a whole block
-** before a block after it is used, and the size becomes the end of it. */
+** before a block after it is used, and the size becomes the end of it.
+**
+** The block the request is for is looked at first: the inode goes out after a
+** failure too, so a damaged pointer on the way to it must end the request
+** before the last block grows or the size moves.  Behind the last block a
+** direct pointer must be free; a tree is walked as far as it is there. */
 static int
 bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
 {
@@ -354,19 +359,24 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
     const unsigned bsz = F2_BSZ;
     unsigned       last;
     unsigned       osize;
+    unsigned       phys;
+    UFSD_BMWALK    w;
     int            rc;
 
     if (dino->filesize == 0U) return UFSD_RC_OK;
     last = (dino->filesize - 1U) / bsz;
     if (last >= NDADDR || last >= lbn || dino->addr[last] == 0U)
         return UFSD_RC_OK;
+    if (lbn < NDADDR) {
+        if (dino->addr[lbn] != 0U) return UFSD_RC_CORRUPT;
+    } else {
+        ufsd_bmap_init(&w, disk, dino);
+        rc = ufsd_f2_bmap_write(&w, lbn, &phys);
+        ufsd_bmap_end(&w);
+        if (rc != UFSD_RC_OK) return rc;
+    }
     osize = blksize(f, dino->filesize, last);
     if (osize < bsz) {
-        /* a write into the indirect blocks under a root that names no data
-        ** changes nothing: it ends before the last block grows */
-        for (unsigned i = NDADDR; lbn >= NDADDR && i < F2_NADDR; i++)
-            if (dino->addr[i] != 0U && !ufsd_f2_ptr_ok(f, dino->addr[i], bsz))
-                return UFSD_RC_CORRUPT;
         rc = bal_grow(disk, ino, dino, last, osize, bsz);
         if (rc != UFSD_RC_OK) return rc;
     }
