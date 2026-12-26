@@ -227,27 +227,15 @@ make_volume(void)
     memcpy(g_snap, g_img, (size_t)NREC * BSZ);
 }
 
-/* The server ends: what was not written is lost. */
-static void
-server_ends(void)
-{
-    ufsd_cg_discard(&g_disk);
-    ufsd_bc_discard(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
-static void
-server_stops(void)
-{
-    (void)ufsd_fs_close(&g_disk);
-    (void)ufsd_bc_detach(&g_stc, &g_disk);
-    (void)ufsd_cg_detach(&g_stc, &g_disk);
-    ufsd_f2_umount(&g_disk);
-}
-
 /* ---- the image ----------------------------------------------------------- */
+
+/* Record `rec` of the image, filled with pointers to fragment `frag`. */
+static void
+fill_with_pointers(unsigned rec, unsigned frag)
+{
+    for (unsigned i = 0; i < NIND; i++)
+        f2_put32(g_img + (size_t)rec * BSZ + 4U * i, frag);
+}
 
 /* The bitmaps of the image: the number of free blocks; with `fill` not 0,
 ** every free block is filled with pointers to fragment `fill`. */
@@ -272,13 +260,8 @@ image_free_blocks(unsigned fill)
                 freecnt += (fm[(k + i) >> 3] >> ((k + i) & 7U)) & 1U;
             if (freecnt != s.frag) continue;
             n++;
-            if (fill != 0U) {
-                unsigned char *b = g_img
-                                   + (size_t)((s.fpg * c + k) / s.frag) * BSZ;
-
-                for (unsigned i = 0; i < NIND; i++)
-                    f2_put32(b + 4U * i, fill);
-            }
+            if (fill != 0U)
+                fill_with_pointers((s.fpg * c + k) / s.frag, fill);
         }
     }
     return n;
@@ -468,8 +451,10 @@ read_big(void)
     unsigned got = 0;
     unsigned n;
 
-    while (fp && (n = ufs_fread(buf, 1, sizeof buf, fp)) != 0U) got += n;
-    if (fp) ufs_fclose(&fp);
+    if (fp) {
+        while ((n = ufs_fread(buf, 1, sizeof buf, fp)) != 0U) got += n;
+        ufs_fclose(&fp);
+    }
     ufsfree(&ufs);
     return got == BIGLEN;
 }

@@ -445,6 +445,26 @@ bal_drop(UFSD_DISK *disk, const unsigned *newb, unsigned n)
         (void)ufsd_f2a_free(disk, newb[--n], F2_BSZ);
 }
 
+/* Enter block newb at index ix of the indirect block nb, which is part of the
+** file already.  When the write fails, what the disk holds is not known, and
+** the pointer is taken out again; *unnamed stays 1 only when the disk
+** certainly does not name newb. */
+static int
+bal_enter(UFSD_DISK *disk, unsigned nb, unsigned ix, unsigned newb,
+          unsigned char *ib, int *unnamed)
+{
+    const UFSD_F2 *f = disk->f2;
+
+    if (ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    ptr_put(ib, ix, newb);
+    if (ufsd_bc_write(disk, F2_FBLK(f, nb), ib) == UFSD_RC_OK)
+        return UFSD_RC_OK;
+    ptr_put(ib, ix, 0U);
+    *unnamed = ufsd_bc_write(disk, F2_FBLK(f, nb), ib) == UFSD_RC_OK;
+    return UFSD_RC_IO;
+}
+
 /* Depth 0 is the root of the tree, depth `levels` the data block.  A failed
 ** call changes nothing in *dino. */
 static int
@@ -465,6 +485,7 @@ bal_indirect(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
     unsigned       i;
     unsigned       d;
     unsigned       ix;
+    int            unnamed = 1; /* the disk does not name the new blocks    */
     int            rc;
 
     levels = bal_path(lbn, &slot, idx);
@@ -507,25 +528,14 @@ bal_indirect(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
         }
     }
 
-    if (ufsd_cg_flush(disk) != UFSD_RC_OK
-        || (nb != 0U
-            && ufsd_bc_read(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK)) {
-        bal_drop(disk, newb, n);
-        return UFSD_RC_IO;
+    rc = ufsd_cg_flush(disk) == UFSD_RC_OK ? UFSD_RC_OK : UFSD_RC_IO;
+    if (rc == UFSD_RC_OK && nb != 0U)
+        rc = bal_enter(disk, nb, idx[top - 1U], newb[0], ib, &unnamed);
+    if (rc != UFSD_RC_OK) {
+        if (unnamed) bal_drop(disk, newb, n);   /* else they stay taken */
+        return rc;
     }
-    if (nb == 0U) {
-        dino->addr[NDADDR + slot] = newb[0];
-    } else {
-        ptr_put(ib, idx[top - 1U], newb[0]);
-        if (ufsd_bc_write(disk, F2_FBLK(f, nb), ib) != UFSD_RC_OK) {
-            /* What the disk holds now is not known: the blocks are free again
-            ** only when the pointer is certainly out, else they stay taken. */
-            ptr_put(ib, idx[top - 1U], 0U);
-            if (ufsd_bc_write(disk, F2_FBLK(f, nb), ib) == UFSD_RC_OK)
-                bal_drop(disk, newb, n);
-            return UFSD_RC_IO;
-        }
-    }
+    if (nb == 0U) dino->addr[NDADDR + slot] = newb[0];
     dino->addr[F2_ADDR_BLOCKS] += n * (bsz / 512U);
     *phys  = newb[n - 1U];
     *fresh = 1;
