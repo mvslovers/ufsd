@@ -418,6 +418,44 @@ run #cmd("UFSFSCK") and mount it again.
 when the mark could not be written because a block could not be read.
 #cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
 
+#idx("old content", "after a failed write")
+#idx("failed write", "old content in a file")
+#idx("UFSD_RC_CORRUPT", "after a failed write")
+#idx("UFSD_RC_INVALID", "after a failed write")
+#note[*A defect* (ufsd\#539): when a write or #cmd("ufs_ftruncate") adds a whole
+block to a file and the data of the block cannot be written, the block stays
+part of the file. It still holds what was stored in it before, which can be data
+of a removed file of another user. The request fails or is cut short. What
+follows depends on where the block is:
+
+- *Before the end of the file,* where the file had a hole: a read returns the
+  old content instead of zeros.
+- *Past the end of the file, after the first 12 blocks* (48 KB at the block size
+  4096): nothing shows at once. A later write that skips bytes of this block, a
+  write further behind, or #cmd("ufs_ftruncate") to a longer size can make old
+  content visible.
+- *Past the end of the file, among the first 12 blocks:* as long as the file
+  ends before the block, another write to it fails with
+  #cmd("UFSD_RC_CORRUPT") (8), and the next open for writing can fail with
+  #cmd("UFSD_RC_INVALID") (20). That open leaves the file empty all the same. A
+  write further behind, or #cmd("ufs_ftruncate") to a longer size, can make old
+  content visible.
+
+A block after the first 12 can also be left in this way, without a failed write,
+when UFSD ends by an abend, a cancel or a failure of the system while a file
+grows.
+
+To put it right, remove the cause, open the file for writing and write it again
+from its source. If the open fails, open it a second time. Do not remove the
+file before it has been opened for writing: among the first 12 blocks, the
+remove can fail and leave an inode that no directory names.
+
+#cmd("UFSFSCK") does not see old content. Among the first 12 blocks, while the
+file still ends before the block, it reports #cmd("UFSFSC214W") with a
+#cmd("NUMBER") below 12. In the other cases it can report nothing, so note which
+files had a failed write. After the files are written again, #cmd("UFSFSCK") with #cmd("REPAIR")
+frees the blocks that a failed open left behind (@ug-recover-f2-repair).]
+
 === Blocks That No File Uses <ug-recover-f2-unused>
 
 #idx("unused blocks")
