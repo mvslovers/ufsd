@@ -273,6 +273,38 @@ does not tell a stopped UFSD from a full session table. Look at the console
 LIBC/370 2.19.0 and later give; earlier releases ended the step with a system
 abend S047 instead. The build in this chapter used 2.25.1.
 
+=== When UFSD Is Restarted <ug-libufs-restart>
+
+#idx("session", "after a restart of UFSD")
+#idx("UFSD_RC_BADSESS", "after a restart of UFSD")
+A session ends when UFSD ends. A program that keeps running over
+#cmd("P UFSD") and #cmd("S UFSD") still has its handles, but their session is
+gone. While UFSD is stopped, a request does not reach it: the functions that
+return a code give -1, and #cmd("ufsnew") returns NULL. After the start, a
+request with the old session is refused with #cmd("UFSD_RC_BADSESS") (16). On
+a file handle, #cmd("ufs_ferror") gives that code.
+
+To go on, the program does this:
+
++ Close the files and the directories of the old session with
+  #cmd("ufs_fclose") and #cmd("ufs_dirclose"). This frees their memory. Text
+  that the library has collected and not yet sent is lost.
++ Call #cmd("ufsfree") for the old session.
++ Open a new session with #cmd("ufsnew"). Set the user ID and the working
+  directory again, and open the files again.
+
+A program with more than one session does the first two steps for all of them
+before it opens the first new one.
+
+UFSD tells sessions apart by their tokens. From release 1.5.4, it takes part
+of the token from the clock at every start. A token from before the start is
+therefore unlikely to come again, but it is not impossible, because that part
+has 16 bits. If it does come again, a handle of the old session reaches the
+session that has the token now. That can be a session of this program or of
+another one. So keep the order above, and do not use the old handles for
+anything but closing them. Releases before 1.5.4 give the same tokens in the
+same order after every start.
+
 == Authority and Permissions <ug-libufs-auth>
 
 #idx("libufs", "authority")
@@ -647,6 +679,9 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
     [#cmd("ufsnew") returned NULL, #cmd("errno") 0], [UFSD is stopped or has
       no free session. Look at the console and at #cmd("F UFSD,SESSIONS")
       (@ug-ops-stats).],
+    [A call gives 16 (BADSESS) after UFSD was started again], [The session
+      ended with UFSD. Give up the handles and open a new session
+      (@ug-libufs-restart).],
     [S806 when the step starts], [The load module is not found. Check the
       #cmd("STEPLIB") and that the module is in the library
       (@ug-install-trouble).],
