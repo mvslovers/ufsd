@@ -513,7 +513,8 @@ What the system looks like between the two jobs, and after the second:
     [FMID in the distribution zone (ACDS)], [not found],
       [#cmd("REC APP ACC RGN")],
     [Previous release (upgrade)], [CDS: only the mark #cmd("DELBY"). ACDS:
-      still #cmd("REC APP ACC RGN").], [The mark, in both zones.],
+      still #cmd("REC APP ACC RGN"), but nothing for a release candidate that was
+      never accepted (@ug-install-fromrc1).], [The mark, in both zones.],
     [#cmd("UFSD.AUFSDLOD")], [First install: empty. Upgrade: the modules of
       the previous release.], [The new modules.],
     [#cmd("UFSD.UFSDLOAD")], [present], [scratched],

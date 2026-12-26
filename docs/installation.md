@@ -861,9 +861,9 @@ block stay as they are. Read
 "Read this first" in `CHANGELOG.md` before you upgrade a system whose disks
 ran an earlier release under load.
 
-**Expect RC 04 from the APPLY, and let it stand.** A deleted FMID has no
-backup entry in `SYS1.SMPSCDS` and never will, so the step reports success and
-*then* a 4:
+**Expect RC 04 from the APPLY, and let it stand.** A deleted FMID that was
+accepted has no backup entry in `SYS1.SMPSCDS` and never will, so the step
+reports success and *then* a 4:
 
 ```
 HMA2270    APPLY PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
