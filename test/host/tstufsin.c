@@ -39,6 +39,9 @@
 static unsigned char g_img[NBLOCKS][BLKSIZE];
 
 static unsigned g_fail_wsector;         /* ufsd_blk_write fails here (0 = never) */
+static unsigned g_reads;                /* ufsd_blk_read calls                   */
+static unsigned g_fail_read;            /* this call fails (0 = none)            */
+static unsigned g_sb_writes;            /* writes of sector 1                    */
 static unsigned g_dir_add_rc;           /* ufsd_dir_add answers this             */
 static unsigned g_watch_ino;            /* inode watched by the sector-1 hook    */
 static unsigned g_sb_before_zero;       /* sb written while watched inode nonzero */
@@ -50,6 +53,7 @@ int
 ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
 {
     (void)disk;
+    if (++g_reads == g_fail_read) return UFSD_RC_IO;
     if (sector >= NBLOCKS) return UFSD_RC_IO;
     memcpy(buf, g_img[sector], BLKSIZE);
     return UFSD_RC_OK;
@@ -100,6 +104,7 @@ ufsd_blk_write(UFSD_DISK *disk, unsigned sector, void *buf)
     if (sector >= NBLOCKS) return UFSD_RC_IO;
 
     if (g_watch_ino != 0U) watch_write(disk, sector);
+    if (sector == 1U) g_sb_writes++;
     memcpy(g_img[sector], buf, BLKSIZE);
     return UFSD_RC_OK;
 }
@@ -229,6 +234,9 @@ setup(void)
     memset(&g_gfile, 0, sizeof g_gfile);
 
     g_fail_wsector          = 0;
+    g_reads                 = 0;
+    g_fail_read             = 0;
+    g_sb_writes             = 0;
     g_dir_add_rc            = UFSD_RC_OK;
     g_watch_ino             = 0;
     g_sb_before_zero        = 0;
@@ -469,6 +477,58 @@ check_create_rolled_back(int dirs)
              "the inode written for it is free on the disk again");
 }
 
+/* MODIFY REBUILD as the server runs it, ufsd_fil_rebuild(), with one failed
+** read per run (#453).  A file owns the block after the root's.  Whatever
+** fails, that block is not in the list on the volume; if the free block scan
+** is what failed, the superblock is not written and the error comes out. */
+static void
+check_rebuild_one_failed_read(void)
+{
+    UFSD_DINODE file;
+    UFSD_SB     sb;
+    unsigned    used = ROOT_BLK + 1U;
+    unsigned    unwritten = 0;
+    unsigned    silent = 0;     /* superblock not written, yet UFSD_RC_OK */
+    unsigned    lost = 0;       /* the file's block is in the list        */
+    unsigned    n;
+    unsigned    i;
+    int         rc;
+
+    printf("-- REBUILD through the file layer, one failed read per run\n");
+    for (n = 1; ; n++) {
+        setup();
+        g_disk.sb.nfreeblock = 0;
+        memset(&file, 0, sizeof file);
+        file.mode     = (unsigned short)(UFSD_IFREG | 0644U);
+        file.nlink    = 1;
+        file.filesize = BLKSIZE;
+        file.addr[0]  = used;
+        put_inode(UFSD_ROOT_INO + 1U, &file);
+
+        g_fail_read = n;
+        rc = ufsd_fil_rebuild(&g_anchor, 0U);
+        if (g_reads < n)
+            break;
+
+        if (g_sb_writes == 0U) {
+            unwritten++;
+            if (rc != UFSD_RC_IO) silent++;
+            continue;
+        }
+        memcpy(&sb, g_img[1], sizeof sb);
+        for (i = 0; i < sb.nfreeblock; i++)
+            if (sb.freeblock[i] == used) lost++;
+    }
+
+    CHECK_EQ(rc, UFSD_RC_OK, "REBUILD succeeds when every block reads");
+    /* Every inode read of the scan, and the read of sector 1 that
+    ** ufsd_sb_write() makes before it writes. */
+    CHECK_EQ(unwritten, NINODES + 1U,
+             "a failed read of any inode in the scan writes no superblock");
+    CHECK_EQ(silent, 0U, "every such run reports the I/O error");
+    CHECK_EQ(lost, 0U, "no run frees the block of the file");
+}
+
 int
 main(void)
 {
@@ -482,6 +542,7 @@ main(void)
     check_clear_write_fails(1);
     check_create_rolled_back(0);
     check_create_rolled_back(1);
+    check_rebuild_one_failed_read();
 
     return mbt_test_summary("TSTUFSIN");
 }

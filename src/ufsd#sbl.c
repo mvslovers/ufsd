@@ -401,9 +401,9 @@ ufsd_sb_free_inode(UFSD_DISK *disk, unsigned ino)
 ** No WTO on a read failure: alloc_block runs the scan on every write once
 ** the cache is empty, and the cache stays empty after a failure -- a
 ** message would repeat per request.  The operator path reports it once
-** (UFSD075E from MODIFY REBUILD).  A scan that cannot read an indirect
-** block must give up: the blocks behind it stay unmarked and would be
-** handed out as free.
+** (UFSD075E from MODIFY REBUILD).  A scan that cannot read an inode or an
+** indirect block must give up: the blocks behind it stay unmarked and
+** would be handed out as free.
 **
 ** Returns UFSD_RC_OK or UFSD_RC_IO.
 ** ============================================================ */
@@ -463,7 +463,9 @@ mark_inode_blocks(UFSD_DISK *disk, const UFSD_DINODE *dino,
 ** alloc_block scans again when it pops the 0.
 **
 ** Returns UFSD_RC_OK if at least one free block was found,
-** UFSD_RC_NOSPACE if the disk is genuinely full.
+** UFSD_RC_NOSPACE if the disk is genuinely full, and UFSD_RC_IO if the scan
+** gave up (an inode or an indirect block it cannot read, or no storage).
+** A scan that gives up leaves the cache as it was.
 ** ============================================================ */
 static int
 sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
@@ -489,10 +491,9 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
     if (!used) return UFSD_RC_IO;
 
     /* One indirect block buffer for the whole scan instead of one per
-    ** inode: fewer allocations, and no chance of running out of storage
-    ** half way through.  Both buffers are hard requirements — a scan that
-    ** cannot read an indirect block leaves the blocks it points to
-    ** unmarked, and those blocks then get handed out as free. */
+    ** inode: fewer allocations.  Both buffers are hard requirements — a
+    ** scan that cannot read an indirect block leaves the blocks it points
+    ** to unmarked, and those blocks then get handed out as free. */
     ibuf = (char *)malloc(disk->blksize);
     if (!ibuf) {
         free(used);
@@ -527,8 +528,12 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
 
     /* Scan all inodes: mark their data blocks as used */
     for (ino = 1; ino <= max_ino; ino++) {
-        if (ufsd_ino_read(disk, ino, &dino) != UFSD_RC_OK)
-            continue;
+        /* Not skipped: the blocks of a skipped inode stay unmarked. */
+        if (ufsd_ino_read(disk, ino, &dino) != UFSD_RC_OK) {
+            free(ibuf);
+            free(used);
+            return UFSD_RC_IO;
+        }
         if (dino.nlink == 0 && dino.mode == 0)
             continue;  /* free inode */
 
@@ -580,7 +585,8 @@ sb_scan_refill(UFSD_DISK *disk, const UFSD_DINODE *inflight, unsigned keep)
 ** Forces a full disk scan regardless of current cache state.
 ** Persists the result via ufsd_sb_write.
 **
-** Returns UFSD_RC_OK or UFSD_RC_NOSPACE.
+** Returns UFSD_RC_OK, UFSD_RC_NOSPACE if no block is free, or UFSD_RC_IO
+** if the scan gave up or the superblock could not be written.
 ** ============================================================ */
 int
 ufsd_sb_rebuild_free(UFSD_DISK *disk)
