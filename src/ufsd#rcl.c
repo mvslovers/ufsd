@@ -35,7 +35,8 @@
 ** take an assigned ASVT entry that does not hold its own ASCB.
 **
 ** Quiescing (#39): clear UFSD_ANCHOR_ACTIVE, wake the callers parked in the
-** SVC routine and DRAIN anchor->inflight to zero -- keeping the eye
+** SVC routine and, when somebody was in the routine (#451), DRAIN
+** anchor->inflight to zero -- keeping the eye
 ** catcher and the routine module present -- so a caller still parked
 ** in UFSDSVC is told the server is gone and leaves the module before we
 ** free it.  Freeing the routine out from under a parked caller is an
@@ -49,6 +50,7 @@
 
 #include "ufsd.h"
 #include "ufsdasv.h"
+#include <stdint.h>
 #include <string.h>
 #include <mvs/apf.h>
 #include <mvs/storage.h>
@@ -76,9 +78,9 @@ ufsd_rcl_pause(unsigned hsec)
 /* Poll anchor->inflight to zero.  Returns 1 if it drained, 0 on ceiling.
 ** Runs in problem state: inflight is in CSA without fetch-protection and
 ** another address space decrements it (volatile: reload every poll).  Each
-** poll wakes the parked callers first, in a key-0 window of its own: a
-** caller that parks after the flag was cleared would be missed by a single
-** wake. */
+** poll wakes first, in a key-0 window of its own: it picks up what waits
+** for a POST still on its way.  A caller that parks after the flag was
+** cleared takes itself back in the routine (ufsd#492). */
 static int
 ufsd_rcl_drain(UFSD_ANCHOR *anchor)
 {
@@ -147,7 +149,7 @@ ufsd_server_state(UFSD_ANCHOR *anchor)
 
     if (ufsd_ascb_in_asvt((const unsigned *)&asvt->asvtenty[0],
                           asvt->asvtmaxu,
-                          (unsigned)anchor->server_ascb))
+                          (unsigned)(uintptr_t)anchor->server_ascb))
         return UFSD_SRV_LIVE;
 
     return UFSD_SRV_DEAD;
@@ -170,6 +172,7 @@ ufsd_reclaim(int force)
     unsigned char   savekey;
     int             anchor_ok;
     unsigned        woken = 0;
+    unsigned        busy  = 0;
 
     ssct = ssct_find(UFSD_SSNAME);
     if (!ssct)
@@ -190,7 +193,7 @@ ufsd_reclaim(int force)
         case UFSD_SRV_LIVE:
             wtof("UFSD155W RECLAIM: UFSD IS ACTIVE IN ASCB %08X -- "
                  "NOT RECLAIMED (VERIFY WITH D A,L)",
-                 (unsigned)anchor->server_ascb);
+                 (unsigned)(uintptr_t)anchor->server_ascb);
             return UFSD_RECLAIM_ACTIVE;
 
         case UFSD_SRV_UNKNOWN:
@@ -218,6 +221,9 @@ ufsd_reclaim(int force)
     }
     if (anchor_ok) {
         anchor->flags &= ~UFSD_ANCHOR_ACTIVE;
+        /* read before the wake: it takes counts off itself (ABANDONED,
+        ** ORPHANED) and does not report them in woken */
+        busy  = anchor->inflight;
         woken = ufsd_svc_wake(anchor);
     }
     __prob(savekey, NULL);
@@ -227,9 +233,12 @@ ufsd_reclaim(int force)
 
     /* --- Step 2: drain in-flight callers out of the routine (problem
     ** state) --- a woken caller leaves at once, decrementing inflight on
-    ** the way out.  Best-effort: a count still standing after the ceiling
-    ** is treated as leaked and freed anyway (see file header). */
-    if (anchor_ok && anchor->inflight) {
+    ** the way out.  A caller is counted out before it has left the module,
+    ** so whenever somebody was in the routine the drain and its settle
+    ** run, also with the count already zero (ufsd#451).  Best-effort: a
+    ** count still standing after the ceiling is treated as leaked and freed
+    ** anyway (see file header). */
+    if (anchor_ok && (busy || woken || anchor->inflight)) {
         if (!ufsd_rcl_drain(anchor))
             wtof("UFSD152W RECLAIM: %u CLIENT(S) STILL IN FLIGHT AFTER "
                  "DRAIN -- ASSUMING LEAKED, FREEING", anchor->inflight);
@@ -297,7 +306,7 @@ ufsd_reclaim(int force)
         wtof("UFSD148I RECLAIM: ANCHOR FREED");
     } else if (anchor) {
         wtof("UFSD153W RECLAIM: ANCHOR EYE MISMATCH AT %08X",
-             (unsigned)anchor);
+             (unsigned)(uintptr_t)anchor);
     } else {
         wtof("UFSD154I RECLAIM: NO ANCHOR (SSCTSUSE=NULL)");
     }

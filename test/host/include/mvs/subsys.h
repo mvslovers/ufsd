@@ -5,5 +5,10 @@
 #include <ibm/mvs/iefssobh.h>
 typedef struct ssct SSCT;
 typedef struct ssvt SSVT;
+/* the one field the reclaim (ufsd#rcl.c) reads; the test supplies the calls */
+struct ssct { void *ssctsuse; };
 extern int iefssreq(SSOB *ssob);
+SSCT *ssct_find(const char *name);
+int   ssct_remove(SSCT *ssct);
+void  ssct_free(SSCT *ssct);
 #endif
