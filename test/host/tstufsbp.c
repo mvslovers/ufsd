@@ -17,7 +17,18 @@
 **     holds the new end and writes the indirect blocks that stay;
 **   - a directory that takes one more name.
 **
-** The request must end with UFSD_RC_CORRUPT, the named place must neither be
+** The calls that release blocks (#575) follow: an open for write of a file
+** that is there, a remove, a shorter FTRUNCATE (to 0 and to one block), a
+** rename onto the file, the last close of a removed one, rmdir and a rename
+** onto a directory.  They
+** must release no block at all, so that no block is in two files afterwards.
+** Where the request empties or removes the file or directory, UFSFSCK with
+** REPAIR must leave a disk that CHECK finds clean; FTRUNCATE leaves the disk
+** as it was, and UFSFSCK reports the pointer as before.  rmdir and a rename
+** onto a directory first read it to see that it is empty: a damaged pointer
+** there refuses the request, and nothing changes.
+**
+** A write request must end with UFSD_RC_CORRUPT, the named place must neither be
 ** read nor written, and the disk must be as it was: nothing is allocated for
 ** the block.  Undamaged disks are written as before, also into the blocks a
 ** group has before its copy of the superblock.
@@ -26,6 +37,7 @@
 */
 
 #include "ufsvol.h"
+#include "ufsfsck.h"
 
 #define NREC      2048U                 /* 8 MB, groups of 1 MB            */
 #define NDIR      UFSD_F2_NDADDR
@@ -638,6 +650,496 @@ run_dir(int target)
     server_stops();
 }
 
+/* ---- releasing blocks ---------------------------------------------------- */
+
+static int
+io_read(void *arg, unsigned rec, void *buf)
+{
+    (void)arg;
+    if (rec >= g_nrec) return 1;
+    memcpy(buf, g_img + (size_t)rec * BSZ, BSZ);
+    return 0;
+}
+
+static int
+io_write(void *arg, unsigned rec, void *buf)
+{
+    (void)arg;
+    if (rec >= g_nrec) return 1;
+    memcpy(g_img + (size_t)rec * BSZ, buf, BSZ);
+    return 0;
+}
+
+static void
+no_msg(void *arg, const char *line)
+{
+    (void)arg;
+    if (getenv("BP_SHOW")) printf("      | %s\n", line);
+}
+
+/* UFSFSCK on the unmounted image: the return code. */
+static int
+fsck(unsigned flags)
+{
+    static const UFSFSCK_IO io = { io_read, io_write, NULL };
+    UFSFSCK_RES res;
+
+    return ufsfsck_run(&io, g_nrec, BSZ, flags, 0, no_msg, NULL, &res);
+}
+
+enum { R_OPEN, R_REMOVE, R_TRUNC, R_RENAME, R_CLOSE, R_RMDIR, R_RENDIR,
+       R_CUT, R_KINDS };
+
+static const char *const g_rel_name[R_KINDS] = {
+    "open for write", "remove", "FTRUNCATE to 0", "rename onto the file",
+    "last close of a removed file", "rmdir", "rename onto the directory",
+    "FTRUNCATE to one block"
+};
+
+/* The pointer that is damaged: the way to block `way` of the file, and which
+** pointer of it; the triple root (way 0) names a tree the file does not
+** have, as does direct pointer 3. */
+typedef struct rcase {
+    const char *name;
+    unsigned    way;
+    unsigned    level;
+    int         slot;           /* of the inode, or -1: the way            */
+} RCASE;
+
+static const RCASE g_rel[] = {
+    { "direct pointer 0",               0U,      0U, -1 },
+    { "direct pointer 1",               1U,      0U, -1 },
+    { "direct pointer behind the end",  0U,      0U,  3 },
+    { "single indirect root",           LBN_SGL, 0U, -1 },
+    { "data pointer, single indirect",  LBN_SGL, 1U, -1 },
+    { "double indirect root",           LBN_DBL, 0U, -1 },
+    { "second level, double indirect",  LBN_DBL, 1U, -1 },
+    { "data pointer, double indirect",  LBN_DBL, 2U, -1 },
+    { "triple indirect root",           0U,      0U,  NDIR + 2 },
+};
+
+/* An empty directory has its one block, direct pointer 0; these name what it
+** does not have. */
+static const RCASE g_reldir[] = {
+    { "direct pointer behind the end",  0U,      0U,  3 },
+    { "single indirect root",           0U,      0U,  NDIR },
+    { "double indirect root",           0U,      0U,  NDIR + 1 },
+    { "triple indirect root",           0U,      0U,  NDIR + 2 },
+};
+
+/* The request on /w/a, which `fd` has open: the rc. */
+static int
+release_rc(UFS *ufs, int kind, int fd)
+{
+    UFSCALL u;
+
+    switch (kind) {
+    case R_OPEN:
+        return create_rc("/w/a");
+    case R_REMOVE:
+        return ufs_remove(ufs, "/w/a");
+    case R_TRUNC:
+        return trunc_to(fd, 0U);
+    case R_CUT:
+        return trunc_to(fd, BSZ);
+    case R_RENAME:
+        return ufs_rename(ufs, "/w/c", "/w/a");
+    case R_RMDIR:
+        return ufs_rmdir(ufs, "/w/d");
+    case R_RENDIR:
+        return ufs_rename(ufs, "/w/e", "/w/d");
+    default:
+        memset(&u, 0, sizeof u);
+        u.func = UFSREQ_FCLOSE;
+        u.token = TOKEN;
+        *(unsigned *)u.data = (unsigned)fd;
+        u.data_len = 4U;
+        serve(&u);
+        return u.rc;
+    }
+}
+
+/* The file stays, open: it is made shorter. */
+static int
+cuts(int kind)
+{
+    return kind == R_TRUNC || kind == R_CUT;
+}
+
+/* The request gives the inode back and not only its blocks. */
+static int
+gives_inode(int kind)
+{
+    return kind == R_REMOVE || kind == R_RENAME || kind == R_RMDIR
+           || kind == R_RENDIR;
+}
+
+static void
+add32(unsigned char *p, int n)
+{
+    f2_put32(p, f2_get32(p) + (unsigned)n);
+}
+
+/* The named block after the request.  Where the inode was given back, a sync
+** writes the totals of the superblock and the summary of its group: one more
+** free inode, and one directory less, is all that may differ there. */
+static int
+named_as_it_was(int kind, int target, unsigned ino)
+{
+    unsigned char        want[BSZ];
+    const unsigned char *is  = g_img + (size_t)g_t_rec * BSZ;
+    const unsigned char *sb  = g_snap + F2_SB_AT;
+    int                  dir = kind == R_RMDIR || kind == R_RENDIR;
+    unsigned char       *cs;
+
+    memcpy(want, g_snap + (size_t)g_t_rec * BSZ, BSZ);
+    if (gives_inode(kind) && target == T_SB) {
+        cs = want + F2_SB_AT % BSZ;
+        add32(cs + SB_CSTOTAL + 8U, 1);
+        if (dir) add32(cs + SB_CSTOTAL, -1);
+        if (sb[SB_OLD_FLAGS] & 0x80) {          /* the low words */
+            add32(cs + SB_CSTOTAL64 + 20U, 1);
+            if (dir) add32(cs + SB_CSTOTAL64 + 4U, -1);
+        }
+    }
+    if (gives_inode(kind) && target == T_CSUM) {
+        cs = want + (g_disk.f2->csaddr % (BSZ / 1024U)) * 1024U
+             + ino / f2_get32(sb + SB_IPG) * 16U;
+        add32(cs + 8U, 1);
+        if (dir) add32(cs, -1);
+    }
+    return memcmp(is, want, BSZ) == 0;
+}
+
+/* The files of a request: /w/a for one on a file, the empty directory /w/d
+** for one on a directory, and what a rename moves onto them.  `ino` is the
+** inode that is damaged, `fd` the open file or -1. */
+static int
+make_victim(UFS **ufs, int kind, int *fd, unsigned *ino)
+{
+    int other;
+
+    if (!make_sparse(ufs, fd, ino)) return 0;
+    if (kind == R_RENAME) {
+        other = srv_open("/w/c");
+        if (other < 0 || !put_at(other, 0U, 100U)) return 0;
+        srv_close(other);
+    }
+    /* a file with a name is closed first, so that the request frees */
+    if (!cuts(kind) && kind != R_CLOSE) {
+        srv_close(*fd);
+        *fd = -1;
+    }
+    if (kind == R_RMDIR || kind == R_RENDIR) {
+        if (ufs_mkdir(*ufs, "/w/d") != UFSD_RC_OK) return 0;
+        if (kind == R_RENDIR && ufs_mkdir(*ufs, "/w/e") != UFSD_RC_OK)
+            return 0;
+        *ino = ino_no(*ufs, "/w/d");
+    }
+    return 1;
+}
+
+static void
+run_release(const RCASE *c, int kind, int target)
+{
+    UFS           *ufs;
+    int            fd;
+    int            other;
+    unsigned       ino;
+    unsigned       n;
+    unsigned char *p[3];
+    unsigned char *at;
+    char           label[160];
+
+    snprintf(label, sizeof label, "%s, %s names the %s", g_rel_name[kind],
+             c->name, g_target_name[target]);
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    if (c->slot >= 0) {
+        at = di_ptr(ino, (unsigned)c->slot);
+    } else {
+        (void)path_of(ino, c->way, p);
+        at = p[c->level];
+    }
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "the open file is removed");
+    damage(at, target_frag(target));
+
+    check_rc(release_rc(ufs, kind, fd), label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    if (cuts(kind))
+        check_msg(memcmp(g_img, g_snap, (size_t)NREC * BSZ) == 0,
+                  "the disk is as it was", label);
+    /* the summary area: a sync reads it to keep the group summaries, and
+    ** the totals go to it and to the superblock with the inode */
+    if (target != T_CSUM && !(target == T_SB && gives_inode(kind))) {
+        check_msg(g_t_writes == 0U, "nothing is written to the named place",
+                  label);
+        check_msg(g_t_reads == 0U, "the named place is not read", label);
+    }
+    if (g_t_rec != ~0U)
+        check_msg(named_as_it_was(kind, target, ino),
+                  "the named block is as it was", label);
+    check_msg(free_frags() == g_free, "no block is released", label);
+
+    /* what is written next must not land in a block of the damaged file */
+    g_rfail = NULL;
+    g_wfail = NULL;
+    other = srv_open("/w/b");
+    for (n = 0U; other >= 0 && n < 8U; n++)
+        if (!put_at(other, n * BSZ, BSZ)) break;
+    check_msg(n == 8U, "another file is written", label);
+    if (other >= 0) srv_close(other);
+    if (cuts(kind)) srv_close(fd);
+    ufsfree(&ufs);
+    unmount_vol();
+
+    if (cuts(kind)) {           /* the file stays, and so does the pointer */
+        CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_LEFT, label);
+        CHECK_EQ(fsck(0U), UFSFSCK_RC_LEFT, label);
+    } else {
+        CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+        CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+    }
+}
+
+/* A triple indirect pointer is damage whatever it names: no size reaches it.
+** It is refused without walking its tree (#575).  Here it names a block of the
+** data area in which every pointer names that block again, so a walk would not
+** end in any useful time. */
+static void
+run_triple(int kind)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    unsigned       frag;
+    char           label[160];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    snprintf(label, sizeof label, "%s, triple indirect tree in a circle",
+             g_rel_name[kind]);
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    frag = f2_get32(di_ptr(ino_no(ufs, "/w/a"), 1U));
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "the open file is removed");
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the damage");
+    for (unsigned i = 0U; i < NPTR; i++) f2_put32(rec_at(frag) + 4U * i, frag);
+    damage(di_ptr(ino, NDIR + 2U), frag);
+
+    check_rc(release_rc(ufs, kind, fd), label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    check_msg(g_t_reads == 0U, "the tree is not read", label);
+    check_msg(g_t_writes == 0U, "nothing is written to the tree", label);
+    check_msg(free_frags() == g_free, "no block is released", label);
+    if (cuts(kind)) {
+        check_msg(memcmp(g_img, g_snap, (size_t)NREC * BSZ) == 0,
+                  "the disk is as it was", label);
+        srv_close(fd);
+    }
+    ufsfree(&ufs);
+    unmount_vol();
+    /* a file that stays keeps the pointer, and UFSFSCK follows it */
+    if (!cuts(kind)) {
+        CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+        CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+    }
+}
+
+/* The size of /w/a is damaged: direct pointers lie behind the end of the file,
+** and so do its indirect trees.  A request that gives the whole file back is
+** refused before it releases anything; FTRUNCATE to 0 goes through as it
+** always did (#575). */
+static void
+run_small_size(int kind, unsigned size)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    char           label[160];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    snprintf(label, sizeof label, "%s, the file size is %u", g_rel_name[kind],
+             size);
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "the open file is removed");
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the damage");
+    f2_put32(di_ptr(ino, 0U) - DI_DB + DI_SIZE_LO, size);
+    ufsd_bc_discard(&g_disk);
+    g_free = free_frags();
+
+    if (cuts(kind))
+        CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, label);
+    else
+        check_rc(release_rc(ufs, kind, fd), label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    if (!cuts(kind))
+        check_msg(free_frags() == g_free, "no block is released", label);
+    else
+        srv_close(fd);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+}
+
+/* A directory whose only name, `links` names of 200 characters after the
+** first, lies in its last block; with no name it is empty.  16 of them fill a
+** block. */
+typedef struct dcase {
+    const char *name;
+    unsigned    links;          /* names entered before all but the last go */
+    unsigned    lbn;            /* the block the last one is in            */
+    unsigned    level;          /* which pointer of the way is damaged     */
+} DCASE;
+
+static const DCASE g_dir[] = {
+    { "direct pointer 0 of an empty directory",   0U,   0U,   0U },
+    { "direct pointer 0",                         1U,   0U,   0U },
+    { "direct pointer 1",                         17U,  1U,   0U },
+    { "single indirect root",                     193U, NDIR, 0U },
+    { "data pointer, single indirect",            193U, NDIR, 1U },
+};
+
+static int
+fill_dir(UFS *ufs, unsigned links)
+{
+    char     path[220];
+    unsigned i;
+    int      fd;
+
+    fd = srv_open("/w/s");
+    if (fd < 0) return 0;
+    srv_close(fd);
+    for (i = 0U; i < links; i++) {
+        snprintf(path, sizeof path, "/w/d/%0200u", i);
+        if (ufs_link(ufs, "/w/s", path) != UFSD_RC_OK) return 0;
+    }
+    for (i = 0U; i + 1U < links; i++) {
+        snprintf(path, sizeof path, "/w/d/%0200u", i);
+        if (ufs_remove(ufs, path) != UFSD_RC_OK) return 0;
+    }
+    return 1;
+}
+
+/* A pointer the emptiness check of rmdir and of a rename onto a directory
+** follows is damaged (#575): the request is refused and the disk is as it
+** was. */
+static void
+run_refused_dir(const DCASE *c, int kind, int target)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    unsigned char *p[3];
+    UFSDLIST       st;
+    char           label[160];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    snprintf(label, sizeof label, "%s, %s names the %s", g_rel_name[kind],
+             c->name, g_target_name[target]);
+    if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, c->links)) {
+        check_msg(0, "the directories are made", label);
+        return;
+    }
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(ufs, "/w/d", &st) == UFSD_RC_OK
+          && (c->links == 0U || (st.filesize - 1U) / BSZ == c->lbn),
+          "the name lies in the block the case says");
+    (void)path_of(ino, c->lbn, p);
+    damage(p[c->level], target_frag(target));
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_NOTEMPTY, label);
+    /* the record of the summary area also holds the first directories, which
+    ** the lookup reads */
+    if (target == T_CSUM) g_t_reads = 0U;
+    check_untouched(label);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_LEFT, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_LEFT, label);
+}
+
+/* An undamaged directory that once had names in more blocks is still empty. */
+static void
+run_emptied_dir(int kind)
+{
+    UFS     *ufs;
+    int      fd;
+    unsigned ino;
+    char     path[220];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    if (!make_victim(&ufs, kind, &fd, &ino) || !fill_dir(ufs, 193U)) {
+        CHECK(0, "good disk: the directory is filled");
+        return;
+    }
+    snprintf(path, sizeof path, "/w/d/%0200u", 192U);
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_NOTEMPTY,
+             "good disk: one name keeps the directory");
+    CHECK(ufs_remove(ufs, path) == UFSD_RC_OK, "good disk: the last name");
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, g_rel_name[kind]);
+    (void)audit_image("emptied directory");
+    ufsfree(&ufs);
+    unmount_vol();
+}
+
+/* An undamaged file of every shape goes through every request. */
+static void
+run_release_good(int kind)
+{
+    UFS     *ufs;
+    int      fd;
+    unsigned ino;
+    unsigned before;
+    unsigned held = 0U;         /* fragments still in use afterwards */
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    if (kind == R_RENAME) held = 1U;    /* the 100 bytes of the source */
+    if (kind == R_CUT) held = 4U;       /* block 0 */
+
+    ufs = start_work(NREC);
+    if (!ufs) {
+        CHECK(0, "good disk: the volume");
+        return;
+    }
+    before = free_frags();
+    ufsfree(&ufs);
+    server_stops();
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        CHECK(0, "good disk: the files are made");
+        return;
+    }
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "good disk: removed");
+    CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, g_rel_name[kind]);
+    if (cuts(kind)) srv_close(fd);
+    if (kind != R_RMDIR && kind != R_RENDIR)    /* a directory stays there */
+        CHECK_EQ(free_frags(), before - held,
+                 "good disk: every block that was released is free again");
+    (void)audit_image(g_rel_name[kind]);
+    ufsfree(&ufs);
+    unmount_vol();
+}
+
+/* The emptiness check of one request that removes a directory. */
+static void
+run_dir_checks(int kind)
+{
+    run_emptied_dir(kind);
+    for (unsigned j = 0U; j < sizeof g_dir / sizeof g_dir[0]; j++)
+        for (int t = 0; t < T_KINDS; t++)
+            run_refused_dir(&g_dir[j], kind, t);
+}
+
 /* ---- undamaged disks ----------------------------------------------------- */
 
 /* Every case of g_case on a good disk. */
@@ -771,6 +1273,31 @@ main(void)
     run_dir(T_CG);
     run_dir(T_ITAB);
     run_dir(T_CSUM);
+
+    for (i = 0U; i < R_KINDS; i++) {
+        int          dir   = i == R_RMDIR || i == R_RENDIR;
+        const RCASE *cases = dir ? g_reldir : g_rel;
+        unsigned     ncase = dir ? sizeof g_reldir / sizeof g_reldir[0]
+                                 : sizeof g_rel / sizeof g_rel[0];
+
+        run_release_good((int)i);
+        /* a cut to one block keeps block 0, so its pointer is not released */
+        for (unsigned j = i == R_CUT ? 1U : 0U; j < ncase; j++)
+            for (t = 0; t < T_KINDS; t++)
+                run_release(&cases[j], (int)i, t);
+        if (dir) run_dir_checks((int)i);
+        /* a cut to one block has no triple tree to drop either */
+        run_triple((int)i);
+    }
+
+    run_small_size(R_OPEN, BSZ);
+    run_small_size(R_REMOVE, BSZ);
+    run_small_size(R_REMOVE, 0U);
+    run_small_size(R_RENAME, BSZ);
+    run_small_size(R_CLOSE, BSZ);
+    run_small_size(R_TRUNC, BSZ);
+    run_small_size(R_OPEN, 100U);
+    run_small_size(R_REMOVE, 100U);
 
     free(g_snap);
     free(g_img);

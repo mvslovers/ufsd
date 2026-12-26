@@ -584,16 +584,35 @@ checks the disk and frees such an inode (@ref-stc-unlinked).
 #idx("damaged disk", "block pointer")
 #idx("block pointer", "damaged")
 Release 2.0.0 and later. Before a call that changes a file or a directory reads
-or writes through a block pointer, in the inode or in an indirect block, UFSD
-checks that the pointer names a place in the data area of a cylinder group. If it
-does not, the call ends with 8 (CORRUPT). UFSD writes nothing to the place that
-the pointer names, and it allocates no block for it.
+or writes through a block pointer, in the inode or in an indirect block, or
+releases the block that the pointer names, UFSD checks that the pointer names a
+place in the data area of a cylinder group. If it does not, the call ends with 8
+(CORRUPT). UFSD writes nothing to the place that the pointer names, it allocates
+no block for it, and a call that releases blocks releases none.
 
 The calls that make the check are a write (#cmd("ufs_fwrite"), #cmd("ufs_fputs"),
 #cmd("ufs_fputc")), #cmd("ufs_ftruncate") to a shorter and to a longer size, and
 every call that adds, removes or renames a name (#cmd("ufs_fopen") when it
 creates a file, #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
-#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")).
+#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")). The calls that
+release the blocks of a whole file or directory make it for every pointer:
+#cmd("ufs_fopen") for writing on a file that exists, #cmd("ufs_remove"),
+#cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing name and the last close
+of a removed file.
+
+Two more states count as damage, also when the pointer leads into the data area.
+No file that UFSD can hold needs a triple indirect block, so
+#cmd("ufs_ftruncate") to a shorter size and the calls that release a whole file
+or directory end with 8 when the inode has a triple indirect pointer. And the
+calls that release a whole file or directory end with 8 when a direct pointer
+lies behind the end that the size of the file gives: the size or the pointer is
+wrong. #cmd("ufs_ftruncate") to a shorter size drops such a direct pointer and
+goes on.
+
+#cmd("ufs_rmdir"), and a #cmd("ufs_rename") onto a directory, first read that
+directory to see that it is empty. They make the check for every pointer that
+they follow there, and refuse the call with 60 (NOTEMPTY) when one fails, also
+if the directory shows no entries: UFSD cannot tell then that it is empty.
 
 A call that adds, removes or renames a name looks the name up first, and that
 step only reads. When it meets a pointer of a directory that leads past the end
@@ -608,11 +627,19 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
       call would write, nothing is written and the size does not change.
       #cmd("ufs_fputs") and #cmd("ufs_fputc") collect text and send it later, so
       the 8 can show only then (@ref-lib-fputs).],
-    [#cmd("ufs_ftruncate")], [For a longer size, or when the damaged pointer is
-      on the way to the new end, it returns 8, and the file keeps its size and
-      its data. When the damaged pointer belongs to a block past the new end,
-      the file can already have the new size, and the code can be another one.
-      Read the size with #cmd("ufs_stat").],
+    [#cmd("ufs_ftruncate")], [It returns 8, and the file keeps its size and its
+      data.],
+    [#cmd("ufs_fopen") for writing on a file that exists], [The open fails, and
+      the file is empty. Its old blocks stay marked as used.],
+    [#cmd("ufs_remove"), #cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing
+      name], [The call returns 8, but the name is gone or leads to what was
+      renamed, and the old file or directory no longer exists. Its blocks stay
+      marked as used. Do not repeat the call.],
+    [#cmd("ufs_rmdir"), #cmd("ufs_rename") onto a directory, with a damaged
+      pointer that leads to entries of that directory], [The call returns 60.
+      Nothing on the disk changes.],
+    [The last close of a removed file], [No block is released. #cmd("ufs_fclose")
+      returns no code.],
     [A new or removed name], [UFSD goes through the blocks of a directory in
       their order. A new name is entered only if there is room for it before the
       damaged block, and a name behind that block cannot be removed.],
@@ -623,12 +650,19 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
   )
 ]
 
-The check does not find every damage. A pointer that leads into the data area, to
-a block of another file or to free space, passes it. A call that only reads does
-not make the check.
+The calls that release the blocks of a whole file or directory also release
+none when an index block cannot be read: they end with 52 (IO), and the last
+close returns no code. The blocks stay marked as used until #cmd("UFSFSCK") with
+#cmd("REPAIR") frees them.
+
+The check does not find every damage. Apart from the two states above, a pointer
+that leads into the data area, to a block of another file or to free space,
+passes it. A call that only reads does not make the check.
 
 #cmd("UFSFSCK") reports a pointer outside the data area with
-#cmd("UFSFSC212W") and does not repair it (@ref-fsck).
+#cmd("UFSFSC212W") and does not repair it (@ref-fsck). When the call removed or
+emptied the file or directory, the pointer is gone with it, and #cmd("REPAIR")
+frees the blocks that stayed marked as used.
 
 == Return Codes of the Requests <ref-lim-rc>
 
@@ -674,7 +708,9 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [52], [0034], [IO], [An input/output error. An indirect block of a file that
       cannot be read gives it as well (@ref-lim-file), and a directory of a path that cannot be read (@ref-lib-links).],
     [56], [0038], [BADFD], [The file descriptor is not valid.],
-    [60], [003C], [NOTEMPTY], [The directory is not empty.],
+    [60], [003C], [NOTEMPTY], [The directory is not empty. From release 2.0.0
+      also when UFSD cannot tell, because a block pointer of the directory is
+      damaged (@ref-lim-badptr).],
     [64], [0040], [NAMETOOLONG], [A name in a path is longer than the file system holds: 255 characters. From release 2.0.0 a client gets this code for every call that takes a path, and for a path that grows to 512 characters or more while its symbolic links are replaced. #cmd("ufs_readlink") gets it when its buffer is too small for the target. Before release 2.0.0 a client never got it: a long name gave 28 (NOFILE). UFSD itself gives it, too, for a component of a mount point path of more than 59 characters, when it creates the mount points at the start (#cmd("UFSD122W")).],
     [68], [0044], [ROFS], [The file system is mounted read only. From release 2.0.0 a file system gives it for every call that would write when it is mounted read only, because the mode says so or because UFSD cannot write it (#cmd("UFSD164I")).],
     [72], [0048], [EACCES], [The user ID of the session is not the #cmd("OWNER()")

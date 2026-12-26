@@ -203,8 +203,11 @@ ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
 
     /* The directory entry is already gone.  Report a failure rather than
     ** claiming a clean unlink: what could not be released stays attributed
-    ** to the inode until UFSFSCK repairs the disk. */
+    ** to the inode until UFSFSCK repairs the disk.  With a damaged pointer
+    ** (#575) the inode goes all the same: UFSFSCK never repairs that pointer,
+    ** and the blocks nothing names then are freed by its REPAIR. */
     rc = ufsd_fs_bmap_free_all(disk, dino);
+    if (rc == UFSD_RC_CORRUPT) (void)ufsd_inode_release(disk, ino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_inode_release(disk, ino);
 }
@@ -705,6 +708,8 @@ rename_release_target(UFSD_ANCHOR *anchor, NAM_REN *r)
     if (rc != UFSD_RC_OK) return rc;
     r->ndino.nlink = 0;
     rc = ufsd_fs_bmap_free_all(p->odisk, &r->ndino);
+    if (rc == UFSD_RC_CORRUPT)          /* as in ufsd_nam_unlink */
+        (void)ufsd_inode_release(p->odisk, p->nino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_inode_release(p->odisk, p->nino);
 }

@@ -3,7 +3,6 @@
 **
 ** ufsd_fs_detect         which format a data set holds (UFSD@FDT)
 ** ufsd_fs_size_check     at mount: is the last record there? (UFSD@FSC)
-** ufsd_fs_dir_isempty    only "." and ".." left? (UFSD@FDY)
 ** ufsd_fs_file_write     bytes into a file, block by block (UFSD@FFW)
 **
 ** The disk format of UFSD 1.x (format 1) is recognized here and refused at
@@ -130,29 +129,6 @@ ufsd_fs_size_check(UFSD_DISK *disk, const char *mountpath, unsigned mode)
          disk->dsn, last);
     return rc;
 }
-
-/* ============================================================
-** ufsd_fs_dir_isempty
-** ============================================================ */
-
-/* Format 2: walk the entries until one that is not "." or "..". */
-int
-ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
-{
-    UFSD_DINODE  dino;
-    UFSD_DIRITEM item;
-    unsigned     pos;
-    int          rc;
-
-    if (ufsd_f2_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
-    pos = 0;
-    while ((rc = ufsd_f2_dir_next(disk, &dino, &pos, &item)) == UFSD_RC_OK) {
-        if (strcmp(item.name, ".") != 0 && strcmp(item.name, "..") != 0)
-            return 0;
-    }
-    return rc == UFSD_FS_END;
-}
-
 
 /* ============================================================
 ** ufsd_fs_file_write

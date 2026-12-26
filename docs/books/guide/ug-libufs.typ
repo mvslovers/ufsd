@@ -868,8 +868,15 @@ block gives 8 as well, and then the console has #cmd("UFSD150E").)
 Part of the work of such a call can be done. A write can have stored the data
 before the damaged block: #cmd("ufs_fwrite") returns the number of items that it
 wrote, and #cmd("ufs_ferror") gives 8. A #cmd("ufs_rename") can leave the old
-name and the new name. The section "A Damaged Block Pointer" of the _UFSD
-Reference_ says what each call leaves.
+name and the new name. A #cmd("ufs_remove"), a #cmd("ufs_rmdir") or a
+#cmd("ufs_rename") onto an existing name can return 8 and have removed the old
+file or directory all the same. The section "A Damaged Block Pointer" of the
+_UFSD Reference_ says what each call leaves.
+
+A #cmd("ufs_rmdir"), or a #cmd("ufs_rename") onto a directory, can also return
+#cmd("UFSD_RC_NOTEMPTY") (60) for a directory that shows no entries: UFSD does
+not remove a directory that it cannot read safely. Treat that like the 8 and
+have the disk checked.
 
 Do not repeat the call. Have the operator do this:
 
@@ -878,7 +885,9 @@ Do not repeat the call. Have the operator do this:
 + Run #cmd("UFSFSCK") with #cmd("CHECK") on the disk (@ug-recover-f2). A block
   pointer that leads out of the data area shows as #cmd("UFSFSC212W"), which
   #cmd("REPAIR") does not repair. Restore the data set from a copy, or copy off
-  the files that you need and format the disk again.
+  the files that you need and format the disk again. When the call removed or
+  emptied the file or directory, that pointer is gone with it, and
+  #cmd("REPAIR") frees the blocks that the call left marked as used.
 
 #note[*A defect* (ufsd\#506): UFSD can mark a disk clean although a call on it
 ended at a damaged block pointer. Do not take the mark as a sign that the disk
