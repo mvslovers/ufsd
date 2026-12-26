@@ -44,8 +44,9 @@ data sets are those of that system. Use your own.
 
 #idx("upgrade", "planning")
 *The starting point.* This chapter starts from 1.5.3. The releases 1.5.0 to
-1.5.2 are the same upgrade: release 2.0.0 deletes them as well
-(@ug-install-from15). An older release needs more work with SMP before step 4
+1.5.2 and 1.5.4 are the same upgrade: release 2.0.0 deletes them as well
+(@ug-install-from15). From 1.5.4, only the SMP part was run. An older release
+needs more work with SMP before step 4
 (@ug-install-upgrade). The steps after step 4 were not run from an older
 release. A system with the release candidate 2.0.0-rc1 has disks of format 2
 already, and needs no conversion (@ug-install-fromrc1).
@@ -103,7 +104,8 @@ disks. None larger than 5 MB was run.
 Write down three things before you change anything.
 
 *The release that owns the modules.* Ask SMP, as the start of
-@ug-install-upgrade says. The owner must be #cmd("TUFS153") here:
+@ug-install-upgrade says. The owner is #cmd("TUFS153") on the system of
+this chapter, and #cmd("TUFS154") on one that comes from 1.5.4:
 
 #screen(raw(read("../ex/ug-upgrade/list-before.txt")))
 
@@ -208,7 +210,8 @@ system of this chapter:
 
 The return code 4 is the message #cmd("HMA2461"): SMP finds no backup entry of
 #cmd("TUFS153") in the #cmd("SMPSCDS"), and a deleted release that was
-accepted never has one (@ug-install-from153). The pairs #cmd("HMA2240") and
+accepted never has one (@ug-install-from153). From 1.5.4, the message names
+#cmd("TUFS154"). The pairs #cmd("HMA2240") and
 #cmd("HMA2380") show that the old modules are gone and the new ones are in,
 six of them. #cmd("HMA2240") names #cmd("LINKLIB") and #cmd("HMA2380") names
 #cmd("UFSLINK"), two DD names for the same library (@ug-install-ddname). Check
@@ -447,6 +450,11 @@ To make 1.5.3 the release that SMP records, you can not install its package
 over 2.0.0. SMP refuses, because release 2.0.0 deleted 1.5.3:
 
 #screen(raw(read("../ex/ug-upgrade/smp-refused.txt")))
+
+Release 2.0.0 deleted 1.5.4 as well, and SMP refuses its package in the same
+way (#cmd("HMA3792 ** SYSMOD TUFS154 SELECTED FOR APPLY IS DELETED")). Of the
+way back to 1.5.4, only this refusal was run\; for the steps below, put
+#cmd("TUFS154") in place of #cmd("TUFS153").
 
 The install job of 1.5.3 ends with the condition code 12: the #cmd("RECV") step
 received the function, the #cmd("APPLYCHK") step ended with the return code 12, and
@@ -768,7 +776,7 @@ accepted. When you no longer want to go back, delete
     [#cmd("UFSMIG101E") and #cmd("UFSMIG102E")],
       [The new disk holds files already. Format it again with #cmd("FORCE")
       (@ug-disks-migr-trouble).],
-    [#cmd("HMA3792") and return code 12 of the install job of 1.5.3],
+    [#cmd("HMA3792") and return code 12 of the install job of a release 1.5.x],
       [You went back with a package. Use the fallback (@ug-upgrade-back-smp).],
     [HTTP 503 from mvsMF, or a program whose #cmd("ufsnew") fails],
       [The client is linked with the library of an earlier release
