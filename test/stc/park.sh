@@ -107,7 +107,7 @@ asleep() {
 # it is in the delay (HOW waits for that), and the caller must end while UFSD is
 # down
 run_case() {
-    local name=$1 tree ids n e e2
+    local name=$1 tree ids n e
     echo "== $name: build the routine with the delay"
     tree=$(variant "$name" "$2") || exit 2
     delayed=1
