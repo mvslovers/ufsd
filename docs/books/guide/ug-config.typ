@@ -245,8 +245,12 @@ Some faults in the member make the start fail, and some are only reported.
       data set that does not exist (#cmd("UFSD120E")), a data set that is not a
       file system (#cmd("UFSD044E")), a damaged superblock (#cmd("UFSD062E"),
       #cmd("UFSD124E")).],
-    [A child cannot be mounted.], [#cmd("UFSD123W CANNOT MOUNT DSN=... ON ...") and the
-      same messages as for the root. UFSD starts without that file system.],
+    [The last block of the root cannot be read (#cmd("UFSD187W")).], [UFSD
+      mounts the root and starts. From release 1.5.4 (@ug-ops-mount).],
+    [A child cannot be mounted.], [The message that says why, then
+      #cmd("UFSD123W CANNOT MOUNT DSN=... ON ..."). UFSD starts without that file
+      system. From release 1.5.4, a child mounted read/write whose last block cannot
+      be read is one of these (#cmd("UFSD186E")).],
     [A statement is wrong (#cmd("UFSD101W") to #cmd("UFSD104W")).], [UFSD skips
       the statement and goes on.],
   )

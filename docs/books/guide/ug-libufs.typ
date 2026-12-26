@@ -706,7 +706,9 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       names the data set and the block. UFSD gives it only once for each
       mounted file system, so it may be older than the failed call.],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],
-      [The inodes are used up (@ug-libufs-limits).],
+      [The inodes are used up (@ug-libufs-limits). From release 1.5.4, the cause
+      can also be a block of the inode list that cannot be read, on a file system
+      that is not full (@ug-ops-rebuild).],
     [#cmd("ufs_ferror") gives 44], [The file reached 4 259 840 bytes, or the
       disk is full. From release 1.5.4, the cause can also be an inode that cannot
       be read (@ug-ops-rebuild).],

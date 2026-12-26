@@ -203,6 +203,52 @@ The answer is #cmd("UFSD060I MOUNTED ... ON ... (RW)"). Four rules apply:
 A mount made this way is not saved. It is gone when UFSD stops. To keep it,
 add it to the member.
 
+#idx("data set too small")
+#idx("last block")
+#idx("UFSD186E")
+#idx("UFSD187W")
+#idx("UFSD188E")
+*The mount checks the size of the data set.* From release 1.5.4, a mount reads
+the last block of the file system, as the superblock names it. The read fails if
+the data set is smaller than the file system, or if that block is damaged.
+#cmd("UFSD063E") then names the block, and the result depends on the mount:
+
+- A read/write mount, by #cmd("MOUNT") or by a #cmd("MOUNT") statement, is
+  refused with #cmd("UFSD186E")\; for a statement, #cmd("UFSD123W") follows.
+  UFSD does not mount the data set read only instead.
+- A read-only mount is made, with the warning #cmd("UFSD187W").
+- The root is mounted, with #cmd("UFSD187W"), and UFSD starts.
+
+To get at the files of a refused data set, mount it read only, for example:
+
+#screen(```
+F UFSD,MOUNT DSN=PROJECT.DATA,PATH=/proj,MODE=RO
+```)
+
+Copy what you need to another file system. A read of a block that cannot be
+read usually ends with the return code 52. Two cases give no error:
+
+- A file of more than 16 blocks can end after the 16th, as if it were complete.
+  At a block size of 4096, that is after 64 KB.
+- A listing leaves out the entries of a directory block that cannot be read.
+
+Before you restore or format the data set, compare the size of each copy with
+the size in the listing. This does not find a file that the listing leaves out.
+A #cmd("UFSD063E") after #cmd("UFSD187W") says that a block could not be read,
+even if no copy reported an error. UFSD gives it only once for each mounted file
+system.
+
+Then restore the data set from a copy, into a data
+set that holds the whole file system, or format it again with #cmd("FORCE"),
+which destroys its files (@ug-disks). Do the same for a root that was mounted
+with #cmd("UFSD187W"), and do it soon: UFSD mounts the root read/write.
+
+The check reads one block only. A mount without these messages does not prove
+that every block can be read. A data set whose block size is below 512 is not
+mounted in any mode (#cmd("UFSD062E"), #cmd("UFSD124E")). If UFSD gets no
+storage for the check, it does not mount the data set either
+(#cmd("UFSD188E")).
+
 #idx("end mark")
 #idx("UFSD158I")
 *The mount checks the free list.* When UFSD mounts a file system read/write, it looks at the list
@@ -351,6 +397,12 @@ still be read. Remove the cause and enter
 #cmd("F UFSD,REBUILD"). To restore a damaged data set from a copy, stop UFSD,
 which holds the data set, restore it, start UFSD again and enter
 #cmd("F UFSD,REBUILD").
+
+Free inodes are affected, too. From release 1.5.4, a scan for free inodes ends
+at the first block of the inode list that it cannot read, and UFSD takes only
+the free inodes in front of it. When these are used, no new file or directory
+can be created: #cmd("ufs_mkdir") and the creation of a file end with 48 (no free
+inode), even if #cmd("FREEINODE=") still shows free ones.
 
 The example is a test disk on which one block of the inode list cannot be read.
 #cmd("REBUILD") fails for this file system, and the line of #cmd("STATS") that

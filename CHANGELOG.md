@@ -182,6 +182,26 @@ Earlier releases are described on their GitHub release pages.
 
   The upgrade does not bring back a file that was emptied this way.
 
+- **A mount checks the block size and the size of the data set (#500).** A data
+  set that is smaller than the file system it holds, or whose last block cannot
+  be read, was mounted like any other. Now the mount reads the last block
+  that the superblock names. If it cannot be read, a read/write mount fails with
+  `UFSD186E`; the disk is not mounted read-only instead. A read-only mount is
+  made with the warning `UFSD187W`, and so is the mount of the root file system:
+  UFSD starts. The failed read itself is reported with `UFSD063E`. If there is no
+  storage for the check, the mount fails with `UFSD188E`. A data set with a
+  block size below 512 is refused with `UFSD062E` and `UFSD124E`, the root
+  included.
+
+  A scan for free inodes now ends at the first block of the inode list that it
+  cannot read, and UFSD hands out only the free inodes in front of it. When
+  they are used, no new file or directory can be created (`libufs` code 48).
+  Reading still works.
+
+  A read/write mount that worked before can fail after the upgrade. To read
+  the files of such a disk, mount it with `MODE=RO`, then restore the data set
+  from a copy.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

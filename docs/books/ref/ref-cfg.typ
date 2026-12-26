@@ -154,7 +154,9 @@ on a file system that was mounted before it. For each one UFSD:
 + allocates the data set: #cmd("DISP=OLD") for #cmd("MODE(RW)") and
   #cmd("DISP=SHR") for #cmd("MODE(RO)"). UFSD names the DD
   #cmd("UFD00001"), #cmd("UFD00002") and so on;
-+ opens the data set and checks the boot block and the superblock;
++ opens the data set and checks the boot block and the superblock. From release
+  1.5.4, a block size below 512 is refused\;
++ from release 1.5.4, reads the last block of the file system (@ref-cmd-mount)\;
 + issues #cmd("UFSD060I MOUNTED dsn ON path (mode)").
 
 A data set that two statements name is mounted twice only if both mounts are
@@ -227,7 +229,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [A statement that is neither #cmd("ROOT") nor #cmd("MOUNT")], [#cmd("UFSD104W"). The line is skipped; the start goes on.],
     [A #cmd("MOUNT") without #cmd("DSN()") or without #cmd("PATH()")], [#cmd("UFSD102W") or #cmd("UFSD103W"). The statement is skipped.],
     [More than 16 #cmd("MOUNT") statements], [#cmd("UFSD101W") for each one after the 16th.],
-    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
+    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD062E"), #cmd("UFSD124E"), #cmd("UFSD188E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
+    [The last block of the root cannot be read], [#cmd("UFSD187W"). The start goes on.],
     [Another file system cannot be mounted], [The message of the cause, then #cmd("UFSD123W"). The start goes on.],
   )
 ]

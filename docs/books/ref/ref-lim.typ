@@ -61,7 +61,7 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
     [Block size], [a power of two from 512 to 8192], [512, 1024, 2048, 4096 or 8192. The default is 4096. UFSD takes the block size
       from the data set label at the mount; a data set whose label differs from
       the block size of the disk fails the mount with #cmd("UFSD062E") and
-      #cmd("UFSD124E").],
+      #cmd("UFSD124E"). From release 1.5.4, so does any block size below 512.],
     [Size of a file], [(16 + _b_/4) × _b_], [_b_ is the block size. At 4096 this
       is 4.06 MB. See @ref-lim-file.],
   )
@@ -109,7 +109,9 @@ Two things can run out on a file system: the data blocks and the inodes. A
 write that finds no free block gets the return code 44. From release 1.5.4,
 this can also happen on a disk with free blocks when an inode cannot be read
 (@ref-cmd-rebuild). The creation of a file
-or a directory that finds no free inode gets the return code 48. Both counts
+or a directory that finds no free inode gets the return code 48. From release
+1.5.4, this can also happen on a disk with free inodes when a block of the inode
+list cannot be read (@ref-cmd-rebuild). Both counts
 are in the superblock of the disk, and #cmd("STATS") shows them with
 #cmd("UFSD018I") (@ref-cmd-stats). The number of inodes is fixed at the format
 of the disk, and so is the number of blocks. Only a larger disk helps, and a

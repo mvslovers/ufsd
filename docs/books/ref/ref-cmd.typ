@@ -97,7 +97,8 @@ mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list
 UFSD counts #cmd("b") up and down as it releases and uses blocks; a scan does
 not count it again. From release 1.5.4, blocks that a failed open for writing did
 not release (@ref-lib-fopen) are missing from #cmd("b"), also after
-#cmd("REBUILD").
+#cmd("REBUILD"). A block of the inode list that cannot be read changes what
+#cmd("b") of #cmd("FREEINODE=") counts (@ref-cmd-rebuild).
 
 == SESSIONS <ref-cmd-sessions>
 
@@ -192,6 +193,17 @@ and a batch job that asks for it with #cmd("DISP=SHR") waits
 can unmount it (@ref-cmd-umount), and the data set stays exclusive until UFSD
 stops.
 
+#idx("data set too small")
+#idx("last block")
+*The size of the data set is checked.* From release 1.5.4, the mount reads the
+last block of the file system, as the superblock names it. If it cannot be read,
+because the data set is smaller than the file system or the block is damaged, a
+read/write mount fails with #cmd("UFSD186E")\; UFSD does not mount the data set
+read only instead. A read-only mount is made with the warning #cmd("UFSD187W").
+So is the mount of the root at the start. Only this one block is read. A data set
+with a block size below 512 is refused in either mode (#cmd("UFSD062E"),
+#cmd("UFSD124E")).
+
 *Answers.* On success, #cmd("UFSD060I MOUNTED dsn ON path (mode)"), with
 #cmd(", OWNER=owner") if an owner was given. If the mount point does not exist
 in the file system above it,
@@ -204,8 +216,8 @@ messages #cmd("UFSD021E") (the syntax, #cmd("PATH= NOT FOUND"),
 #cmd("DSN= NOT FOUND")), #cmd("UFSD065E"), #cmd("UFSD067E"),
 #cmd("UFSD184E"),
 #cmd("UFSD061E MOUNT: DISK TABLE FULL"), #cmd("UFSD120E"), #cmd("UFSD042E"),
-#cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"), #cmd("UFSD062E") and
-#cmd("UFSD124E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
+#cmd("UFSD043E"), #cmd("UFSD044E"), #cmd("UFSD049E"), #cmd("UFSD062E"),
+#cmd("UFSD124E"), #cmd("UFSD186E") and #cmd("UFSD188E"). UFSD recognises #cmd("MOUNT LIST") only with exactly one
 blank between the words; with two blanks the text is read as a mount and ends
 in #cmd("UFSD021E MOUNT: DSN= NOT FOUND"). A mount whose owner differs from the owner stored in the
 root directory of the disk is mounted with the warning #cmd("UFSD125W").
@@ -334,6 +346,14 @@ blocks. While the block stays unreadable, no scan of this file system finds a
 free block. #cmd("mkdir") and writes that need a new block get 44 (NOSPACE),
 and only blocks that are freed afterwards can be used again. Files whose inodes
 can be read can still be read.
+
+From release 1.5.4, a scan for free inodes also ends at the first block of the
+inode list that it cannot read, whether REBUILD starts it or a client request.
+UFSD then takes only the free inodes that it finds in front of that block. When
+these are used, #cmd("ufs_mkdir") and the creation of a file get 48
+(NOINODES). The second number of #cmd("FREEINODE=") is then not the number of
+free inodes of the file system: after a scan it counts only those in front of
+the block, and if the scan finds none there, it keeps its old value.
 
 UFSD does one thing at a time. While REBUILD runs, no client request is
 handled, so on a large disk run it at a quiet time.
