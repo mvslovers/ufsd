@@ -1215,6 +1215,13 @@ ones that were measured in the output of @ug-libufs-errors (the program
       and a NULL pointer or a handle that is not a file handle without a
       message. Call #cmd("ufs_fsync") and look at #cmd("ufs_ferror") before it, as
       the first program does.],
+    [A failed open for writing], [When #cmd("ufs_fopen") with the mode
+      #cmd("w") returns NULL for a file that exists, the file can be empty,
+      also with the code 4 (NOREQ, too many open files\; *a defect*, ufsd\#509).
+      Do not count on the old content. From release 2.0.0 it is either as it was or empty\; earlier
+      releases could damage it. The entry of #cmd("ufs_fopen") in the _UFSD
+      Reference_ has the codes. Blocks that stay unused after such a failure are
+      freed by #cmd("UFSFSCK") (@ug-recover-f2-unused).],
     [Partial writes], [If UFSD takes only a part of the text that
       #cmd("ufs_fputs") or #cmd("ufs_fputc") has collected, for example because
       the disk is full, the rest of the text is lost, and the call

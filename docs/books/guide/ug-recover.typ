@@ -346,7 +346,10 @@ Run it on a disk
 - after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
   (@ug-recover-f2-io),
 - after an I/O error on the data set of the disk, also when the disk says clean
-  (a disk that is mounted read only keeps the mark that it had), and
+  (a disk that is mounted read only keeps the mark that it had),
+- after an open for writing failed because a block could not be read or
+  written or storage ran short, when the space of the old content is wanted back
+  (@ug-recover-f2-unused), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk
@@ -411,6 +414,29 @@ run #cmd("UFSFSCK") and mount it again.
 #note[*A defect* (ufsd\#391): #cmd("UFSD181W") says #cmd("WRITE ERROR") also
 when the mark could not be written because a block could not be read.
 #cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
+
+=== Blocks That No File Uses <ug-recover-f2-unused>
+
+#idx("unused blocks")
+#idx("open for writing", "failed")
+An open for writing of an existing file empties it: UFSD first writes the empty
+inode and then frees the old blocks. When a read or a write fails, or storage
+runs short, in the middle of this, the file is left empty or as it was, and
+blocks can stay allocated that belong to no file. No file is damaged by this, and no other file
+can get a block that is still named. The space is lost until the disk is
+repaired:
+
++ Unmount the disk, or stop UFSD (@ug-ops-stop).
++ Run #cmd("UFSFSCK") with #cmd("CHECK"). Blocks of this kind show as
+  #cmd("UFSFSC204W"), free fragments that are marked in use, and lines for the
+  counts that do not match can follow (@ug-recover-f2-check).
++ Run it with #cmd("REPAIR"). It sets the fragment map from the inodes, which
+  frees the blocks (@ug-recover-f2-repair).
++ Mount the disk again, or start UFSD (@ug-recover-f2-mount).
+
+#cmd("F UFSD,REBUILD") does not free them: it does not scan a disk of format 2
+(@ug-ops-rebuild). Releases 1.5.3 and earlier, and the release candidate
+2.0.0-rc1, could instead leave the file naming blocks that were already free.
 
 === Before You Run It <ug-recover-f2-before>
 
