@@ -218,7 +218,8 @@ phase found, the block size _b_, and the percentage _p_ of #cmd("INODES").
 #tab(caption: [How UFSFMT computes the layout])[
   #table(columns: (1.8in, 1fr),
     [Value], [Rule],
-    [Inodes per block], [_b_ / 128],
+    [Inodes per block], [_b_ / 128. From release 1.5.4, the mount checks this
+      value (@ref-lim-format).],
     [Inode blocks], [_n_ / (_b_ / 128) × _p_ / 100, rounded to the nearest
       integer, but at least 2],
     [Inode slots], [inode blocks × (_b_ / 128)],

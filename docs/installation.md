@@ -842,6 +842,15 @@ directory. Release 1.5.4 refuses both endings.
 directory that an earlier release damaged when an open file was removed. Write
 it again.
 
+**A damaged disk can be refused.** A disk whose superblock names the wrong number
+of inodes per block is damaged. Releases up to 1.5.3 mount such a disk. Release
+1.5.4 does not: the mount fails with `UFSD062E` and `UFSD124E`. If it is the root
+file system, UFSD does not start (`UFSD061E`). If it is another file system of
+the configuration member, `UFSD123W` follows, and UFSD starts without it.
+Restore the data set from a copy, or format it again with `FORCE`, which destroys
+its files. A disk that `UFSFMT` or `ufsd-utils` has formatted has the right
+number.
+
 **Programs that use UFSD need no rebuild.** Release 1.5.4 changes the server only.
 The client library `libufs` and the layout of the requests are the same as in
 1.5.1 to 1.5.3. In a test for this release, the HTTPD 4.3.0 of the TK5 image with

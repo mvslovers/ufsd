@@ -701,6 +701,16 @@ From release 1.5.4, such a request ends with the code 52 (IO)
 *An open file that was removed.* The upgrade does not repair a file or directory
 that an earlier release damaged when an open file was removed. Write it again.
 
+#idx("damaged disk")
+*A damaged disk can be refused.* A disk whose superblock names the wrong number
+of inodes per block is damaged. Releases up to 1.5.3 mount such a disk. Release
+1.5.4 does not: the mount fails with #cmd("UFSD062E") and #cmd("UFSD124E"). If
+it is the root file system, UFSD does not start (#cmd("UFSD061E")). If it is
+another file system of the configuration member, #cmd("UFSD123W") follows, and
+UFSD starts without it. Restore the data set from a copy, or format it again
+with #cmd("FORCE"), which destroys its files (@ug-disks). A disk that
+#cmd("UFSFMT") or #cmd("ufsd-utils") has formatted has the right number.
+
 *Programs that use UFSD need no rebuild.* Release 1.5.4 changes the server only.
 The client library #cmd("libufs") and the layout of the requests are the same as
 in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
