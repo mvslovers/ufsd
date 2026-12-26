@@ -37,6 +37,11 @@ jobs:
       - name: Check the wtof() formats
         run: python3 tools/check-wtof-formats.py
 
+      # The removal jobs of the guides repeat the DELETE list of mbt.toml by
+      # hand; an id missing there stays in the SMP inventory at RC 0.
+      - name: Check the FMIDs in the guides
+        run: python3 tools/check-guide-fmids.py
+
       # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
       # offset; src/ufsd#svc.c asserts the same numbers at compile time.  It
       # is copied into CSA unrelocated, so it must have nothing to relocate:
