@@ -6,7 +6,18 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
-## 1.5.4 (not yet released)
+## 1.5.4
+
+A release of fixes.
+
+### Read this first
+
+- **One install job takes a system on 1.5.0 to 1.5.3 to this release.** Stop
+  UFSD, run the install job, start UFSD. This release has its own function id,
+  `TUFS154`, and its `DELETE` names `TUFS153`, `TUFS152`, `TUFS151` and
+  `TUFS150`, so no `UCLIN` is needed when a release was skipped. The `APPLY`
+  ends with return code 04 (`HMA2461`), as on every upgrade; that is expected.
+  A system on 1.4.0 or older still follows the guide's section 10.
 
 ### Fixed
 
@@ -229,7 +240,7 @@ Earlier releases are described on their GitHub release pages.
   already have its new length. Blocks that such a request had taken can stay
   unused until `MODIFY UFSD,REBUILD`.
 
-## 1.5.3 (not yet released)
+## 1.5.3 (2026-12-23)
 
 A release of fixes. The disk format, the `libufs` interface and the control
 blocks in common storage do not change. Two console messages are new:
@@ -287,7 +298,7 @@ by removals and 40 more files, and a full disk on which a removed file's first
 block names the blocks of another file. Before the fix 2, 2, 9 and 5 blocks
 were given out twice; after it none, and every block reads back as written.
 
-## 1.5.2 (not yet released)
+## 1.5.2 (2026-10-27)
 
 A release of one fix. Nothing is added to the interface.
 
@@ -326,7 +337,7 @@ block, and with and without the chain of free blocks. Before the fix up to
 2,108 of 12,800 blocks came back wrong and up to 32 blocks were used by two
 inodes; with the fix none, and no block in the free cache was in use.
 
-## 1.5.1 (not yet released)
+## 1.5.1 (2026-10-26)
 
 A release of fixes. Nothing is added to the interface.
 

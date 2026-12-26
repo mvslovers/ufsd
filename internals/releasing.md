@@ -18,15 +18,15 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS153`** for 1.5.3, deleting `TUFS152`, `TUFS151` and
-`TUFS150`, set by hand in `[smp]` (`fmid`, `delete`) because 1.5.3 is a patch.
-It names the whole 1.5.x line because it is the fix for a loss of data in
-1.5.0 to 1.5.2: with `TUFS152` alone, a system still on `TUFS150` or
-`TUFS151` got an install job that ended RC 00 with every module `NOT SEL` and
-the old server in place (measured in a throwaway container); with all three,
-the same install job upgrades it directly (RC 04 with `HMA2461`, as every
-upgrade). The next minor still needs an explicit
-`delete = ["TUFS153"]`, and `TUFS152` stays spent. mbt derives the id from
+Current: **`TUFS154`** for 1.5.4, deleting `TUFS153`, `TUFS152`, `TUFS151`
+and `TUFS150`, set by hand in `[smp]` (`fmid`, `delete`) because 1.5.4 is a
+patch. Every 1.5.x patch from 1.5.3 on names the whole 1.5.x line, so that the
+ordinary install job upgrades a system from any of them (RC 04 with `HMA2461`,
+as every upgrade). The reason was measured with 1.5.3 in a throwaway
+container: with `TUFS152` alone, a system still on `TUFS150` or `TUFS151` got
+an install job that ended RC 00 with every module `NOT SEL` and the old server
+in place. The next minor still needs an explicit `delete` that names
+`TUFS154`, and `TUFS153` stays spent. mbt derives the id from
 `[project] version` and `[smp] prefix` for an `x.y.0` release only (1.5.0 gave
 `TUFS150`, deleting `TUFS140`; measured with mbt 3.0.0-dev 6db906e):
 
@@ -41,17 +41,17 @@ upgrade). The next minor still needs an explicit
   `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not measured. Write
   `delete = ["TUFS141"]` beside the derived `fmid` (for 1.6.0:
-  `delete = ["TUFS153"]`).
-- **A release deletes only its immediate predecessor** (1.5.3 is the
-  exception, see above), so a system that
+  `delete = ["TUFS154"]`).
+- **A release deletes only its immediate predecessor** (the 1.5.x patches from
+  1.5.3 on are the exception, see above), so a system that
   skipped a release still has an older owner of `MOD(UFSD)` and takes the
   same wall. 1.4.0 met it: `TUFS140` does not delete `TUFS120`, and its
   package README still described 1.3.0's path from 1.2.x (fixed after the
   release; the release page carries the correction). `docs/installation.md`
   section 10 opens with the `LIST CDS/ACDS MOD(UFSD)` check -- keep it, and
-  update its "direct upgrade" owner with every release: with 1.5.3 the
-  install job upgrades `TUFS150`, `TUFS151` and `TUFS152` directly (its
-  `delete` names all three), and `TUFS140` and older have their own
+  update its "direct upgrade" owner with every release: with 1.5.4 the
+  install job upgrades `TUFS150` to `TUFS153` directly (its `delete` names
+  all four), and `TUFS140` and older have their own
   subsections there.
   The ids of every release go into the `++VER` of the dummy function
   `TUFSDEL` and the lists of `docs/uninstall.md`, so add the new id there with
@@ -61,8 +61,9 @@ Burned here: `TUFS110` (1.1.x, never released but accepted on a test system),
 `TUFS120` (1.2.0-1.2.2, `REC APP ACC` on mvsdev), `TUFS130` (1.3.0,
 released 2026-09-14), `TUFS140` (1.4.0, released 2026-10-13), `TUFS150` (1.5.0,
 released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
-`release-1.5.x`) and `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`) and
-`TUFS153` (assigned to 1.5.3; spent once it is released). `TUFS121` and `TUFS122` are never assigned -- those releases shipped under `TUFS120` when the rule was one id per *minor*, so the
+`release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`) and
+`TUFS153` (1.5.3, released 2026-12-23 from `release-1.5.x`); `TUFS154` is
+assigned to 1.5.4 and spent once it is released. `TUFS121` and `TUFS122` are never assigned -- those releases shipped under `TUFS120` when the rule was one id per *minor*, so the
 id space skips. `TUFS131` was assigned to 1.3.1, which was never cut -- the
 libc370 2.0 port made the next release 1.4.0 -- so it is unspent and stays
 unassigned. The gaps are deliberate.
