@@ -116,6 +116,7 @@ void ufsd_gft_release(UFSD_ANCHOR *a, unsigned i)
 int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
+void wtof(const char *text, ...) { (void)text; }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
 void __64_mul_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }
 void __64_add_u32(__64 *a, unsigned v, __64 *r) { (void)a; (void)v; (void)r; }

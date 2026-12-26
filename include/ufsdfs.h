@@ -150,6 +150,16 @@ typedef struct ufsd_fmt_found {
 ** disk->dcb and disk->blksize.  A read error is UFSD_FMT_NONE too. */
 int  ufsd_fs_detect(UFSD_DISK *disk, UFSD_FMT_FOUND *found)          asm("UFSD@FDT");
 
+/* For the mount of a format 2 disk, after ufsd_fs_mount and before anything
+** may write: read the last record of the file system.  When it cannot be
+** read, a read/write disk is refused (UFSD186E); a read-only one and the root
+** disk (mountpath "/", without it the server does not start) are accepted
+** (UFSD187W).  No storage for the read refuses any disk (UFSD188E).  mode is
+** UFSD_MOUNT_RW or UFSD_MOUNT_RO as requested; mountpath is absolute.
+** UFSD_RC_OK when the disk may be mounted. */
+int  ufsd_fs_size_check(UFSD_DISK *disk, const char *mountpath,
+                        unsigned mode)                               asm("UFSD@FSC");
+
 /* ---- Format 2, ufsd#u1.c: read-only, big-endian UFS1 ------------------ */
 
 /* Read and check the superblock, keep its geometry in disk->f2.  The data
