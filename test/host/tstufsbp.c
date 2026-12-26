@@ -953,6 +953,11 @@ run_release_good(int kind)
     int      fd;
     unsigned ino;
     unsigned before;
+    unsigned held = 0U;         /* fragments still in use afterwards */
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    if (kind == R_RENAME) held = 1U;    /* the 100 bytes of the source */
+    if (kind == R_CUT) held = 4U;       /* block 0 */
 
     ufs = start_work(NREC);
     if (!ufs) {
@@ -970,11 +975,9 @@ run_release_good(int kind)
         CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "good disk: removed");
     CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, g_rel_name[kind]);
     if (cuts(kind)) srv_close(fd);
-    /* what is left of the files: nothing, or the 100 bytes (one fragment) */
     if (kind != R_RMDIR && kind != R_RENDIR)    /* a directory stays there */
-        CHECK_EQ(free_frags(),
-                 before - (kind == R_RENAME ? 1U : kind == R_CUT ? 4U : 0U),
-                 "good disk: every block of the file is free again");
+        CHECK_EQ(free_frags(), before - held,
+                 "good disk: every block that was released is free again");
     (void)audit_image(g_rel_name[kind]);
     ufsfree(&ufs);
     unmount_vol();
