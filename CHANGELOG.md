@@ -110,8 +110,17 @@ Earlier releases are described on their GitHub release pages.
   that were not released stay unused until `MODIFY UFSD,REBUILD`. The count of
   free blocks that `MODIFY UFSD,STATS` shows stays lower by that number.
 
-  The upgrade does not repair a file that was overwritten this way: write it
-  again.
+  The upgrade does not repair a file that was overwritten this way. It must be
+  written again, but not by simply opening it for writing: it still names
+  blocks that belong to other files, and the new text could overwrite them.
+  Keep this order:
+
+  1. Make sure that no program has the file open, not even for reading.
+  2. Remove the file.
+  3. Enter `MODIFY UFSD,REBUILD` and wait for `UFSD074I` for this file system.
+     Let no program write to the file system between the removal and this
+     message.
+  4. Write the file again.
 
 - **A disk with a damaged inode count in its superblock is not mounted
   (#486).** The superblock names the number of inodes per block, which follows
