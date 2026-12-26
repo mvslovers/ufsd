@@ -377,11 +377,11 @@ The superblock holds some values twice. They agree when all of these are true:
 
 - The cylinders of a group times the sectors of a cylinder are the sectors of a
   group: #cmd("fs_old_cpg") times #cmd("fs_old_spc") equals #cmd("fs_fpg") times
-  #cmd("fs_nspf").
+  #cmd("fs_old_nspf").
 - The inode table of a group ends where its data starts: #cmd("fs_ipg") divided
   by #cmd("fs_inopb"), times #cmd("fs_frag"), equals #cmd("fs_dblkno") minus
   #cmd("fs_iblkno").
-- The size of the file system, #cmd("fs_size"), is a whole number of blocks.
+- The size of the file system, #cmd("fs_old_size"), is a whole number of blocks.
 
 The values of a disk that UFSFMT wrote agree, so a disk of UFSFMT where they do
 not is damaged. The program then looks for the groups or their tables at the
@@ -390,8 +390,8 @@ run that finds nothing ends with return code 0, also after #cmd("UFSFSC151W").
 Restore the data set from a copy.
 
 #note[*A defect* (ufsd\#540): #cmd("UFSFSCK") has no second value for some fields of
-the superblock. When #cmd("fs_sblkno"), #cmd("fs_cblkno"), #cmd("fs_csaddr"),
-#cmd("fs_cssize") or #cmd("fs_size") (by whole blocks) is slightly wrong,
+the superblock. When #cmd("fs_sblkno"), #cmd("fs_cblkno"), #cmd("fs_old_csaddr"),
+#cmd("fs_cssize") or #cmd("fs_old_size") (by whole blocks) is slightly wrong,
 #cmd("REPAIR") writes to the disk although the value stays wrong, and can end with
 return code 4. Keep a copy of a data set whose superblock may be damaged before
 you run #cmd("REPAIR") on it.]
