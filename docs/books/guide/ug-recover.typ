@@ -348,9 +348,9 @@ Run it on a disk
   (@ug-recover-f2-io),
 - after an I/O error on the data set of the disk, also when the disk says clean
   (a disk that is mounted read only keeps the mark that it had),
-- after an open for writing failed because a block could not be read or
-  written or storage ran short, when the space of the old content is wanted back
-  (@ug-recover-f2-unused), and
+- after an open for writing, or the growth of a file or a directory, failed
+  because a block could not be read or written or storage ran short, when the
+  space is wanted back (@ug-recover-f2-unused), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk
@@ -420,12 +420,37 @@ when the mark could not be written because a block could not be read.
 
 #idx("unused blocks")
 #idx("open for writing", "failed")
-An open for writing of an existing file empties it: UFSD first writes the empty
-inode and then frees the old blocks. When a read or a write fails, or storage
-runs short, in the middle of this, the file is left empty or as it was, and
-blocks can stay allocated that belong to no file. No file is damaged by this, and no other file
-can get a block that is still named. The space is lost until the disk is
-repaired:
+#idx("file size", "growth failed")
+Blocks can stay allocated that belong to no file. This can happen when a read or
+a write fails, storage runs short, or the server ends in the middle of one of
+these operations:
+
+- *An open for writing of an existing file.* It empties the file: UFSD first
+  writes the empty inode and then frees the old blocks. The file is left empty or
+  as it was.
+- *The growth of a file or a directory:* an append, a write behind the end,
+  #cmd("ufs_ftruncate") to a longer size, or a new name in a directory. The
+  short last block may have to move to other fragments. UFSD then writes the
+  content and the inode for the new place to the disk before it frees the old
+  fragments. What the request was to add can be missing, in whole or in part.
+
+No file is damaged by this, and no other file can get a block that is still
+named. The defect below names the exceptions.
+
+#note[*A defect* (ufsd\#490, ufsd\#491): in two cases the growth of a file or a
+directory can leave a file on the disk that names a block which still counts as
+free, and a file that is written later can get it. In the first, a block is added
+to a file that is longer than 12 blocks (48 KB at the block size 4096), and the
+server ends before UFSD has written that the block is in use. No request has to
+fail for this. In the second, a cylinder group cannot be written and UFSD runs with
+#cmd("BLKBUF(1)"). After either of them, run #cmd("UFSFSCK") with
+#cmd("REPAIR") before the disk is mounted again.]
+
+Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1, could leave a
+file that was opened for writing naming blocks that were already free. The
+release candidate could do the same with a file or a directory that had grown.
+
+The space of blocks that no file uses is lost until the disk is repaired:
 
 + Unmount the disk, or stop UFSD (@ug-ops-stop). The root cannot be unmounted,
   so for the root disk UFSD has to be stopped. After a failed read or write, or
@@ -439,8 +464,7 @@ repaired:
 + Mount the disk again, or start UFSD (@ug-recover-f2-mount).
 
 #cmd("F UFSD,REBUILD") does not free them: it does not scan a disk of format 2
-(@ug-ops-rebuild). Releases 1.5.3 and earlier, and the release candidate
-2.0.0-rc1, could instead leave the file naming blocks that were already free.
+(@ug-ops-rebuild).
 
 === Before You Run It <ug-recover-f2-before>
 
