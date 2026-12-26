@@ -157,14 +157,29 @@ post_left_due(UFSREQ *req)
     return 1;
 }
 
+/* Every caller of the wake has just cleared ACTIVE, and the walk reads the
+** state of the blocks.  S/370 may let a read pass an earlier store: the
+** routine, which stores PARKED and then reads ACTIVE, could miss the clear
+** while the walk misses the PARKED (ufsd#492).  CS serializes, whether it
+** stores or not, and the routine's own CS on the queue is the other half. */
+static void
+serialize(void)
+{
+    unsigned word = 0;
+    unsigned have = 0;
+
+    __cas(&word, &have, 0);
+}
+
 /* ============================================================
 ** ufsd_svc_wake
 **
 ** Tell every caller still parked in the routine that there will be no
-** answer.  Called with key 0 held, from the stop (repeatedly, through the
-** drain: a caller that passed the ACTIVE test just before it was cleared
-** parks a moment later) and from the ESTAE.  It takes no lock, allocates
-** nothing and issues no message.
+** answer.  Called with key 0 held and ACTIVE cleared, from the stop
+** (repeatedly, through the drain), the ESTAE and the reclaim.  A caller that
+** passed the ACTIVE test just before it was cleared and parks after the walk
+** looks at the flag again and takes itself back (ufsd#492).  It takes no
+** lock, allocates nothing and issues no message.
 **
 ** The walk is over the request pool, by state.  A block parked on the
 ** queue, one in service and one whose answer is on its way are all
@@ -203,6 +218,8 @@ ufsd_svc_wake(UFSD_ANCHOR *anchor)
     unsigned  woken = 0;
 
     if (!anchor || !anchor->req_pool_base) return 0;
+
+    serialize();
 
     req = (UFSREQ *)anchor->req_pool_base;
     n   = anchor->total_reqs;
