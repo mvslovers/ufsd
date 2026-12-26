@@ -94,6 +94,10 @@ for inodes, so #cmd("a") never exceeds these numbers, and it is not a free space
 that you can measure. After a scan, one entry of the list of blocks is the end
 mark (@ref-cmd-rebuild), so #cmd("a") is 51 for 50 blocks. UFSD refills the list from the disk when it runs empty
 (#cmd("UFSD070I"), #cmd("UFSD076I")). Read the free space from #cmd("b").
+UFSD counts #cmd("b") up and down as it releases and uses blocks; a scan does
+not count it again. From release 1.5.4, blocks that a failed open for writing did
+not release (@ref-lib-fopen) are missing from #cmd("b"), also after
+#cmd("REBUILD").
 
 == SESSIONS <ref-cmd-sessions>
 
@@ -269,7 +273,8 @@ The table is meant for the support of the product, not for the operator.
 REBUILD scans the inodes of every read/write file system and rebuilds the lists
 of free blocks and free inodes in memory from the blocks and inodes that the
 files use. It does not repair files that were stored wrongly before: files that
-already share a block (releases before 1.5.2 could cause that) stay damaged. Since release 1.5.3 it guarantees this
+already share a block stay damaged (releases before 1.5.2 could cause that, and
+releases before 1.5.4 after a failed open for writing). Since release 1.5.3 it guarantees this
 about the list of free blocks: after the scan the list names only blocks that
 no file uses, and it ends with an entry 0, the end mark. UFSD reads the 0 as
 "no chain block follows" and scans the inodes again when the list is used up
@@ -289,6 +294,10 @@ releases only a regular file that has no name, whose link count is 0 and that
 no handle has open. If it
 cannot read an inode or a directory, it releases none, and the answer for that
 file system is #cmd("UFSD075E").
+
+From release 1.5.4, REBUILD also makes available the blocks that a failed open
+for writing left unused (@ref-lib-fopen). It does not correct the second number
+of #cmd("FREEBLK=") in #cmd("UFSD018I") (@ref-cmd-stats).
 
 For each file system REBUILD answers:
 

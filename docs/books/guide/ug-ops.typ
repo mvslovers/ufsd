@@ -140,6 +140,10 @@ example the file system on #cmd("/tmp") has 1275 free blocks, of which 51 are in
 the cache. The first number goes up and down as UFSD uses and refills the
 cache, and it is no reason for concern.
 
+From release 1.5.4, the second number of #cmd("FREEBLK") can be lower than the
+number of blocks that are free. This happens after an open for writing that
+could not release all old blocks of a file (@ug-ops-rebuild).
+
 The numbers to watch are the free requests and buffers (they should return
 to their maximum when no client is active), #cmd("IN FLIGHT") (the requests
 being served at this moment), and the free blocks and inodes of each file
@@ -304,9 +308,19 @@ them open, when UFSD ended before they were closed: by an abend,
 #cmd("C UFSD") or #cmd("FORCE"). Until then their blocks and inodes count as
 used (@ug-recover-auto).
 
+#idx("failed open for writing")
+An open for writing of an existing file releases the old blocks of the file. If
+UFSD cannot release all of them, the open fails with 52 (IO), the file is empty,
+and the remaining blocks stay unused. #cmd("REBUILD") makes them available
+again. The scan that UFSD starts by itself when the list of free blocks is used
+up finds them, too. The second number of #cmd("FREEBLK=") in #cmd("UFSD018I")
+does not count these blocks. It stays lower by their number, also after
+#cmd("REBUILD"). This is so from release 1.5.4.
+
 #cmd("REBUILD") does not repair files that were stored wrongly before: files
-that already share a block (releases before 1.5.2 could cause that) stay
-damaged. What it does guarantee, since release
+that already share a block stay damaged (releases before 1.5.2 could cause
+that, and releases before 1.5.4 after a failed open for writing\; see
+@ug-install-from15). What it does guarantee, since release
 1.5.3, is the free list. After a scan the list of free blocks of a file system
 names only blocks that no file uses. It ends with an entry 0, the end mark: UFSD
 reads a 0 as "no chain block follows", never reads the block before it as a chain

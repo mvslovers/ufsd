@@ -590,8 +590,9 @@ Either way the next mount scans again. Remove the cause and enter
 _UFSD Reference_. The first start after an upgrade from 1.5.2 is shown in
 @ug-ops-mount.
 
-Files that already share a block, which releases before 1.5.2 could cause,
-stay damaged. Neither the mount nor #cmd("REBUILD") repairs them.
+Files that already share a block stay damaged. Releases before 1.5.2 could
+cause that, and releases before 1.5.4 after a failed open for writing. Neither
+the mount nor #cmd("REBUILD") repairs them.
 
 *There is no way back to 1.5.2 on a disk that 1.5.3 or later has written.* 1.5.2 mounts
 the disk and reads it. It reads the end mark as a block number, and a write can
@@ -696,6 +697,23 @@ a directory that was not empty. The upgrade does not repair a directory that
 holds a name twice, and it does not bring back entries that were lost this way.
 From release 1.5.4, such a request ends with the code 52 (IO)
 (@ug-libufs-trouble).
+
+#idx("failed open for writing")
+*A file that was overwritten after a failed open.* Before release 1.5.4, an open
+for writing that failed with the code 52 (IO) could leave the blocks of the file
+free while the file still named them. Files written later got these blocks and
+overwrote it. The upgrade does not repair such a file. It must be written again,
+and in this order, because it names blocks that belong to other files. First
+make sure that no program has the file open, not even for reading\: the blocks
+of a removed file that is open are released at its last close, which must not
+happen after #cmd("REBUILD"). Then remove the file and enter
+#cmd("F UFSD,REBUILD") (@ug-ops-rebuild). Write the file again only when
+#cmd("REBUILD") has answered #cmd("UFSD074I") for this file system. Let no
+program write to the file system between the removal and that answer. Do not
+open the damaged file for writing\: the new text could overwrite the other
+files. After these steps, the second number of #cmd("FREEBLK=") in
+#cmd("UFSD018I") can be too high, because the removal also counts blocks as free
+that other files use. #cmd("REBUILD") does not correct it.
 
 #idx("removing an open file")
 *An open file that was removed.* The upgrade does not repair a file or directory
