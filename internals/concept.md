@@ -264,7 +264,7 @@ Two-level model, no shared position (no fork on MVS):
 Client fd → Session fd_table[64] → Global Open File (position, refcount) → Inode
 ```
 
-- **Session:** 64 slots, token = `(slot+1)<<16 | serial`. Captures ACEE owner/group at open.
+- **Session:** 64 slots, token = `(slot+1)<<16 | serial`. Captures ACEE owner/group at open. The serial counts up from a value that `ufsd_sess_init` takes from the TOD clock at every server start, so that a token from before a restart is normally refused (16 bits: a repeat is unlikely, not impossible).
 - **Global File Table:** 256 entries, always refcount=1 in Phase 1.
 - **File Descriptors:** 64 per session, map to GFT entries.
 

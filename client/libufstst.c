@@ -25,7 +25,7 @@
 **  14. ufsfree()            -- close session
 **
 ** Expected output:
-**   LUFTST01I Session opened, token=0x00010001
+**   LUFTST01I Session opened, token=0x0001nnnn
 **   LUFTST02I MKDIR /LIBUFSTEST: OK
 **   LUFTST03I FOPEN write: OK
 **   LUFTST04I FWRITE 19 bytes: items=19

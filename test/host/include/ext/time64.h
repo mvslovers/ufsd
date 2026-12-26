@@ -4,4 +4,7 @@
 #include <ext/int64.h>
 typedef __64 mtime64_t;
 extern void mtime64(mtime64_t *t);
+/* The TOD clock in microseconds; the test says what it shows. */
+typedef uint64_t uclock64_t;
+extern uclock64_t uclock64(void);
 #endif

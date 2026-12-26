@@ -42,6 +42,7 @@
 #include "libufs.h"
 #include "ufsd.h"
 #include "ufsfmt.h"
+#include <ext/time64.h>
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
 
@@ -52,6 +53,7 @@ static unsigned char *g_img;
 static unsigned       g_nblk;
 static unsigned       g_blk;            /* block size of the volume         */
 static unsigned       g_scans;          /* UFSD070I: free block scans run   */
+static uclock64_t     g_clock;          /* what the TOD clock shows         */
 
 /* ============================================================
 ** Stand-ins below the file layer
@@ -170,6 +172,7 @@ int  ufsd_mount_child(const UFSD_MOUNTPT *t, unsigned n, int p, unsigned i)
 { (void)t; (void)n; (void)p; (void)i; return -1; }
 
 /* What src/ufsd#ses.c needs and these tests do not reach, or do not check. */
+uclock64_t uclock64(void) { return g_clock; }
 int __super(unsigned char k, unsigned char *s) { (void)k; (void)s; return 0; }
 int __prob(unsigned char k, unsigned char *s)  { (void)k; (void)s; return 0; }
 void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short r)
@@ -2671,13 +2674,72 @@ test_open_truncate(void)
     }
 }
 
+/* ============================================================
+** A session token across a restart (#469)
+**
+** The token is all that names a session.  A client that was running while
+** UFSD was stopped and started again still holds its old one.
+** ============================================================ */
+
+/* One start of the server, as far as sessions go: main() clears UFSD_STC,
+** then the session table is set up. */
+static void
+server_start(uclock64_t now)
+{
+    memset(&g_stc, 0, sizeof g_stc);
+    memset(&g_anchor, 0, sizeof g_anchor);
+    g_anchor.server_stc = &g_stc;
+    g_clock = now;
+    CHECK_EQ(ufsd_sess_init(&g_anchor), 0, "restart: session table");
+}
+
+static void
+test_token_after_restart(void)
+{
+    UFSD_SESSION *sess;
+    UFSREQ        req;
+    unsigned      old, token;
+
+    server_start(1000000000ULL);
+    sess = open_session(1U);
+    CHECK(sess != NULL, "restart: session of the first server");
+    if (sess == NULL) return;
+    old = sess->token;
+    ufsd_sess_free(&g_anchor);
+
+    /* 90 seconds later, another job is the first client. */
+    server_start(1090000000ULL);
+    sess = open_session(2U);
+    CHECK(sess != NULL, "restart: session of the second server");
+    if (sess == NULL) return;
+    token = sess->token;
+    printf("  token before the restart %08X, after it %08X\n", old, token);
+    CHECK_EQ(token >> 16, old >> 16, "restart: the same slot again");
+    CHECK(token != old, "restart: the token is not the old one");
+
+    memset(&req, 0, sizeof req);
+    req.session_token = old;
+    req.data_len      = 18U;
+    memcpy(req.data, "INTRUDER", 9);
+    CHECK(ufsd_sess_find(&g_anchor, old) == NULL,
+          "restart: the old token finds no session");
+    CHECK_EQ(ufsd_sess_setuser(&g_anchor, &req), UFSD_RC_BADSESS,
+             "restart: SETUSER with the old token");
+    CHECK_EQ(ufsd_sess_close(&g_anchor, &req), UFSD_RC_BADSESS,
+             "restart: SESS_CLOSE with the old token");
+    CHECK(ufsd_sess_find(&g_anchor, token) == sess,
+          "restart: the new session is still there");
+    CHECK_EQ(sess->owner[0], '\0', "restart: and its owner unchanged");
+    ufsd_sess_free(&g_anchor);
+}
+
 int
 main(void)
 {
     printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
            "rmdir of \".\" (#401), removed while open (#398),\n"
-           "          unreadable directories (#416, #432), "
-           "open for writing (#461)\n");
+           "          unreadable directories (#416, #432), open for writing (#461),\n"
+           "          tokens after a restart (#469)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -2690,5 +2752,6 @@ main(void)
     test_rmdir_dot();
     test_unreadable_directory();
     test_open_truncate();
+    test_token_after_restart();
     return mbt_test_summary("TSTUFSBA");
 }
