@@ -3192,6 +3192,10 @@ plant_head(int *fd)
     fill(g_old, OLD_MAX, 1, 1);
     fill(g_new, OLD_MAX, 2, 1);
     *fd = srv_open("/w/f");
+    if (*fd < 0) {              /* no descriptor to look behind */
+        ufsfree(&ufs);
+        return NULL;
+    }
     for (at = 0; at < IHEAD; at += w) {
         n = IHEAD - at > IBS ? IBS : IHEAD - at;
         w = 0;
@@ -3215,7 +3219,8 @@ read_back(UFS *ufs)
     return got;
 }
 
-/* Through libufs: the 16 direct blocks come back, then the read fails. */
+/* Through libufs: the 16 direct blocks come back, then the read fails.  A
+** request that only reaches into the 17th block fails as a whole. */
 static void
 test_read_indirect_unreadable(void)
 {
@@ -3244,6 +3249,19 @@ test_read_indirect_unreadable(void)
                  "read, indirect unreadable: not the end of the file");
         ufs_fclose(&fp);
     }
+
+    fp = ufs_fopen(ufs, "/w/f", "r");
+    CHECK(fp != NULL, "read in pieces: open");
+    if (fp != NULL) {
+        unsigned n;
+
+        got = 0;
+        while ((n = ufs_fread(g_back, 1, 100U, fp)) != 0U) got += n;
+        CHECK_EQ(got, IDIRECT / 100U * 100U,
+                 "read in pieces: the requests in front of the 17th block");
+        CHECK_EQ(ufs_ferror(fp), UFSD_RC_IO, "read in pieces: error 52");
+        ufs_fclose(&fp);
+    }
     g_bad_read = 0;
     ufsfree(&ufs);
 }
@@ -3261,9 +3279,19 @@ test_read_no_storage(void)
 
     ufs = plant_head(&fd);
     CHECK(ufs != NULL && buf != NULL, "read, no storage: set up");
-    if (ufs == NULL || buf == NULL) return;
+    if (ufs == NULL || buf == NULL) {
+        free(buf);
+        ufsfree(&ufs);
+        return;
+    }
     srv_close(fd);
     rfd = srv_open_as(&g_sess, "/w/f", UFSD_OPEN_READ);
+    CHECK(rfd >= 0, "read, no storage: open");
+    if (rfd < 0) {
+        free(buf);
+        ufsfree(&ufs);
+        return;
+    }
 
     for (n = 1U; ; n++) {
         gfile_of(rfd)->position = IDIRECT;
@@ -3440,6 +3468,11 @@ not_recorded(int superblock, unsigned before)
     if (ufs == NULL) return;
     fill(g_old, OLD_MAX, 1, 1);
     fd = srv_open("/w/f");
+    CHECK(fd >= 0, label);
+    if (fd < 0) {
+        ufsfree(&ufs);
+        return;
+    }
     if (before != 0U) {
         rc = srv_write(fd, g_old, before, &w);
         snprintf(msg, sizeof msg, "%s: first request", label);
