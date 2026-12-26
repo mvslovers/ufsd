@@ -443,7 +443,10 @@ follows depends on where the block is:
 
 A block after the first 12 can also be left in this way, without a failed write,
 when UFSD ends by an abend, a cancel or a failure of the system while a file
-grows.
+grows or a hole in it is filled. In a hole, the old content shows at once.
+#cmd("UFSFSCK") then reports a wrong block count (#cmd("UFSFSC213W")), and
+#cmd("REPAIR") corrects the count only. The old content stays, and after that
+#cmd("UFSFSCK") reports nothing for the file.
 
 To put it right, remove the cause, open the file for writing and write it again
 from its source. If the open fails, open it a second time. Do not remove the
@@ -455,10 +458,11 @@ the file. While the file ends before the block, it reports #cmd("UFSFSC214W"),
 with a #cmd("NUMBER") below 12 for a block among the first 12 and of 12 or more
 for a block after them. With 12 or more, the finding does no harm to the file as
 it is, but the block can still hold old content (@ug-recover-f2-left).
-#cmd("UFSFSCK") reports nothing for a block in a hole, or once the file has grown
-past the block, so note which files had a failed write. After the files are
-written again, #cmd("UFSFSCK") with #cmd("REPAIR") frees the blocks that a failed
-open left behind (@ug-recover-f2-repair).]
+After a failed write, #cmd("UFSFSCK") reports nothing for a block in a hole, or
+once the file has grown past the block. So note which files had a failed write,
+and which files were being written when UFSD ended. After the files are written
+again, #cmd("UFSFSCK") with #cmd("REPAIR") frees the blocks that a failed open
+left behind (@ug-recover-f2-repair).]
 
 === Blocks That No File Uses <ug-recover-f2-unused>
 
