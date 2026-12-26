@@ -323,6 +323,8 @@ each statement UFSD:
   and never written. A data set that is neither gets #cmd("UFSD044E"). UFSD
   checks the superblock of a disk of format 2, and one whose superblock is
   refused gets #cmd("UFSD124E")\;
++ reads the last block of the file system, before anything is written to the
+  data set (release 2.0.0 and later, @ref-cfg-mount-size)\;
 + for a file system that was asked for with #cmd("MODE(RW)"), takes
   the block buffers and the group cache (@ref-cfg-blkbuf, @ref-cfg-cgbuf) and
   writes the superblock with the mark "not clean" (the mark of the disk, see
@@ -339,6 +341,33 @@ each statement UFSD:
 A mount that fails gives #cmd("UFSD123W CANNOT MOUNT DSN=dsn ON path"), preceded
 by the message that says why, and the start goes on with the next statement.
 Only a failure of the root ends the start (#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")).
+
+=== The Size of the Data Set <ref-cfg-mount-size>
+
+#idx("data set", "shorter than the file system")
+#idx("mount", "data set too small")
+#idx("UFSD186E")
+#idx("UFSD187W")
+#idx("UFSD188E")
+A data set can be shorter than the file system that its superblock names, for
+example when a disk was copied into a data set that is too small. From release
+2.0.0, every mount reads the last block of the file system: the #cmd("ROOT"),
+a #cmd("MOUNT") statement and the command #cmd("MOUNT"). It does so after the
+superblock and before anything is written.
+
+#tab(caption: [The read of the last block at the mount])[
+  #table(columns: (2.2in, 1fr),
+    [Case], [Result],
+    [The block can be read], [The mount goes on.],
+    [It cannot be read, and the mount asks for read/write], [#cmd("UFSD186E"). The disk is not mounted, and it is not mounted read only instead. After a #cmd("MOUNT") statement #cmd("UFSD123W") follows.],
+    [It cannot be read, and the mount asks for read only], [#cmd("UFSD187W"). The disk is mounted.],
+    [It cannot be read on the root], [#cmd("UFSD187W"). The root is mounted as every root, and UFSD starts.],
+    [There is no storage for the read], [#cmd("UFSD188E"). The disk is not mounted. After a #cmd("MOUNT") statement #cmd("UFSD123W") follows\; for the root #cmd("UFSD061E") follows, and UFSD does not start.],
+  )
+]
+
+#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)") comes before
+#cmd("UFSD186E") and #cmd("UFSD187W"). @apx-messages-mnterr says what to do.
 
 === Who May Write <ref-cfg-access>
 
@@ -535,7 +564,8 @@ MOUNT    DSN(UFSD.SCRATCH)       PATH(/tmp)          MODE(RW)
     [No storage for the #cmd("MOUNT") statements], [#cmd("UFSD107E"), then #cmd("UFSD061E"), return code 8.],
     [#cmd("BLKBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD162W PARMLIB: BLKBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
     [#cmd("CGBUF") above 64], [Release 2.0.0 and later. #cmd("UFSD164W PARMLIB: CGBUF(n) ABOVE 64, USING 64"). UFSD uses 64, and the start goes on.],
-    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD041E"), #cmd("UFSD044E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8.],
+    [The root cannot be mounted], [The message of the cause (#cmd("UFSD120E"), #cmd("UFSD043E"), #cmd("UFSD041E"), #cmd("UFSD044E"), #cmd("UFSD124E")), then #cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN"), return code 8. #cmd("UFSD188E") (release 2.0.0 and later) is such a cause, too.],
+    [The data set of the root is shorter than its file system (release 2.0.0 and later)], [#cmd("UFSD063E") and #cmd("UFSD187W"). The start goes on (@ref-cfg-mount-size).],
     [Another file system cannot be mounted, for example a disk of format 1 (#cmd("UFSD041E"))], [The message of the cause, then #cmd("UFSD123W"). The start goes on without it.],
   )
 ]

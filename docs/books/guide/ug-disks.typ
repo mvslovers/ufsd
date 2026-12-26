@@ -539,6 +539,10 @@ the disk (#cmd("UFSD124E")) if one of these holds:
 
 UFSD writes nothing to a disk that it refuses.
 
+The data set must also hold the whole file system. When the last block of the
+file system cannot be read, the disk is not mounted read/write
+(#cmd("UFSD186E"), release 2.0.0 and later, @ug-ops-mount).
+
 UFSD cannot read the inode of a file of 4 GB or more. A call that needs the
 inode gets 52 (IO). The Reference has the checks in full (the chapter "Limits
 and Disk Format").
