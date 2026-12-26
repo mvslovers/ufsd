@@ -298,7 +298,7 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsbp.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
            "src/ufsd#nam.c", "src/ufsd#dir.c",
-           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsfmtf.c", "src/ufsfsckf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSOF -- an open that fails changes nothing and holds nothing (#509): the

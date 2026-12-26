@@ -584,16 +584,21 @@ checks the disk and frees such an inode (@ref-stc-unlinked).
 #idx("damaged disk", "block pointer")
 #idx("block pointer", "damaged")
 Release 2.0.0 and later. Before a call that changes a file or a directory reads
-or writes through a block pointer, in the inode or in an indirect block, UFSD
-checks that the pointer names a place in the data area of a cylinder group. If it
-does not, the call ends with 8 (CORRUPT). UFSD writes nothing to the place that
-the pointer names, and it allocates no block for it.
+or writes through a block pointer, in the inode or in an indirect block, or
+releases the block that the pointer names, UFSD checks that the pointer names a
+place in the data area of a cylinder group. If it does not, the call ends with 8
+(CORRUPT). UFSD writes nothing to the place that the pointer names, it allocates
+no block for it, and a call that releases blocks releases none.
 
 The calls that make the check are a write (#cmd("ufs_fwrite"), #cmd("ufs_fputs"),
 #cmd("ufs_fputc")), #cmd("ufs_ftruncate") to a shorter and to a longer size, and
 every call that adds, removes or renames a name (#cmd("ufs_fopen") when it
 creates a file, #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
-#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")).
+#cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")). The calls that
+release the blocks of a whole file or directory make it for every pointer:
+#cmd("ufs_fopen") for writing on a file that exists, #cmd("ufs_remove"),
+#cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing name and the last close
+of a removed file.
 
 A call that adds, removes or renames a name looks the name up first, and that
 step only reads. When it meets a pointer of a directory that leads past the end
@@ -608,11 +613,16 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
       call would write, nothing is written and the size does not change.
       #cmd("ufs_fputs") and #cmd("ufs_fputc") collect text and send it later, so
       the 8 can show only then (@ref-lib-fputs).],
-    [#cmd("ufs_ftruncate")], [For a longer size, or when the damaged pointer is
-      on the way to the new end, it returns 8, and the file keeps its size and
-      its data. When the damaged pointer belongs to a block past the new end,
-      the file can already have the new size, and the code can be another one.
-      Read the size with #cmd("ufs_stat").],
+    [#cmd("ufs_ftruncate")], [It returns 8, and the file keeps its size and its
+      data.],
+    [#cmd("ufs_fopen") for writing on a file that exists], [The open fails, and
+      the file is empty. Its old blocks stay marked as used.],
+    [#cmd("ufs_remove"), #cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing
+      name], [The call returns 8, but the name is gone or leads to what was
+      renamed, and the old file or directory no longer exists. Its blocks stay
+      marked as used. Do not repeat the call.],
+    [The last close of a removed file], [No block is released. #cmd("ufs_fclose")
+      returns no code.],
     [A new or removed name], [UFSD goes through the blocks of a directory in
       their order. A new name is entered only if there is room for it before the
       damaged block, and a name behind that block cannot be removed.],
@@ -628,7 +638,9 @@ a block of another file or to free space, passes it. A call that only reads does
 not make the check.
 
 #cmd("UFSFSCK") reports a pointer outside the data area with
-#cmd("UFSFSC212W") and does not repair it (@ref-fsck).
+#cmd("UFSFSC212W") and does not repair it (@ref-fsck). When the call removed or
+emptied the file or directory, the pointer is gone with it, and #cmd("REPAIR")
+frees the blocks that stayed marked as used.
 
 == Return Codes of the Requests <ref-lim-rc>
 
