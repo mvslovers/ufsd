@@ -213,6 +213,9 @@ option syntax is client-dependent — consult its file-transfer documentation.
 
 ## 4. Allocate the product datasets
 
+**On TK5 Update 6 `UFSD.LINKLIB` is there already**, and SMP does not know it.
+Rename it first: see [TK5 Update 6](#tk5-update-6).
+
 Open `ufsd-<version>-alloc.jcl`. It allocates its two libraries on volumes that
 you name, and not on whatever `SYSDA` picks. The two volumes are the parameters
 of the procedure on its `PROC` statement:
@@ -586,6 +589,59 @@ Two constraints the job explains and it is worth repeating:
 It reports what it actually did as `UFSFMT26I` — MVS rounds an allocation up to
 a track boundary, so the disk is often slightly larger than you asked for.
 
+### RAKF: let UFSD update the disks
+
+UFSD opens every dataset that it mounts for update, also one that it mounts read
+only, so the user under which UFSD runs needs `UPDATE` access to each of them.
+Without it the mount fails and the server starts without that filesystem (a root
+that cannot be mounted ends the start):
+
+```
+RAKF0005 INVALID ATTEMPT TO ACCESS RESOURCE
+RAKF000A  UFSD    ,UFSD    ,DATASET ,HERC01.HOME2
+IEC150I 913-38,IFG0194C,UFSD,UFSD,UFD00003,290,WORK01,HERC01.HOME2
+UFSD043E CANNOT OPEN UFD00003
+UFSD123W CANNOT MOUNT DSN=HERC01.HOME2 ON /u/two
+```
+
+If RAKF's user table has no user with the name of the procedure, UFSD runs under
+the default started-task account and the start shows `RAKF0010I STC name STARTED
+USING DEFAULT STC ACCOUNT`. On the system that was tried, a UFSD under that
+account needed no rule for its disks, because RAKF gives that account the
+OPERATIONS authority. The account reaches more datasets than the user `UFSD`, so
+it is not a setup to prefer.
+
+**TK5 Update 6 has a user `UFSD`**, so UFSD runs under it. Of the datasets that
+hold disks, its tables let that user update those under `UFSD.*` (the user's own
+datasets) and `HTTPD.*` (a rule of TK5). Every other disk needs a rule, for
+example a home disk `HERC01.UFSHOME`, in `SYS1.SECURE.CNTL(PROFILES)` (user or
+group in column 53, access in column 61):
+
+```
+DATASET HERC01.UFSHOME                                      NONE
+DATASET HERC01.UFSHOME                              ADMIN   ALTER
+DATASET HERC01.UFSHOME                              UFSD    UPDATE
+```
+
+The rule takes the place of `DATASET *` for the datasets it covers. The third
+line is the one for UFSD, and the second gives the group `ADMIN` what
+`DATASET *` gives it on TK5.
+
+**The first line is stricter than `DATASET *`**, which gives everybody `READ` on
+TK5. Whoever may read the dataset can read every file on it with a batch job,
+whatever the permission bits of the files say, because such a job does not go
+through UFSD. UFSD needs no `READ` for everybody. The disks under `UFSD.*` and
+`HTTPD.*` need no new rule, but on TK5 Update 6 everybody may read them, and
+with them every file on them.
+
+Change the member as a user of the group `RAKFADM` (on TK5 for example
+`HERC01`), then `S RAKF`, `P UFSD`, `S UFSD`.
+
+On TK5 Update 6, a name without `*` covers every dataset whose name begins with
+it: the rule above also covers `HERC01.UFSHOME2`, but not `HERC01.HOME2`. A
+longer name wins: with a second rule, for `HERC01.UFSHOME2`, that has no line
+for `UFSD`, UFSD is refused on that disk.
+
 Planning, the control statements and the report are described in the _UFSD
 User's Guide_, chapter 4, "Creating Disks", and in the _UFSD Reference_,
 chapter 3, "The UFSFMT Utility".
@@ -667,16 +723,18 @@ function is only applied, and the staging library is still there (step 5,
 
 ## 9. Recovery
 
-A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, or a
-stop that found clients still at work, the CSA is deliberately **retained**,
-so that a dump still has something to describe. The console shows `UFSD098W`
-for the stop with clients, and `UFSD098E` and then `UFSD097W` for a cancel or
-an abend. The SVC number is given back first, and a message says so: in
-`UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
-names no SVC when the abend came before the number was known, and for a
-stop with clients `UFSD169I` comes before `UFSD098W`. A start that finds the
-storage of a server that ended without giving the number back gives it back
-(`UFSD144I`).
+A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, a stop
+that found clients still at work, or a stop that could not give the SVC number
+back (`UFSD170W`), the CSA is deliberately **retained**, so that a dump still
+has something to describe. The console shows
+`UFSD098W` for the stop with clients, and `UFSD098E` and then `UFSD097W` for a
+cancel or an abend. The SVC number is given back first, and a message says so:
+in `UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
+names no SVC when the abend came before UFSD took the SVC, and for a stop with
+clients `UFSD169I` comes before `UFSD098W`. A start that finds the storage of a
+server that ended without giving the number back gives it back (`UFSD144I`). It
+leaves the entry alone, and says `UFSD175W`, if the entry no longer names the
+routine of that server.
 
 You do not normally have to do anything about it: `/S UFSD` reclaims the
 retained CSA and the stale SSCT before it registers. Just start it again.
@@ -706,6 +764,11 @@ The whole upgrade to release 2.0.0 from 1.5.3, with the new disks, the conversio
 the member and the way back, is a walk-through with real output in the _UFSD User's
 Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
 SMP part of it, for every starting point.
+
+**RAKF and the new disks.** The disks of 2.0.0 are new datasets with new names.
+Where UFSD runs under a user ID of its own, check that a rule lets it update each
+of them before the first start of 2.0.0: see [RAKF: let UFSD update the
+disks](#rakf-let-ufsd-update-the-disks).
 
 **If the DD statement `UFSDPRM` of your procedure is a concatenation, check it
 before you upgrade.** Release 1.5.3 and the release candidate 2.0.0-rc1 read
@@ -742,7 +805,8 @@ the release candidate 2.0.0-rc1:
 - **`TUFS120`:** 1.2.x. See [Coming from 1.2.x](#coming-from-12x).
 - **not found:** a fresh install, or a system that never had UFSD under SMP —
   see [Coming from a non-SMP install](#coming-from-a-non-smp-install) for the
-  latter. Run the allocation job, then the install job.
+  latter. Run the allocation job, then the install job. **TK5 Update 6** is
+  such a system, with UFSD 1.5.2: see [TK5 Update 6](#tk5-update-6).
 
 Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS153`
 (1.5.3), the FMIDs of the releases before it in the 1.5.x line (`TUFS152`,
@@ -910,6 +974,155 @@ install that reports success and changes nothing. Read `UFSD000I` after the
 restart as the final word: it names the version and the commit the running
 module was built from. (`UFSD005I` reports the libc370 it was linked against,
 not the UFSD build -- it will not tell you whether the upgrade took.)
+
+### TK5 Update 6
+
+TK5 Update 6 comes with UFSD 1.5.2, and SMP did not install it: `LIST CDS` and
+`LIST ACDS` find no `MOD(UFSD)` and none of `TUFS150` to `TUFS153`. For SMP it is
+a **first installation**, for the disks an **upgrade**.
+
+**Read this first.** HTTPD 4.5.1, mvsMF 1.4.1 and FTPD 1.3.4 of Update 6 are
+linked with the `libufs` of UFSD 1.x and do not find UFSD 2.0.0. HTTPD starts, but
+a page under `/www` gives the HTTP status 404. mvsMF serves data sets and jobs, and
+answers a file request of UFSD with 503 (`UFSD subsystem not available`). FTPD
+serves data sets and jobs, and answers a `cd` to a UFSD directory with `550 UFS
+service not available`. Until releases of these programs are built for 2.0.0, only
+programs that you link with the `libufs` of 2.0.0 reach the files. If you need the
+web server or FTP on UFSD, stay on 1.5.2 for now.
+
+| On the system | What you do |
+|---|---|
+| `UFSD.LINKLIB` (`UFSD`, `UFSDCLNP`, `UFSDSSIR`, `UFSFMT`) | rename it to `UFSD.OLD.LINKLIB`; it is your way back |
+| `UFSD.SAMPLIB` | rename it to `UFSD.OLD.SAMPLIB`; the install job deletes a data set of this name |
+| `UFSD.ROOT` (the root) and `HTTPD.WEBROOT.UFS` (`/www`) | convert them |
+| `SYS2.PROCLIB(UFSD)` | **keep it**, see point 8 |
+| `SYS2.SYSINLIB(UFSDPRM0)` | keep it, change the two disk names |
+
+There is no `UFSD.AUFSDLOD`, and `IEAAPF00` has no entry for a UFSD library. UFSD
+runs under the RAKF user `UFSD`.
+
+1. Upload the two XMIT files ([step 3](#3-upload-the-two-xmit-files)) while the
+   system runs. The FTPD of Update 6 creates the data sets (`FB`, 80, 3120).
+2. `/P HTTPD` and `/P UFSD`. mvsMF goes away with HTTPD. FTPD stays up and takes
+   jobs (`quote site filetype=jes`, `ascii`, `put job.jcl`), or submit from TSO.
+3. Submit this job. It ends `COND CODE 0000`:
+
+   ```jcl
+   //UFSDREN  JOB (SYS),'UFSD RENAME',
+   //             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+   //             REGION=4096K
+   //RENAME   EXEC PGM=IDCAMS
+   //SYSPRINT DD  SYSOUT=*
+   //SYSIN    DD  *
+     ALTER UFSD.LINKLIB NEWNAME(UFSD.OLD.LINKLIB)
+     ALTER UFSD.SAMPLIB NEWNAME(UFSD.OLD.SAMPLIB)
+   /*
+   //COPYPRM  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
+   //SYSPRINT DD  SYSOUT=*
+   //SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+   //SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
+   //SYSIN    DD  DUMMY
+   ```
+
+4. Submit the allocation job with `TGTVOL=TK5RES` and `DLBVOL=TK5DLB` on the
+   `PROC` statement. `CHECK` and `ALLOC` end RC 0.
+5. Submit the install job ([step 5](#5-install)); change only the two data set
+   names. Every step ends `COND CODE 0000`, the `APPLY` included, with six
+   `HMA2380` lines and no `HMA2240`. Check the six members of `UFSD.LINKLIB`. Do
+   not submit the accept job yet.
+6. Format a new disk for each old one, then convert and check them, as under
+   "Converting your disks" above. The run used `UFSD.ROOT2` (1280 blocks) and
+   `HTTPD.WEBROOT.UFS2` (256 blocks), the sizes of the old disks, with `OWNER
+   HERC01`, `GROUP ADMIN`, `UID 1000` and `GID 100`. UFSD may update both without
+   a new RAKF rule (`UFSD.*` is under its user ID, `HTTPD.*` has a rule of TK5).
+7. The files of the web disk belong to names that `UFSFMT` did not write.
+   `UFSMIGR` with `CHECK` lists them (`A0611`, `IBMUSER`, group `SYSPROG`). Give
+   the conversion these DD statements in both steps; the numbers are free numbers
+   that the run chose:
+
+   ```
+   //PASSWD   DD  *
+   IBMUSER:x:1001:100:IBMUSER:/u/ibmuser:
+   A0611:x:1002:100:A0611:/u/a0611:
+   /*
+   //GROUP    DD  *
+   SYSPROG:x:101:IBMUSER
+   /*
+   ```
+
+   **A user who is to keep the files needs the same number.** These lines serve
+   the conversion only. UFSD 2.0.0 takes the identity of a user from `/etc/passwd`
+   and `/etc/group` of the new root (`UFSD.ROOT2`), which hold `root`, `nobody` and
+   `HERC01` only. A user ID without a line there is `nobody`, also for the files
+   that it owned before, and UFSD issues no message. Give each such name its line
+   with the same numbers: see "Changing the Users on a Running Server" in the
+   _UFSD User's Guide_. Files that you mount at `/etc` for this take the place of
+   those of the root, so they also need the lines that `UFSFMT` wrote. Do not give
+   1001 or 1002 to another user later: that user would own these files. The
+   `/etc/passwd` and `/etc/group` that `UFSFMT` wrote on the web disk are not used.
+
+8. Change `UFSD.ROOT` and `HTTPD.WEBROOT.UFS` in `SYS2.SYSINLIB(UFSDPRM0)` to the
+   new names. **Do not copy the sample procedure over `SYS2.PROCLIB(UFSD)`**: the
+   sample reads `SYS2.PARMLIB`, which TK5 does not have. The procedure that is
+   there reads `SYS2.SYSINLIB` and needs no change. `/S UFSD`; `UFSD000I` names
+   2.0.0. Start HTTPD again if you want mvsMF.
+9. When you have tried it and decided to stay, submit the accept job
+   ([The accept job](#the-accept-job)). Later, delete `UFSD.OLD.LINKLIB`,
+   `UFSD.OLD.SAMPLIB`, the two old disks and the members `UFSDPRM1` and
+   `UFSDPRM2`.
+
+**The way back.** `/P HTTPD`, `/P UFSD`, this job, then `/S UFSD` and `/S HTTPD`.
+UFSD 1.5.2 then runs on the old disks, which UFSD 2.0.0 never wrote:
+
+```jcl
+//UFSDBACK JOB (SYS),'UFSD BACK',
+//             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+//             REGION=4096K
+//RENAME   EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  ALTER UFSD.LINKLIB NEWNAME(UFSD.NEW.LINKLIB)
+  ALTER UFSD.OLD.LINKLIB NEWNAME(UFSD.LINKLIB)
+/*
+//SAVENEW  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
+//SYSPRINT DD  SYSOUT=*
+//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
+//SYSIN    DD  DUMMY
+//PUTOLD   EXEC PGM=IEBGENER,COND=(0,NE)
+//SYSPRINT DD  SYSOUT=*
+//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
+//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+//SYSIN    DD  DUMMY
+```
+
+SMP still records `TUFS200` then, so go forward again before you run another SMP
+job for UFSD. **To try 2.0.0 again,** stop HTTPD and UFSD, run this job and start
+them; no SMP job is needed. What you wrote on the old disks in between is not on
+the new ones.
+
+```jcl
+//UFSDAGN  JOB (SYS),'UFSD AGAIN',
+//             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+//             REGION=4096K
+//RENAME   EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=*
+//SYSIN    DD  *
+  ALTER UFSD.LINKLIB NEWNAME(UFSD.OLD.LINKLIB)
+  ALTER UFSD.NEW.LINKLIB NEWNAME(UFSD.LINKLIB)
+/*
+//PUTNEW   EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
+//SYSPRINT DD  SYSOUT=*
+//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
+//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+//SYSIN    DD  DUMMY
+```
+
+These steps, the way back and the second try (both before the accept job) were run
+on a throwaway TK5 Update 6 system as delivered (minimal configuration), with a
+package built from the source of the release. Under 2.0.0 all 28 files of the web
+disk, two of them written under 1.5.2 for the test, were read with the size and
+CRC-32 that they had before. The full configuration of TK5 was not tried.
 
 ### Coming from 1.2.x
 
@@ -1127,7 +1340,8 @@ relies on has been measured on its own.
 
 Before 1.2.0, UFSD was installed with a plain TSO `RECEIVE` into a load
 library of the site's choosing (`UFSD.V1R0M0.LINKLIB` in the 1.1.0 guide), with
-no SMP involved. SMP has no record of such an install, so the check at the top of
+no SMP involved. (TK5 Update 6 is a case of its own, [above](#tk5-update-6).) SMP
+has no record of such an install, so the check at the top of
 this section finds nothing, and there is nothing to release. The route that
 worked is a fresh SMP install beside the old one, then a switch-over:
 

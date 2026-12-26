@@ -1,0 +1,2 @@
+ROOT     DSN(UFSD.ROOT2)
+MOUNT    DSN(HTTPD.WEBROOT.UFS2)     PATH(/www)          MODE(RW)

@@ -806,10 +806,15 @@ Their handles are still in the program. Release them in this order:
 A program with more than one session does the first two steps for all of them
 before it opens the first new one.
 
-#note[*A defect* (ufsd\#467): after a restart of UFSD, a new session can have the
-same token as a session from before. A handle of the old session that is used or
-closed after #cmd("ufsnew") can then reach a file of the new session, and write
-its old buffer into it. Keep the order above.]
+#idx("UFSD_RC_BADSESS", "after a restart of UFSD")
+The server that was started again refuses a request that still carries the old
+session with #cmd("UFSD_RC_BADSESS") (16), also when the program has its new
+session by then. UFSD tells the two sessions apart by their tokens, and at every
+start it takes part of the token from the clock. The same token again is
+therefore unlikely, but not impossible: that part has 16 bits. If
+the new session does get the token of the old one, a handle of the old session
+that is used or closed after #cmd("ufsnew") can reach a file of the new session,
+and write its old buffer into it. So keep the order above.
 
 === When ufsnew Returns NULL <ug-libufs-newnull>
 
@@ -1215,6 +1220,14 @@ ones that were measured in the output of @ug-libufs-errors (the program
       and a NULL pointer or a handle that is not a file handle without a
       message. Call #cmd("ufs_fsync") and look at #cmd("ufs_ferror") before it, as
       the first program does.],
+    [A failed open for writing], [When #cmd("ufs_fopen") with the mode
+      #cmd("w") returns NULL for a file that exists, the file can be empty,
+      also with the code 4 (NOREQ, too many open files\; *a defect*, ufsd\#509).
+      Do not count on the old content. From release 2.0.0 it is either as it was or empty\; releases
+      1.5.3 and earlier, and the release candidate 2.0.0-rc1, could damage
+      it. The entry of #cmd("ufs_fopen") in the _UFSD
+      Reference_ has the codes. Blocks that stay unused after such a failure are
+      freed by #cmd("UFSFSCK") (@ug-recover-f2-unused).],
     [Partial writes], [If UFSD takes only a part of the text that
       #cmd("ufs_fputs") or #cmd("ufs_fputc") has collected, for example because
       the disk is full, the rest of the text is lost, and the call

@@ -11,6 +11,9 @@ upgrade therefore has more steps than the installation of a new release:
 new disks, a conversion, a new member. This chapter walks the whole way once,
 from release 1.5.3 to release 2.0.0, and the way back.
 
+*On TK5 Update 6* the starting point is a different one: UFSD 1.5.2 is there,
+and SMP does not know it. Read @ug-upgrade-tk5 first.
+
 The old disks are never written. UFSD 2.0.0 reads one only to tell what it is
 (@ug-config-f1), and #cmd("UFSMIGR") reads it and writes a new data set. So the
 old release can run again on the old disks until you decide to stay.
@@ -241,6 +244,22 @@ The three disks, with what #cmd("UFSFMT") said of their size:
 The blocks that #cmd("UFSFMT92I") calls unused are the end of the data set
 after the last whole cylinder.
 
+#idx("upgrade", "RAKF")
+#idx("RAKF", "new disks of an upgrade")
+*Look at the RAKF rules now, before the first start of release 2.0.0.* The
+new disks have new names. Where UFSD runs under a user ID of its own, as on
+TK5 Update 6, it may mount a disk only if a rule lets that user update it
+(@ug-install-rakf):
+
+- A new name under #cmd("UFSD."), #cmd("UFSD.ROOT2") for example, needs
+  nothing.
+- A rule that is there for an old disk may cover the new one. On TK5 Update 6
+  a rule for #cmd("HERC01.UFSHOME") without #cmd("*") covers
+  #cmd("HERC01.UFSHOME2"), because the new name begins with the old one.
+- A new name that no rule covers, #cmd("HERC01.HOME2") for example, needs a
+  rule of its own. Without it UFSD starts without that disk, and a root
+  without it ends the start.
+
 == Step 6: Convert <ug-upgrade-convert>
 
 #idx("upgrade", "UFSMIGR")
@@ -410,6 +429,11 @@ conversion and a run of 2.0.0, before the old release was started. The
 checksums of the two copies were the same for all three: neither the install,
 nor #cmd("UFSMIGR"), nor the server of 2.0.0 had written the old disks.
 
+A procedure with a name of its own, such as #cmd("UFSD153"), runs under the
+default account of the started tasks, also on a system with a user
+#cmd("UFSD"). It shows #cmd("RAKF0010I") then, and needed no RAKF rule on the
+system where this was tried (@ug-install-rakf).
+
 No SMP job ran in this way, so the inventory still names #cmd("TUFS200") as the
 owner of the modules of #cmd("UFSD.LINKLIB"), although the server runs from
 the saved library. #cmd("UFSD000I") is the statement of which release runs. The
@@ -455,6 +479,262 @@ This was run with #cmd("TUFS200") applied and not accepted, and without the acce
 job of 1.5.3. After an accept job of 2.0.0 the fallback has a step for the
 distribution zone as well, but that case was not run.
 
+== TK5 Update 6 <ug-upgrade-tk5>
+
+#idx("upgrade", "TK5 Update 6")
+#idx("TK5 Update 6", "upgrade")
+TK5 Update 6 comes with UFSD 1.5.2, and SMP did not install it. #cmd("LIST")
+finds no load module #cmd("UFSD"), in neither zone:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-list.txt")))
+
+It finds none of #cmd("TUFS150") to #cmd("TUFS153") either. So for SMP this is a
+*first installation*, and for the disks it is an *upgrade*: you move the library
+of TK5 aside, run the allocation job and the install job, and then format,
+convert and check the disks as in the steps 5 to 7. Follow this section from the
+top. It names the steps of this chapter that it uses.
+
+=== What Works Afterwards <ug-upgrade-tk5-clients>
+
+#idx("TK5 Update 6", "clients")
+*Read this before you change anything.* HTTPD 4.5.1, mvsMF 1.4.1 and FTPD 1.3.4
+of TK5 Update 6 are linked with the library of UFSD 1.x. They do not find a UFSD
+of release 2.0.0 (@ug-install-svc). This is what a system of the run did with
+UFSD 2.0.0 and these three:
+
+#tab(caption: [The programs of TK5 Update 6 with UFSD 2.0.0])[
+  #table(columns: (0.9in, 1fr),
+    [Program], [With UFSD 2.0.0],
+    [HTTPD], [Starts and reports #cmd("HTTPD001I"). A page under #cmd("/www"),
+      #cmd("/index.html") for example, gives the HTTP status 404.],
+    [mvsMF], [Requests for data sets and jobs work. A request for a file of
+      UFSD gives the HTTP status 503 with
+      #cmd("UFSD subsystem not available").],
+    [FTPD], [Data sets and jobs work. A #cmd("cd") to a directory of UFSD is
+      answered with #cmd("550 UFS service not available").],
+  )
+]
+
+So until you have releases of these programs that are built for UFSD 2.0.0,
+the web server serves no page from the disk, and only programs that you link
+with the library of 2.0.0 reach the files. If you need them, stay on 1.5.2 for
+now.
+
+=== What Is on the System <ug-upgrade-tk5-found>
+
+#tab(caption: [UFSD on TK5 Update 6])[
+  #table(columns: (2.3in, 1fr),
+    [What], [What you do],
+    [#cmd("UFSD.LINKLIB"), with #cmd("UFSD"), #cmd("UFSDCLNP"),
+      #cmd("UFSDSSIR") and #cmd("UFSFMT")],
+      [Rename it. It is your way back.],
+    [#cmd("UFSD.SAMPLIB")], [Rename it. The install job deletes a data set of
+      this name.],
+    [#cmd("UFSD.ROOT"), the root], [Convert it.],
+    [#cmd("HTTPD.WEBROOT.UFS"), mounted on #cmd("/www")], [Convert it.],
+    [#cmd("SYS2.PROCLIB(UFSD)")], [Keep it.],
+    [#cmd("SYS2.SYSINLIB(UFSDPRM0)")], [Keep it, and change the two names of
+      the disks.],
+  )
+]
+
+There is no #cmd("UFSD.AUFSDLOD"), and #cmd("SYS1.PARMLIB(IEAAPF00)") has no
+entry for a library of UFSD. UFSD runs under the user #cmd("UFSD") of RAKF. If
+you added disks of your own to the member, convert them the same way, and look
+at @ug-install-rakf for their new names.
+
+=== Upload the Files and Stop <ug-upgrade-tk5-stop>
+
+Send the two XMIT files while the system is still running
+(@ug-install-upload). The FTPD of TK5 Update 6 creates the data sets, with the
+record format FB, the record length 80 and the block size 3120:
+
+#screen(```
+ftp> binary
+ftp> put ufsd-2.0.0-load.xmit UFSD.LOAD.XMIT
+ftp> put ufsd-2.0.0-samplib.xmit UFSD.SAMP.XMIT
+```)
+
+Then stop the web server and UFSD (@ug-upgrade-stop):
+
+#screen(```
+/P HTTPD
+/P UFSD
+```)
+
+mvsMF runs inside HTTPD, so it is gone too. FTPD stays up, and it takes jobs.
+Send the jobs of this section through FTPD, as the run did, or submit them from
+TSO:
+
+#screen(```
+ftp> quote site filetype=jes
+ftp> ascii
+ftp> put ufsdren.jcl
+ftp> dir
+```)
+
+#screen(raw(read("../ex/ug-upgrade/tk5-submit.txt")))
+
+#cmd("dir") lists your jobs with their return codes, and #cmd("get") with the
+job ID fetches the output.
+
+=== Move the Library of TK5 Aside <ug-upgrade-tk5-rename>
+
+#idx("upgrade", "way back")
+The allocation job does not allocate over a name that is catalogued. This job
+renames the two libraries and copies the member of UFSD:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-rename-job.txt")))
+
+It ends with the condition code 0:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-rename.txt")))
+
+=== Allocate and Install <ug-upgrade-tk5-install>
+
+#idx("upgrade", "install job")
+In the allocation job of the package (@ug-install-alloc), set the volumes of
+TK5 on the #cmd("PROC") statement, and submit it:
+
+#screen(```
+//SMPALLOC PROC TGTVOL=TK5RES,DLBVOL=TK5DLB
+```)
+
+Both steps end with the condition code 0. The new #cmd("UFSD.LINKLIB") is on
+#cmd("TK5RES"). In the install job (@ug-install-job), change only the two data
+set names, to those you sent. Every step ends with the condition code 0. This
+is a first installation, so the #cmd("APPLY") ends with the return code 0, and
+there is no #cmd("HMA2240"):
+
+#screen(raw(read("../ex/ug-upgrade/tk5-apply.txt")))
+
+Check the six members of #cmd("UFSD.LINKLIB") (@ug-install-verify). Do not
+submit the accept job yet.
+
+=== Format, Convert and Check <ug-upgrade-tk5-convert>
+
+#idx("upgrade", "UFSFMT")
+#idx("upgrade", "UFSMIGR")
+Make a new disk for each of the two (@ug-upgrade-format). The job below gives
+each the size of the old one, 1280 and 256 blocks. UFSD may update both new
+disks without a new RAKF rule: #cmd("UFSD.ROOT2") is under the user ID
+#cmd("UFSD"), and the rule of TK5 for #cmd("HTTPD.*") covers
+#cmd("HTTPD.WEBROOT.UFS2") (@ug-install-rakf). The job ran under
+#cmd("HERC01"):
+
+#screen(raw(read("../ex/ug-upgrade/tk5-fmt-job.txt")))
+
+Every step ends with the condition code 0. A #cmd("IEC031I D37-04") in the job
+log of a format step is normal (@ug-disks-report).
+
+Then run #cmd("UFSMIGR") with the statement #cmd("CHECK") (@ug-upgrade-convert).
+The files of the web disk of TK5 Update 6 belong to names that the new disk
+does not know:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-check-refused.txt")))
+
+Give each a number, with a #cmd("PASSWD") and a #cmd("GROUP") DD statement
+(@ug-disks-migr-names). The numbers below are free numbers that the run chose.
+The lines serve the conversion only: they do not go into the
+#cmd("/etc/passwd") of the new disk (see below). With #cmd("CHECK") in #cmd("SYSIN") the
+job then ends with the condition code 0. Without it, as below, it converts:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-migr-job.txt")))
+
+#screen(raw(read("../ex/ug-upgrade/tk5-convert.txt")))
+
+#idx("upgrade", "owners")
+*A user who is to keep the files needs the same number.* The files of
+#cmd("IBMUSER") and #cmd("A0611") now belong to 1001 and 1002. UFSD 2.0.0 takes
+the identity of a user from #cmd("/etc/passwd") and #cmd("/etc/group") of the
+new root, #cmd("UFSD.ROOT2"), and these hold #cmd("root"), #cmd("nobody") and
+#cmd("HERC01") only. A user ID without a line there is #cmd("nobody")
+(@ug-config-identity), also for the files that it owned before, and UFSD issues
+no message. Give each such name its line with the same numbers
+(@ug-config-idedit). Files that you mount at #cmd("/etc") for this take the
+place of those of the root, so they also need the lines that #cmd("UFSFMT")
+wrote. Do not give 1001 or 1002 to another user later: that user would own
+these files.
+
+The web disk of the run held one directory and two files more than that of
+TK5 Update 6, written under 1.5.2 to have something to compare. The counts and
+the 374 KB include them.
+
+Check both new disks with #cmd("UFSFSCK") (@ug-upgrade-check). Each step ends
+with the return code 0:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-fsck.txt")))
+
+=== The Member and the Start <ug-upgrade-tk5-start>
+
+In #cmd("SYS2.SYSINLIB(UFSDPRM0)") change the names of the two data sets, and
+nothing else:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-parm.txt")))
+
+*Keep the procedure of TK5 Update 6.* Do not copy the sample procedure over
+#cmd("SYS2.PROCLIB(UFSD)"): the sample reads the member from
+#cmd("SYS2.PARMLIB"), which TK5 does not have. The procedure of TK5 reads it
+from #cmd("SYS2.SYSINLIB") and names #cmd("UFSD.LINKLIB"), so it needs no
+change. Start UFSD, and HTTPD for the requests of mvsMF for data sets and jobs:
+
+#screen(```
+/S UFSD
+/S HTTPD
+```)
+
+#screen(raw(read("../ex/ug-upgrade/tk5-start.txt")))
+
+The package of the run was built from a working tree in which only the version
+was set to 2.0.0, so it shows #cmd("-DIRTY") and #cmd("UFSD006W"). A release
+does not.
+
+A program linked with the library of 2.0.0, run under #cmd("HERC01"), then read
+all 28 files. The size and the CRC-32 of each were those that FTP had given
+under 1.5.2. The tree has one directory more, #cmd("/www/etc"), with the files
+#cmd("passwd") and #cmd("group") that #cmd("UFSFMT") wrote. UFSD does not use
+these two: it reads the files of the root, or of a file system mounted at
+#cmd("/etc") (@ug-config-idfiles). #cmd("/www/etc/passwd") and
+#cmd("/www/etc/group") lie under the document root of the web server. They
+contain names and numbers, but no passwords.
+
+=== The Way Back to 1.5.2 <ug-upgrade-tk5-back>
+
+#idx("upgrade", "going back")
+UFSD 1.5.2 comes back with its library and the old disks. The install job
+wrote into a new library, and the old disks of the run were the same, byte for
+byte, as before the install. Stop HTTPD and UFSD, and run this job. It renames
+the libraries, saves the member of 2.0.0 as #cmd("UFSDPRM2") and puts the old
+member back:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-back-job.txt")))
+
+Then #cmd("/S UFSD") and #cmd("/S HTTPD"):
+
+#screen(raw(read("../ex/ug-upgrade/tk5-start-back.txt")))
+
+The files on the old disks were those of before, and HTTPD served
+#cmd("/index.html") again. No SMP job runs in this way, so SMP still records
+#cmd("TUFS200") as the owner of the modules. Before you run another SMP job for
+UFSD, go forward again.
+
+*To try 2.0.0 again,* stop HTTPD and UFSD, run the job below, and start them.
+No SMP job is needed:
+
+#screen(raw(read("../ex/ug-upgrade/tk5-again-job.txt")))
+
+The new disks are as you left them. What you wrote on the old disks in between
+is not on them.
+
+=== Accept and Clean Up <ug-upgrade-tk5-accept>
+
+When you have decided to stay, submit the accept job (@ug-install-accept). It
+ends with the condition code 0, and both zones then show #cmd("TUFS200") as
+accepted. When you no longer want to go back, delete
+#cmd("UFSD.OLD.LINKLIB"), #cmd("UFSD.OLD.SAMPLIB"), #cmd("UFSD.ROOT"),
+#cmd("HTTPD.WEBROOT.UFS") and the members #cmd("UFSDPRM1") and
+#cmd("UFSDPRM2") of #cmd("SYS2.SYSINLIB"). No job of the package does it.
+
 == When Something Goes Wrong <ug-upgrade-trouble>
 
 #idx("upgrade", "problems")
@@ -467,6 +747,10 @@ distribution zone as well, but that case was not run.
     [#cmd("UFSD041E") and #cmd("UFSD123W"), the server starts],
       [A mount in the member is a disk of format 1, and the server starts
       without it.],
+    [#cmd("IEC150I 913-38"), #cmd("UFSD043E") and #cmd("UFSD123W") at the
+      start],
+      [RAKF does not let UFSD update the disk. Add the rule and start UFSD
+      again (@ug-install-rakf). For the root the start ends.],
     [#cmd("UFSD184E") and #cmd("UFSD123W"), the server starts],
       [The member names a data set twice, or names the data set of the root
       again, and one of the two mounts is read/write. Release 1.5.3 made both
@@ -509,6 +793,16 @@ the reinstalled 1.5.3. The disk of 4943 KB and the data sets of 1280 and
 1536 blocks were made for @ug-upgrade-plan. The two builds of the program of
 step 1 were made from the headers and the source of #cmd("libufs") of the two
 releases, and not with #cmd("mbt deps").
+
+@ug-upgrade-tk5 comes from a run of its own, on a throwaway TK5 Update 6
+system as it is delivered, with the minimal configuration of TK5, and a package
+built from the source of the release (the FMID is #cmd("TUFS200")). The steps
+were run in the order of that section, the way back and the second try before
+the accept job. The full configuration of TK5 was not tried.
+
+The statements about RAKF rules in step 5, in the way back and in the table of
+problems come from a separate run on TK5 Update 6, with release 1.5.3 and the release
+candidate 2.0.0-rc1, on disks that were formatted for it and not converted.
 
 Not run: a system with the APF list instead of RAKF, an upgrade from a
 release before 1.5.3, a disk with symbolic links or hard links

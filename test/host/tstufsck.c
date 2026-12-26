@@ -970,6 +970,138 @@ fmt_write(void *arg, unsigned rec, void *buf)
     return 0;
 }
 
+/* A table offset of group 0 that leaves the group block: too large, so large
+** that offset plus length wraps, one byte past the last place the table fits,
+** and inside the header.  Each is reported, nothing is written by CHECK, and
+** REPAIR rebuilds the group.  Without the check the passes reach outside their
+** buffers (run the test under AddressSanitizer to see that). */
+static void
+offset_cases(const char *image)
+{
+    static const struct { const char *name; unsigned off; } word[] = {
+        { "cg_btotoff",   84U },
+        { "cg_boff",      88U },
+        { "cg_iusedoff",  92U },
+        { "cg_freeoff",   96U },
+    };
+    const unsigned char *sb = g_img + 8192;
+    unsigned cgsize = be32(sb + 160), cpg = be32(sb + 180);
+    unsigned need[4];
+    unsigned i, j;
+    char     what[120];
+
+    need[0] = 4U * cpg;
+    need[1] = 2U * cpg * be32(sb + 1360);
+    need[2] = (g_geo.ipg + 7U) / 8U;
+    need[3] = (g_geo.fpg + 7U) / 8U;
+    CHECK_EQ(run(0, 0), UFSFSCK_RC_CLEAN, "the undamaged image is clean");
+    snapshot();
+    for (i = 0; i < 4U; i++) {
+        const unsigned val[] = {
+            0x00100000U, 0xFFFFFFF0U, 0xFFFFFFFFU, cgsize - need[i] + 1U,
+            0U, 4U, 167U
+        };
+
+        for (j = 0; j < sizeof val / sizeof val[0]; j++) {
+            set32(cgp(0) + word[i].off, val[j]);
+            snprintf(what, sizeof what, "%s, %s 0x%08x, CHECK: RC 8", image,
+                     word[i].name, val[j]);
+            CHECK_EQ(run(0, 0), UFSFSCK_RC_LEFT, what);
+            CHECK(g_res.found == 1U && g_res.kind[UFSFSCK_K_HDR] == 1U
+                  && said("UFSFSC200W GROUP 0: GROUP BLOCK TABLES OUTSIDE THE "
+                          "GROUP BLOCK"), "one finding, the group block");
+            CHECK(g_writes == 0, "CHECK writes nothing");
+            snprintf(what, sizeof what, "%s, %s 0x%08x, REPAIR: RC 4", image,
+                     word[i].name, val[j]);
+            CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FIXED, what);
+            CHECK_EQ(run(0, 0), UFSFSCK_RC_CLEAN, "the next check is clean");
+            restore();
+        }
+    }
+
+    /* 2 * cpg * nrpos wraps to 0: not a disk REPAIR writes to */
+    set32(g_img + 8192 + 1360, 0x80000000U);
+    snprintf(what, sizeof what, "%s, fs_nrpos 0x80000000, CHECK: RC 8", image);
+    CHECK_EQ(run(0, 0), UFSFSCK_RC_LEFT, what);
+    CHECK(said("UFSFSC200W GROUP 0: GROUP BLOCK TABLES OUTSIDE THE GROUP BLOCK"),
+          "the group block is reported");
+    CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_LEFT, "REPAIR: RC 8");
+    CHECK(said("UFSFSC151W") && g_writes == 0, "check only, nothing written");
+    restore();
+}
+
+static void
+offset_suite(void)
+{
+    UFSFMT_F2    g;
+    UFSFMT_F2_IO io = { fmt_read, fmt_write, NULL };
+
+    printf("  group table offsets outside the group block\n");
+    /* as makefs writes it: the tables of the free blocks are not used */
+    CHECK(load_gz("ufs1-wtest.img.gz", &g_img, &g_nrec), "the image loads");
+    read_geo();
+    offset_cases("makefs");
+    free(g_img);
+    free(g_orig);
+    g_img = g_orig = NULL;
+
+    /* as UFSFMT writes it: they are */
+    g_nrec = 16U * 1048576U / BSZ;      /* 16 MB */
+    g_img  = (unsigned char *)calloc(g_nrec, BSZ);
+    CHECK_EQ(ufsfmt_f2_geometry(&g, g_nrec, BSZ, 1024U, 16U, 8192U), 0,
+             "the layout is accepted");
+    CHECK_EQ(ufsfmt_f2_write(&g, &io, 1U, 0, 0), 0, "UFSFMT writes it");
+    read_geo();
+    offset_cases("UFSFMT");
+    free(g_img);
+    free(g_orig);
+    g_img = g_orig = NULL;
+}
+
+/* superblock values whose sums and products wrap in 32 bits: the geometry is
+** refused with its own message, before anything is sized or written */
+static void
+wrap_suite(void)
+{
+    static const struct {
+        const char *name;
+        struct { unsigned off, val; } set[4];
+    } bad[] = {
+        /* (cssize + fsize - 1) / fsize wraps to 0 */
+        { "fs_cssize 0xffffffff", { { 156U, 0xFFFFFFFFU } } },
+        /* csaddr + the fragments of the summaries wraps to 0 */
+        { "fs_csaddr 0xffffffff", { { 152U, 0xFFFFFFFFU } } },
+        /* ncg * fpg and ncg * 16 are those of one group again */
+        { "fs_ncg 0x10000001",    { { 44U, 0x10000001U } } },
+        /* ncg * ipg does not fit 32 bits; all else adds up */
+        { "fs_ncg * fs_ipg",      { { 44U, 200000U }, { 36U, 200000U * 8192U },
+                                    { 156U, 200000U * 16U },
+                                    { 184U, 32736U } } },
+    };
+    unsigned i, j;
+    char     what[120];
+
+    printf("  superblock values that wrap\n");
+    CHECK(load_gz("ufs1-wtest.img.gz", &g_img, &g_nrec), "the image loads");
+    read_geo();
+    snapshot();
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        for (j = 0; j < 4U && bad[i].set[j].off; j++)
+            set32(g_img + 8192 + bad[i].set[j].off, bad[i].set[j].val);
+        snprintf(what, sizeof what, "%s, CHECK: RC 12", bad[i].name);
+        CHECK_EQ(run(0, 0), UFSFSCK_RC_FATAL, what);
+        CHECK(said("UFSFSC150E THE GEOMETRY"), "it is the geometry");
+        snprintf(what, sizeof what, "%s, REPAIR: RC 12", bad[i].name);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FATAL, what);
+        CHECK(said("UFSFSC150E THE GEOMETRY") && g_writes == 0,
+              "it is the geometry, nothing written");
+        restore();
+    }
+    free(g_img);
+    free(g_orig);
+    g_img = g_orig = NULL;
+}
+
 typedef struct vol {
     const char *name;
     unsigned    sixteenth_mb, bsize, fsize, group_mb, nbpi;
@@ -1069,6 +1201,8 @@ main(void)
     damage_suite("ufs1-wmulti.img.gz", 1);
     cluster_suite();
     geometry_suite();
+    wrap_suite();
+    offset_suite();
     work_range_suite();
     return mbt_test_summary("TSTUFSCK");
 }
