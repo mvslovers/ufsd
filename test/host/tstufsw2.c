@@ -1026,6 +1026,61 @@ test_damaged_pointer(const char *gz)
     unmount_rw();
 }
 
+/* The last pointer of a directory starts at the last fragment of a block and
+** its size says two fragments: the run does not lie inside one block. */
+static void
+test_crossing_run(const char *gz)
+{
+    char           path[80];
+    UFSDLIST       st;
+    UFSD_DINODE    d;
+    UFSFILE       *fp;
+    unsigned char *dinop;
+    size_t         dinoff;
+    unsigned       dino, blk, at, nb, i, fsize, frag, nbfree, nffree;
+    int            moved, rc;
+
+    printf("--- a run that crosses its block\n");
+    CHECK(mount_rw(gz, 4U, 2U), "mounted");
+    fsize = g_disk.f2->fsize;
+    frag  = g_disk.f2->frag;
+    CHECK(ufs_mkdir(g_ufsh, "/cdir") == UFSD_RC_OK, "a directory of one fragment");
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(g_ufsh, "/cdir", &st) == UFSD_RC_OK, "stat of the directory");
+    dino = st.inode_number;
+    CHECK(ufsd_f2a_alloc(&g_disk, 0U, BSZ, &blk) == UFSD_RC_OK, "a block for the run");
+    dinoff = (size_t)(img_inode(dino) - g_img);
+    unmount_rw();
+
+    at    = blk + frag - 1U;        /* the last fragment of the block */
+    dinop = g_img + dinoff;
+    memcpy(g_img + (size_t)at * fsize,
+           g_img + (size_t)f2_get32(dinop + DI_DB) * fsize, fsize);
+    f2_put32(dinop + DI_DB, at);
+    f2_put32(dinop + DI_SIZE_LO, 2U * fsize);
+    f2_put32(dinop + DI_BLOCKS, 2U * fsize / 512U);
+
+    CHECK(mount_image(4U, 2U), "mounted");
+    rc = ufsd_f2a_realloc(&g_disk, at, 0U, 2U * fsize, 3U * fsize, &nb, &moved);
+    CHECK(rc == UFSD_RC_CORRUPT, "growing the run is refused");
+
+    nbfree = g_disk.f2->nbfree;
+    nffree = g_disk.f2->nffree;
+    rc = UFSD_RC_OK;
+    for (i = 0U; i < 40U && rc == UFSD_RC_OK; i++) {
+        snprintf(path, sizeof path, "/cdir/%050u", i);
+        fp = ufs_fopen(g_ufsh, path, "w");
+        if (fp) ufs_fclose(&fp);
+        else rc = ufs_last_rc(g_ufsh);
+    }
+    CHECK(rc == UFSD_RC_CORRUPT, "the create that grows the directory is refused");
+    CHECK(ufsd_fs_ino_read(&g_disk, dino, &d) == UFSD_RC_OK && d.addr[0] == at
+          && d.filesize == 2U * fsize, "the directory keeps its run and size");
+    CHECK(g_disk.f2->nbfree == nbfree && g_disk.f2->nffree == nffree,
+          "no run is allocated for it");
+    unmount_rw();
+}
+
 /* A disk with cluster maps (what makefs writes) is not written. */
 static void
 test_clusters(void)
@@ -1045,6 +1100,7 @@ main(void)
     test_abend("ufs1-wtest.img.gz");
     test_damaged_groups("ufs1-wtest.img.gz");
     test_damaged_pointer("ufs1-wtest.img.gz");
+    test_crossing_run("ufs1-wtest.img.gz");
     run_all("one cylinder group", "ufs1-wtest.img.gz", "one");
     run_all("two cylinder groups", "ufs1-wmulti.img.gz", "two");
     return mbt_test_summary("TSTUFSW2");

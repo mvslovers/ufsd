@@ -528,6 +528,9 @@ ufsd_f2a_realloc(UFSD_DISK *d, unsigned bprev, unsigned pref, unsigned osize,
         || (osize & (f->fsize - 1U)) != 0U || (nsize & (f->fsize - 1U)) != 0U
         || bprev == 0U || bprev >= f->size)
         return UFSD_RC_INVALID;
+    /* A run never crosses a block: the caller copies osize bytes out of one. */
+    if (F2_FOFF(f, bprev) + F2_NFRAG(f, osize) > f->frag)
+        return UFSD_RC_CORRUPT;
     if (a_freespace(f) <= 0) return UFSD_RC_NOSPACE;
     cg = bprev / f->fpg;
     nb = a_fragextend(d, cg, bprev, osize, nsize);
