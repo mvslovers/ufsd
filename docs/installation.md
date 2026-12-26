@@ -761,8 +761,7 @@ and its last step would scratch the datasets you are installing into.
 request and buffer pools of the server are changed with a double-word
 compare-and-swap, and the anchor the server keeps in common storage is 152
 bytes long instead of 132 (anchor version 2). Releases 1.5.2 to 1.5.4 leave that
-layout as it is and change the server only; the rule below stays all the same.
-The router `UFSDSSIR` and the
+layout as it is; the rule below stays all the same. The router `UFSDSSIR` and the
 cleanup utility `UFSDCLNP` use that layout, so all three modules must come from
 the same release; a router of 1.5.0 would work on a pool head word that the 1.5.1
 server no longer maintains. The request queue is also shared by a new rule: the
@@ -898,11 +897,14 @@ Restore the data set from a copy, or format it again with `FORCE`, which destroy
 its files. A disk that `UFSFMT` or `ufsd-utils` has formatted has the right
 number.
 
-**Programs that use UFSD need no rebuild.** Release 1.5.4 changes the server only.
-The client library `libufs` and the layout of the requests are the same as in
-1.5.1 to 1.5.3. In a test for this release, the HTTPD 4.3.0 of the TK5 image with
-its mvsMF, neither rebuilt, created and listed files on a 1.5.4 server. The
-statement about the library and the requests was checked against the source.
+**Programs that use UFSD need no rebuild.** The layout of the requests is the
+same as in 1.5.1 to 1.5.3. Compared with these releases, the client library
+`libufs` changes in one function: `ufs_fopen` takes the storage for the handle
+before it sends the request. A program that has been linked again with it no
+longer loses a file when it runs short of memory in an open for writing. In a
+test for this release, the HTTPD 4.3.0 of the TK5 image with its mvsMF, neither
+rebuilt, created and listed files on a 1.5.4 server. The statement about the
+requests was checked against the source.
 
 The upgrades from 1.5.0, 1.5.2 and 1.5.3 were run for this guide, each on a test
 container with the previous release installed from its own package. After the
@@ -1152,8 +1154,11 @@ Two of the fixes in 1.5.1 are in `libufs` itself, not in the server: paths of
 256 or more characters are refused, and `ufs_fread` no longer reports
 end-of-file too early (see `CHANGELOG.md`). A client picks them up only when it
 is rebuilt against the `libufs.a` of 1.5.1 or later; installing the server does
-not change a client that is already linked. Releases 1.5.2 to 1.5.4 do not change
-the library, so a client built against the `libufs.a` of 1.5.1 needs no rebuild.
+not change a client that is already linked. Releases 1.5.2 and 1.5.3 do not change
+the library. Release 1.5.4 changes it in one function, `ufs_fopen`: a client that
+is linked again with the `libufs.a` of 1.5.4 no longer loses a file when it runs
+short of memory in an open for writing. A client built against the `libufs.a` of
+1.5.1 needs no rebuild to work with a 1.5.4 server.
 
 ---
 

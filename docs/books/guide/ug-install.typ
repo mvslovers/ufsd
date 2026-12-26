@@ -752,11 +752,12 @@ with #cmd("FORCE"), which destroys its files (@ug-disks). A disk that
 *Programs that use UFSD need no rebuild.* The layout of the requests is the same
 as in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
 with its mvsMF, neither rebuilt, created and listed files on a 1.5.4 server. The
-statement about the requests was checked against the source. The client library
-#cmd("libufs") changes in one function: #cmd("ufs_fopen") takes the storage for
-the handle before it sends the request. A program that has been linked again
-with it no longer loses a file when it runs short of memory in an open for
-writing (the entry of #cmd("ufs_fopen") in the _UFSD Reference_).
+statement about the requests was checked against the source. Compared with these
+releases, the client library #cmd("libufs") changes in one function:
+#cmd("ufs_fopen") takes the storage for the handle before it sends the request.
+A program that has been linked again with it no longer loses a file when it runs
+short of memory in an open for writing (the entry of #cmd("ufs_fopen") in the
+_UFSD Reference_).
 
 The screen shows the upgrade from 1.5.3. The upgrades from 1.5.0, 1.5.2 and
 1.5.3 were run for this book, each on a test container with the previous release
