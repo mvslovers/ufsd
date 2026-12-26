@@ -1102,36 +1102,46 @@ runs under the RAKF user `UFSD`.
    `UFSD.OLD.SAMPLIB`, the two old disks and the members `UFSDPRM1` and
    `UFSDPRM2`.
 
-**The way back.** `/P HTTPD`, `/P UFSD`, this job, then `/S UFSD` and `/S HTTPD`.
-UFSD 1.5.2 then runs on the old disks, which UFSD 2.0.0 never wrote. If you have
-installed HTTPD 4.7.0 in the meantime, go back to the HTTPD of Update 6 as well,
-as the HTTPD installation guide describes: HTTPD 4.7.0 gets no session from a
-UFSD 1.x.
+**The way back.** UFSD 1.5.2 comes back with its library and the old disks, which
+UFSD 2.0.0 never wrote. HTTPD 4.7.0 gets no session from a UFSD 1.x. So if you have installed it
+in the meantime, go back to the HTTPD of Update 6 as well, in step 2.
 
-```jcl
-//UFSDBACK JOB (SYS),'UFSD BACK',
-//             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
-//             REGION=4096K
-//RENAME   EXEC PGM=IDCAMS
-//SYSPRINT DD  SYSOUT=*
-//SYSIN    DD  *
-  ALTER UFSD.LINKLIB NEWNAME(UFSD.NEW.LINKLIB)
-  ALTER UFSD.OLD.LINKLIB NEWNAME(UFSD.LINKLIB)
-/*
-//SAVENEW  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
-//SYSPRINT DD  SYSOUT=*
-//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
-//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
-//SYSIN    DD  DUMMY
-//PUTOLD   EXEC PGM=IEBGENER,COND=(0,NE)
-//SYSPRINT DD  SYSOUT=*
-//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
-//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
-//SYSIN    DD  DUMMY
-```
+1. `/P HTTPD` and `/P UFSD`. Wait for `$HASP395 HTTPD ENDED`.
+2. **Only if you have installed HTTPD 4.7.0:** rename `HTTPD.LINKLIB` to
+   `HTTPD.NEW.LINKLIB` and `HTTPD.OLD.LINKLIB` to `HTTPD.LINKLIB`, as "The way
+   back" in the [HTTPD installation guide](https://github.com/mvslovers/httpd/blob/main/docs/installation.md#tk5-update-6)
+   says. Without HTTPD 4.7.0, skip this step.
+3. Submit this job:
+
+   ```jcl
+   //UFSDBACK JOB (SYS),'UFSD BACK',
+   //             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+   //             REGION=4096K
+   //RENAME   EXEC PGM=IDCAMS
+   //SYSPRINT DD  SYSOUT=*
+   //SYSIN    DD  *
+     ALTER UFSD.LINKLIB NEWNAME(UFSD.NEW.LINKLIB)
+     ALTER UFSD.OLD.LINKLIB NEWNAME(UFSD.LINKLIB)
+   /*
+   //SAVENEW  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
+   //SYSPRINT DD  SYSOUT=*
+   //SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+   //SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
+   //SYSIN    DD  DUMMY
+   //PUTOLD   EXEC PGM=IEBGENER,COND=(0,NE)
+   //SYSPRINT DD  SYSOUT=*
+   //SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
+   //SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+   //SYSIN    DD  DUMMY
+   ```
+
+4. `/S UFSD` and `/S HTTPD`.
 
 SMP still records `TUFS200` then, so go forward again before you run another SMP
-job for UFSD. **To try 2.0.0 again,** stop HTTPD and UFSD, run this job and start
+job for UFSD. If you went back with HTTPD, the same holds for HTTPD: rename its
+libraries back before you run another SMP job for it.
+
+**To try 2.0.0 again,** stop HTTPD and UFSD, run this job and start
 them; no SMP job is needed. If you went back with HTTPD as well, bring HTTPD 4.7.0
 back before you start it. What you wrote on the old disks in between is not on the
 new ones.
@@ -1159,7 +1169,8 @@ package built from the source of the release. Under 2.0.0 all 28 files of the we
 disk, two of them written under 1.5.2 for the test, were read with the size and
 CRC-32 that they had before. The statements about HTTPD 4.7.0 come from a second
 run on TK5 Update 6, with packages of HTTPD 4.7.0 and UFSD 2.0.0 built from their
-source. The full configuration of TK5 was not tried.
+source. Step 2 of the way back was not part of these runs. The full
+configuration of TK5 was not tried.
 
 ### Coming from 1.2.x
 
