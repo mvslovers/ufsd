@@ -586,6 +586,59 @@ Two constraints the job explains and it is worth repeating:
 It reports what it actually did as `UFSFMT26I` — MVS rounds an allocation up to
 a track boundary, so the disk is often slightly larger than you asked for.
 
+### RAKF: let UFSD update the disks
+
+UFSD opens every dataset that it mounts for update, also one that it mounts read
+only, so the user under which UFSD runs needs `UPDATE` access to each of them.
+Without it the mount fails and the server starts without that filesystem (a root
+that cannot be mounted ends the start):
+
+```
+RAKF0005 INVALID ATTEMPT TO ACCESS RESOURCE
+RAKF000A  UFSD    ,UFSD    ,DATASET ,HERC01.HOME2
+IEC150I 913-38,IFG0194C,UFSD,UFSD,UFD00003,290,WORK01,HERC01.HOME2
+UFSD043E CANNOT OPEN UFD00003
+UFSD123W CANNOT MOUNT DSN=HERC01.HOME2 ON /u/two
+```
+
+If RAKF's user table has no user with the name of the procedure, UFSD runs under
+the default started-task account and the start shows `RAKF0010I STC name STARTED
+USING DEFAULT STC ACCOUNT`. On the system that was tried, a UFSD under that
+account needed no rule for its disks, because RAKF gives that account the
+OPERATIONS authority. The account reaches more datasets than the user `UFSD`, so
+it is not a setup to prefer.
+
+**TK5 Update 6 has a user `UFSD`**, so UFSD runs under it. Of the datasets that
+hold disks, its tables let that user update those under `UFSD.*` (the user's own
+datasets) and `HTTPD.*` (a rule of TK5). Every other disk needs a rule, for
+example a home disk `HERC01.UFSHOME`, in `SYS1.SECURE.CNTL(PROFILES)` (user or
+group in column 53, access in column 61):
+
+```
+DATASET HERC01.UFSHOME                                      NONE
+DATASET HERC01.UFSHOME                              ADMIN   ALTER
+DATASET HERC01.UFSHOME                              UFSD    UPDATE
+```
+
+The rule takes the place of `DATASET *` for the datasets it covers. The third
+line is the one for UFSD, and the second gives the group `ADMIN` what
+`DATASET *` gives it on TK5.
+
+**The first line is stricter than `DATASET *`**, which gives everybody `READ` on
+TK5. Whoever may read the dataset can read every file on it with a batch job,
+whatever the permission bits of the files say, because such a job does not go
+through UFSD. UFSD needs no `READ` for everybody. The disks under `UFSD.*` and
+`HTTPD.*` need no new rule, but on TK5 Update 6 everybody may read them, and
+with them every file on them.
+
+Change the member as a user of the group `RAKFADM` (on TK5 for example
+`HERC01`), then `S RAKF`, `P UFSD`, `S UFSD`.
+
+On TK5 Update 6, a name without `*` covers every dataset whose name begins with
+it: the rule above also covers `HERC01.UFSHOME2`, but not `HERC01.HOME2`. A
+longer name wins: with a second rule, for `HERC01.UFSHOME2`, that has no line
+for `UFSD`, UFSD is refused on that disk.
+
 Planning, the control statements and the report are described in the _UFSD
 User's Guide_, chapter 4, "Creating Disks", and in the _UFSD Reference_,
 chapter 3, "The UFSFMT Utility".
@@ -708,6 +761,11 @@ The whole upgrade to release 2.0.0 from 1.5.3, with the new disks, the conversio
 the member and the way back, is a walk-through with real output in the _UFSD User's
 Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
 SMP part of it, for every starting point.
+
+**RAKF and the new disks.** The disks of 2.0.0 are new datasets with new names.
+Where UFSD runs under a user ID of its own, check that a rule lets it update each
+of them before the first start of 2.0.0: see [RAKF: let UFSD update the
+disks](#rakf-let-ufsd-update-the-disks).
 
 **If the DD statement `UFSDPRM` of your procedure is a concatenation, check it
 before you upgrade.** Release 1.5.3 and the release candidate 2.0.0-rc1 read

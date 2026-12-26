@@ -241,6 +241,22 @@ The three disks, with what #cmd("UFSFMT") said of their size:
 The blocks that #cmd("UFSFMT92I") calls unused are the end of the data set
 after the last whole cylinder.
 
+#idx("upgrade", "RAKF")
+#idx("RAKF", "new disks of an upgrade")
+*Look at the RAKF rules now, before the first start of release 2.0.0.* The
+new disks have new names. Where UFSD runs under a user ID of its own, as on
+TK5 Update 6, it may mount a disk only if a rule lets that user update it
+(@ug-install-rakf):
+
+- A new name under #cmd("UFSD."), #cmd("UFSD.ROOT2") for example, needs
+  nothing.
+- A rule that is there for an old disk may cover the new one. On TK5 Update 6
+  a rule for #cmd("HERC01.UFSHOME") without #cmd("*") covers
+  #cmd("HERC01.UFSHOME2"), because the new name begins with the old one.
+- A new name that no rule covers, #cmd("HERC01.HOME2") for example, needs a
+  rule of its own. Without it UFSD starts without that disk, and a root
+  without it ends the start.
+
 == Step 6: Convert <ug-upgrade-convert>
 
 #idx("upgrade", "UFSMIGR")
@@ -410,6 +426,11 @@ conversion and a run of 2.0.0, before the old release was started. The
 checksums of the two copies were the same for all three: neither the install,
 nor #cmd("UFSMIGR"), nor the server of 2.0.0 had written the old disks.
 
+A procedure with a name of its own, such as #cmd("UFSD153"), runs under the
+default account of the started tasks, also on a system with a user
+#cmd("UFSD"). It shows #cmd("RAKF0010I") then, and needed no RAKF rule on the
+system where this was tried (@ug-install-rakf).
+
 No SMP job ran in this way, so the inventory still names #cmd("TUFS200") as the
 owner of the modules of #cmd("UFSD.LINKLIB"), although the server runs from
 the saved library. #cmd("UFSD000I") is the statement of which release runs. The
@@ -467,6 +488,10 @@ distribution zone as well, but that case was not run.
     [#cmd("UFSD041E") and #cmd("UFSD123W"), the server starts],
       [A mount in the member is a disk of format 1, and the server starts
       without it.],
+    [#cmd("IEC150I 913-38"), #cmd("UFSD043E") and #cmd("UFSD123W") at the
+      start],
+      [RAKF does not let UFSD update the disk. Add the rule and start UFSD
+      again (@ug-install-rakf). For the root the start ends.],
     [#cmd("UFSD184E") and #cmd("UFSD123W"), the server starts],
       [The member names a data set twice, or names the data set of the root
       again, and one of the two mounts is read/write. Release 1.5.3 made both
@@ -509,6 +534,10 @@ the reinstalled 1.5.3. The disk of 4943 KB and the data sets of 1280 and
 1536 blocks were made for @ug-upgrade-plan. The two builds of the program of
 step 1 were made from the headers and the source of #cmd("libufs") of the two
 releases, and not with #cmd("mbt deps").
+
+The statements about RAKF rules in step 5, in the way back and in the table of
+problems come from a separate run on TK5 Update 6, with release 1.5.3 and the release
+candidate 2.0.0-rc1, on disks that were formatted for it and not converted.
 
 Not run: a system with the APF list instead of RAKF, an upgrade from a
 release before 1.5.3, a disk with symbolic links or hard links

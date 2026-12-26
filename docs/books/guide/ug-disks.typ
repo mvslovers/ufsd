@@ -154,6 +154,9 @@ The first step of the job allocates the data set:
   )
 ]
 
+On a system with RAKF, look at the name before you allocate: the user under
+which UFSD runs must be allowed to update the data set (@ug-install-rakf).
+
 *Give a primary quantity and no secondary one.* #cmd("UFSFMT") sizes the file
 system by writing zero blocks into the primary extent until it is full, and
 that count is the size of the file system. Blocks in a secondary extent would
