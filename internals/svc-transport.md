@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded from STEPLIB and copied into CSA unrelocated (subpool 241, key 0; `tools/check-svc-mirror.py` checks that it has nothing to relocate, #339). 2,448 bytes (2,416 before #420; 1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded from STEPLIB and copied into CSA unrelocated (subpool 241, key 0; `tools/check-svc-mirror.py` checks that it has nothing to relocate, #339). 2,488 bytes (2,448 before the second look at `ACTIVE`, #492; 2,416 before #420; 1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine; take off the in-flight count of blocks whose caller is gone. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
@@ -122,7 +122,24 @@ release. Nothing that waits, issues an SVC or touches caller storage runs under
 the lock.
 
 **Queue and wait.** `state` = PARKED, ECB = 0, then one CS pushes the block on
-`req_head`. Only a push that found the queue empty posts the server (cross-AS
+`req_head`. **Then `ACTIVE` is looked at a second time** (#492), still under the
+lock. The stop and the ESTAE clear the flag and then walk the pool once; a block
+that was not PARKED at that walk is not seen, and on the abend path nothing walks
+again, so its caller waited until the next start. With the flag off the routine
+takes the call back by a CS from PARKED to STOP: it counts down under the same
+hold of the lock (a `CANCEL` in between would turn the STOP without a POST into
+ORPHANED and wait for a POST that nobody issues) and returns
+`UFSD_RC_CORRUPT`, without a POST to the server. The block stays on the queue and
+is not returned to the pool: queue and free pool chain through the same word. A
+CS that loses means the wake, or an answer, has the block and posts it, and the
+routine waits as usual.
+
+The two sides must not miss each other: the routine stores PARKED and then reads
+`ACTIVE`, the server clears `ACTIVE` and then reads the states, and S/370 may let
+a read pass an earlier store. The CS of the push serializes the routine;
+`ufsd_svc_wake` serializes (a CS on a word of its own) before its walk.
+
+Only a push that found the queue empty posts the server (cross-AS
 branch POST, `CVT0PT01`, registers saved in the SVRB extended save area). Then
 `WAIT` in supervisor state on the ECB **inside the block**: legal on a key-0 ECB
 in supervisor state, and never on an address the caller named, which would be a
@@ -253,11 +270,9 @@ flag would cost an IPL). Only byte +4 is written, type 3 with APF off, because
 an unauthorized caller has to reach the routine. `UFSD167I` says what was found.
 
 **Clean stop (`/P UFSD`).** `ACTIVE` off and the parked callers told (`UFSD171I`
-says how many), disks closed, then a **drain** that tells the callers who parked
-in the meantime at every poll (a caller that passed the `ACTIVE` test just
-before it was cleared parks a moment later; a single wake would miss it; the
-drain also waits for a `POST` still on its way to a caller that has gone,
-section 2), then
+says how many), disks closed, then a **drain** that wakes again at every poll
+(behind the routine's own second look, section 2; and the drain waits for a
+`POST` still on its way to a caller that has gone), then
 the slot back, **read back** and compared with the saved bytes (`UFSD169I`), then
 the SSCT, the module, the tables, the pools and the anchor are freed. A drain
 that times out gives the slot back all the same (a slot nobody gave back costs
@@ -265,7 +280,8 @@ an IPL) and retains the CSA (`UFSD098W`).
 
 **Abend and cancel (the ESTAE).** One key-0 window, before the first WTO:
 `ACTIVE` off, **then** the slot back, then the parked callers told
-(`ufsd_svc_close`). It takes no lock, issues no message and does no wait. The
+(`ufsd_svc_close`). It takes no lock, issues no message and does no wait: a
+caller that parks after this one walk takes itself back (section 2, #492). The
 last WTO of the abend path (`UFSD097W`) says whether the slot was given back; the
 CSA is retained and the next start reclaims it (`UFSD004I`).
 
@@ -279,7 +295,10 @@ away by the routine, and one that is not there yet finds the anchor not active.
 **Reclaim of an orphan (next start, UFSDCLNP).** The anchor found by the SSCT is
 reclaimed as before (liveness by the server's ASCB in the ASVT, #49, #53), in
 this order: `ACTIVE` off, parked callers told, drain (telling again at every
-poll), **the slot back if the dead server still held it** (`UFSD144I`; only an
+poll; whenever somebody was in the routine, also when the woken callers are
+counted out already, because the count goes down before the caller has left the
+module and the 0.2 s settle is for that, #451; with nobody there nothing is
+waited for), **the slot back if the dead server still held it** (`UFSD144I`; only an
 entry that still names the routine of that anchor is written), SSCT, module,
 pools, anchor. The slot is held after an ESTAE that did not run (no SDWA under
 RTM, a server killed before it was set); `FORCE` is not available on this
@@ -311,6 +330,8 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | The caller parked on the request in service when the server abends | `TSTUFSAB` | woken by the ESTAE, R15 = 8, CC 0 |
 | A subtask `DETACH`ed while its `FLOCK` waits; the parameter list, and the buffer of an `FREAD`, freed by a second task during the call (`0C4` inside the routine) | `TSTUFSCN` (unauthorized, batch) | pools and `IN FLIGHT` as before, the `DETACH`ed waiter is not given the lock. Without the exit: blocks, counts and all 16 buffers lost |
 | Five jobs cancelled at once while they wait for a lock; six jobs cancelled at once while they call the SVC in a loop; three rounds each; then `P UFSD` | `test/stc/abandon.sh` | 32 free blocks, 16 buffers, 0 in flight after each round; `UFSD096I`, no `UFSD098W`. Without the exit the first round under load leaves 6 blocks and 6 in flight, and the stop ends with `UFSD098W` |
+| A caller that parks after the ESTAE has walked the pool (#492), and one whose block the ESTAE finds after the push; a delay of 15 s built into a copy of the routine for the test only | `test/stc/park.sh` (two CPUs) | both end while UFSD is down, told it is gone (`R15` = 8). Without the second look the first one waited until the next start |
+| The reclaim settles whenever somebody was in the routine, and waits for nothing when nobody was (#451) | `TSTUFSRL` (host) | |
 | The stop, the server's release of abandoned and orphaned blocks, the lock table | `TSTUFSVR`, `TSTUFSFQ`, `TSTUFSFL` (host) | |
 | A cancel between the server's CS to DONE and its `POST`, two CPUs | by hand, with a delay built into the server for the test only | the block stays until the late `POST`, then comes back; no abend |
 | `/C UFSD` while one batch caller loops in PINGs, with a delay loop built into the server for the test only (#420; one CPU) | by hand, one caller per cancel | delay between the CS and the `POST`: 0 of 26 callers left waiting, without the change 12 of 22. Delay between the `POST` and the clearing of `post_due`: 0 of 20, no abend |
@@ -339,6 +360,15 @@ purpose.
   and fails leaves an ORPHANED block counted until the address space ends.
 - **A POST that nothing issues** (#420): a server that ends without its ESTAE
   leaves the caller waiting until the next start or `UFSDCLNP` reclaims it.
+  `ACTIVE` is still set then, so the second look of the routine does not help.
+- **What is left of the window between the clear of `ACTIVE` and PARKED**
+  (#492): for a server that stops or runs its ESTAE, no caller stays behind.
+  The block of a caller that took itself back stays STOP on the queue until the
+  CSA goes. That the two sides cannot both miss each other rests on the
+  serialization of section 2; it was not provoked as a race of two CPUs.
+- **The settle of 0.2 s is time, not proof** (#451): a caller that is counted
+  out and then not dispatched for that long runs its last instructions in a
+  module that the stop or the reclaim has freed. The ESTAE frees nothing.
 - **A request of a caller that has gone is completed when the server had
   already started it**: a write is written, a file or session that was opened
   stays until its session is released (`SESSIONS PRUNE`, or the next job in the
@@ -400,6 +430,7 @@ of what the router gave back, and the limit of `csa.reqpool` is 32 x
 (304 + 8 + 8 + 72) rounded as `heap()` does.
 
 The recovery (#307) brought `code.UFSDSVC` from 1,776 to 2,416 bytes, the CS at
-the release of a block (#420) to **2,448**. It
+the release of a block (#420) to 2,448, the second look at `ACTIVE` (#492) to
+**2,488**. It
 keeps no storage of its own: the list and `held` are in the SVRB extended save
 area, and `UFSREQ` did not grow. MVS takes its SCB for the call.
