@@ -303,6 +303,19 @@ sources = ["test/host/tstufsib.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSWA -- no inode goes to disk ahead of its cylinder group (#491): every
+# group write fails while a request allocates, then more requests push the
+# inode out, or the disk is stopped, unmounted or abends; with 8 buffers and
+# with 1. The image is checked before every block write and at the end. The
+# fixture of TSTUFSOT. Host-only (mvs = false).
+[test.TSTUFSWA]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufswa.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
+           "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSLU -- a lookup that cannot read the directory, or gets no work buffer,
 # is not "no such entry" (#393): one failed read or allocation per run of a
 # request on names that exist, of the identity load and of the search check above
@@ -834,7 +847,7 @@ sources = ["test/host/tstufsfl.c", "src/ufsd#flk.c"]
 [test.TSTUFSBC]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs its own ufsd_blk_read/write
-sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c"]
+sources = ["test/host/tstufsbc.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSCG — the cylinder group cache and the indirect block buffer of format 2
 # (#254). Links the real src/ufsd#cgc.c over one RAM volume per mount whose
