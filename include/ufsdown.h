@@ -15,9 +15,9 @@
 **               address space, is 0 between jobs, and is 0 for a TSO user
 **               and a started task
 **   the CSCB    holds the job name and the step name
-**   the JES id  of the job is in the SSIB, which is private storage: only
-**               the router, running in the client's address space, can
-**               read it, and sends it with the request
+**   the JES id  of the job is in the SSIB, which is private storage: the
+**               SVC routine, running in the client's address space, reads
+**               it and sends it with the request
 ** A job of the same name resubmitted into the same initiator gets the
 ** same CSCB, name and step: only the JES id tells the two apart.
 */

@@ -4,6 +4,15 @@ Status: **proposal, nothing is built.** The code that produced the numbers below
 was a throwaway change in a local worktree; none of it is in this PR. The
 proposal is for the maintainer to read before any work starts.
 
+**Built in #339**, with four differences to what follows: a record longer than
+511 characters is not cut but read in pieces, as `fgets()` did (a comment that
+ends past column 511 would otherwise hide every statement after it); the loader
+refuses a task without a `STEPLIB`, because `LOAD` with no DCB would search the
+link list; the build check reads the RLD records of the object as well,
+because `ld370 --xref` lists external address constants only; and a
+concatenated `UFSDPRM` does not work as before but better: the stdio reader
+stopped at the end of the first data set, the BSAM reader reads them all.
+
 ## 1. What hangs on what
 
 The UFSD load module is 242,224 bytes on `main` (ce9f17f); 93,372 of them are

@@ -63,7 +63,7 @@ These are hard-won from implementation. Violating them causes abends:
 6. **4K buffer pattern:** `do_fread`/`do_fwrite` use heap staging buffers.
    `ufsd_dispatch` copies to/from CSA UFSBUF in key-0. The staging pointer is
    passed via `resp_data[4..7]`.
-7. **No writable statics in an AC(1) module.** UFSD/UFSDSSIR/UFSDCLNP are
+7. **No writable statics in an AC(1) module.** UFSD and UFSDCLNP are
    link-edited AC(1); from an APF-authorized library program fetch takes the
    job pack area in subpool 252 **key 0**, while the STC runs key 8 — a store
    into a C static or non-const global then abends S0C4 (#64). SVC 244 only
@@ -95,7 +95,9 @@ conversion libc370 does not do there (floating point, `%ll`, `%j`, `%L`, `%n`).
 `python3 tools/check-storage-layer.py` checks that the request files reach the
 disk only through `include/ufsdfs.h`.
 `python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
-the C structures it reads.
+the C structures it reads, and that the routine has nothing to relocate (the
+host test TSTUFSOB checks that in the object, so `mbt test` needs `mbt build
+--all` first).
 
 **libufs host tests:** `client/libufs.c` builds on the host unchanged; the test
 supplies its own `libufs_transport()` (find UFSD, issue the SVC: the only MVS
@@ -111,6 +113,7 @@ in `test/host/include/`.
 | UFSD | `src/ufsd.c` | STC main + main loop + ESTAE |
 | UFSD#CMD | `src/ufsd#cmd.c` | MODIFY command parser |
 | UFSD#CFG | `src/ufsd#cfg.c` | PARMLIB configuration parser |
+| UFSD#CFI | `src/ufsd#cfi.c` | Line source of the parser: `DD:UFSDPRM` with BSAM, lines as `fgets()` gave them (host-tested, TSTUFSCI) |
 | UFSD#CSA | `src/ufsd#csa.c` | CSA pools (request + trace) |
 | UFSD#BUF | `src/ufsd#buf.c` | CSA buffer pool alloc/free |
 | UFSD#POL | `src/ufsd#pol.c` | CDS pool pop/push on head + tag (portable, host-tested) |
@@ -168,7 +171,8 @@ Client: `client/libufs.c` (stub library — includes ufs_stat), `client/libufsts
 `[smp] prefix = "TUFS"`; mbt derives the FMID and its `DELETE` from the
 version (1.5.0 -> `TUFS150`, deleting `TUFS140`). A patch release, and the
 minor after one, need explicit `fmid`/`delete`: 2.0.0 (`TUFS200`) sets
-`delete = ["TUFS153", "TUFS152", "TUFS151", "TUFS150"]`, every 1.5.x (board,
-2026-12-23: SMP deletes only what the list names, so the upgrade is direct from
-any 1.5.x). Read `internals/releasing.md`
+`delete = ["TUFS2R1", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]`, every 1.5.x
+(board, 2026-12-23: SMP deletes only what the list names, so the upgrade is
+direct from any 1.5.x) and `TUFS2R1`, the FMID of the published candidate
+2.0.0-rc1, which is spent (ufsd#418). Read `internals/releasing.md`
 before any release.

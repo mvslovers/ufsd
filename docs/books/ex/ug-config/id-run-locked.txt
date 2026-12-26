@@ -1,0 +1,2 @@
+/etc/passwd: open rc=72
+/etc/group: open rc=72

@@ -1,6 +1,6 @@
 /* TSTUFSLS.C - ls -lR of format 2 disks against a running UFSD (plan-2.0 step B, #233)
 **
-** MVS-only: the client calls go through libufs and the SSI into the server, so
+** MVS-only: the client calls go through libufs and the SVC into the server, so
 ** what is read is what the real BDAM data set holds, through the real block
 ** device, the real mount and the real session.  The host counterpart over RAM
 ** images is test/host/tstufsf2.c; this one answers what a RAM image cannot.

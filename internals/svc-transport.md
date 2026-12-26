@@ -12,7 +12,7 @@ Memory is the first requirement of the project; the numbers are at the end.
 
 | Piece | Where | What |
 |---|---|---|
-| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded into CSA (`__loadhi`, subpool 241, key 0). 2,448 bytes (2,416 before #420; 1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
+| `UFSDSVC` | `asm/ufsdsvc.asm` | The SVC routine, assembler, type 3, loaded from STEPLIB and copied into CSA unrelocated (subpool 241, key 0; `tools/check-svc-mirror.py` checks that it has nothing to relocate, #339). 2,448 bytes (2,416 before #420; 1,776 before the recovery exit, #307; 1,568 before the identity, #288). No C runtime, no writable data: its one word of data is the anchor address at entry + 4, which UFSD stores after the load |
 | the slot | `ufsd#svc.c` | SVC 238 (`SVC NUMBER()` in `UFSDPRM`, 200 to 255). Taken last at the start, once the server is ready; checked, saved and written back |
 | `UFSD#SVR` | `ufsd#svr.c` | Give the slot back and wake the callers parked in the routine; take off the in-flight count of blocks whose caller is gone. Host-tested (`TSTUFSVR`). Linked into UFSDCLNP as well |
 | the SSCT `UFS2` | `ufsd#sct.c` | A directory and nothing else: no SSVT, so nothing is routed through it. A client finds the anchor and with it the SVC number by the name; the next start finds an orphan by it |
@@ -40,6 +40,10 @@ Every offset is asserted at compile time in `ufsd#svc.c` (cc370 lays the
 structures out), and `tools/check-svc-mirror.py` compares the same numbers with
 the EQUs of the assembler source (CI, job `module-data`). Change a structure and
 both move, or the build or the check says no.
+
+The routine is copied into CSA as it is, so its object must hold no RLD record
+and enter at offset 0. The host test `TSTUFSOB` reads `build/ufsdsvc.o` for both
+(CI, job `build`) and fails when there is no object.
 
 ## 2. What the routine does
 
@@ -265,6 +269,11 @@ an IPL) and retains the CSA (`UFSD098W`).
 last WTO of the abend path (`UFSD097W`) says whether the slot was given back; the
 CSA is retained and the next start reclaims it (`UFSD004I`).
 
+*An entry that is not ours* (it no longer names the routine of the anchor) is
+never written. `svc_taken` then stays set, so that the stop (`UFSD170W`), the
+ESTAE (`UFSD097W`, "NOT GIVEN BACK") and the reclaim (`UFSD175W`) report a slot
+that was not given back.
+
 *The order is measured.* The first version gave the slot back before it cleared
 `ACTIVE`. A loop of callers that does not look at the anchor then met the
 invalid-SVC routine of the system (abend `FEE` on MVS/CE, PSW inside `00CCC8`)
@@ -277,9 +286,11 @@ reclaimed as before (liveness by the server's ASCB in the ASVT, #49, #53), in
 this order: `ACTIVE` off, parked callers told, drain (telling again at every
 poll), **the slot back if the dead server still held it** (`UFSD144I`; only an
 entry that still names the routine of that anchor is written), SSCT, module,
-pools, anchor. The slot is held after an ESTAE that did not run (no SDWA under
-RTM, a server killed before it was set); `FORCE` is not available on this
-system, so the test makes that state by hand.
+pools, anchor. A reclaim that cannot enter key 0 for the slot ends there
+(`UFSD143E`): freeing the routine would leave the entry pointing into free CSA.
+The slot is held after an ESTAE that did not run (no SDWA under RTM, a server
+killed before it was set); `FORCE` is not available on this system, so the test
+makes that state by hand.
 
 **The window every dynamic SVC has.** libufs looks at the anchor before it issues
 the SVC. A caller the dispatcher holds back between that look and its `SVC`

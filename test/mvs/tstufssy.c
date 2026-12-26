@@ -1,6 +1,6 @@
 /* TSTUFSSY.C - symbolic links against a running UFSD (#212)
 **
-** MVS-only: the client calls go through libufs and the SSI into the server,
+** MVS-only: the client calls go through libufs and the SVC into the server,
 ** so the server's own mount table, session owner and read-write checks are
 ** the ones under test.  The host counterpart over RAM volumes is
 ** test/host/tstufssl.c; this one answers what a RAM volume cannot: does the

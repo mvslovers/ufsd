@@ -543,7 +543,9 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
       release 2.0.0). Try again later.],
     [8], [0008], [CORRUPT], [The request block is damaged (the eye catcher is wrong,
       #cmd("UFSD150E")), or UFSD is not there or is going away (the SVC routine
-      gives it to the client, @ref-stc-subsys).],
+      gives it to the client, @ref-stc-subsys). A call that waits for its answer
+      when UFSD ends gets it, too, and its request may have been carried out
+      (@ref-stc-abend).],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
     [16], [0010], [BADSESS], [The session token is not valid, or the session was
       opened by another address space, or by another job in the same address

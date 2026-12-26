@@ -1,11 +1,13 @@
-/* TSTUFSIO.C - the ferror() guards on UFSD's two stdio read loops (#69)
+/* TSTUFSIO.C - the guards against a read error that looks like the end (#69)
 **
-** MVS-only.  Since libc370 1.0.4 an uncorrectable read error comes back
-** from fgets() as NULL, exactly like end of file.  Two loops read it that
-** way and were guarded with ferror():
+** MVS-only.  Two loops read a control statement data set, and each has to
+** tell an uncorrectable read error from end of data:
 **
 **   ufsd_cfg_read()   src/ufsd#cfg.c    DD:UFSDPRM   UFSD106E, returns 8
+**                     reads with BSAM through src/ufsd#cfi.c (#339)
 **   parse_sysin()     src/ufsfmt.c      stdin/SYSIN  UFSFMT17E, returns 8
+**                     reads with fgets() and asks ferror(): since libc370
+**                     1.0.4 the error comes back from fgets() as NULL
 **
 ** The vector is a wrong-length block (as in libc370's tstsynad.c): a data
 ** set whose first block is 80 bytes and whose second is 3120, read through
@@ -242,7 +244,7 @@ sysin_cases(void)
 int
 main(void)
 {
-    printf("=== ferror() guards on the stdio read loops (#69) ===\n");
+    printf("=== the read error guards of the two readers (#69) ===\n");
 
     cfg_cases();
     sysin_cases();

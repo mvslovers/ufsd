@@ -13,6 +13,9 @@
 #                  without its ESTAE (this system has no FORCE): TSTUFSAB
 #                  ORPHAN makes the state from a cancelled UFSD; the next
 #                  start's reclaim gives the slot back
+#   a changed      entry that no longer names the routine (TSTUFSAB UNHOOK):
+#   entry          the abend path says the slot was NOT given back (UFSD097W)
+#                  and the next start's reclaim says UFSD175W
 #
 # Each time the SVC table is read back by TSTUFSSV PARM='PEEK 238' -- a batch
 # job, unauthorized, problem state, so what it reads is what any program sees
@@ -248,6 +251,22 @@ check "the reclaim of the next start gives the slot back (UFSD144I)" 1 \
       "$(( $(count "RECLAIM: SVC $svc GIVEN BACK") - r0 ))"
 check "and the take that follows finds the entry as it was (UFSD167I)" "$efree" \
       "$(console '' | grep -a "UFSD167I SVC $svc TAKEN" | tail -1 | sed 's/.*ENTRY WAS \([0-9A-F]*\) \([0-9A-F]*\),.*/\1 \2/' | tr -d '\r')"
+
+echo "== an entry that no longer names the routine when UFSD goes"
+program un TSTUFSAB UNHOOK UN
+run_job un "$tmp/un.jcl" >/dev/null
+cat "$tmp"/un.*.txt | grep -a "TSTUFSAB UNHOOK"
+cancel_ufsd
+console "" | grep -a "UFSD097W" | tail -1
+check "the last message of the abend path says the slot was NOT given back" 1 \
+      "$(console '' | grep -a 'UFSD097W' | tail -1 | grep -c "SVC $svc NOT GIVEN BACK")"
+r0=$(count "UFSD175W RECLAIM: SVC $svc NOT GIVEN BACK")
+start_ufsd
+console "" | grep -a "UFSD175W" | tail -1
+check "the reclaim of the next start says so too (UFSD175W)" 1 \
+      "$(( $(count "UFSD175W RECLAIM: SVC $svc NOT GIVEN BACK") - r0 ))"
+got=$(peek peek8)
+check "and the slot, free again, is taken" "C0000000" "$(echo "$got" | awk '{ print $2 }')"
 
 echo "== end: clean stop leaves the slot as found"
 stop_ufsd

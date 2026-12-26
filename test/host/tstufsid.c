@@ -35,10 +35,29 @@ static int      g_open[2];          /* what open() says: 0, NOFILE, IO */
 static unsigned g_pos;
 static int      g_cur;
 
+/* One failure: the g_fail_pass-th open of file g_fail_file fails, or its
+** g_fail_read-th read. */
+static int      g_fail_file = -1;
+static int      g_fail_pass;
+static int      g_fail_read;        /* 0: the open itself (the reader asks
+                                    ** for a byte a call) */
+static int      g_opens[2];
+static int      g_reads;
+
+static int
+failing(void)
+{
+    return g_cur == g_fail_file && g_opens[g_cur] == g_fail_pass;
+}
+
 static int
 src_open(void *ctx, int which)
 {
     (void)ctx;
+    g_opens[which]++;
+    g_reads = 0;
+    if (which == g_fail_file && g_opens[which] == g_fail_pass && g_fail_read == 0)
+        return UFSD_RC_IO;
     if (g_open[which] != 0) return g_open[which];
     g_cur = which;
     g_pos = 0U;
@@ -52,6 +71,7 @@ src_read(void *ctx, char *buf, unsigned max)
     unsigned n = g_len[g_cur] - g_pos;
 
     (void)ctx;
+    if (failing() && ++g_reads == g_fail_read) return -1;
     if (n > max)  n = max;
     if (n > 37U)  n = 37U;
     memcpy(buf, g_text[g_cur] + g_pos, n);
@@ -109,6 +129,8 @@ files(const char *passwd, const char *group)
     memcpy(g_text[0], passwd, g_len[0]);
     memcpy(g_text[1], group, g_len[1]);
     g_open[0] = g_open[1] = 0;
+    g_opens[0] = g_opens[1] = 0;
+    g_fail_file = -1;
     g_nmsg    = 0;
 }
 
@@ -363,9 +385,123 @@ test_refresh(void)
     ufsd_idn_free(t2);
 }
 
+/* read 30 is in the middle of either old file, after its first line */
+#define PW_OLD "sys:x:1:1\n" \
+               "ada:x:100:100:Ada the first user:/u/ada:/bin/sh\n"
+#define GR_OLD "staff:x:100:\nwheel:x:10:ada\n# the groups of the system\n"
+#define PW_NEW "ada:x:200:100:Ada the first user:/u/ada:/bin/sh\n" \
+               "bob:x:201:100:Bob the second user:/u/bob:/bin/sh\n"
+#define GR_NEW "staff:x:100:\nwheel:x:10:ada,bob\n# the groups of the system\n"
+
+static const char *const g_way[3] = { "the open", "the first read", "read 30" };
+
+static void
+fail_at(int file, int pass, int way)
+{
+    g_fail_file = file;
+    g_fail_pass = pass;
+    g_fail_read = way == 2 ? 30 : way;
+}
+
+/* At start there is no older table: the file that failed counts as empty,
+** and it is said, in either pass. */
+static void
+test_fail_start(void)
+{
+    UFSD_IDINFO  info;
+    UFSD_IDTAB  *t;
+    unsigned     uid, gid, grp[4], ng;
+    char         how[80], msg[140], want[64];
+
+    printf("=== a failed read at start\n");
+    for (int file = 0; file < 2; file++)
+        for (int pass = 1; pass <= 2; pass++)
+            for (int way = 0; way < 3; way++) {
+                snprintf(how, sizeof how, "start, %s of /etc/%s fails, pass %d",
+                         g_way[way], file ? "group" : "passwd", pass);
+                files(PW_OLD, GR_OLD);
+                fail_at(file, pass, way);
+                t = load(&info);
+                snprintf(want, sizeof want, "UFSD177W /ETC/%s CANNOT BE READ",
+                         file ? "GROUP" : "PASSWD");
+                snprintf(msg, sizeof msg, "%s: it is said, once", how);
+                CHECK(said(want) && messages("UFSD177W") == 1U, msg);
+                snprintf(msg, sizeof msg, "%s: the error is recorded", how);
+                CHECK_EQ(file ? info.group_rc : info.passwd_rc, UFSD_RC_IO, msg);
+                snprintf(msg, sizeof msg, "%s: the file counts as empty", how);
+                CHECK(info.users == (file ? 2U : 0U)
+                      && info.groups == (file ? 0U : 2U) && info.members == 0U, msg);
+                snprintf(msg, sizeof msg, "%s: no line is blamed", how);
+                CHECK_EQ(messages("UFSD178W"), 0U, msg);
+                snprintf(msg, sizeof msg, "%s: the counts are said", how);
+                CHECK_EQ(messages("UFSD176I"), 1U, msg);
+                snprintf(msg, sizeof msg, "%s: nothing about a refresh", how);
+                CHECK_EQ(messages("UFSD185W"), 0U, msg);
+                snprintf(msg, sizeof msg, "%s: the other file is in use", how);
+                CHECK_EQ(ufsd_idn_user(t, "ADA", &uid, &gid, grp, 4U, &ng),
+                         file ? 1 : 0, msg);
+                ufsd_idn_free(t);
+            }
+}
+
+/* On REFRESH the table in use stays, and no counts are said. */
+static void
+test_fail_refresh(void)
+{
+    UFSD_IDINFO  info;
+    UFSD_IDTAB  *t, *old;
+    unsigned     uid, gid, grp[4], ng;
+    char         how[80], msg[140], want[64];
+
+    printf("=== a failed read on REFRESH\n");
+    for (int file = 0; file < 2; file++)
+        for (int pass = 1; pass <= 2; pass++)
+            for (int way = 0; way < 3; way++) {
+                snprintf(how, sizeof how, "REFRESH, %s of /etc/%s fails, pass %d",
+                         g_way[way], file ? "group" : "passwd", pass);
+                files(PW_OLD, GR_OLD);
+                t = old = load(&info);
+                files(PW_NEW, GR_NEW);
+                fail_at(file, pass, way);
+                snprintf(msg, sizeof msg, "%s: not refreshed", how);
+                CHECK_EQ(ufsd_idn_refresh(&g_src, &t, &info), UFSD_RC_IO, msg);
+                snprintf(msg, sizeof msg, "%s: the table in use is kept", how);
+                CHECK(t == old && ufsd_idn_user(t, "ADA", &uid, &gid, grp, 4U, &ng)
+                      && uid == 100U && ng == 1U && grp[0] == 10U, msg);
+                snprintf(want, sizeof want, "UFSD177W /ETC/%s CANNOT BE READ",
+                         file ? "GROUP" : "PASSWD");
+                snprintf(msg, sizeof msg, "%s: the file is named, once", how);
+                CHECK(said(want) && messages("UFSD177W") == 1U, msg);
+                snprintf(msg, sizeof msg, "%s: it says the table is kept", how);
+                CHECK(said("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT"), msg);
+                snprintf(msg, sizeof msg, "%s: no counts of a table not in use", how);
+                CHECK_EQ(messages("UFSD176I"), 0U, msg);
+                ufsd_idn_free(t);
+            }
+
+    printf("=== a REFRESH that reads both files\n");
+    files(PW_OLD, GR_OLD);
+    t = load(&info);
+    files(PW_NEW, GR_NEW);
+    CHECK_EQ(ufsd_idn_refresh(&g_src, &t, &info), UFSD_RC_OK, "refreshed");
+    CHECK(ufsd_idn_user(t, "BOB", &uid, &gid, grp, 4U, &ng) && uid == 201U, "the new table is in use");
+    CHECK(said("UFSD176I IDENTITY: 2 USERS 2 GROUPS 2 MEMBERS") && g_nmsg == 1U,
+          "the counts, and nothing else");
+
+    printf("=== a REFRESH with a file that is gone\n");
+    files(PW_NEW, "");
+    g_open[1] = UFSD_RC_NOFILE;
+    CHECK_EQ(ufsd_idn_refresh(&g_src, &t, &info), UFSD_RC_OK, "not found is no read error");
+    CHECK(ufsd_idn_user(t, "BOB", &uid, &gid, grp, 4U, &ng) && ng == 0U, "the new table has no groups");
+    CHECK(said("/ETC/GROUP NOT FOUND") && messages("UFSD185W") == 0U, "as before");
+    ufsd_idn_free(t);
+}
+
 int
 main(void)
 {
+    test_fail_start();
+    test_fail_refresh();
     test_map();
     test_missing();
     test_malformed();
