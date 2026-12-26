@@ -163,6 +163,20 @@ Earlier releases are described on their GitHub release pages.
   `UFSD124E`. Disks formatted by UFSFMT or `ufsd-utils` have that value and
   mount as before.
 
+- **A refused open for writing leaves the file as it was (#514).** Opening an
+  existing file for writing emptied it, or created a new empty one, and then
+  failed when the session already had 64 files open or all sessions together
+  had 256 (`UFSD_RC_NOREQ`, 28), or when `libufs` got no storage for the file
+  handle (`UFSD_RC_IO`, 52). The content of the file was lost. Now such an open
+  changes nothing and creates no file: the server looks for a free entry of the
+  file table and a free descriptor before it writes, and `ufs_fopen` takes the
+  storage for the handle before it sends the request.
+
+  The second part is in `libufs`: a program has it only after it is linked
+  again with the `libufs` of this release.
+
+  The upgrade does not bring back a file that was emptied this way.
+
 ## 1.5.3 (not yet released)
 
 A release of fixes. The disk format, the `libufs` interface and the control

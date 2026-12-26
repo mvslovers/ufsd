@@ -376,10 +376,43 @@ serve(UFSSSOB *u)
     return SSRTOK;
 }
 
+/* libufs: what it holds (lballoc.c) and what it sends. */
+void *lb_calloc(size_t n, size_t size);
+void  lb_free(void *p);
+
+static int      g_lb_fail;      /* the next calloc() of libufs fails        */
+static int      g_lb_live;      /* what libufs holds                        */
+static unsigned g_lb_sent;      /* requests that left the library           */
+static int      g_short;        /* cut the answer of an open                */
+
+void *
+lb_calloc(size_t n, size_t size)
+{
+    void *p;
+
+    if (g_lb_fail) return NULL;
+    p = calloc(n, size);
+    if (p != NULL) g_lb_live++;
+    return p;
+}
+
+void
+lb_free(void *p)
+{
+    if (p != NULL) g_lb_live--;
+    free(p);
+}
+
 int
 iefssreq(SSOB *ssob)
 {
-    return serve((UFSSSOB *)ssob->SSOBINDV);
+    UFSSSOB *u = (UFSSSOB *)ssob->SSOBINDV;
+    int      rc;
+
+    g_lb_sent++;
+    rc = serve(u);
+    if (g_short && u->func == UFSREQ_FOPEN) u->data_len = 0U;
+    return rc;
 }
 
 /* ============================================================
@@ -2675,6 +2708,367 @@ test_open_truncate(void)
 }
 
 /* ============================================================
+** An open that fails changes nothing and holds nothing (#514)
+**
+** An open for writing empties an existing file, or creates a new one.  When
+** the file table (256 entries, all sessions) or the descriptors of the session
+** (64) are used up, the open is refused, and it has to be refused before
+** either happens.  The same holds when the library gets no storage for the
+** handle.  An open that fails for any other reason leaves no table entry and
+** no descriptor in use, and the library keeps no handle.
+** ============================================================ */
+
+#define OPEN_BLK     512U
+#define OPEN_SIZE    (20U * OPEN_BLK + 100U)    /* with an indirect block */
+#define SESSIONS     (UFSD_MAX_GFILES / UFSD_MAX_FD)
+
+static unsigned char g_content[OPEN_SIZE];
+static unsigned char g_before[400U * OPEN_BLK];
+static UFSD_SB       g_sb_before;
+static UFSD_SESSION  g_other[SESSIONS];     /* who else has files open */
+
+/* A volume with the file /w/a and the directory /w/d; nothing is open. */
+static UFS *
+open_volume(void)
+{
+    UFS *ufs = start(OPEN_BLK, 400U, 1);
+
+    CHECK(ufs != NULL, "open: volume");
+    if (ufs == NULL) exit(8);
+    fill(g_content, OPEN_SIZE, 1, 1);
+    put_file(ufs, "/w/a", g_content, OPEN_SIZE);
+    CHECK(ufs_mkdir(ufs, "/w/d") == UFSD_RC_OK, "open: mkdir");
+    return ufs;
+}
+
+static unsigned
+entries_used(void)
+{
+    unsigned n = 0U;
+
+    for (unsigned i = 0; i < UFSD_MAX_GFILES; i++)
+        if (g_gfiles[i].flags & UFSD_GF_USED) n++;
+    return n;
+}
+
+static unsigned
+descriptors_used(void)
+{
+    unsigned n = 0U;
+
+    for (unsigned i = 0; i < UFSD_MAX_FD; i++)
+        if (g_sess.fd_table[i].gfile_idx != UFSD_FD_UNUSED) n++;
+    return n;
+}
+
+/* n descriptors of this session are taken. */
+static void
+fill_session(unsigned n)
+{
+    unsigned ok = 0U;
+
+    for (unsigned i = 0; i < n; i++)
+        if (srv_open_as(&g_sess, "/w/a", UFSD_OPEN_READ) >= 0) ok++;
+    CHECK_EQ(ok, n, "the session has its files open");
+}
+
+/* n entries of the file table are taken by other sessions, 64 each at most. */
+static void
+fill_table(unsigned n)
+{
+    unsigned ok = 0U;
+
+    for (unsigned i = 0; i < n; i++) {
+        unsigned s = i / UFSD_MAX_FD;
+
+        if (i % UFSD_MAX_FD == 0U) {
+            memcpy(&g_other[s], &g_sess, sizeof g_sess);
+            for (unsigned fd = 0; fd < UFSD_MAX_FD; fd++)
+                g_other[s].fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
+        }
+        if (srv_open_as(&g_other[s], "/w/a", UFSD_OPEN_READ) >= 0) ok++;
+    }
+    CHECK_EQ(ok, n, "the other sessions have their files open");
+}
+
+/* The volume and the superblock the server holds: what a refused open must
+** not change. */
+static void
+keep_volume(void)
+{
+    memcpy(g_before, g_img, sizeof g_before);
+    g_sb_before = g_disk.sb;
+}
+
+static int
+volume_unchanged(void)
+{
+    return memcmp(g_before, g_img, sizeof g_before) == 0
+           && memcmp(&g_sb_before, &g_disk.sb, sizeof g_sb_before) == 0;
+}
+
+static unsigned
+size_of(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    memset(&st, 0, sizeof st);
+    CHECK(ufs_stat(ufs, path, &st) == UFSD_RC_OK, "stat");
+    return st.filesize;
+}
+
+static int
+absent(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_stat(ufs, path, &st) == UFSD_RC_NOFILE;
+}
+
+/* mine descriptors are taken in this session, others entries by other
+** sessions: the open for writing is refused and nothing has changed. */
+static void
+open_refused(const char *label, unsigned mine, unsigned others)
+{
+    static unsigned char got[OPEN_SIZE];
+    UFS     *ufs = open_volume();
+    UFSFILE *fp;
+
+    printf("  %s\n", label);
+    fill_session(mine);
+    fill_table(others);
+    keep_volume();
+
+    fp = ufs_fopen(ufs, "/w/a", "w");
+    CHECK(fp == NULL, "existing file: the open is refused");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_NOREQ, "existing file: NOREQ");
+    CHECK_EQ(size_of(ufs, "/w/a"), OPEN_SIZE,
+             "existing file: the size is unchanged");
+    CHECK(volume_unchanged(), "existing file: the disk is unchanged");
+
+    fp = ufs_fopen(ufs, "/w/new", "w");
+    CHECK(fp == NULL, "new file: the open is refused");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_NOREQ, "new file: NOREQ");
+    CHECK(absent(ufs, "/w/new"), "new file: it does not exist");
+    CHECK(volume_unchanged(), "new file: the disk is unchanged");
+
+    CHECK_EQ(entries_used(), mine + others, "no table entry more");
+    CHECK_EQ(descriptors_used(), mine, "no descriptor more");
+
+    /* the content, read in a session with every descriptor free */
+    memset(g_gfiles, 0, sizeof g_gfiles);
+    for (unsigned i = 0; i < UFSD_MAX_FD; i++)
+        g_sess.fd_table[i].gfile_idx = UFSD_FD_UNUSED;
+    memset(got, 0, sizeof got);
+    fp = ufs_fopen(ufs, "/w/a", "r");
+    CHECK(fp != NULL, "existing file: opened for reading");
+    if (fp != NULL) {
+        CHECK_EQ(ufs_fread(got, 1, OPEN_SIZE, fp), OPEN_SIZE,
+                 "existing file: read in full");
+        ufs_fclose(&fp);
+    }
+    CHECK(memcmp(got, g_content, OPEN_SIZE) == 0,
+          "existing file: the content is unchanged");
+    ufsfree(&ufs);
+}
+
+/* One entry and one descriptor are left: the open works. */
+static void
+open_last_slot(const char *label, unsigned mine, unsigned others,
+               const char *path)
+{
+    UFS     *ufs = open_volume();
+    UFSFILE *fp;
+
+    printf("  %s\n", label);
+    fill_session(mine);
+    fill_table(others);
+    fp = ufs_fopen(ufs, path, "w");
+    CHECK(fp != NULL, "the last slot is given out");
+    CHECK_EQ(entries_used(), mine + others + 1U, "one table entry more");
+    CHECK_EQ(descriptors_used(), mine + 1U, "one descriptor more");
+    ufs_fclose(&fp);
+    CHECK_EQ(size_of(ufs, path), 0U, "the file is empty");
+    ufsfree(&ufs);
+}
+
+/* With both tables full the other refusals are what they were. */
+static void
+open_other_refusals_when_full(void)
+{
+    UFS *ufs = open_volume();
+
+    printf("  full tables, other refusals\n");
+    fill_session(UFSD_MAX_FD);
+    fill_table(UFSD_MAX_GFILES - UFSD_MAX_FD);
+    keep_volume();
+
+    CHECK(ufs_fopen(ufs, "/w/d", "w") == NULL, "a directory");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_ISDIR, "a directory: ISDIR");
+    CHECK(ufs_fopen(ufs, "/w/none", "r") == NULL, "no such file");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_NOFILE, "no such file: NOFILE");
+    CHECK(ufs_fopen(ufs, "/none/a", "w") == NULL, "no such directory");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_NOFILE, "no such directory: NOFILE");
+    CHECK(ufs_fopen(ufs, "/w/a/x", "w") == NULL, "a name below a file");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_NOTDIR, "a name below a file: NOTDIR");
+
+    strcpy(g_disk.mount_owner, "OTHER");
+    CHECK(ufs_fopen(ufs, "/w/a", "w") == NULL, "not the mount owner");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_EACCES, "not the mount owner: EACCES");
+    CHECK(ufs_fopen(ufs, "/w/new", "w") == NULL, "no permission to create");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_EACCES, "no permission to create: EACCES");
+    g_disk.mount_owner[0] = '\0';
+
+    g_disk.mount_mode = UFSD_MOUNT_RO;
+    CHECK(ufs_fopen(ufs, "/w/a", "w") == NULL, "read only");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_ROFS, "read only: ROFS");
+    g_disk.mount_mode = UFSD_MOUNT_RW;
+
+    CHECK(volume_unchanged(), "the disk is unchanged");
+    ufsfree(&ufs);
+}
+
+static void
+open_without_handle(const char *path, const char *mode)
+{
+    UFS     *ufs = open_volume();
+    UFSFILE *fp;
+    unsigned sent;
+    int      live;
+
+    printf("  no storage for the handle: %s \"%s\"\n", path, mode);
+    keep_volume();
+    sent      = g_lb_sent;
+    live      = g_lb_live;
+    g_lb_fail = 1;
+    fp = ufs_fopen(ufs, path, mode);
+    g_lb_fail = 0;
+
+    CHECK(fp == NULL, "the open fails");
+    CHECK_EQ(ufs->last_rc, UFSD_RC_IO, "with UFSD_RC_IO");
+    CHECK_EQ(g_lb_sent - sent, 0U, "no request goes to the server");
+    CHECK_EQ(g_lb_live, live, "the library holds nothing more");
+    CHECK_EQ(entries_used(), 0U, "no table entry is in use");
+    CHECK_EQ(descriptors_used(), 0U, "no descriptor is in use");
+    CHECK(volume_unchanged(), "the disk is unchanged");
+    CHECK_EQ(size_of(ufs, "/w/a"), OPEN_SIZE, "the file has its size");
+    CHECK(absent(ufs, "/w/new"), "the new file does not exist");
+    ufsfree(&ufs);
+}
+
+/* The open failed: nothing is held, here or in the server. */
+static void
+open_holds_nothing(UFS *ufs, const char *path, const char *mode,
+                   const char *label)
+{
+    int      live = g_lb_live;
+    UFSFILE *fp = ufs_fopen(ufs, path, mode);
+    char     msg[160];
+
+    snprintf(msg, sizeof msg, "%s: the open fails", label);
+    CHECK(fp == NULL, msg);
+    snprintf(msg, sizeof msg, "%s: no table entry is in use", label);
+    CHECK_EQ(entries_used(), 0U, msg);
+    snprintf(msg, sizeof msg, "%s: no descriptor is in use", label);
+    CHECK_EQ(descriptors_used(), 0U, msg);
+    snprintf(msg, sizeof msg, "%s: the library holds no handle", label);
+    CHECK_EQ(g_lb_live, live, msg);
+}
+
+static void
+open_refusals_hold_nothing(void)
+{
+    UFS *ufs = open_volume();
+    int  live;
+
+    printf("  refused opens hold nothing\n");
+    open_holds_nothing(ufs, "/w/d", "w", "a directory");
+    open_holds_nothing(ufs, "/w/none", "r", "no such file");
+    strcpy(g_disk.mount_owner, "OTHER");
+    open_holds_nothing(ufs, "/w/a", "w", "not the mount owner");
+    g_disk.mount_owner[0] = '\0';
+
+    /* an answer without a descriptor: the handle is given back */
+    live    = g_lb_live;
+    g_short = 1;
+    CHECK(ufs_fopen(ufs, "/w/a", "r") == NULL, "short answer");
+    g_short = 0;
+    CHECK_EQ(g_lb_live, live, "short answer: the handle is freed");
+    ufsfree(&ufs);
+}
+
+/* The n-th read, write or allocation of the server fails, for every n the open
+** has. */
+static void
+open_failures_hold_nothing(const char *path)
+{
+    static const char *const what[] = { "read", "write", "allocation" };
+
+    for (int kind = F_READ; kind <= F_ALLOC; kind++) {
+        unsigned failed = 0U;
+        unsigned n;
+        char     msg[120];
+
+        for (n = 1U; n < 500U; n++) {
+            UFS     *ufs = open_volume();
+            UFSFILE *fp;
+            int      live = g_lb_live;
+            unsigned hits;
+
+            arm(n, kind == F_ALLOC);
+            if (kind == F_WRITE) {
+                g_fail_read  = 0U;
+                g_fail_write = n;
+                g_writes     = 0U;
+            }
+            g_sb_counts = kind == F_ALLOC;
+            fp   = ufs_fopen(ufs, path, "w");
+            hits = g_hits;
+            disarm();
+
+            if (fp == NULL) {
+                failed++;
+                CHECK_EQ(entries_used(), 0U, "failed open: no table entry");
+                CHECK_EQ(descriptors_used(), 0U, "failed open: no descriptor");
+                CHECK_EQ(g_lb_live, live, "failed open: no handle");
+            } else {
+                ufs_fclose(&fp);
+            }
+            ufsfree(&ufs);
+            if (hits == 0U) break;
+        }
+        printf("  %s: %u %ss, %u failed opens\n", path, n - 1U, what[kind],
+               failed);
+        snprintf(msg, sizeof msg, "%s: opens failed (%s)", path, what[kind]);
+        CHECK(failed > 0U, msg);
+    }
+}
+
+static void
+test_open_refused(void)
+{
+    open_refused("64 files open in the session", UFSD_MAX_FD, 0U);
+    open_refused("256 files open in all sessions", 0U, UFSD_MAX_GFILES);
+    open_refused("both tables full", UFSD_MAX_FD,
+                 UFSD_MAX_GFILES - UFSD_MAX_FD);
+    open_last_slot("63 files open in the session", UFSD_MAX_FD - 1U, 0U,
+                   "/w/a");
+    open_last_slot("255 files open in all sessions", 0U,
+                   UFSD_MAX_GFILES - 1U, "/w/a");
+    open_last_slot("255 files open, a new file", 0U, UFSD_MAX_GFILES - 1U,
+                   "/w/new");
+    open_other_refusals_when_full();
+
+    open_without_handle("/w/a", "w");
+    open_without_handle("/w/new", "w");
+    open_without_handle("/w/none", "r");
+
+    open_refusals_hold_nothing();
+    open_failures_hold_nothing("/w/a");
+    open_failures_hold_nothing("/w/new");
+}
+
+/* ============================================================
 ** A session token across a restart (#469)
 **
 ** The token is all that names a session.  A client that was running while
@@ -2739,7 +3133,7 @@ main(void)
     printf("TSTUFSBA: block allocation (#169, #171), names below a file (#392), "
            "rmdir of \".\" (#401), removed while open (#398),\n"
            "          unreadable directories (#416, #432), open for writing (#461),\n"
-           "          tokens after a restart (#469)\n");
+           "          tokens after a restart (#469), an open that fails (#514)\n");
     test_libufs_calls();
     test_oversize_refused();
     test_full_volume();
@@ -2752,6 +3146,7 @@ main(void)
     test_rmdir_dot();
     test_unreadable_directory();
     test_open_truncate();
+    test_open_refused();
     test_token_after_restart();
     return mbt_test_summary("TSTUFSBA");
 }
