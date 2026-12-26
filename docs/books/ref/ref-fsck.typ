@@ -208,7 +208,10 @@ each kind of finding:
       named #cmd("#inode") in #cmd("/lost+found"), link count 1
       (@ref-fsck-lf).],
     [#cmd("UFSFSC240W"), #cmd("UFSFSC241W")], [Sets the summary of the group and
-      the totals of the superblock.],
+      the totals of the superblock. When a file claims a part of the summary area
+      (#cmd("UFSFSC220W")), no summary of a group is written, because the bytes are
+      the data of that file\; #cmd("UFSFSC240W") then ends with
+      #cmd("NOT REPAIRED"). The totals of the superblock are set all the same.],
   )
 ]
 
@@ -231,9 +234,9 @@ repair writes the superblock only when a count of it or the mark changed, and
 the other blocks only when they changed. A repair that finds nothing and need not
 set the mark writes nothing.
 
-A disk that has cluster maps (a nonzero #cmd("fs_contigsumsize")), other
-rotational tables than UFSD writes, or a group block that the tables do not fit,
-is checked and not repaired. #cmd("REPAIR") says #cmd("UFSFSC151W") and runs as
+A disk that has cluster maps (a nonzero #cmd("fs_contigsumsize")), a shifted
+cylinder group, other rotational tables than UFSD writes, or a group block that
+the tables do not fit, is checked and not repaired. #cmd("REPAIR") says #cmd("UFSFSC151W") and runs as
 #cmd("CHECK") (@ref-fsck-limits).
 
 #idx("name", "twice in a directory")
@@ -336,15 +339,32 @@ the program reads:
   to a block and the shifts agree.
 - The numbers of the geometry are in range: the groups, the inodes and fragments
   of a group (at most 32,767 inodes a group), the cylinders of a group, the
-  summary area inside the disk. A superblock for which this is not so ends with
-  #cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS") and
-  return code 12, in #cmd("CHECK") and in #cmd("REPAIR"), and nothing is written.
+  summary area inside the disk.
+- In every cylinder group the parts stand in this order and do not overlap: the
+  copy of the superblock, the group block, the inode table, the data. They lie
+  inside their group, also in a shorter last group and in a shifted one, and the
+  summary area shares no fragment with the tables of a group.
+- The data set holds the whole file system. The job step does not know the number
+  of records of the data set, so it reads the last record of the file system
+  before the passes begin. If it cannot, it ends with
+  #cmd("UFSFSC150E CANNOT READ RECORD n, THE LAST ONE OF THE FILE SYSTEM"). This
+  read is not counted in #cmd("UFSFSC090I").
 - The map of the fragments of one group fits the work area.
 
+A superblock with a number out of range, or with groups that are not laid out as
+described here, ends with
+#cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS").
+After this message, and after the one about the last record, the return code is
+12, in #cmd("CHECK") and in #cmd("REPAIR"), and nothing is written.
+
+#idx("shifted cylinder group")
 A disk that passes this is checked. It is repaired only when it also has no
-cluster maps, one rotational position, tables that fit the group block, and
-cylinders that hold the fragments of a group. Else #cmd("REPAIR") says
-#cmd("UFSFSC151W") and checks only.
+cluster maps, no shifted group, one rotational position, tables that fit the
+group block, and cylinders that hold the fragments of a group. Else
+#cmd("REPAIR") says #cmd("UFSFSC151W") and checks only. A group is shifted when
+#cmd("fs_old_cgoffset") and #cmd("fs_old_cgmask") of the superblock move its
+tables away from the start of the group. A disk that UFSFMT wrote has no shifted
+group.
 
 A disk of format 1 is not read. The program ends with return code 12 and the message #cmd("UFSFSC150E THE DATA SET HOLDS NO FORMAT 2 FILE SYSTEM (NO SUPERBLOCK)").
 

@@ -698,14 +698,18 @@ ends with return code 8:
 - a size that ends before the last block of the file (#cmd("UFSFSC214W")) and a
   directory size that is not a multiple of 512 (#cmd("UFSFSC215W"));
 - a wrong block count of an inode that also has a pointer outside the disk
-  (#cmd("UFSFSC213W")).
+  (#cmd("UFSFSC213W"));
+- a wrong summary of a group, when a file claims a part of the summary area of
+  the disk (#cmd("UFSFSC240W"), with #cmd("UFSFSC220W")).
 
 The program frees no block of an inode that it cannot follow. While a finding of
 #cmd("UFSFSC210W") or #cmd("UFSFSC212W") stands, the fragments that are free but
-marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A disk with
-cluster maps, or with other rotational tables than UFSD writes, is checked and
-not repaired (#cmd("UFSFSC151W")). In every one of these cases the disk stays
-marked not clean.
+marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A repair
+that leaves a finding marks the disk not clean.
+
+A disk with cluster maps, with shifted cylinder groups, or with other rotational
+tables than UFSD writes is checked and not repaired (#cmd("UFSFSC151W")). The
+run is then a #cmd("CHECK") and writes nothing, so the mark stays as it was.
 
 The example is the copy of the disk on which the first block pointer of one
 file was set to the block of another, so that two files own one fragment.
@@ -769,8 +773,8 @@ code 12.
     [8], [Something is left: a #cmd("CHECK") that found something, or a repair
       that could not do all.],
     [12], [The disk was not checked: a statement error, a data set that is not a
-      disk of format 2, a block that cannot be read, or too little storage.
-      Read #cmd("SYSTERM").],
+      disk of format 2 or that the program cannot read as one, a block that cannot
+      be read, or too little storage. Read #cmd("SYSTERM").],
   )
 ]
 
@@ -785,6 +789,20 @@ data set that is not a disk of format 2 (the example is a disk of format 1,
 #cmd("UFSFSC150E")), and a block size of the data set that is neither 4096 nor
 8192 (#cmd("UFSFSC020E")). The _UFSD Reference_ lists every message with its
 cause.
+
+#idx("damaged disk", "UFSFSCK")
+Two messages say that the program will not touch the disk. It has written
+nothing:
+
+- #cmd("UFSFSC150E THE GEOMETRY OF THE FILE SYSTEM IS NOT ONE UFSFSCK READS"):
+  the superblock holds values that do not fit together, for example parts of a
+  cylinder group that overlap. #cmd("REPAIR") cannot put this right. Restore the
+  data set from a copy.
+- #cmd("UFSFSC150E CANNOT READ RECORD n, THE LAST ONE OF THE FILE SYSTEM"): the
+  data set ends before the file system does, or its last record cannot be read.
+  For an image that was loaded into a data set that is too small, allocate a
+  larger one and load the image again (@ug-disks-f2-load). Otherwise check the
+  data set and its volume, or restore it from a copy.
 
 === Mounting the Disk Again <ug-recover-f2-mount>
 
