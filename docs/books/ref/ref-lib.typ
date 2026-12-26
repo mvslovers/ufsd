@@ -31,6 +31,18 @@ entries below name the codes that belong to the function and do not repeat
 these four. They arrive the same way as the codes of the entry: as the return
 value, in #cmd("ufs_last_rc") or in #cmd("ufs_ferror").
 
+#idx("session", "after a restart of UFSD")
+A session ends when UFSD ends. After #cmd("P UFSD"), until the next start, a
+request does not reach UFSD, which the library reports as -1. After the start,
+a request with the
+old session is refused with #cmd("UFSD_RC_BADSESS"). The one exception is a
+session that has been opened since the start, by this program or by another
+one, and that happens to have the same token. From release 1.5.4, UFSD takes
+part of the token from the clock at every start (@ref-cmd-sessions), so this is
+unlikely, but not impossible. A program therefore releases the handles of an
+old session before it opens a new one (_UFSD User's Guide_, "When UFSD Is
+Restarted").
+
 The library returns a failure in one of the following ways. The entry of each
 function says which one it uses.
 

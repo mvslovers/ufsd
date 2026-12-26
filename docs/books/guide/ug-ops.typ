@@ -89,7 +89,8 @@ time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN 
 
 Stop the programs that use UFSD, such as HTTPD or FTPD, before you stop
 UFSD. A request that is still in progress when the time runs out is not
-completed.
+completed. A program that keeps running over a stop and a start has to open a
+new session (@ug-libufs-restart).
 
 == The Operator Commands <ug-ops-commands>
 

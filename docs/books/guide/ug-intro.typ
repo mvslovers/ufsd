@@ -146,9 +146,9 @@ Reference_.
 The screens with console text and job output are real. They were taken from
 UFSD running on TK5 in a test system, and only the time stamp and the job
 name that the console puts before each message are left out. The screens of
-the installation, the start and the removal come from UFSD 1.5.4, those of the
-recovery and the formatting from UFSD 1.5.3, except where the text names
-another release; the others were taken from UFSD 1.5.0, and the chapter on
-libufs says which versions it used. The examples use
+the installation, the start, the session list, the trace and the removal come
+from UFSD 1.5.4, those of the recovery and the formatting from UFSD 1.5.3,
+except where the text names another release; the others were taken from UFSD
+1.5.0, and the chapter on libufs says which versions it used. The examples use
 the user ID HERC01 and the data sets of that test system. Replace them with your
 own names.

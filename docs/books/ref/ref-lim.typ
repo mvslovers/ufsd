@@ -271,7 +271,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [8], [0008], [CORRUPT], [The request block is damaged (the eye catcher is wrong).
       #cmd("UFSD150E").],
     [12], [000C], [BADFUNC], [The function code is not valid. #cmd("UFSD151E").],
-    [16], [0010], [BADSESS], [The session is not valid.],
+    [16], [0010], [BADSESS], [The session is not valid. A session from before
+      UFSD was started again gets this code, too (@ref-lib-conv).],
     [20], [0014], [INVALID], [An argument failed its check.],
     [24], [0018], [NOTIMPL], [The function is not implemented.],
     [28], [001C], [NOFILE], [The file or the path does not exist.],
