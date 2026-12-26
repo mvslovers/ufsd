@@ -556,6 +556,17 @@ run_behind_below(const WCASE *c, int kind, unsigned size, int target)
     server_stops();
 }
 
+/* One kind of request and one size: the direct pointer, then every pointer
+** below a root (level 0 is the root itself, which stays good here). */
+static void
+run_behind(int kind, unsigned size, int target)
+{
+    run_behind_direct(kind, size, target);
+    for (unsigned i = 0U; i < sizeof g_case / sizeof g_case[0]; i++)
+        if (g_case[i].level != 0U)
+            run_behind_below(&g_case[i], kind, size, target);
+}
+
 /* ---- FTRUNCATE ----------------------------------------------------------- */
 
 /* The pointer at `level` on the way to block lbn is damaged, the file is cut
@@ -730,15 +741,9 @@ main(void)
     run_crossing();
     run_behind_into_tree();
 
-    for (unsigned n = 0U; n < 2U; n++)
-        for (int k = 0; k < B_KINDS; k++)
-            for (t = 0; t < T_KINDS; t++) {
-                run_behind_direct(k, g_tail_size[n], t);
-                /* level 0 is the root itself, which stays good here */
-                for (i = 0U; i < sizeof g_case / sizeof g_case[0]; i++)
-                    if (g_case[i].level != 0U)
-                        run_behind_below(&g_case[i], k, g_tail_size[n], t);
-            }
+    for (i = 0U; i < 2U * B_KINDS * T_KINDS; i++)
+        run_behind((int)(i / T_KINDS % B_KINDS),
+                   g_tail_size[i / T_KINDS / B_KINDS], (int)(i % T_KINDS));
 
     for (t = 0; t < T_KINDS; t++) {
         run_trunc("direct pointer", 0U, 0U, 100U, t);
