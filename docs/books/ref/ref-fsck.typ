@@ -226,6 +226,11 @@ not a multiple of 512 (#cmd("UFSFSC215W")). It never frees the blocks of an inod
 that has a pointer it cannot follow or a type it does not know. The directories
 are not touched, except that a lost file is named in #cmd("/lost+found").
 
+#idx("UFSFSC214W")
+One #cmd("UFSFSC214W") is harmless: the one that is left when UFSD ended while a
+file grew. It stays after #cmd("REPAIR"), so the run ends with return code 8.
+@apx-messages-fsck-find says when the finding is that one and what to do.
+
 The mark of the superblock is set after the passes. When #cmd("REPAIR") ends with
 nothing left, the mark is set to clean and the program says
 #cmd("UFSFSC102I SUPERBLOCK MARKED CLEAN") if it was not. When something is left,
