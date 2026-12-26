@@ -107,8 +107,9 @@ struct ufsfsck_res {
 ** Checks the file system on records of bsize bytes; nrec is the number of
 ** records of the data set or 0 when not known (the superblock says how many
 ** the file system uses).  The job step does not know it (BDAM gives no
-** count) and passes 0: a data set that ends before the file system does
-** shows as a failed read of the first record it needs beyond the end.
+** count) and passes 0: the last record of the file system is then read first,
+** and a data set that ends before it is refused.  That read is not counted in
+** res->reads.
 ** flags: UFSFSCK_REPAIR writes, without it nothing is written.  work_bytes:
 ** the work area, UFSFSCK_WORK_MIN to _MAX, 0 for the default.  msg gets every
 ** line of the report.
