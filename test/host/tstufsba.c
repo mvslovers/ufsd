@@ -2932,7 +2932,7 @@ static void
 open_without_handle(const char *path, const char *mode)
 {
     UFS     *ufs = open_volume();
-    UFSFILE *fp;
+    const UFSFILE *fp;
     unsigned sent;
     int      live;
 
@@ -2962,7 +2962,7 @@ open_holds_nothing(UFS *ufs, const char *path, const char *mode,
                    const char *label)
 {
     int      live = g_lb_live;
-    UFSFILE *fp = ufs_fopen(ufs, path, mode);
+    const UFSFILE *fp = ufs_fopen(ufs, path, mode);
     char     msg[160];
 
     snprintf(msg, sizeof msg, "%s: the open fails", label);
