@@ -154,7 +154,12 @@ Earlier releases are described on their GitHub release pages.
   blocks without a new scan. They can include blocks of that file. If
   `UFSD063E` has named a disk, or if in doubt, enter `F UFSD,REBUILD` right
   after the upgrade, before programs write. If the inode still cannot be read,
-  `REBUILD` fails and nothing is handed out from the old list.
+  `REBUILD` fails and nothing is handed out from the old list. Such a
+  `REBUILD` does not write the list of free blocks: the old list stays on the
+  disk until UFSD writes the superblock again (for instance when a file is
+  removed, at an unmount or at a stop). If the system goes down before that, the
+  next start uses the old list again; enter `F UFSD,REBUILD` again after such a
+  start.
 
 - **A disk with a damaged inode count in its superblock is not mounted
   (#486).** The superblock names the number of inodes per block, which follows
@@ -189,9 +194,10 @@ blocks in common storage do not change. Two console messages are new:
   afterwards. Each such mount says `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
   END MARK, REBUILT (FREEBLK=n)`. If the scan fails, `UFSD159W` says so and the
   file system is mounted all the same (if the scan itself failed, nothing has
-  been written; if only the write of the superblock failed, the list in memory
-  is complete but the disk may not carry the mark; either way the next mount
-  scans again; run `F UFSD,REBUILD` once the cause is gone). A read-only mount
+  been written, and the next request that needs a block scans again; if only the
+  write of the superblock failed, the list in memory is complete but the disk
+  may not carry the mark; run `F UFSD,REBUILD` once the cause is gone). A
+  read-only mount
   never scans and never writes. The scan takes as long as a `REBUILD` of that
   file system, so the first start after the upgrade can take longer on a large
   disk. A disk that `UFSFMT` has formatted gets the scan at its first

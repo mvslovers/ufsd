@@ -728,6 +728,11 @@ of that file. If #cmd("UFSD063E") has named a disk, or if in doubt, enter
 #cmd("F UFSD,REBUILD") right after the upgrade, before programs write. If the
 inode still cannot be read, #cmd("REBUILD") fails, nothing is handed out from the
 old list, and writes that need a new block can end with 44 (@ug-ops-rebuild).
+Such a #cmd("REBUILD") does not write the list of free blocks: the old list stays
+on the disk until UFSD writes the superblock again, for instance when a file is
+removed, at an unmount or at a stop. If the system goes down before that, the
+next start uses the old list again. Enter #cmd("F UFSD,REBUILD") again after
+such a start.
 Then write a damaged file again in the order given above for a failed open.
 
 #idx("removing an open file")
