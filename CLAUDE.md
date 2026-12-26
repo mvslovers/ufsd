@@ -94,6 +94,8 @@ disks on format 2 (the images carry format 1, which the server no longer mounts)
 conversion libc370 does not do there (floating point, `%ll`, `%j`, `%L`, `%n`).
 `python3 tools/check-storage-layer.py` checks that the request files reach the
 disk only through `include/ufsdfs.h`.
+`python3 tools/check-guide-fmids.py` checks that the removal jobs and the APPLY
+report in the guides name every FMID of `[smp] delete`.
 `python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
 the C structures it reads, and that the routine has nothing to relocate (the
 host test TSTUFSOB checks that in the object, so `mbt test` needs `mbt build
