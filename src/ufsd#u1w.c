@@ -726,7 +726,10 @@ cut_path(UFSD_DISK *disk, CUT *c, unsigned first)
 }
 
 /* What the new inode `in` no longer names: counted off *blocks (IND_COUNT) or
-** given back (IND_GONE). */
+** given back (IND_GONE).  An `in` with mode 0 names nothing: the file goes as a
+** whole.  A triple indirect pointer is damage whatever it names, as no size
+** reaches it, and its tree can be a walk without a practical end: refused
+** before any tree is walked. */
 static int
 cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
          unsigned *blocks, int how)
@@ -741,6 +744,7 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
     unsigned             i;
     int                  rc = UFSD_RC_OK;
 
+    if (c->old.addr[NDADDR + 2U] != 0U) return UFSD_RC_CORRUPT;
     for (i = 0U; rc == UFSD_RC_OK && i < 3U; i++) {
         p = c->old.addr[NDADDR + i];
         if (p != 0U && in->addr[NDADDR + i] == 0U)
@@ -761,8 +765,12 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
         osize = blksize(f, c->old.filesize, i);
         keep  = in->addr[i] != 0U ? blksize(f, in->filesize, i) : 0U;
         if (in->addr[i] != 0U && keep >= osize) continue;       /* it stays */
-        /* behind the end of the file osize can be 0 */
-        if (!ufsd_f2_ptr_ok(f, p, osize != 0U ? osize : f->fsize))
+        /* a pointer behind the end of a file that goes as a whole says the
+        ** size or the pointer is damaged: the release behind this walk would
+        ** fail on it with trees already free.  FTRUNCATE drops it, and there
+        ** osize can be 0 */
+        if ((in->mode == 0U && c->old.filesize <= i * bsz)
+            || !ufsd_f2_ptr_ok(f, p, osize != 0U ? osize : f->fsize))
             return UFSD_RC_CORRUPT;
         if (keep >= osize) continue;
         if (how != IND_COUNT)

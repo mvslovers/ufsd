@@ -600,6 +600,15 @@ release the blocks of a whole file or directory make it for every pointer:
 #cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing name and the last close
 of a removed file.
 
+Two more states count as damage, also when the pointer leads into the data area.
+No file that UFSD can hold needs a triple indirect block, so
+#cmd("ufs_ftruncate") to a shorter size and the calls that release a whole file
+or directory end with 8 when the inode has a triple indirect pointer. And the
+calls that release a whole file or directory end with 8 when a direct pointer
+lies behind the end that the size of the file gives: the size or the pointer is
+wrong. #cmd("ufs_ftruncate") to a shorter size drops such a direct pointer and
+goes on.
+
 #cmd("ufs_rmdir"), and a #cmd("ufs_rename") onto a directory, first read that
 directory to see that it is empty. They make the check for every pointer that
 they follow there, and refuse the call with 60 (NOTEMPTY) when one fails, also
@@ -646,9 +655,9 @@ none when an index block cannot be read: they end with 52 (IO), and the last
 close returns no code. The blocks stay marked as used until #cmd("UFSFSCK") with
 #cmd("REPAIR") frees them.
 
-The check does not find every damage. A pointer that leads into the data area, to
-a block of another file or to free space, passes it. A call that only reads does
-not make the check.
+The check does not find every damage. Apart from the two states above, a pointer
+that leads into the data area, to a block of another file or to free space,
+passes it. A call that only reads does not make the check.
 
 #cmd("UFSFSCK") reports a pointer outside the data area with
 #cmd("UFSFSC212W") and does not repair it (@ref-fsck). When the call removed or

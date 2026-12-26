@@ -905,6 +905,93 @@ run_release(const RCASE *c, int kind, int target)
     }
 }
 
+/* A triple indirect pointer is damage whatever it names: no size reaches it.
+** It is refused without walking its tree (#575).  Here it names a block of the
+** data area in which every pointer names that block again, so a walk would not
+** end in any useful time. */
+static void
+run_triple(int kind)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    unsigned       frag;
+    char           label[160];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    snprintf(label, sizeof label, "%s, triple indirect tree in a circle",
+             g_rel_name[kind]);
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    frag = f2_get32(di_ptr(ino_no(ufs, "/w/a"), 1U));
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "the open file is removed");
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the damage");
+    for (unsigned i = 0U; i < NPTR; i++) f2_put32(rec_at(frag) + 4U * i, frag);
+    damage(di_ptr(ino, NDIR + 2U), frag);
+
+    check_rc(release_rc(ufs, kind, fd), label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    check_msg(g_t_reads == 0U, "the tree is not read", label);
+    check_msg(g_t_writes == 0U, "nothing is written to the tree", label);
+    check_msg(free_frags() == g_free, "no block is released", label);
+    if (cuts(kind)) {
+        check_msg(memcmp(g_img, g_snap, (size_t)NREC * BSZ) == 0,
+                  "the disk is as it was", label);
+        srv_close(fd);
+    }
+    ufsfree(&ufs);
+    unmount_vol();
+    /* a file that stays keeps the pointer, and UFSFSCK follows it */
+    if (!cuts(kind)) {
+        CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+        CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+    }
+}
+
+/* The size of /w/a is damaged: direct pointers lie behind the end of the file,
+** and so do its indirect trees.  A request that gives the whole file back is
+** refused before it releases anything; FTRUNCATE to 0 goes through as it
+** always did (#575). */
+static void
+run_small_size(int kind, unsigned size)
+{
+    UFS           *ufs;
+    int            fd;
+    unsigned       ino;
+    char           label[160];
+
+    if (kind < 0 || kind >= R_KINDS) return;
+    snprintf(label, sizeof label, "%s, the file size is %u", g_rel_name[kind],
+             size);
+    if (!make_victim(&ufs, kind, &fd, &ino)) {
+        check_msg(0, "the files are made", label);
+        return;
+    }
+    if (kind == R_CLOSE)
+        CHECK(ufs_remove(ufs, "/w/a") == UFSD_RC_OK, "the open file is removed");
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the damage");
+    f2_put32(di_ptr(ino, 0U) - DI_DB + DI_SIZE_LO, size);
+    ufsd_bc_discard(&g_disk);
+    g_free = free_frags();
+
+    if (cuts(kind))
+        CHECK_EQ(release_rc(ufs, kind, fd), UFSD_RC_OK, label);
+    else
+        check_rc(release_rc(ufs, kind, fd), label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    if (!cuts(kind))
+        check_msg(free_frags() == g_free, "no block is released", label);
+    else
+        srv_close(fd);
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK_EQ(fsck(UFSFSCK_REPAIR), UFSFSCK_RC_FIXED, label);
+    CHECK_EQ(fsck(0U), UFSFSCK_RC_CLEAN, label);
+}
+
 /* A directory whose only name, `links` names of 200 characters after the
 ** first, lies in its last block; with no name it is empty.  16 of them fill a
 ** block. */
@@ -1199,7 +1286,18 @@ main(void)
             for (t = 0; t < T_KINDS; t++)
                 run_release(&cases[j], (int)i, t);
         if (dir) run_dir_checks((int)i);
+        /* a cut to one block has no triple tree to drop either */
+        run_triple((int)i);
     }
+
+    run_small_size(R_OPEN, BSZ);
+    run_small_size(R_REMOVE, BSZ);
+    run_small_size(R_REMOVE, 0U);
+    run_small_size(R_RENAME, BSZ);
+    run_small_size(R_CLOSE, BSZ);
+    run_small_size(R_TRUNC, BSZ);
+    run_small_size(R_OPEN, 100U);
+    run_small_size(R_REMOVE, 100U);
 
     free(g_snap);
     free(g_img);
