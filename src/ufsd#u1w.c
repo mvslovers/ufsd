@@ -29,9 +29,14 @@
 ** the caller sets it after each block.  The one change balloc makes to it is
 ** the one BSD makes: a short last block grows to a whole block before a later
 ** block, and the size becomes the end of that block.  dino->addr carries the
-** pointers, and addr[F2_ADDR_BLOCKS] the 512-byte units the file owns.  A
-** failed call leaves the inode as it was.  Nothing here writes the inode:
-** the caller does, also after "no space" in the middle of a write.
+** pointers, and addr[F2_ADDR_BLOCKS] the 512-byte units the file owns.  The
+** caller writes the inode, also after "no space" in the middle of a write.
+** The one exception is a short last block that moves to a new run: balloc
+** writes the groups and the inode before it frees the old run (#480), so
+** that no inode on the disk names a free fragment.  A failed call leaves the
+** inode as it was, except when that move failed with the inode already in the
+** block buffer: then the inode names the new run, and the old one stays
+** allocated until fsck_ffs gets it back.
 **
 ** The recursion of the indirect blocks is three deep at most (ind_free), one
 ** frame of about 80 bytes each.  Storage: the one indirect buffer of all
@@ -262,6 +267,34 @@ f2_zero_block(UFSD_DISK *disk, unsigned frag)
 ** the data is copied and from which the old run is freed.  What the run
 ** gained reads as zeros.
 ** ============================================================ */
+
+/* The data of the run has been copied to the new run nb.  The old run is free
+** only when the disk says so no longer: the groups with the new run taken,
+** the copied data, then the inode that names it (#480).  *named says that the
+** inode names nb, in the block buffer at least: from then on neither run may
+** be given back unless everything went through.  The size in the inode is
+** still the old one, and so is the block count: the inode that goes out here
+** claims as many fragments as it did before. */
+static int
+bal_move(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
+         unsigned nb, int *named)
+{
+    unsigned old = dino->addr[lbn];
+    int      rc;
+
+    if (ufsd_cg_flush(disk) != UFSD_RC_OK
+        || ufsd_bc_flush(disk) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    dino->addr[lbn] = nb;
+    rc = ufsd_f2_ino_write(disk, ino, dino);
+    if (rc != UFSD_RC_OK) {
+        dino->addr[lbn] = old;
+        return rc;
+    }
+    *named = 1;
+    return ufsd_bc_flush(disk) == UFSD_RC_OK ? UFSD_RC_OK : UFSD_RC_IO;
+}
+
 static int
 bal_grow(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
          unsigned osize, unsigned nsize)
@@ -272,6 +305,7 @@ bal_grow(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
     unsigned       pref;
     unsigned char *tmp;
     int            moved;
+    int            named = 0;
     int            rc;
 
     pref = ufsd_f2a_pref(disk, ino, lbn, lbn, lbn ? dino->addr[lbn - 1U] : 0U);
@@ -288,19 +322,19 @@ bal_grow(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
         rc = ufsd_f2_run_write(disk, nb, 0,
                                tmp + (F2_FOFF(f, old) << f->fshift), osize);
         if (rc == UFSD_RC_OK) rc = f2_run_zero(disk, nb, osize, nsize - osize);
-        if (rc != UFSD_RC_OK) {
+        if (rc == UFSD_RC_OK) rc = bal_move(disk, ino, dino, lbn, nb, &named);
+        if (rc != UFSD_RC_OK && !named) {
             (void)ufsd_f2a_free(disk, nb, nsize);
             return rc;
         }
-        rc = ufsd_f2a_free(disk, old, osize);
-        if (rc != UFSD_RC_OK) return rc;
     } else {
         rc = f2_run_zero(disk, nb, osize, nsize - osize);
         if (rc != UFSD_RC_OK) return rc;
+        dino->addr[lbn] = nb;
     }
-    dino->addr[lbn] = nb;
     dino->addr[F2_ADDR_BLOCKS] += (nsize - osize) / 512U;
-    return UFSD_RC_OK;
+    if (moved && rc == UFSD_RC_OK) rc = ufsd_f2a_free(disk, old, osize);
+    return rc;
 }
 
 /* A short last block (direct, a run of fragments) grows to a whole block
@@ -893,7 +927,10 @@ f2_write_sb(UFSD_DISK *disk)
 **
 ** The groups that changed, the summaries and the superblock when a counter
 ** moved, then the block buffer.  Called after every request that writes, at
-** unmount and at stop.  A read-only mount has nothing to write.
+** unmount and at stop.  A read-only mount has nothing to write.  When a group
+** cannot be written, nothing of the block buffer is written either: an inode
+** in it may name fragments the group on the disk still has as free (#480).
+** The next sync tries the groups again.
 ** ============================================================ */
 int
 ufsd_f2_sync(UFSD_DISK *disk)
@@ -902,7 +939,7 @@ ufsd_f2_sync(UFSD_DISK *disk)
     int      rc = UFSD_RC_OK;
 
     if (!f || (disk->flags & UFSD_DISK_RDONLY)) return UFSD_RC_OK;
-    if (disk->cg && ufsd_cg_flush(disk) != UFSD_RC_OK) rc = UFSD_RC_IO;
+    if (disk->cg && ufsd_cg_flush(disk) != UFSD_RC_OK) return UFSD_RC_IO;
     if (f->dirty) {
         if (f2_write_cs(disk) != UFSD_RC_OK || f2_write_sb(disk) != UFSD_RC_OK)
             rc = UFSD_RC_IO;
