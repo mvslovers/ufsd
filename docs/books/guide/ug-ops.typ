@@ -132,7 +132,9 @@ as a damaged file system, and check it with #cmd("UFSFSCK") before the next
 start (@ug-recover-f2).
 
 After #cmd("UFSD130W"), UFSD tries once more to write what the buffers still
-hold. When that fails for the block buffers, this follows:
+hold, the group blocks first. When a block of the block buffers cannot be
+written, or the block buffers are not written because the group blocks cannot
+be, this follows:
 
 #block(inset: (left: 1em))[#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=...")]
 
