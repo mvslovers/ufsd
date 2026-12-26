@@ -407,8 +407,30 @@ upper case.
 
 The root
 cannot be unmounted (#cmd("UFSD132E")), and a path with nothing mounted on it
-gets #cmd("UFSD133E"). Unmount a file system only when no client has a file
-open on it.
+gets #cmd("UFSD133E").
+
+#idx("UNMOUNT", "file system in use")
+Unmount a file system only when no client uses it: UFSD does not check, and does
+not refuse the command. #cmd("F UFSD,SESSIONS") (@ug-ops-stats) shows how many
+files each client has open, but not on which file system. From release 2.0.0 a
+client that was still using the file system sees this:
+
+- A read or a write on a file that it holds open there fails with 52
+  (#cmd("UFSD_RC_IO")). A #cmd("ufs_flock") that waits for such a file returns
+  52 as well. Closing the file works.
+- If its current directory was there, a relative path fails with 28
+  (#cmd("UFSD_RC_NOFILE")) until it changes to another directory with an
+  absolute path.
+- A new #cmd("MOUNT"), also of the same data set, does not bring the open file
+  back. The client has to open it again.
+- Clients of the other file systems notice nothing.
+
+#note[In releases before 2.0.0, the release candidate 2.0.0-rc1 included, an
+open file or a current directory can point to another file system after an
+#cmd("UNMOUNT"). This happens to those on the removed file system itself and to
+those on file systems that were mounted after it. A write can land in the other
+file system and report success. In these releases, unmount only when no client
+uses UFSD.]
 
 === A Disk of Format 1 Is Refused <ug-ops-f1>
 

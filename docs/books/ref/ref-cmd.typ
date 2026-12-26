@@ -281,8 +281,29 @@ not marked clean, and the data set is freed all the same. Check it with #cmd("UF
 mount it again. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets
 #cmd("UFSD133E"), and #cmd("PATH=") with nothing after it gets
-#cmd("UFSD021E UNMOUNT: PATH IS EMPTY"). UFSD does not check whether a client has a file open on the
-file system. Unmount only when no client uses it.
+#cmd("UFSD021E UNMOUNT: PATH IS EMPTY").
+
+#idx("UNMOUNT", "file system in use")
+UFSD does not check whether a client uses the file system, and does not refuse
+the command. Unmount only when no client uses it. When a client does, release
+2.0.0 and later behave as follows:
+
+- Clients of the file systems that stay mounted are not affected.
+- On the unmounted file system, a read, a write, a truncation, a directory read
+  and a #cmd("FLOCK") on an open handle end with #cmd("UFSD_RC_IO") (52), and so
+  does a #cmd("FLOCK") that was waiting. Closing the handle works.
+- A session whose current directory was on it gets #cmd("UFSD_RC_NOFILE") (28)
+  for relative paths until a #cmd("ufs_chgdir") with an absolute path. Absolute
+  paths work.
+- A later #cmd("MOUNT"), also of the same data set, does not bring an old handle
+  back.
+
+What this means for each #cmd("libufs") function is in @ref-lib-unmount. In
+releases before 2.0.0, the release candidate 2.0.0-rc1 included, an open handle
+or a current directory could point to another file system afterwards. This
+applied to those on the removed file system itself and to those on file systems
+that were mounted after it: a read returned data of the other file system, and a
+write could land in it and report success.
 
 == TRACE <ref-cmd-trace>
 

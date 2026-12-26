@@ -1156,8 +1156,9 @@ meanwhile.
     [Asking again], [A handle that holds a lock and asks again converts it. Without
       #cmd("UFS_LOCK_NB") the old lock is given up while the call waits.],
     [The end of the lock], [#cmd("UFS_LOCK_UN"), #cmd("ufs_fclose"),
-      #cmd("ufsfree"), and the end of the address space. A job that abends or is
-      cancelled leaves nothing locked.],
+      #cmd("ufsfree"), the end of the address space, and an #cmd("UNMOUNT") of the
+      file system, after which #cmd("ufs_flock") gives 52 (IO). A job that abends
+      or is cancelled leaves nothing locked.],
     [Waiting calls], [At most 16 at a time, for all the programs of the system. The 17th
       gets 4 (NOREQ), and so does the 5th of one session. They are served oldest first among
       those that can be granted, so a shared lock can be granted before an older request
@@ -1269,7 +1270,9 @@ ones that were measured in the output of @ug-libufs-errors (the program
       #cmd("ufs_get_cwd") still returns the old text. A current directory that
       is renamed or moved stays the current one. Releases before 2.0.0 went on
       using the removed directory: once a new directory had taken its place on
-      the disk, relative paths started in the new one.],
+      the disk, relative paths started in the new one. The same 28 (NOFILE) comes,
+      from release 2.0.0, when the operator unmounts the file system of the
+      current directory (@ug-ops-mount).],
     [Long paths], [Keep a path to 255 characters. The library refuses a longer
       path before it sends a request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path
@@ -1539,6 +1542,11 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       not to wait (@ug-libufs-lock).],
     [#cmd("ufs_fopen") gives 28 when it creates a file], [A directory on the
       path does not exist.],
+    [#cmd("ufs_ferror") gives 52 on a file that worked before], [Release 2.0.0
+      and later: the operator may have unmounted the file system. The console
+      shows #cmd("UFSD064I"). Close the file and, once the file system is
+      mounted again, open it anew. Without #cmd("UFSD064I"), look for
+      #cmd("UFSD063E"), which names a failed read or write of the disk.],
     [#cmd("ufs_fopen") gives 52 and there are many files open], [The heap of
       the program is exhausted (@ug-libufs-limits).],
     [#cmd("ufs_fopen") or #cmd("ufs_mkdir") gives 48 on an empty file system],

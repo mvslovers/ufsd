@@ -532,8 +532,8 @@ UFSD, and UFSD resolves it name by name:
   file system is the one of the longest mount point that is a prefix of the
   path, by whole names; if there is none, it is the root file system. Any other
   path starts at the working directory of the session, on the file system that
-  holds it. If that directory has been removed, the path gives 28 (NOFILE)
-  (@ref-lib-chgdir).
+  holds it. If that directory has been removed, or its file system unmounted,
+  the path gives 28 (NOFILE) (@ref-lib-chgdir, @ref-lib-unmount).
 + *The names.* Repeated slashes count as one. A name has at most 255 characters
   (release 2.0.0 and later\; 59 before)\; a longer one gives 64
   (NAMETOOLONG). A directory of the path that does not
@@ -637,6 +637,9 @@ absolute path to a directory that exists, relative paths work again. The field
 renamed or moved stays the working directory. Releases before 2.0.0 went on
 using the removed directory: once a new directory had taken its inode, relative
 paths started in the new one.
+
+The session loses its working directory in the same way when the file system
+that holds it is unmounted (@ref-lib-unmount).
 
 === ufs_mkdir <ref-lib-mkdir>
 
@@ -1407,7 +1410,8 @@ by UFSD does not set the error flag of the handle, which stays usable.
       for this reason, because the 32-bit size ends before the block map does.
       A longer size takes the block of the new last byte and gives this code
       when none is free above the reserve (@ref-lim-format2-write).],
-    [#cmd("UFSD_RC_IO") (52)], [An input/output error.],
+    [#cmd("UFSD_RC_IO") (52)], [An input/output error, or the file system of the
+      file has been unmounted (@ref-lib-unmount).],
   )
 ]
 
@@ -1457,7 +1461,8 @@ There are no locks on a part of a file. #cmd("op") is one of:
 
 *The lock belongs to the handle*, not to the program. Two handles of one file
 conflict, also in one program and in one session. A lock ends with
-#cmd("UFS_LOCK_UN"), with #cmd("ufs_fclose") of the handle, with #cmd("ufsfree"), and
+#cmd("UFS_LOCK_UN"), with #cmd("ufs_fclose") of the handle, with #cmd("ufsfree"),
+when the file system of the file is unmounted (@ref-lib-unmount), and
 when the address space of the program ends (the end of the job, a cancel, an
 abend): a program that abends leaves nothing locked. A handle that holds a lock and
 asks again converts it: without #cmd("UFS_LOCK_NB") the old lock is given up while
@@ -1485,7 +1490,9 @@ fails).
 was given and another handle holds a conflicting lock. #cmd("UFSD_RC_NOREQ") (4):
 16 calls wait already, or 4 of this session. #cmd("UFSD_RC_BUSY") (92): another call of this handle waits.
 #cmd("UFSD_RC_BADFD") (56): the handle is not an open file, or it was closed while
-the call waited. #cmd("UFSD_RC_INVALID") (20): #cmd("op") is not one of the values
+the call waited. #cmd("UFSD_RC_IO") (52): the file system of the file has been
+unmounted, before the call or while it waited (@ref-lib-unmount).
+#cmd("UFSD_RC_INVALID") (20): #cmd("op") is not one of the values
 above. -1 means that the request did not reach UFSD. The code of the handle's error flag is returned if the handle has failed
 before.
 
@@ -1524,6 +1531,45 @@ void  ufs_sync(UFS *ufs);
 
 #cmd("ufs_fseek") always returns -1 and does nothing. There is no function that
 returns the position. #cmd("ufs_sync") does nothing.
+
+=== After an UNMOUNT <ref-lib-unmount>
+
+#idx("UNMOUNT", "open handles")
+#idx("directory", "current, unmounted")
+Release 2.0.0 and later. The operator can unmount a file system while programs
+use it, and UFSD does not refuse the command (@ref-cmd-umount). Handles, locks
+and working directories on the file systems that stay mounted are not affected.
+For a handle on the unmounted file system the table applies.
+
+#tab(caption: [A handle on a file system that has been unmounted])[
+  #table(columns: (2.1in, 1fr),
+    [Function], [Result],
+    [#cmd("ufs_fread"), #cmd("ufs_fgets"), #cmd("ufs_fgetc")], [No more data
+      from UFSD, and #cmd("ufs_ferror") gives 52. #cmd("ufs_fgets") and
+      #cmd("ufs_fgetc") first return the bytes that they have read ahead.],
+    [#cmd("ufs_fwrite")], [Writes nothing, and #cmd("ufs_ferror") gives 52.],
+    [#cmd("ufs_fputs"), #cmd("ufs_fputc"), #cmd("ufs_fsync")], [Text that the
+      program has collected and not yet sent is lost. #cmd("ufs_fputs") and
+      #cmd("ufs_fputc") can succeed until the text is sent\; then
+      #cmd("ufs_ferror") gives 52. #cmd("ufs_fclose") does not report it.],
+    [#cmd("ufs_ftruncate")], [Returns 52.],
+    [#cmd("ufs_flock")], [Returns 52, also for #cmd("UFS_LOCK_UN")\: UFSD has
+      given up the locks of the file system. A call that was waiting returns 52.],
+    [#cmd("ufs_dirread")], [Not affected. The list was read by
+      #cmd("ufs_diropen") and is in the memory of the program.],
+    [#cmd("ufs_fclose"), #cmd("ufs_dirclose")], [Work, and release the handle.],
+  )
+]
+
+A later #cmd("MOUNT"), also of the same data set, does not bring a handle back.
+Close it and open the file again. Until it is closed, the handle counts as an
+open file of the session.
+
+A session whose working directory was on the unmounted file system has none, as
+after the removal of that directory (@ref-lib-chgdir): a relative path ends with
+#cmd("UFSD_RC_NOFILE") (28), also #cmd(".") and #cmd(".."), until a
+#cmd("ufs_chgdir") with an absolute path to a directory that exists. Absolute
+paths work. #cmd("ufs_get_cwd") keeps its text.
 
 == Handle Fields and Stubs <ref-lib-fields>
 
