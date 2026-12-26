@@ -718,6 +718,33 @@ The program frees no block of an inode that it cannot follow. While a finding of
 marked in use stay so (#cmd("KEPT: A POINTER CANNOT BE FOLLOWED")). A repair
 that leaves a finding marks the disk not clean.
 
+#idx("UFSFSC214W")
+#idx("UFSFSCK", "after UFSD ended while a file grew")
+One #cmd("UFSFSC214W") is harmless. When UFSD ends by an abend, a cancel or a
+failure of the system while a file grows, the new block can be part of the file
+on the disk before the new size is. This happens only past the first 12 blocks of
+a file, so the message shows a #cmd("NUMBER") of 12 or more. The block belongs to
+the file and is marked as used, and the file has the size it had before the write
+that did not finish.
+
+#cmd("REPAIR") repairs what comes with it, such as the block count
+(#cmd("UFSFSC213W")) and the summaries, and leaves this finding. The run ends
+with return code 8, and so do later runs while the file stays as it is. The disk
+stays marked not clean, and UFSD still mounts it (@ug-recover-f2-mount). Read the
+other lines of each report all the same: a new finding ends with the same return
+code.
+
+This holds for this course of events only. With another cause, #cmd("UFSFSC214W")
+can mean that the size is damaged and that the file holds data that the size does
+not reach.
+
+To get rid of the harmless finding, repair a copy of the disk with
+#cmd("fsck_ffs -y") on a host (@ug-recover-f2-host). #cmd("fsck_ffs") reports
+#cmd("PARTIALLY TRUNCATED INODE"), gives the block past the size back and keeps
+the size. When the size is the damaged part, this gives away data: use this way
+only when UFSD ended as described here, and keep an unchanged copy of the
+downloaded disk.
+
 #idx("superblock", "values that do not agree")
 A disk with cluster maps, with shifted cylinder groups, with other rotational
 tables than UFSD writes, or with superblock values that do not agree with each
