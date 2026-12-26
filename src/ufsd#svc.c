@@ -62,7 +62,7 @@ typedef char ufsd_svc_req_ecb[(offsetof(UFSREQ, ecb) == 312) ? 1 : -1];
 typedef char ufsd_svc_req_state[(offsetof(UFSREQ, state) == 316) ? 1 : -1];
 typedef char ufsd_svc_req_user[(offsetof(UFSREQ, client_user) == 320) ? 1 : -1];
 typedef char ufsd_svc_req_cflg[(offsetof(UFSREQ, client_flags) == 328) ? 1 : -1];
-typedef char ufsd_svc_req_rsv[(offsetof(UFSREQ, rsv_cf) == 332) ? 1 : -1];
+typedef char ufsd_svc_req_rsv[(offsetof(UFSREQ, post_due) == 332) ? 1 : -1];
 typedef char ufsd_svc_req_cfauth[(UFSREQ_CF_AUTH == 0x80000000U) ? 1 : -1];
 typedef char ufsd_svc_req_size[(sizeof(UFSREQ) == 336) ? 1 : -1];
 typedef char ufsd_svc_buf_data[(offsetof(UFSBUF, data) == 4) ? 1 : -1];
@@ -116,6 +116,40 @@ unused_ep(SVCTABLE *svct)
 }
 
 /* ============================================================
+** csa_copy
+**
+** UFSDSVC from STEPLIB into private storage, from there into CSA (subpool
+** 241), and the private copy deleted.  Called in supervisor state, key 0.
+** Returns the CSA copy and its size, or NULL.
+**
+** STEPLIB only: __load() with no DCB would search the link list as well,
+** so a task without a STEPLIB loads nothing.
+**
+** The module is copied as it is, nothing is relocated: it holds no
+** relocatable address constant and it is entered at offset 0, which
+** tools/check-svc-mirror.py checks.  The entry point LOAD answers is
+** therefore the start of the module.
+** ============================================================ */
+static void *
+csa_copy(unsigned *size)
+{
+    void   *steplib = __steplb();
+    void   *low;
+    void   *lpa;
+
+    if (!steplib) return NULL;
+    *size = 0;
+    low = __load(steplib, "UFSDSVC", size, NULL);
+    if (!low) return NULL;
+
+    lpa = *size ? getmain(*size, 241) : NULL;
+    if (lpa) memcpy(lpa, low, *size);
+
+    __delete("UFSDSVC");
+    return lpa;
+}
+
+/* ============================================================
 ** ufsd_svc_load
 **
 ** Load UFSDSVC into CSA (subpool 241, key 0, from STEPLIB) and put the
@@ -127,10 +161,8 @@ int
 ufsd_svc_load(UFSD_ANCHOR *anchor)
 {
     unsigned char   savekey;
-    void           *lpa;
     void           *epa;
     unsigned        size;
-    int             rc;
 
     if (!anchor) return -1;
 
@@ -139,16 +171,16 @@ ufsd_svc_load(UFSD_ANCHOR *anchor)
         return -1;
     }
 
-    rc = __loadhi("UFSDSVC", &lpa, &epa, &size);
-    if (rc || !epa) {
+    epa = csa_copy(&size);
+    if (!epa) {
         __prob(savekey, NULL);
-        wtof("UFSD027E CANNOT LOAD UFSDSVC INTO CSA, RC=%d", rc);
+        wtof("UFSD027E CANNOT LOAD UFSDSVC INTO CSA, RC=4");
         return -1;
     }
 
     *(void **)((char *)epa + 4) = anchor;
 
-    anchor->svc_lpa  = lpa;
+    anchor->svc_lpa  = epa;
     anchor->svc_size = size;
     anchor->svc_epa  = epa;
 

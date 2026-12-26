@@ -443,6 +443,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
     UFSD_DINODE  pdino;
+    UFSD_DINODE  old;
     UFSD_GFILE  *gfile;
     UFSD_RESOLVED r;
     const char  *path;
@@ -509,15 +510,21 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             rc = ufsd_prm_check(sess, &dino, UFSD_PRM_W
                     | ((mode & UFSD_OPEN_READ) ? UFSD_PRM_R : 0U));
             if (rc != UFSD_RC_OK) return rc;
-            /* Fail before the inode is stamped as empty: on error the
-            ** file keeps both its blocks and its size. */
-            rc = ufsd_fs_bmap_free_all(disk, &dino);
-            if (rc != UFSD_RC_OK) return rc;
-
+            /* The empty inode goes to the disk before a block of the file
+            ** is freed (#462).  The inode write only reaches the block
+            ** buffer, and a sync writes the groups before it, so the sync
+            ** has to be in between.  A failure from here on can lose blocks
+            ** until fsck_ffs gets them back, and leaves the file empty or as
+            ** it was; the inode never names a free block. */
+            old = dino;
             dino.filesize = 0;
+            memset(dino.addr, 0, sizeof(dino.addr));
             ufsd_stamp(&dino);
             if (ufsd_fs_ino_write(disk, file_ino, &dino) != UFSD_RC_OK)
                 return UFSD_RC_IO;
+            if (ufsd_fs_sync(disk) != UFSD_RC_OK) return UFSD_RC_IO;
+            rc = ufsd_fs_bmap_free_all(disk, &old);
+            if (rc != UFSD_RC_OK) return rc;
             if (ufsd_fs_sync(disk) != UFSD_RC_OK) return UFSD_RC_IO;
             new_ino = file_ino;
         } else {

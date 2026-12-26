@@ -40,6 +40,14 @@ running inside the SVC routine or touching the pools, and freeing them at that
 moment would abend that address space. The storage is therefore freed later,
 when no one can be using it. This is by design and not a defect.
 
+A client whose answer UFSD had ready, but had not yet posted, is told in the
+same way, so its job does not stay waiting. A request that UFSD was working on,
+or had answered, may have been carried out, although the call returns
+#cmd("UFSD_RC_CORRUPT"). Look at the file or directory before you repeat such a
+request. If UFSD ended without its recovery, or the recovery stopped with
+#cmd("UFSD096E") or #cmd("UFSD097E"), the clients wait until the next start of
+UFSD or #cmd("UFSDCLNP") tells them.
+
 A client that has looked at the anchor and is just about to issue the SVC when
 UFSD gives the slot back reaches an SVC that is no longer defined. MVS ends the
 task of that client with an abend of its own, and UFSD is not affected. Every SVC
@@ -55,8 +63,8 @@ system completion code of the cancel is S222:
 The last message of the abend path says what state the storage and the SVC are
 in. The message of the screen above says that the SVC was given back. If the
 abend came before UFSD took the SVC, the number is not in the message. If the
-slot could not be given back, the message says that, and it is the one to
-read:
+entry no longer names the routine of UFSD, UFSD leaves it alone, and the message
+says #cmd("NOT GIVEN BACK"). The three forms of the message are:
 
 #screen(```
 UFSD097W ABEND SHUTDOWN -- SVC 238 GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START
@@ -116,7 +124,9 @@ of release 2.0.0 sees such a leftover, so free it with the #cmd("UFSDCLNP") of
 the old release before you install 2.0.0 (@ug-install-upgrade).
 
 If clients were still inside the SVC routine when the server died, the reclaim
-tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")) and
+tells the ones that wait for an answer that UFSD is gone (#cmd("UFSD171I")),
+also those whose answer was ready but never posted. Their call returns
+#cmd("UFSD_RC_CORRUPT"). The reclaim then
 gives the others a short time to leave before it frees the routine. The time is
 about 12 seconds at most. If a count of clients still stands after that, the
 reclaim assumes that they will never leave (an address space that was
@@ -125,12 +135,13 @@ cancelled while it was waiting cannot count itself out), prints
 leave the storage where it is, and only an IPL could remove it then.
 
 If the dead server still holds the SVC slot, the reclaim gives it back and says
-#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). An abend or a cancel gave it back
-already, as the screen shows, so there is no #cmd("UFSD144I") in it. An end that
-does not run the recovery of UFSD leaves the slot
-taken. If the entry no longer names the routine of that server, the reclaim
-leaves it alone and says #cmd("UFSD175W"). This path was read
-from the source and has not been run.
+#cmd("UFSD144I RECLAIM: SVC n GIVEN BACK"). After an abend or a cancel the slot is
+normally back already, as the screen shows, so there is no #cmd("UFSD144I") in
+it. An end that does not run the recovery of UFSD leaves the slot taken. If the
+entry no longer names the routine of that server, the reclaim leaves it alone and
+says #cmd("UFSD175W"). That also happens after an abend or a cancel that found
+the entry changed: the #cmd("UFSD097W") of that end says
+#cmd("NOT GIVEN BACK").
 
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
@@ -336,7 +347,10 @@ Run it on a disk
 - after #cmd("UFSD182W") or #cmd("UFSD181W") for the disk
   (@ug-recover-f2-io),
 - after an I/O error on the data set of the disk, also when the disk says clean
-  (a disk that is mounted read only keeps the mark that it had), and
+  (a disk that is mounted read only keeps the mark that it had),
+- after an open for writing failed because a block could not be read or
+  written or storage ran short, when the space of the old content is wanted back
+  (@ug-recover-f2-unused), and
 - when a file was open while its last name was removed and the server ended
   before the close. UFSD does not free such an inode at the next mount, so it
   stays in use until #cmd("UFSFSCK") repairs the disk
@@ -401,6 +415,32 @@ run #cmd("UFSFSCK") and mount it again.
 #note[*A defect* (ufsd\#391): #cmd("UFSD181W") says #cmd("WRITE ERROR") also
 when the mark could not be written because a block could not be read.
 #cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
+
+=== Blocks That No File Uses <ug-recover-f2-unused>
+
+#idx("unused blocks")
+#idx("open for writing", "failed")
+An open for writing of an existing file empties it: UFSD first writes the empty
+inode and then frees the old blocks. When a read or a write fails, or storage
+runs short, in the middle of this, the file is left empty or as it was, and
+blocks can stay allocated that belong to no file. No file is damaged by this, and no other file
+can get a block that is still named. The space is lost until the disk is
+repaired:
+
++ Unmount the disk, or stop UFSD (@ug-ops-stop). The root cannot be unmounted,
+  so for the root disk UFSD has to be stopped. After a failed read or write, or
+  a shortage of storage, remove the cause first, and expect #cmd("UFSD182W") at
+  the unmount or the stop (@ug-recover-f2-io).
++ Run #cmd("UFSFSCK") with #cmd("CHECK"). Blocks of this kind show as
+  #cmd("UFSFSC204W"), free fragments that are marked in use, and lines for the
+  counts that do not match can follow (@ug-recover-f2-check).
++ Run it with #cmd("REPAIR"). It sets the fragment map from the inodes, which
+  frees the blocks (@ug-recover-f2-repair).
++ Mount the disk again, or start UFSD (@ug-recover-f2-mount).
+
+#cmd("F UFSD,REBUILD") does not free them: it does not scan a disk of format 2
+(@ug-ops-rebuild). Releases 1.5.3 and earlier, and the release candidate
+2.0.0-rc1, could instead leave the file naming blocks that were already free.
 
 === Before You Run It <ug-recover-f2-before>
 
@@ -789,8 +829,9 @@ MVS is as it was until you load the copy back.
       next start frees it. This is the last message of an abend. It says whether
       the SVC was given back.],
     [#cmd("UFSD170W")], [A clean stop could not give the SVC slot back (no key 0
-      for the step, or the entry does not read as it was found). The storage is
-      kept, and the next start reclaims it.],
+      for the step, or the entry does not read as it was found, which includes
+      an entry that somebody else has changed). The storage is kept, and the next
+      start reclaims it.],
     [#cmd("UFSD097E")], [Supervisor state could not be entered at the end. The
       storage is kept and the active flag stays set. The next start reclaims
       it when the server's address space is gone. If it refuses with

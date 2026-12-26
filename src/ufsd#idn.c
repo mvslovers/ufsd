@@ -7,6 +7,8 @@
 ** ufsd_idn_load   read both files into a table, in two passes of the same
 **                 code: the first counts what the second keeps, so the
 **                 allocation is what the files hold and not the limit
+** ufsd_idn_refresh the same for F UFSD,REFRESH: the new table replaces the
+**                 one in use only when both files could be read
 ** ufsd_idn_user   user id -> uid, gid, supplementary gids
 ** (ufsd_idn_free  give it back: a macro, one heap block)
 **
@@ -245,11 +247,20 @@ line_pass(void *ctx, char *line, unsigned lineno, int toolong)
         (rc) = scan((src), (which), line_pass, &(ld)); \
     } while (0)
 
-/* ============================================================
-** ufsd_idn_load
-** ============================================================ */
-int
-ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
+/* What a pass said for a file: kept for the caller, and said. */
+static void
+not_read(UFSD_IDINFO *info, int w, int rc)
+{
+    if (w) info->group_rc = rc; else info->passwd_rc = rc;
+    if (rc != 0)
+        wtof("UFSD177W /ETC/%s %s", s_file[w],
+             rc == UFSD_RC_NOFILE ? "NOT FOUND" : "CANNOT BE READ");
+}
+
+/* Both passes, without the counts: the caller says them for a table it
+** takes into use. */
+static int
+read_files(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
 {
     LD           ld;
     UFSD_IDTAB   room, *t = NULL;
@@ -264,11 +275,8 @@ ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
         int rc;
 
         PASS(rc, src, NULL, info, w, ld);
-        if (w) info->group_rc = rc; else info->passwd_rc = rc;
-        if (rc != 0)
-            wtof("UFSD177W /ETC/%s %s", s_file[w],
-                 rc == UFSD_RC_NOFILE ? "NOT FOUND" : "CANNOT BE READ");
-        else {
+        not_read(info, w, rc);
+        if (rc == 0) {
             room.cap[w] = ld.n;
             if (w) room.cap[2] = ld.nm;
         }
@@ -290,10 +298,15 @@ ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
         for (w = 0; w < 2; w++) {
             int rc;
 
+            /* A file the first pass could not read has no room here, and
+            ** has been said. */
+            if ((w ? info->group_rc : info->passwd_rc) != 0) continue;
             PASS(rc, src, t, info, w, ld);
             if (rc == 0) {
                 t->n[w] = ld.n;
                 if (w) t->n[2] = ld.nm;
+            } else {
+                not_read(info, w, rc);
             }
         }
         info->users   = t->n[0];
@@ -301,9 +314,55 @@ ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
         info->members = t->n[2];
     }
     info->bytes = bytes;
-    wtof("UFSD176I IDENTITY: %u USERS %u GROUPS %u MEMBERS %u BYTES",
-         info->users, info->groups, info->members, bytes);
     *out = t;
+    return UFSD_RC_OK;
+}
+
+static void
+counts(const UFSD_IDINFO *info)
+{
+    wtof("UFSD176I IDENTITY: %u USERS %u GROUPS %u MEMBERS %u BYTES",
+         info->users, info->groups, info->members, info->bytes);
+}
+
+/* ============================================================
+** ufsd_idn_load
+** ============================================================ */
+int
+ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
+{
+    int rc = read_files(src, out, info);
+
+    if (rc == UFSD_RC_OK) counts(info);
+    return rc;
+}
+
+/* ============================================================
+** ufsd_idn_refresh
+** ============================================================ */
+
+/* A file that is not there is not a file that cannot be read. */
+static int
+unreadable(int rc)
+{
+    return rc != 0 && rc != UFSD_RC_NOFILE;
+}
+
+int
+ufsd_idn_refresh(UFSD_IDSRC *src, UFSD_IDTAB **tab, UFSD_IDINFO *info)
+{
+    UFSD_IDTAB *t = NULL;
+    int         rc = read_files(src, &t, info);
+
+    if (rc != UFSD_RC_OK) return rc;
+    if (unreadable(info->passwd_rc) || unreadable(info->group_rc)) {
+        ufsd_idn_free(t);
+        wtof("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT");
+        return UFSD_RC_IO;
+    }
+    ufsd_idn_free(*tab);
+    *tab = t;
+    counts(info);
     return UFSD_RC_OK;
 }
 

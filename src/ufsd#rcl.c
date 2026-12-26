@@ -240,8 +240,15 @@ ufsd_reclaim(int force)
     ** Only the entry that names the routine of this anchor is touched. */
     if (anchor_ok && anchor->svc_taken) {
         unsigned n = anchor->svc_no;
+        int      given = ufsd_svc_restore(anchor);
 
-        if (ufsd_svc_restore(anchor) > 0)
+        if (given < 0) {
+            /* Freeing the routine under a slot that still names it would
+            ** leave the SVC pointing into free CSA. */
+            wtof("UFSD143E RECLAIM: CANNOT ENTER SUPERVISOR STATE");
+            return UFSD_RECLAIM_FAIL;
+        }
+        if (given > 0)
             wtof("UFSD144I RECLAIM: SVC %u GIVEN BACK", n);
         else
             wtof("UFSD175W RECLAIM: SVC %u NOT GIVEN BACK (THE ENTRY IS "

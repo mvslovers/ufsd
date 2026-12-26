@@ -24,6 +24,12 @@
 ** (all zero) the address space alone decides.  Refusals are counted per
 ** address space and a trace entry says so after a few of them.
 **
+** #467: a client that was running while UFSD was stopped and started again
+** still holds its token.  Two starts of the server are played through
+** ufsd_sess_init and ufsd_sess_open, with a clock the test sets: the second
+** server must not issue the token of the first, and every use of the old one
+** is refused.
+**
 ** The table and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -33,6 +39,7 @@
 #include <string.h>
 
 #include "ufsd.h"
+#include <ext/time64.h>
 
 #define ASCB_A  0x00F01000U
 #define ASCB_B  0x00F02000U
@@ -40,6 +47,8 @@
 #define ASID_B  0x0022U
 
 /* Stand-ins for what ufsd#ses.c calls and this test does not run. */
+static uclock64_t g_clock;              /* what the TOD clock shows */
+uclock64_t uclock64(void) { return g_clock; }
 void wtof(const char *text, ...) { (void)text; }
 static unsigned g_rept_n, g_rept_asid, g_rept_count;
 void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
@@ -63,8 +72,9 @@ int  __prob(unsigned char key, unsigned char *save)
 { (void)key; (void)save; return 0; }
 
 /* ufsd#ses.c keeps an ASCB in an unsigned, as the 31-bit target does; the host
-** has 64-bit pointers, and the paths that do it (the open, the ASVT read) are
-** not run here. */
+** has 64-bit pointers, and the ASCB values here are small enough to survive it.
+** There is no CVT on the host. */
+#define UFSD_CVT ((CVT *)0)
 #pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
 #pragma GCC diagnostic ignored "-Wint-to-pointer-cast"
 #include "../../src/ufsd#ses.c"
@@ -129,6 +139,69 @@ setuser_data(UFSREQ *r, const char *user)
     memset(r->data, 0, 18);
     strcpy((char *)r->data, user);
     r->data_len = 18U;
+}
+
+/* One start of the server, as far as sessions go: main() clears UFSD_STC,
+** then the session table is set up.  `now` is what the clock shows. */
+static void
+server_start(uclock64_t now)
+{
+    memset(&g_stc, 0, sizeof(g_stc));
+    memset(&g_anchor, 0, sizeof(g_anchor));
+    g_anchor.server_stc = &g_stc;
+    g_clock = now;
+    CHECK(ufsd_sess_init(&g_anchor) == 0, "restart: the session table is set up");
+}
+
+/* The open of the job JOB00041 in ASCB_A; returns the token, 0 on failure. */
+static unsigned
+open_session(void)
+{
+    UFSREQ   r = req_job(0, ASCB_A, ASID_A, "JOB00041");
+    unsigned token = 0;
+
+    CHECK(ufsd_sess_open(&g_anchor, &r, &token) == UFSD_RC_OK,
+          "restart: a session is opened");
+    return token;
+}
+
+/* #467: the same job, in the same address space, before and after a restart. */
+static void
+test_token_after_restart(void)
+{
+    UFSD_SESSION *sess;
+    unsigned      old, token;
+    UFSREQ        r;
+
+    server_start(1000000000ULL);
+    old = open_session();
+    ufsd_sess_free(&g_anchor);
+
+    server_start(1090000000ULL);        /* 90 seconds later */
+    token = open_session();
+    printf("  token before the restart %08X, after it %08X\n", old, token);
+    CHECK((token >> 16) == (old >> 16), "restart: the same slot again");
+    CHECK(token != old, "restart: the new server does not issue the old token");
+
+    r = req_job(token, ASCB_A, ASID_A, "JOB00041");
+    sess = ufsd_sess_find(&g_anchor, &r);
+    CHECK(sess != NULL, "restart: the new token finds the new session");
+    if (sess == NULL) return;
+
+    r = req_job(old, ASCB_A, ASID_A, "JOB00041");
+    CHECK(ufsd_sess_find(&g_anchor, &r) == NULL,
+          "restart: the old token finds no session");
+    setuser_data(&r, "MALLORY");
+    r.client_flags = UFSREQ_CF_AUTH;
+    CHECK(ufsd_sess_setuser(&g_anchor, &r) == UFSD_RC_BADSESS,
+          "restart: SETUSER with the old token is refused");
+    r = req_job(old, ASCB_A, ASID_A, "JOB00041");
+    CHECK(ufsd_sess_close(&g_anchor, &r) == UFSD_RC_BADSESS,
+          "restart: SESS_CLOSE with the old token is refused");
+    CHECK((sess->flags & UFSD_SESS_ACTIVE) != 0 && sess->token == token
+          && sess->ufs != NULL && strcmp(sess->owner, "MALLORY") != 0,
+          "restart: the new session is unchanged");
+    ufsd_sess_free(&g_anchor);
 }
 
 int
@@ -263,6 +336,8 @@ main(void)
     /* The other session was never touched */
     tok = g_tab[1].token;
     CHECK(tok == tok_b && strcmp(g_tab[1].owner, "BOB") == 0, "the second session is unchanged");
+
+    test_token_after_restart();
 
     return mbt_test_summary("TSTUFSSE");
 }

@@ -64,18 +64,26 @@ struct ufsd_idinfo {
     unsigned members;
     unsigned skipped;       /* malformed or surplus lines, both files     */
     unsigned bytes;         /* the allocation, 0 when there is none       */
-    int      passwd_rc;     /* what open() said: 0, UFSD_RC_NOFILE, ...   */
+    int      passwd_rc;     /* 0, UFSD_RC_NOFILE, or why it was not read  */
     int      group_rc;
 };
 
 /* Read both files into a new table.  Returns UFSD_RC_OK with *out the table,
 ** or NULL when the files hold no entry (also when they are missing: not an
 ** error), or UFSD_RC_NOREQ when the storage is not there; *out is left
-** alone then, so the caller keeps the table it has.  Messages UFSD176I to
-** UFSD178W say what was found. */
+** alone then, so the caller keeps the table it has.  A file that cannot be
+** read, in either pass, counts as empty here (the server start, which has no
+** older table).  Messages UFSD176I to UFSD178W say what was found. */
 int  ufsd_idn_load(UFSD_IDSRC *src, UFSD_IDTAB **out, UFSD_IDINFO *info)
                                                               asm("UFSD@IDL");
 #define ufsd_idn_free(t)   free(t)           /* one heap block */
+
+/* F UFSD,REFRESH: read both files again and replace *tab, the table in use,
+** by the new one.  When one of them cannot be read, *tab is kept, UFSD185W
+** says so, no counts are said and the answer is UFSD_RC_IO; a file that is
+** not there is no such case.  UFSD_RC_NOREQ as for ufsd_idn_load. */
+int  ufsd_idn_refresh(UFSD_IDSRC *src, UFSD_IDTAB **tab, UFSD_IDINFO *info)
+                                                              asm("UFSD@IDF");
 
 /* The identity of a user id (NUL-terminated, at most 8 characters, no blank
 ** in it, any case).  1 when it has an entry, with its uid, gid and up
@@ -86,11 +94,14 @@ int  ufsd_idn_user(const UFSD_IDTAB *t, const char *name, unsigned *uid,
                    unsigned *gid, unsigned *groups, unsigned maxg,
                    unsigned *ngroups)                          asm("UFSD@IDU");
 
-/* The root filesystem as the source (UFSD#IDR): reads /etc/passwd and
-** /etc/group of disk 0 into a new table.  The same results as
-** ufsd_idn_load; no root mounted is no file. */
+/* The root filesystem as the source (UFSD#IDR): ufsd_idn_load and
+** ufsd_idn_refresh on /etc/passwd and /etc/group of disk 0, with their
+** results; no root mounted is no file.  Without storage to read through, both
+** answer UFSD_RC_NOREQ and leave the table alone. */
 struct ufsd_stc;
 int  ufsd_idr_load(struct ufsd_stc *stc, UFSD_IDTAB **out, UFSD_IDINFO *info)
                                                               asm("UFSD@IDR");
+int  ufsd_idr_refresh(struct ufsd_stc *stc, UFSD_IDTAB **tab,
+                      UFSD_IDINFO *info)                      asm("UFSD@IRF");
 
 #endif /* UFSDIDN_H */

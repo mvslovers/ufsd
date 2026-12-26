@@ -25,7 +25,7 @@
 **  14. ufsfree()            -- close session
 **
 ** Expected output:
-**   LUFTST01I Session opened, token=0x00010001
+**   LUFTST01I Session opened, token=0x0001nnnn
 **   LUFTST02I MKDIR /LIBUFSTEST: OK
 **   LUFTST03I FOPEN write: OK
 **   LUFTST04I FWRITE 19 bytes: items=19
@@ -442,7 +442,7 @@ main(int argc, char **argv)
 
     /* ============================================================
     ** Step 9a: 4K write path -- BIGLEN bytes written, read back, compared
-    ** (#80: must hold whether or not the router has a CSA buffer free)
+    ** (#80: must hold whether or not a CSA buffer is free)
     ** ============================================================ */
     {
         char     *wbig = (char *)malloc(BIGLEN);

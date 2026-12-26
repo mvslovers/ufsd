@@ -69,11 +69,15 @@ cgstart_of(const SBI *s, unsigned c)
 static unsigned *g_owner;
 static unsigned  g_nfrag;
 static unsigned  g_chk_errors;
+/* of these, the ones by which a block can end up in two files: a fragment a
+** file names that is free, or that two files name */
+static unsigned  g_chk_shared;
+static int       g_chk_quiet;           /* count only, print nothing */
 
 static void
 chk_fail(const char *what, unsigned a, unsigned b)
 {
-    if (g_chk_errors++ < 12U) printf("  CHECK: %s (%u, %u)\n", what, a, b);
+    if (g_chk_errors++ < 12U && !g_chk_quiet) printf("  CHECK: %s (%u, %u)\n", what, a, b);
 }
 
 static void
@@ -83,7 +87,10 @@ claim(unsigned ino, unsigned frag, unsigned n)
 
     for (i = 0; i < n; i++) {
         if (frag + i >= g_nfrag) { chk_fail("fragment past the end", ino, frag + i); return; }
-        if (g_owner[frag + i] != 0) chk_fail("fragment owned twice", ino, frag + i);
+        if (g_owner[frag + i] != 0) {
+            chk_fail("fragment owned twice", ino, frag + i);
+            g_chk_shared++;
+        }
         g_owner[frag + i] = ino + 1U;
     }
 }
@@ -97,6 +104,9 @@ claim_tree(const SBI *s, unsigned ino, unsigned blk, unsigned level)
     const unsigned char *node;
 
     claim(ino, blk, s->frag);
+    /* a pointer past the volume (a node that was overwritten): claim() has
+    ** reported it, there is nothing to read */
+    if (blk >= g_nfrag || s->frag > g_nfrag - blk) return cnt;
     node = g_img + (size_t)(blk / s->frag) * BSZ;
     for (i = 0; i < n; i++) {
         p = f2_get32(node + 4U * i);
@@ -129,6 +139,7 @@ check_image(const char *what)
     UFSD_F2 f;
 
     g_chk_errors = 0;
+    g_chk_shared = 0;
     read_sb(&s);
     g_nfrag = s.size;
     g_owner = (unsigned *)calloc(g_nfrag + 8U, sizeof(unsigned));
@@ -217,7 +228,10 @@ check_image(const char *what)
                 unsigned isfree = (fm[fno >> 3] >> (fno & 7U)) & 1U;
 
                 if (base + fno < g_nfrag) {
-                    if (isfree && g_owner[base + fno] != 0) chk_fail("fragment free and owned", c, fno);
+                    if (isfree && g_owner[base + fno] != 0) {
+                        chk_fail("fragment free and owned", c, fno);
+                        g_chk_shared++;
+                    }
                     if (!isfree && g_owner[base + fno] == 0) chk_fail("fragment used and owned by nobody", c, fno);
                 }
                 if (isfree) { bits |= 1U << k; freecnt++; }
@@ -262,7 +276,7 @@ check_image(const char *what)
     (void)nused; (void)nd;
     free(g_owner);
     g_owner = NULL;
-    if (g_chk_errors) printf("  %s: %u inconsistencies\n", what, g_chk_errors);
+    if (g_chk_errors && !g_chk_quiet) printf("  %s: %u inconsistencies\n", what, g_chk_errors);
     return g_chk_errors;
 }
 

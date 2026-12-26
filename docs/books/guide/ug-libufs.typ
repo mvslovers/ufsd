@@ -782,6 +782,40 @@ that reported it named the wrong error.) The output is the run of the program
 #cmd("ufspit.c") of the examples of this book. The other lines are explained in
 @ug-libufs-stdio.
 
+=== When UFSD Ends During a Call <ug-libufs-gone>
+
+#idx("UFSD_RC_CORRUPT")
+A call that waits for its answer when UFSD stops, is cancelled or abends fails
+with #cmd("UFSD_RC_CORRUPT") (8). The program gets it as the table above shows.
+The code does not say that nothing happened: UFSD may have carried out the
+request, in whole or in part. A file may have been created, or data written.
+Look before you repeat such a request. What an operator sees, and the cases in
+which a call waits until the next start, are in @ug-recover-ends.
+
+#idx("session", "after a restart of UFSD")
+The session ended with the server, and so did its open files and directories.
+Their handles are still in the program. Release them in this order:
+
++ Close every file and directory of the old session that is still open, with
+  #cmd("ufs_fclose") and #cmd("ufs_dirclose"). Data that is still in the write
+  buffer of such a file is lost.
++ Release the session with #cmd("ufsfree"). It does not free the handles of
+  files and directories.
++ After UFSD has been started again, get a new session with #cmd("ufsnew").
+
+A program with more than one session does the first two steps for all of them
+before it opens the first new one.
+
+#idx("UFSD_RC_BADSESS", "after a restart of UFSD")
+The server that was started again refuses a request that still carries the old
+session with #cmd("UFSD_RC_BADSESS") (16), also when the program has its new
+session by then. UFSD tells the two sessions apart by their tokens, and at every
+start it takes part of the token from the clock. The same token again is
+therefore unlikely, but not impossible: that part has 16 bits. If
+the new session does get the token of the old one, a handle of the old session
+that is used or closed after #cmd("ufsnew") can reach a file of the new session,
+and write its old buffer into it. So keep the order above.
+
 === When ufsnew Returns NULL <ug-libufs-newnull>
 
 #cmd("ufsnew") returns no return code. #cmd("errno") shows the two common causes, if the program set
@@ -1186,6 +1220,14 @@ ones that were measured in the output of @ug-libufs-errors (the program
       and a NULL pointer or a handle that is not a file handle without a
       message. Call #cmd("ufs_fsync") and look at #cmd("ufs_ferror") before it, as
       the first program does.],
+    [A failed open for writing], [When #cmd("ufs_fopen") with the mode
+      #cmd("w") returns NULL for a file that exists, the file can be empty,
+      also with the code 4 (NOREQ, too many open files\; *a defect*, ufsd\#509).
+      Do not count on the old content. From release 2.0.0 it is either as it was or empty\; releases
+      1.5.3 and earlier, and the release candidate 2.0.0-rc1, could damage
+      it. The entry of #cmd("ufs_fopen") in the _UFSD
+      Reference_ has the codes. Blocks that stay unused after such a failure are
+      freed by #cmd("UFSFSCK") (@ug-recover-f2-unused).],
     [Partial writes], [If UFSD takes only a part of the text that
       #cmd("ufs_fputs") or #cmd("ufs_fputc") has collected, for example because
       the disk is full, the rest of the text is lost, and the call

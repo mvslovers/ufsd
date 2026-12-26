@@ -106,11 +106,15 @@ __prob(unsigned char pswkey, unsigned char *savekey)
     return 0;
 }
 
+static const UFSREQ *g_watch;           /* the block ufsd_complete works on  */
+static unsigned g_due_at_post;          /* its post_due while it was posted  */
+
 void
 __xmpost(void *ascb, void *ecb, unsigned postcode)
 {
     (void)ascb; (void)ecb; (void)postcode;
     g_posts++;
+    if (g_watch) g_due_at_post = g_watch->post_due;
 }
 
 int
@@ -321,7 +325,7 @@ test_4k_data_unchanged(void)
           "4K data: bytes copied to the pool buffer");
     CHECK(g_buf_seen, "4K data: the buffer was reserved before do_fread");
     CHECK_EQ(g_allocs, 1U, "4K data: one pool buffer taken");
-    CHECK_EQ(g_buf_out, 1U, "4K data: the router returns it");
+    CHECK_EQ(g_buf_out, 1U, "4K data: the SVC routine returns it");
     CHECK_EQ(g_posts, 1U, "4K data: client posted once");
     CHECK_EQ(g_nlive, 0U, "4K data: staging buffer freed once");
     CHECK_EQ(g_badfree, 0U, "4K data: no double free");
@@ -401,10 +405,15 @@ test_pool_empty_answers_inline(void)
 static void
 test_complete_alive(void)
 {
+    g_watch = &g_req;
+    g_due_at_post = 0;
     run_fread(MODE_INLINE, 100U, UFSD_RC_OK, 100U);
+    g_watch = NULL;
 
     CHECK_EQ(g_req.state, UFSREQ_S_DONE, "complete: PARKED moves to DONE");
     CHECK_EQ(g_posts, 1U, "complete: caller posted");
+    CHECK_EQ(g_due_at_post, 1U, "complete: POST owed until it is issued (#420)");
+    CHECK_EQ(g_req.post_due, 0U, "complete: and no longer after it");
     CHECK_EQ(g_pushed, 0U, "complete: block stays with its caller");
 }
 
@@ -447,6 +456,7 @@ test_complete_caller_gone(void)
     CHECK(g_req.buf == NULL, "caller gone: no buffer left on the block");
     CHECK_EQ(g_buf_out, 0U, "caller gone: pool buffer back");
     CHECK_EQ(g_req.state, UFSREQ_S_FREE, "caller gone: state FREE");
+    CHECK_EQ(g_req.post_due, 0U, "caller gone: no POST owed");
 }
 
 /* A caller whose task ended in the routine (#307): the recovery exit hands

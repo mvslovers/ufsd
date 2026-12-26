@@ -4,7 +4,7 @@
 ** ends are stand-ins: libufs_transport() plays the SVC routine and ufsd_dispatch's
 ** response copying, and the block device is the includer's own.  What is here
 ** is the rest: the clock and 64-bit stubs, the global file table walk, the
-** session the requests run in, and the router.
+** session the requests run in, and the SVC routine's stand-in.
 **
 ** The includer defines TOKEN before including this file, and ufsd_blk_read,
 ** ufsd_blk_write and wtof itself.  Everything is a file static or a plain
@@ -32,6 +32,9 @@ static UFSD_SESSION *g_rig_sess;        /* the session the requests run in */
 static UFSD_GFILE   g_gfiles[UFSD_MAX_GFILES];
 static unsigned     g_rig_client_ascb;  /* the ASCB the next request comes from */
 static UFSREQ      *g_rig_parked;       /* the FLOCK request that waits, if any */
+#ifdef RIG_SESS_REAL
+static int          g_rig_real_sess;    /* non-zero: ufsnew/ufsfree are real   */
+#endif
 
 void mtime64(mtime64_t *t) { memset(t, 0, sizeof *t); }
 void __64_from_u32(__64 *r, unsigned v) { (void)v; memset(r, 0, sizeof *r); }
@@ -147,7 +150,7 @@ rig_session(void)
 }
 
 /* ============================================================
-** The SVC routine stand-in: what ufsd_dispatch and the router do with a
+** The SVC routine stand-in: what ufsd_dispatch and the SVC routine do with a
 ** request, minus the key-0 window and the cross-address-space post.
 ** ============================================================ */
 
@@ -162,6 +165,28 @@ serve(UFSCALL *u)
     UFSD_SESSION *sess;
 #endif
 
+#ifdef RIG_SESS_REAL
+    /* The open and the close of ufsd#ses.c, as ufsd_dispatch calls them, once
+    ** the test has asked for them (g_rig_real_sess). */
+    if (g_rig_real_sess
+        && (u->func == UFSREQ_SESS_OPEN || u->func == UFSREQ_SESS_CLOSE)) {
+        UFSREQ   r;
+        unsigned token = 0;
+
+        memset(&r, 0, sizeof r);
+        r.session_token = u->token;
+        r.client_ascb   = (void *)(size_t)g_rig_client_ascb;
+        if (u->func == UFSREQ_SESS_OPEN) {
+            u->rc = ufsd_sess_open(&g_anchor, &r, &token);
+            *(unsigned *)u->data = token;
+            u->data_len = (unsigned)sizeof(unsigned);
+        } else {
+            u->rc       = ufsd_sess_close(&g_anchor, &r);
+            u->data_len = 0;
+        }
+        return 0;
+    }
+#endif
     if (u->func == UFSREQ_SESS_OPEN) {
         *(unsigned *)u->data = TOKEN;
         u->data_len = (unsigned)sizeof(unsigned);

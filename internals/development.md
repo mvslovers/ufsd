@@ -122,6 +122,9 @@ mbt test --mvs      # build + deploy the tests to a TESTLIB + run them on MVS
 mbt check           # run every available suite (host first, then MVS)
 ```
 
+The host test `TSTUFSOB` reads `build/ufsdsvc.o`, so run `mbt build --all` before
+`mbt test` on a clean tree.
+
 `mbt test --mvs` deploys to a separate `…TESTLIB` and prints a per-test pass/fail
 matrix. `LIBUFTST` and `TSTUFSSV` need a running UFSD and run unauthorized, which
 is the point: they drive the server through the SVC. `TSTUFSAB` abends the

@@ -109,18 +109,19 @@ BASE_LIBUFS = 26816
 # A PR that saves code (S3, S4) lowers it in the same PR to the measured length
 # rounded up to the page, plus one page; a bug fix that breaks the limit goes
 # to the board as a decision, the limit is never raised silently.  S3 (the
-# wtof() formatter of libc370 2.30.0, ufsd#330) is such a PR: 220,392 bytes,
-# 54 pages, plus one is 225,280.  libufs: the
+# wtof() formatter of libc370 2.30.0, ufsd#330) was such a PR: 220,392 bytes,
+# 54 pages, plus one was 225,280.  S4 (the stdio block out, ufsd#339) is the
+# next: 185,432 bytes, rounded up to 46 pages, plus one is 192,512.  libufs: the
 # plan's allowance of 25,000 + 4,096 at b6cce58,
 # moved only by what FTRUNCATE (#214, step A) added: the length at 829b404, the
 # commit before its merge, was 26,384, that of BASE_COMMIT is 26,816.
-LIMIT_UFSD = 225280
+LIMIT_UFSD = 192512
 LIMIT_LIBUFS = 29096 + (BASE_LIBUFS - 26384)
 
 # The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
 # not exceed its value.  The figure names are the keys of figures().
 LIMITS = {
-    K_UFSD:              LIMIT_UFSD,           # 225,280
+    K_UFSD:              LIMIT_UFSD,           # 192,512
     "code.libufs":       LIMIT_LIBUFS,         # 29,528
     # 556 when the plan was written, 588 since #228 (UFSD_OWNER, +32), plus the
     # 72 of the identity (uid, gid, 16 groups, a count and a source: #288, C.3)

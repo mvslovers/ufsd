@@ -13,7 +13,8 @@
 ** files of a running server.  A path that does not lead to a regular file is
 ** a missing file; a path that cannot be read on the way is UFSD_RC_IO.
 **
-** ufsd_idr_load   read both files into a new table (UFSD#IDN)
+** ufsd_idr_load    read both files into a new table (UFSD#IDN)
+** ufsd_idr_refresh replace the table in use, if both files can be read
 */
 
 #include "ufsd.h"
@@ -96,8 +97,11 @@ idr_read(void *ctx, char *buf, unsigned max)
     return (int)n;
 }
 
-int
-ufsd_idr_load(UFSD_STC *stc, UFSD_IDTAB **out, UFSD_IDINFO *info)
+typedef int (*IDNFN)(UFSD_IDSRC *, UFSD_IDTAB **, UFSD_IDINFO *);
+
+/* fn (ufsd_idn_load or ufsd_idn_refresh) with the root as its source */
+static int
+from_root(UFSD_STC *stc, IDNFN fn, UFSD_IDTAB **tab, UFSD_IDINFO *info)
 {
     IDR        *r;
     UFSD_IDSRC  src;
@@ -114,9 +118,21 @@ ufsd_idr_load(UFSD_STC *stc, UFSD_IDTAB **out, UFSD_IDINFO *info)
     src.open  = idr_open;
     src.read  = idr_read;
     src.close = idr_close;
-    rc = ufsd_idn_load(&src, out, info);
+    rc = fn(&src, tab, info);
 
     idr_close(r);
     free(r);
     return rc;
+}
+
+int
+ufsd_idr_load(UFSD_STC *stc, UFSD_IDTAB **out, UFSD_IDINFO *info)
+{
+    return from_root(stc, ufsd_idn_load, out, info);
+}
+
+int
+ufsd_idr_refresh(UFSD_STC *stc, UFSD_IDTAB **tab, UFSD_IDINFO *info)
+{
+    return from_root(stc, ufsd_idn_refresh, tab, info);
 }

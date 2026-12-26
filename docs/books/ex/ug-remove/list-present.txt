@@ -10,7 +10,8 @@ SMPCDS   SYSMOD ENTRIES
 TUFSDEL   TYPE            = FUNCTION
           STATUS          = REC  APP  ACC
           FMID            = TUFSDEL
-          DATE/TIME REC   = 26.358  16:20:39
-                    APP   = 26.358  16:20:56
-                    ACC   = 26.358  16:21:10
-          DELETE VER(001) = TUFS110   TUFS120   TUFS130   TUFS140   TUFS150   TUFS151   TUFS152   TUFS153   TUFS200
+          DATE/TIME REC   = 26.359  20:30:10
+                    APP   = 26.359  20:30:27
+                    ACC   = 26.359  20:30:42
+          DELETE VER(001) = TUFS110   TUFS120   TUFS130   TUFS140   TUFS150   TUFS151   TUFS152   TUFS153   TUFS2R1
+                            TUFS200

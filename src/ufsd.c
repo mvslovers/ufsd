@@ -13,7 +13,7 @@
 **   - Pools freed and SSCT deregistered on STOP
 **
 ** SVC transport (plan-2.0 step C, replaces the SSI router of AP-1c):
-**   - UFSDSVC loaded into CSA via __loadhi (ufsd#svc.c)
+**   - UFSDSVC loaded from STEPLIB and copied into CSA (ufsd#svc.c)
 **   - the SVC table slot taken last, once everything else is ready, and
 **     given back at STOP, in the ESTAE and at the reclaim of an orphan
 **   - Main loop drains request queue + dispatches
@@ -32,10 +32,10 @@
 **     meantime), gives the SVC slot back and releases the CSA.  A drain
 **     timeout gives the slot back all the same but retains the CSA
 **     rather than freeing storage a client may still be executing.
-**   - UFSD_SHUT_ABEND (ESTAE): gives the SVC slot back first of all (the
-**     step whose absence costs an IPL), then clears the flag and wakes
-**     the parked callers only, and percolates for the MVS dump.  Under
-**     RTM the state of in-flight clients is unknown, so nothing is freed.
+**   - UFSD_SHUT_ABEND (ESTAE): clears the flag, gives the SVC slot back
+**     (the step whose absence costs an IPL) and wakes the parked callers,
+**     in this order, and percolates for the MVS dump.  Under RTM the state
+**     of in-flight clients is unknown, so nothing is freed.
 **     The next start reclaims the CSA (see below).  A format 2 disk is not
 **     marked clean, and what a request that did not finish left in the
 **     caches is not written: ufsd_ufs_term(stc, 1), UFSD_STC.busy (#272).
@@ -101,11 +101,12 @@ upcase(char *dst, unsigned n, const char *src)
 ** in the UFSD STC address space.
 **
 ** Goals:
-**   1. Give the SVC slot back, before anything else: a slot nobody gave
-**      back is unavailable to every program until the next IPL.
-**   2. Clear UFSD_ANCHOR_ACTIVE and wake the parked callers
-**      (UFSD_SHUT_ABEND), so the routine turns new callers away and the
-**      parked ones leave it.
+**   1. Shut the door, before the first message (ufsd_svc_close), in this
+**      order: clear UFSD_ANCHOR_ACTIVE, so the routine turns new callers
+**      away; give the SVC slot back, because a slot nobody gave back is
+**      unavailable to every program until the next IPL; wake the parked
+**      callers, so they leave the routine.
+**   2. Report and tidy up (ufsd_shutdown, UFSD_SHUT_ABEND).
 **      CSA is NOT freed: under RTM a foreign PSW may still be inside
 **      the routine or the pools, and freeing it is the very S0C4 we
 **      are recovering from.  The next start reclaims the CSA
@@ -463,10 +464,10 @@ main(int argc, char **argv)
     }
 
     /* --- Predecessor reclaim (Issue #49) -------------------------- */
-    /* After an abend the ESTAE path frees nothing: SSCT, router module
+    /* After an abend the ESTAE path frees nothing: SSCT, routine module
     ** and pools survive the address space (see ufsd_shutdown).  Regis-
-    ** tering fresh over that orphan would chain a SECOND SSCT named
-    ** UFSD and leak the old CSA -- so reclaim first, and do it before
+    ** tering fresh over that orphan would chain a SECOND SSCT of the same
+    ** name and leak the old CSA -- so reclaim first, and do it before
     ** the new CSA is allocated to keep the peak footprint down.
     ** Startup is the safe point for the full teardown: normal task,
     ** timed WAITs allowed, no RTM.  A predecessor still flagged ACTIVE

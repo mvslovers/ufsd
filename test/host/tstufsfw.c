@@ -179,8 +179,8 @@ typedef struct result {
 } RESULT;
 
 /* One FWRITE.  'count' is the field on the wire, 'data_len' what the request
-** carries; with_buf plays the router that copied the client's buffer to the
-** pool (data_len is then 8, the data sits in g_pool_buf). */
+** carries; with_buf plays the SVC routine that copied the client's buffer to
+** the pool (data_len is then 8, the data sits in g_pool_buf). */
 static void
 do_write(unsigned count, unsigned data_len, int with_buf, RESULT *r)
 {

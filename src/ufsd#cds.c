@@ -7,7 +7,7 @@
 ** 64-bit operand gives cc370 such a pair (checked in the listing, cc370 -S),
 ** and the doubleword is head in the even and tag in the odd register.
 **
-** No writable static: UFSD and UFSDSSIR are AC(1) (CLAUDE.md, 7).
+** No writable static: UFSD is AC(1) (CLAUDE.md, 7).
 */
 
 #include "ufsd.h"
