@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "ufsd.h"
+#include "ufsfmt.h"
 
 #define BLKSIZE     512U
 #define NBLOCKS     300U
@@ -238,6 +239,43 @@ list_names_only_free_blocks(const UFSD_SB *sb)
 ** Checks
 ** ============================================================ */
 
+/* The read itself: a damaged superblock whose inodes_per_block does not fit
+** the block size is refused, and the value UFSFMT writes is accepted (#486). */
+static void
+check_inodes_per_block(void)
+{
+    static const unsigned bad[] = { 1U, 3U, 5U, 8U, 0x10000U };
+    UFSD_SB     sb;
+    UFSFMT_GEOM g;
+    unsigned    blksize;
+    unsigned    shift;
+    unsigned    i;
+
+    printf("-- damaged superblock: inodes_per_block does not fit the block\n");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        build(1, 2U);
+        memcpy(&sb, g_img[1], sizeof sb);
+        sb.inodes_per_block = bad[i];
+        put_sb(&sb);
+        g_disk.blksize = BLKSIZE;
+        CHECK_EQ(ufsd_sb_read(&g_disk), UFSD_RC_CORRUPT, "refused");
+        CHECK_EQ(msgs("UFSD062E"), 1U, "with one UFSD062E");
+    }
+
+    printf("-- the value UFSFMT writes is accepted, for every block size\n");
+    for (blksize = 512U, shift = 9U; blksize <= 8192U; blksize *= 2U, shift++) {
+        CHECK_EQ(ufsfmt_geometry(&g, NBLOCKS, blksize, 10.0),
+                 UFSFMT_GEOM_OK, "UFSFMT geometry");
+        build(1, 2U);
+        memcpy(&sb, g_img[1], sizeof sb);
+        sb.inodes_per_block = g.inodes_per_block;
+        sb.blksize_shift    = (unsigned short)shift;
+        put_sb(&sb);
+        g_disk.blksize = (unsigned short)blksize;
+        CHECK_EQ(ufsd_sb_read(&g_disk), UFSD_RC_OK, "accepted");
+    }
+}
+
 static void
 check_rw_rebuilds_once(void)
 {
@@ -353,6 +391,7 @@ main(void)
 {
     printf("=== UFSD mount free list check tests ===\n");
 
+    check_inodes_per_block();
     check_rw_rebuilds_once();
     check_ro_never_scans();
     check_marked_list_left_alone();
