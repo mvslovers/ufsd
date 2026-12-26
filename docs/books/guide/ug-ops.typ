@@ -113,11 +113,14 @@ if it was clean at the mount and nothing failed since then
 without an unmount before it.
 
 #idx("UFSD182W")
-From release 2.0.0 there is
-#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")
-in the place of #cmd("UFSD131I") for a disk on which a read or a write failed,
-or on which a request got no storage for a work buffer, at any time since the
-mount. UFSD has written what it held, but the disk stays not clean. Check it
+From release 2.0.0, a disk can get #cmd("UFSD182W") in the place of
+#cmd("UFSD131I"):
+
+#block(inset: (left: 1em))[#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")]
+
+That is a disk on which a read or a write failed, or on which a request got no
+storage for a work buffer, at any time since the mount. UFSD has written what it
+held, but the disk stays not clean. Check it
 with #cmd("UFSFSCK") before the next start (@ug-recover-f2-io).
 
 If one of these writes fails, there is
@@ -135,8 +138,12 @@ fails for the group buffers, or a group block was dropped unwritten earlier,
 #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=...") follows.
 
 A clean stop frees all common storage. If clients were still at work when the
-time of about 10 seconds ran out, UFSD says #cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START"), keeps the storage, and ends with
-#cmd("UFSD099I"). The next start frees it. The stop also waits for an answer
+time of about 10 seconds ran out, UFSD says #cmd("UFSD098W"):
+
+#block(inset: (left: 1em))[#cmd("UFSD098W n CLIENT(S) STILL IN FLIGHT -- CSA RETAINED, RECLAIMED AT NEXT START")]
+
+It then keeps the storage and ends with #cmd("UFSD099I"). The next start frees
+the storage. The stop also waits for an answer
 that is still on its way to a client that has been cancelled, detached or
 abended meanwhile, and ends the same way if it does not arrive in that time.
 
@@ -505,10 +512,12 @@ opened gets the new one, so a program has to end, and start again, to see a
 change of its user. If both files are gone, the table is empty, and every program
 that is not authorized is #cmd("nobody").
 
-#note[*A defect* (ufsd\#421): a file that UFSD cannot read counts as empty, and the
-new table replaces the old one all the same. Read the counts of
-#cmd("UFSD176I") after a #cmd("REFRESH"). If they are too low, remove the cause and
-give the command again.]
+If UFSD cannot read one of the two files, the table in use stays. There is
+#cmd("UFSD177W") with #cmd("CANNOT BE READ"), then
+#cmd("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT"), and no
+#cmd("IDENTITY REFRESHED"). A right that you took away in the files stays in
+force until a #cmd("REFRESH") succeeds. Remove the cause and give the command
+again.
 
 == Things to Know <ug-ops-know>
 

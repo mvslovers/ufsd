@@ -395,11 +395,23 @@ A session that is open keeps the identity it was given. The next session gets th
 #cmd("SETUSER") that maps a user ID. If UFSD has not the storage for the new table, it says
 #cmd("UFSD179E"), the old table stays in use, and #cmd("UFSD176I IDENTITY REFRESHED") is not given.
 
-#note[*A defect* (ufsd\#421): REFRESH replaces the table also when one of the two files could not be
-read. After #cmd("UFSD177W") with #cmd("CANNOT BE READ") that file counts as empty in the new table.
-UFSD reads each file twice, and a failure in the second read gives no message: the entries of the
-file are missing, and only the counts of #cmd("UFSD176I") show it. Remove the cause and give
-#cmd("REFRESH") again. A failure in the second read is silent at the start too.]
+*A file that cannot be read.* REFRESH takes the new table into use only when UFSD could read
+both files. When it cannot read one of them, the table in use stays. UFSD says
+#cmd("UFSD177W") with #cmd("CANNOT BE READ") for the file, and then
+#cmd("UFSD185W IDENTITY NOT REFRESHED, THE TABLE IN USE IS KEPT"). No #cmd("UFSD176I")
+message follows. Nothing that you changed in either file is in effect: a right that you took
+away stays in force until a REFRESH succeeds. Remove the cause and give REFRESH again.
+
+A file that does not exist is no read error. UFSD says #cmd("UFSD177W") with
+#cmd("NOT FOUND") and replaces the table, in which that file counts as empty.
+
+The table is new only when #cmd("UFSD176I IDENTITY REFRESHED") comes. If UFSD has no storage
+for the buffer that it reads the files with, it gives no message of its own, and the table in
+use stays. The console then has only #cmd("Out of memory, bytes needed=n") and a traceback,
+which the C library writes.
+
+At the start there is no older table to keep. A file that cannot be read counts as empty, and
+#cmd("UFSD176I") says what UFSD kept.
 
 == HELP <ref-cmd-help>
 
