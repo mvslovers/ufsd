@@ -250,17 +250,15 @@ static unsigned
 image_free_frags(void)
 {
     SBI      s;
-    unsigned c;
-    unsigned k;
     unsigned n = 0;
 
     read_sb(&s);
-    for (c = 0; c < s.ncg; c++) {
+    for (unsigned c = 0; c < s.ncg; c++) {
         unsigned rec = (cgstart_of(&s, c) + s.cblkno) / s.frag;
         const unsigned char *cg = g_img + (size_t)rec * BSZ;
         const unsigned char *fm = cg + f2_get32(cg + CG_FREEOFF);
 
-        for (k = 0; k < s.fpg && s.fpg * c + k < s.size; k++)
+        for (unsigned k = 0; k < s.fpg && s.fpg * c + k < s.size; k++)
             if (fm[k >> 3] & (1U << (k & 7U))) n++;
     }
     return n;
@@ -273,9 +271,8 @@ static void
 pattern(unsigned char *p, unsigned pos, unsigned len, int id)
 {
     unsigned char chunk[CHUNK];
-    unsigned      k;
 
-    for (k = 0; k < len; k++) {
+    for (unsigned k = 0; k < len; k++) {
         if (k == 0U || (pos + k) % CHUNK == 0U)
             fill(chunk, CHUNK, id, (int)((pos + k) / CHUNK));
         p[k] = chunk[(pos + k) % CHUNK];
@@ -305,10 +302,9 @@ take_fragment(UFS *ufs, unsigned want)
 {
     UFSD_DINODE d;
     char        path[32];
-    unsigned    i;
 
     if (want % g_disk.f2->frag == 0U) return 1;
-    for (i = 0; i < 16U; i++) {
+    for (unsigned i = 0; i < 16U; i++) {
         snprintf(path, sizeof path, "/w/n%02u", i);
         if (put_file(ufs, path, 1000U, 3) != 1000U) return 0;
         if (inode_of(ufs, path, &d) != 0) return 0;
@@ -325,11 +321,10 @@ use_up_fragments(UFS *ufs)
     UFSDLIST st;
     char     path[32];
     unsigned cg;
-    unsigned i;
 
     if (ufs_stat(ufs, "/w", &st) != UFSD_RC_OK) return 0;
     cg = st.inode_number / g_disk.f2->ipg;
-    for (i = 0; i < 16U && g_disk.f2->cs[cg].nffree != 0; i++) {
+    for (unsigned i = 0; i < 16U && g_disk.f2->cs[cg].nffree != 0; i++) {
         snprintf(path, sizeof path, "/w/p%02u", i);
         if (put_file(ufs, path, 1000U, 3) != 1000U) return 0;
     }
@@ -475,9 +470,8 @@ dir_is_bad(UFS *ufs)
 {
     UFSDLIST st;
     char     path[80];
-    unsigned i;
 
-    for (i = 0; i < DNAMES; i++) {
+    for (unsigned i = 0; i < DNAMES; i++) {
         dname(path, sizeof path, i);
         if (ufs_stat(ufs, path, &st) != UFSD_RC_OK) return 1;
     }
@@ -492,11 +486,10 @@ take_all(UFS *ufs)
 {
     char     path[32];
     unsigned len;
-    unsigned i;
 
     g_disk.f2->minfree = 0U;
     len = put_file(ufs, "/w/b", NREC * BSZ, 2);
-    for (i = 0; i < FILLERS; i++) {
+    for (unsigned i = 0; i < FILLERS; i++) {
         filler(path, sizeof path, i);
         (void)put_file(ufs, path, 1024U, 4);
     }
@@ -531,6 +524,52 @@ static const MODE g_mode[] = {
     { "1 buffer, cold",        1U, 1 },
 };
 
+/* The request with the failure of the run armed, and a look at the disk it
+** leaves.  Returns 1 when it succeeded; *writes is its block writes. */
+static int
+armed_request(const SCEN *s, int fd, unsigned *writes)
+{
+    unsigned before = g_writes;
+    int      done;
+
+    g_seen          = 0U;
+    g_hit           = 0U;
+    g_shared_on_way = 0U;
+    g_stale_on_way  = 0U;
+    g_rfail = on_read;
+    g_wfail = on_write;
+    g_armed = 1;
+    done = request(s, fd);
+    g_armed = 0;
+    g_rfail = NULL;
+    g_wfail = NULL;
+    *writes = g_writes - before;
+
+    look_at_disk();
+    look_at_run();
+    return done;
+}
+
+/* What the image says after the second file. */
+static void
+tally_image(TALLY *t, int done)
+{
+    unsigned errors;
+
+    g_chk_quiet = 1;
+    errors = check_image("at the end");
+    g_chk_quiet = 0;
+    t->runs++;
+    if (!done) t->failed++;
+    if (image_free_frags() != 0U) t->not_taken++;
+    if (g_shared_on_way != 0U) t->on_way++;
+    if (g_stale_on_way != 0U) t->stale++;
+    if (g_chk_shared != 0U) t->at_end++;
+    if (errors != 0U && g_img[F2_SB_AT + SB_CLEAN] != 0U) t->lost_clean++;
+    if (!g_hit)
+        CHECK_EQ(errors, 0U, "without a failure every block is accounted for");
+}
+
 /* One run.  Returns 0 when the request has no n-th read, write or
 ** allocation: then nothing failed. */
 static int
@@ -539,7 +578,6 @@ one_run(const SCEN *s, const MODE *m, int ends, TALLY *t)
     UFSD_DINODE before;
     UFSD_DINODE d;
     UFS        *ufs;
-    unsigned    errors;
     unsigned    writes;
     unsigned    len;
     int         fd;
@@ -558,22 +596,7 @@ one_run(const SCEN *s, const MODE *m, int ends, TALLY *t)
         ufsd_bc_discard(&g_disk);
     }
 
-    g_seen          = 0U;
-    g_hit           = 0U;
-    g_shared_on_way = 0U;
-    g_stale_on_way  = 0U;
-    g_rfail = on_read;
-    g_wfail = on_write;
-    writes  = g_writes;
-    g_armed = 1;
-    done = request(s, fd);
-    g_armed = 0;
-    writes  = g_writes - writes;
-    g_rfail = NULL;
-    g_wfail = NULL;
-
-    look_at_disk();
-    look_at_run();
+    done = armed_request(s, fd, &writes);
     if (ends) {
         server_ends();
         if (!mount_vol()) {
@@ -594,19 +617,7 @@ one_run(const SCEN *s, const MODE *m, int ends, TALLY *t)
     len = take_all(ufs);
     ufsfree(&ufs);
     server_stops();
-    if (image_free_frags() != 0U) t->not_taken++;
-
-    g_chk_quiet = 1;
-    errors = check_image("at the end");
-    g_chk_quiet = 0;
-    t->runs++;
-    if (!done) t->failed++;
-    if (g_shared_on_way != 0U) t->on_way++;
-    if (g_stale_on_way != 0U) t->stale++;
-    if (g_chk_shared != 0U) t->at_end++;
-    if (errors != 0U && g_img[F2_SB_AT + SB_CLEAN] != 0U) t->lost_clean++;
-    if (!g_hit)
-        CHECK_EQ(errors, 0U, "without a failure every block is accounted for");
+    tally_image(t, done);
 
     if (!mount_vol()) {
         CHECK(0, "the volume is mounted for the look at the files");
@@ -629,7 +640,6 @@ runs_of(const SCEN *s, const MODE *m, int ends)
     unsigned n[F_KINDS];
     char     how[160];
     char     msg[260];
-    unsigned i;
 
     memset(&t, 0, sizeof t);
     for (g_kind = 0; g_kind < F_KINDS; g_kind++) {
@@ -641,7 +651,7 @@ runs_of(const SCEN *s, const MODE *m, int ends)
     snprintf(how, sizeof how, "%s, %s, the server %s", s->name, m->name,
              ends ? "ends" : "goes on");
     printf("  %s:", how);
-    for (i = 0; i < F_KINDS; i++)
+    for (unsigned i = 0; i < F_KINDS; i++)
         printf(" %u %ss", n[i], g_kind_name[i]);
     printf("; %u failed; bad disk %u on the way, %u at the end\n",
            t.failed, t.on_way, t.at_end);
@@ -705,16 +715,13 @@ count_writes(const SCEN *s)
 int
 main(void)
 {
-    unsigned i;
-    unsigned m;
-
     make_volume();
-    for (i = 0; i < sizeof g_scen / sizeof g_scen[0]; i++)
+    for (unsigned i = 0; i < sizeof g_scen / sizeof g_scen[0]; i++)
         count_writes(&g_scen[i]);
-    for (i = 0; i < sizeof g_stay / sizeof g_stay[0]; i++)
+    for (unsigned i = 0; i < sizeof g_stay / sizeof g_stay[0]; i++)
         count_writes(&g_stay[i]);
-    for (i = 0; i < sizeof g_scen / sizeof g_scen[0]; i++)
-        for (m = 0; m < sizeof g_mode / sizeof g_mode[0]; m++) {
+    for (unsigned i = 0; i < sizeof g_scen / sizeof g_scen[0]; i++)
+        for (unsigned m = 0; m < sizeof g_mode / sizeof g_mode[0]; m++) {
             runs_of(&g_scen[i], &g_mode[m], 0);
             runs_of(&g_scen[i], &g_mode[m], 1);
         }
