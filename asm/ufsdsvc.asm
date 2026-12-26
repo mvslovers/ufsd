@@ -36,9 +36,11 @@
 *      and copies the rest of the parameter list into it with MVCK in
 *      the caller's key -- never a key 0 fetch of a caller address.
 *      FWRITE: copies the caller's buffer into a pool buffer.
-*   3. Queues the block, posts the server if the queue was empty, and
-*      WAITs on the ECB inside the block (CSA: a caller-supplied ECB
-*      would be a key 0 store at an address the caller picks).
+*   3. Queues the block, looks at ACTIVE once more (off: takes the call
+*      back and returns, unless a wake or an answer has the block),
+*      posts the server if the queue was empty, and WAITs on the ECB
+*      inside the block (CSA: a caller-supplied ECB would be a key 0
+*      store at an address the caller picks).
 *   4. Copies the answer back to the caller's storage under SPKA with
 *      the caller's key; gives the block back; counts itself out; takes
 *      the recovery exit away again, on every way out.
@@ -490,6 +492,17 @@ NOPOOL   BAL   R10,UNLOCK
 * again after it resets its own ECB.
 * PARKED and on the queue, or neither: the exit hands a PARKED block to
 * the server, which must be able to find it.
+* ACTIVE is looked at a second time, after the push (#492). The stop
+* and the ESTAE clear it and then walk the pool; a block that was not
+* yet PARKED at that walk is not seen, and after an abend nothing walks
+* again. The CS of the push serializes, so this read is not ahead of
+* the store of PARKED, and UFSD#SVR serializes between the clear and
+* the walk: at least one side sees the other. Flag off: a CS from
+* PARKED to STOP takes the call back, and the block stays where it is,
+* on the queue (queue and free pool chain through the same word). CS
+* lost: the wake, or an answer, has the block and posts it, so WAIT.
+* All under the one hold of the lock: a CANCEL between the CS and the
+* count down would make the exit wait for a POST that nobody issues.
 QUEUE    DS    0H
          BAL   R10,LOCK
          LA    R3,SPARKED
@@ -498,7 +511,17 @@ QUEUE    DS    0H
 PUSHLP   ST    R3,REQNEXT(,R7)
          CS    R3,R7,ANCRQHD(R2)
          BNE   PUSHLP
+PARKCHK  TM    ANCFLAG(R2),X'80'
+         BO    PARKED
+         LA    R4,SPARKED
+         LA    R5,SSTOP
+         CS    R4,R5,REQSTATE(R7)
+         BE    TOOKBACK
          BAL   R10,UNLOCK
+         B     WAITAGN               somebody posts it
+TOOKBACK LA    R11,RCDOWN
+         B     UNCOUNT               the lock is held
+PARKED   BAL   R10,UNLOCK
          LTR   R3,R3
          BNZ   NOPOST
 *---------------------------------------------------------------------*

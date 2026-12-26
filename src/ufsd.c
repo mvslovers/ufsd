@@ -184,10 +184,10 @@ ufsd_pause(unsigned hsec)
 **
 ** With no clients in flight this returns after one settle -- a clean /P
 ** costs a fraction of a second.  Every poll wakes the callers parked in
-** the routine first (ufsd_svc_wake): clearing ANCHOR_ACTIVE stops the
-** callers that come after, but one that had passed the test parks a
-** moment later, and a single wake would miss it.  A woken caller leaves at
-** once, so the ceiling is a safety net for a count that leaked.
+** the routine first (ufsd_svc_wake).  A caller that had passed the ACTIVE
+** test and parks after the first wake takes itself back (ufsd#492); the
+** polls pick up what waits for a POST still on its way.  A woken caller
+** leaves at once, so the ceiling is a safety net for a count that leaked.
 **
 ** The counter tracks CSA *data* access; a client that has just
 ** decremented is still executing the routine epilogue out of the CSA load
