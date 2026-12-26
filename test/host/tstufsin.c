@@ -265,6 +265,7 @@ setup(void)
     g_stc.ndisks   = 1;
     g_stc.disks[0] = &g_disk;
     g_anchor.gfiles     = &g_gfile;
+    g_anchor.max_gfiles = 1U;
     g_anchor.server_stc = &g_stc;
     g_ufs.disk_idx = 0;
     g_ufs.cwd_ino  = UFSD_ROOT_INO;
@@ -296,6 +297,7 @@ request(int func, const char *path, unsigned mode, int with_mode)
     if (func == UFSREQ_FOPEN && rc == UFSD_RC_OK) {
         int fd = *(int *)resp;
         g_sess.fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
+        memset(&g_gfile, 0, sizeof g_gfile);    /* the one entry is free */
     }
     return rc;
 }

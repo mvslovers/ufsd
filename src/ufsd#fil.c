@@ -1044,11 +1044,34 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 }
 
 /* ============================================================
+** fopen_has_room
+**
+** Whether an open gets an entry of the file table and a descriptor of the
+** session (#514).  do_fopen asks before it changes anything on the disk and
+** takes the two at its end.  Nothing uses them up in between: the server
+** handles one request or command at a time, in one task.
+** ============================================================ */
+static int
+fopen_has_room(const UFSD_ANCHOR *anchor, const UFSD_SESSION *sess)
+{
+    unsigned i;
+
+    for (i = 0; i < anchor->max_gfiles; i++)
+        if (!(anchor->gfiles[i].flags & UFSD_GF_USED)) break;
+    if (i >= anchor->max_gfiles) return 0;
+
+    for (int j = 0; j < UFSD_MAX_FD; j++)
+        if (sess->fd_table[j].gfile_idx == UFSD_FD_UNUSED) return 1;
+    return 0;
+}
+
+/* ============================================================
 ** do_fopen
 **
 ** Open (or create) a file.
 ** UFSD_OPEN_WRITE: create if absent, truncate if present.
 ** UFSD_OPEN_READ:  file must exist.
+** An open that is refused with UFSD_RC_NOREQ has changed nothing.
 ** Returns fd number (>=0) in resp_data[0..3] on success.
 ** ============================================================ */
 static int
@@ -1101,6 +1124,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             if ((dino.mode & UFSD_IFMT) == UFSD_IFDIR) return UFSD_RC_ISDIR;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
+            if (!fopen_has_room(anchor, sess)) return UFSD_RC_NOREQ;
             /* The empty inode goes to the volume before the blocks are
             ** released: a block must not be free while an inode on the
             ** volume names it (#461).  If that write fails nothing is
@@ -1133,6 +1157,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             if (rc != UFSD_RC_OK) return rc;
             wrc = ufsd_check_write(disk, sess);
             if (wrc != UFSD_RC_OK) return wrc;
+            if (!fopen_has_room(anchor, sess)) return UFSD_RC_NOREQ;
             if (ufsd_sb_alloc_inode(disk, &new_ino) != UFSD_RC_OK)
                 return UFSD_RC_NOINODES;
             memset(&dino, 0, sizeof(dino));

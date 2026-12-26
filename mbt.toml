@@ -180,7 +180,10 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 # (#432): one failed read or allocation per run (the file, directory, inode and
 # superblock layers are compiled through baalloc.c); no block an inode names is
 # free after an open for writing that failed (#461), one failed read, write or
-# allocation per run.
+# allocation per run; an open that fails changes nothing and holds nothing
+# (#514): the file table full (256), the descriptors of the session used up (64),
+# no storage for the handle in libufs (lballoc.c is libufs with the test's
+# calloc() and free()).
 # libufs writes files through the real file, directory, inode, allocator and
 # session layers (src/ufsd#fil.c, #dir.c, #sbl.c, #ino.c, #ses.c) over a RAM
 # volume formatted from ufsfmt_geometry(); only
@@ -189,7 +192,7 @@ sources = ["test/host/tstufsin.c", "src/ufsd#sbl.c", "src/ufsd#ino.c"]
 [test.TSTUFSBA]
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
-sources = ["test/host/tstufsba.c", "client/libufs.c", "test/host/baalloc.c",
+sources = ["test/host/tstufsba.c", "test/host/lballoc.c", "test/host/baalloc.c",
            "src/ufsd#ses.c", "src/ufsfmtg.c"]
 
 # TSTUFSMK — mount ends a free list that has no end mark, once (#201). The
