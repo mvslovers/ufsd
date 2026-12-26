@@ -182,38 +182,41 @@ dir_is_empty(UFSD_DISK *disk, unsigned dir_ino, int *out_empty)
 ** ============================================================ */
 
 
-/* Resolve logical block index to physical block number.
-** Returns physical block number, or 0 if not allocated. */
-static unsigned
-blk_resolve(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned blk_idx)
+/* Look up the physical block of logical block index blk_idx.
+** Returns UFSD_RC_OK with the block number in *out_sector, 0 if no block is
+** allocated there.  Returns UFSD_RC_IO if that cannot be told: the indirect
+** block cannot be read, or there is no storage for its buffer (#567). */
+static int
+blk_resolve(UFSD_DISK *disk, UFSD_DINODE *dino, unsigned blk_idx,
+            unsigned *out_sector)
 {
     unsigned *ind;
     char     *ibuf;
-    unsigned  phys;
-    unsigned  ind_off;
 
-    if (blk_idx < UFSD_NADDR_DIRECT)
-        return dino->addr[blk_idx];
+    *out_sector = 0;
+
+    if (blk_idx < UFSD_NADDR_DIRECT) {
+        *out_sector = dino->addr[blk_idx];
+        return UFSD_RC_OK;
+    }
 
     /* Single indirect */
     if (blk_idx < UFSD_NADDR_DIRECT + (unsigned)disk->blksize / 4U) {
-        if (dino->addr[UFSD_NADDR_SINDIRECT] == 0) return 0;
+        if (dino->addr[UFSD_NADDR_SINDIRECT] == 0) return UFSD_RC_OK;
 
         ibuf = (char *)malloc(disk->blksize);
-        if (!ibuf) return 0;
+        if (!ibuf) return UFSD_RC_IO;
         if (ufsd_blk_read(disk, dino->addr[UFSD_NADDR_SINDIRECT], ibuf)
             != UFSD_RC_OK) {
             free(ibuf);
-            return 0;
+            return UFSD_RC_IO;
         }
-        ind     = (unsigned *)ibuf;
-        ind_off = blk_idx - UFSD_NADDR_DIRECT;
-        phys    = ind[ind_off];
+        ind         = (unsigned *)ibuf;
+        *out_sector = ind[blk_idx - UFSD_NADDR_DIRECT];
         free(ibuf);
-        return phys;
     }
 
-    return 0;  /* double/triple indirect not implemented */
+    return UFSD_RC_OK;  /* double/triple indirect not implemented */
 }
 
 /* Allocate a data block for logical index blk_idx.
@@ -1328,7 +1331,8 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         blk_idx = gfile->position / (unsigned)disk->blksize;
         blk_off = gfile->position % (unsigned)disk->blksize;
 
-        phys = blk_resolve(disk, &dino, blk_idx);
+        rc = blk_resolve(disk, &dino, blk_idx, &phys);
+        if (rc != UFSD_RC_OK) break;
         if (phys == 0) break;
 
         if (ufsd_blk_read(disk, phys, blk) != UFSD_RC_OK) {
@@ -1372,7 +1376,10 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 **
 ** Write 'count' bytes to the file at the current position,
 ** allocating new data blocks as needed.
-** Response: resp_data[0..3]=bytes_written.
+** Response: resp_data[0..3]=bytes_written.  A write of the data that stops
+** part way answers with the bytes written so far (#72).  When the inode or
+** the superblock cannot be written at the end, none of the bytes count:
+** UFSD_RC_IO, 0 bytes, and the position stays where it was (#569).
 ** ============================================================ */
 static int
 do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
@@ -1391,9 +1398,11 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     unsigned        blk_off;
     unsigned        chunk;
     unsigned        sector;
+    unsigned        start;
     int             rc;
     int             sb_dirty;
     int             wrc;
+    int             meta_rc;
 
     /* Every return below answers with a byte count.  The early ones are
     ** rejections, so it is 0 -- without this the response is empty and
@@ -1449,12 +1458,14 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     bytes_written = 0;
     rc            = UFSD_RC_OK;
     sb_dirty      = 0;
+    start         = gfile->position;
 
     while (bytes_written < count) {
         blk_idx = gfile->position / (unsigned)disk->blksize;
         blk_off = gfile->position % (unsigned)disk->blksize;
 
-        sector = blk_resolve(disk, &dino, blk_idx);
+        rc = blk_resolve(disk, &dino, blk_idx, &sector);
+        if (rc != UFSD_RC_OK) break;
         if (sector == 0) {
             /* Allocate new data block (direct or indirect) */
             rc = blk_alloc_at(disk, &dino, blk_idx, &sector, &sb_dirty);
@@ -1489,9 +1500,15 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         if (gfile->position > dino.filesize)
             dino.filesize = gfile->position;
         ufsd_stamp(&dino);
-        ufsd_ino_write(disk, gfile->ino, &dino);
-        if (sb_dirty)
-            ufsd_sb_write(disk);
+        meta_rc = ufsd_ino_write(disk, gfile->ino, &dino);
+        /* also after a failed inode write: the blocks have left the free list */
+        if (sb_dirty && ufsd_sb_write(disk) != UFSD_RC_OK)
+            meta_rc = UFSD_RC_IO;
+        if (meta_rc != UFSD_RC_OK) {
+            gfile->position = start;
+            bytes_written   = 0;
+            rc              = UFSD_RC_IO;
+        }
     }
 
     *(unsigned *)resp_data = bytes_written;
