@@ -713,10 +713,14 @@ unmount or at the stop (#cmd("UFSD182W"), @ug-recover-f2-io).
 When UFSD unmounts a file system or stops, it writes what the buffers hold for
 that file system before it marks the disk clean. If a write of this close
 fails, the console shows #cmd("UFSD130W"), the disk is not marked clean, and
-UFSD tries once more to write what the buffers still hold. If that fails, too,
-the console shows #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
-unmount or the stop goes on, and the changes that were not written are lost.
-Check the file system before you use it again (@ug-recover).
+UFSD tries once more to write what the buffers still hold, the group blocks
+first (@ug-config-cgbuf). If a block of the block buffers cannot be written
+then either, the console shows
+#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The same message
+comes when the group blocks cannot be written: UFSD then writes none of the
+blocks that the block buffers hold for the file system. The unmount or the stop
+goes on, and the changes that were not written are lost. Check the file system
+before you use it again (@ug-recover).
 
 == Setting the Number of Group Buffers <ug-config-cgbuf>
 
@@ -763,7 +767,9 @@ this close fails, the console shows #cmd("UFSD130W"), the disk is not marked
 clean, and UFSD tries once more to write what the buffers still hold. If a
 group block cannot be written then either, or one was dropped unwritten
 earlier, the console shows
-#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The unmount or the
+#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). #cmd("UFSD163W")
+comes before it, because the block buffers of the file system are not written
+then (@ug-config-blkbuf). The unmount or the
 stop goes on, and the changes that were not written are lost. Check the file
 system before you use it again (@ug-recover).
 

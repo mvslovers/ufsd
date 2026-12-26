@@ -178,16 +178,29 @@ clean (#cmd("UFSD182W")).
 
 A change to part of a block is made in the buffer first. The block goes to
 disk when the buffer is flushed or when its place is needed for another block.
+
+A block that was changed in the buffer is written only after the changed group
+blocks of its file system (@ref-cfg-cgbuf). While these cannot be written, the
+block stays in its buffer, UFSD takes another buffer for the next block, and
+reading goes on. When no buffer can be freed (with #cmd("BLKBUF(1)") this can
+be so at once), UFSD reads a block past the buffers. It also writes a change
+past the buffers for a file system whose group blocks can be written. A change
+to part of a block of a file system whose group blocks cannot be written fails
+then.
+
 At an unmount and at the stop of UFSD, UFSD writes
 what the buffers of that file system hold before it marks the disk clean, and
 says #cmd("UFSD131I"), or #cmd("UFSD182W") when it leaves the disk not clean
 because something failed since the mount. If a write of this close fails, UFSD says
 #cmd("UFSD130W") and does not mark the disk clean. It then tries once more to
-write what the buffers still hold. If a block cannot be written then either,
-UFSD says #cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). The
-unmount or the stop goes on, and the changes that were not written are lost.
-Check the file system with #cmd("UFSFSCK") (@ref-fsck) before you use it
-again.
+write what the buffers still hold, the group blocks first. If a block of the
+block buffers cannot be written then either, UFSD says
+#cmd("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=dsn"). If the group
+blocks cannot be written, or one was dropped unwritten (@ref-cfg-cgbuf), UFSD
+writes none of the blocks that the block buffers hold for the file system. It
+says #cmd("UFSD163W") then, too, even if they held no change. The unmount or
+the stop goes on, and the changes that were not written are lost. Check the file
+system with #cmd("UFSFSCK") (@ref-fsck) before you use it again.
 
 #idx("CGBUF")
 #idx("group cache")
@@ -245,11 +258,11 @@ At an unmount and at the stop of UFSD, UFSD writes the group blocks that the
 group buffers hold for that file system before it marks the disk clean. If a
 write of this close fails, or a group block was dropped as described above,
 UFSD says #cmd("UFSD130W") and does not mark the disk clean. It then tries once
-more to write what the buffers still hold, the block buffers first
-(#cmd("UFSD163W") says if that failed). If a group block cannot be written then
-either, or one was dropped, UFSD says
-#cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The unmount or the
-stop goes on, and the changes that were not written are lost. Check the file
+more to write what the buffers still hold, the group blocks first. If a group
+block cannot be written then either, or one was dropped, UFSD does not write
+the block buffers of the file system (#cmd("UFSD163W"), @ref-cfg-blkbuf) and
+says #cmd("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=dsn"). The unmount or
+the stop goes on, and the changes that were not written are lost. Check the file
 system with #cmd("UFSFSCK") (@ref-fsck) before you use it again.
 
 == MOUNT <ref-cfg-mount>

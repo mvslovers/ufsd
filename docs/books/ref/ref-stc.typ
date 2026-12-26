@@ -318,9 +318,10 @@ wait for the clients, give the SVC back, free the storage.
       #cmd("UFSD130W") says that a write of the close failed. After either one
       the disk is not marked clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
-      that uses block buffers. What the buffers still held for a file system
-      could not be written. One message for each such file system, after its
-      #cmd("UFSD130W").],
+      that uses block buffers. Not all that the buffers still held for a file
+      system was written: a write failed, or its group blocks could not be
+      written and UFSD therefore wrote none of them. One message for
+      each such file system, after its #cmd("UFSD130W").],
     [#cmd("UFSD165W")], [Release 2.0.0 and later, and only for a file system
       that uses group buffers. What the group buffers still held for a file
       system could not be written. One message for each such file system,
@@ -368,7 +369,7 @@ A message without the SVC says that UFSD had not taken the slot yet.
 There is a #cmd("UFSD131I") (or #cmd("UFSD130W")) for each file
 system that is written back. #cmd("UFSD182W") is not issued on this path.
 #cmd("UFSD163W") and #cmd("UFSD165W") can follow a #cmd("UFSD130W") here\; no
-request was in progress then. #cmd("UFSD165W") can also follow a
+request was in progress then. Both can also follow a
 #cmd("UFSD131I"): a request was in progress, and a group block of the file
 system had been dropped unwritten earlier.
 

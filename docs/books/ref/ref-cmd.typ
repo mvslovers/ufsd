@@ -269,8 +269,10 @@ and Unmounting" of the _UFSD User's Guide_ has the example.
 The file system is unmounted in these steps: #cmd("UFSD064I UNMOUNTING dsn FROM path"), a file system that is not read only is closed (#cmd("UFSD131I")\;
 #cmd("UFSD182W") when something failed since the mount; or #cmd("UFSD130W")
 when a write of the close failed), in release 2.0.0 and later
-what the block buffers and the group buffers still hold for the file system is
-written (#cmd("UFSD163W") or #cmd("UFSD165W") if that fails), and the data set
+what the group buffers and the block buffers still hold for the file system is
+written, the group blocks first (#cmd("UFSD163W") or #cmd("UFSD165W") if that
+fails\; when the group blocks cannot be written, the block buffers are not
+written either, and #cmd("UFSD163W") says so), and the data set
 is freed. The close of a file system of format 2 writes what UFSD still holds
 of the groups, the summaries, the superblock and the block buffers. Only when
 every one of these writes went through does UFSD write the mark that says the
