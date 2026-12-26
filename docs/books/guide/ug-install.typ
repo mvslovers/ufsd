@@ -717,6 +717,25 @@ files. After these steps, the second number of #cmd("FREEBLK=") in
 #cmd("UFSD018I") can be too high, because the removal also counts blocks as free
 that other files use. #cmd("REBUILD") does not correct it.
 
+#idx("indirect block")
+*A file whose indirect block could not be read.* A file of more than 16 blocks
+(64 KB at a block size of 4096) keeps the addresses of its further blocks in an
+indirect block. Before release 1.5.4, when UFSD could not read that block, a
+read ended after the 16th block as at the end of the file, without an error. A
+write could report success although it had put an empty block in the place of
+one that held data. The upgrade does not repair a file that was changed this
+way, or a copy that was cut short: write it again. If the indirect block still
+cannot be read, restore the data set from a copy first. From release 1.5.4,
+such a read or write ends with the code 52 (IO).
+
+#idx("inode that cannot be written")
+*A write that did not reach the inode.* Before release 1.5.4, a write reported
+success although UFSD could not store the new length and the new blocks of the
+file. The file on the disk can be shorter than what was written, or empty. The
+upgrade does not repair it: write it again. From release 1.5.4, such a write
+ends with the code 52 (IO). Both changes are in the server\: a program does not
+have to be linked again for them.
+
 #idx("inode that cannot be read")
 *A scan over an inode that could not be read.* Up to release 1.5.3, a scan for
 free blocks skipped an inode that it could not read and counted the blocks of

@@ -226,17 +226,17 @@ F UFSD,MOUNT DSN=PROJECT.DATA,PATH=/proj,MODE=RO
 ```)
 
 Copy what you need to another file system. A read of a block that cannot be
-read usually ends with the return code 52. Two cases give no error:
+read usually ends with the return code 52. One case gives no error: a listing
+leaves out the entries of a directory block that cannot be read.
 
-- A file of more than 16 blocks can end after the 16th, as if it were complete.
-  At a block size of 4096, that is after 64 KB.
-- A listing leaves out the entries of a directory block that cannot be read.
-
-Before you restore or format the data set, compare the size of each copy with
-the size in the listing. This does not find a file that the listing leaves out.
-A #cmd("UFSD063E") after #cmd("UFSD187W") says that a block could not be read,
-even if no copy reported an error. UFSD gives it only once for each mounted file
-system.
+A file whose indirect block cannot be read keeps only its first 16 blocks
+readable (64 KB at a block size of 4096), and a read beyond them ends with 52
+(@ug-libufs-trouble). A program that does not call #cmd("ufs_ferror") takes
+this for the end of the file. So before you restore or format the data set,
+compare the size of each copy with the size in the listing. This does not find
+a file that the listing leaves out. A #cmd("UFSD063E") after #cmd("UFSD187W")
+says that a block could not be read, even if no copy reported an error. UFSD
+gives it only once for each mounted file system.
 
 Then restore the data set from a copy, into a data
 set that holds the whole file system, or format it again with #cmd("FORCE"),
