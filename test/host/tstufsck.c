@@ -1431,6 +1431,58 @@ summary_in_file_suite(void)
     layout_free();
 }
 
+/* fs_maxsymlen above the 60 bytes of the pointer words (ufsd#541): a link
+** kept in a block is not taken for one kept in the inode.  The server uses no
+** more than 60, so CHECK and REPAIR answer as with the right value and only the
+** damaged field stays as it is. */
+static void
+maxsymlen_suite(const char *img)
+{
+    static const unsigned bad[] = { 200U, 0xFFFFFFFFU };
+    unsigned char *sb;
+    unsigned       slow, good, f, g, i;
+    char           what[160];
+
+    printf("  fs_maxsymlen too large, %s\n", img);
+    layout_load(img);
+    sb = g_img + 8192;
+    good = be32(sb + 1320);
+    CHECK_EQ(good, 60U, "the image has fs_maxsymlen 60");
+    slow = lookup("link-slow");
+    CHECK(slow != 0U && be32(ip(slow) + 12) > 60U && db(slow, 0) != 0U,
+          "the image has a symbolic link kept in a block");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        set32(sb + 1320, bad[i]);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x, CHECK: RC 0", bad[i]);
+        CHECK_EQ(run(0, 0), UFSFSCK_RC_CLEAN, what);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x, REPAIR: RC 0", bad[i]);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_CLEAN, what);
+        CHECK_EQ(g_writes, 0U, "REPAIR writes nothing");
+        set32(sb + 1320, good);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x: the disk is as it was",
+                 bad[i]);
+        CHECK(memcmp(g_img, g_orig, img_bytes()) == 0, what);
+        restore();
+
+        /* with something to repair: a free fragment marked in use */
+        f = free_block();
+        CHECK(f != 0U, "the image has a free block");
+        g = f / g_geo.fpg;
+        fmap(g)[(f % g_geo.fpg + 1U) >> 3] &=
+            (unsigned char)~(1U << ((f % g_geo.fpg + 1U) & 7));
+        set32(sb + 1320, bad[i]);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x and a lost fragment, "
+                 "REPAIR: RC 4", bad[i]);
+        CHECK_EQ(run(UFSFSCK_REPAIR, 0), UFSFSCK_RC_FIXED, what);
+        set32(sb + 1320, good);
+        snprintf(what, sizeof what, "fs_maxsymlen 0x%08x: repaired to the byte",
+                 bad[i]);
+        CHECK(memcmp(g_img, g_orig, img_bytes()) == 0, what);
+        restore();
+    }
+    layout_free();
+}
+
 typedef struct vol {
     const char *name;
     unsigned    sixteenth_mb, bsize, fsize, group_mb, nbpi;
@@ -1539,6 +1591,8 @@ main(void)
     addressable_suite();
     overlap_suite();
     summary_in_file_suite();
+    maxsymlen_suite("ufs1-wtest.img.gz");
+    maxsymlen_suite("ufs1-wmulti.img.gz");
     work_range_suite();
     return mbt_test_summary("TSTUFSCK");
 }
