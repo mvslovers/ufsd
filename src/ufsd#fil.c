@@ -598,6 +598,17 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     return UFSD_RC_OK;
 }
 
+/* The disk of an open file or directory, NULL when its filesystem has been
+** unmounted since the open (ufsd#umn.c).  Every access through a descriptor
+** gets the disk here. */
+static UFSD_DISK *
+handle_disk(const UFSD_STC *stc, const UFSD_GFILE *gfile)
+{
+    if (gfile->disk_idx < 0 || gfile->disk_idx >= (int)stc->ndisks)
+        return NULL;
+    return stc->disks[gfile->disk_idx];
+}
+
 /* ============================================================
 ** do_fclose
 **
@@ -673,7 +684,7 @@ do_fread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (gfile->flags & UFSD_GF_DIR) return UFSD_RC_ISDIR;
     if (!(gfile->open_mode & UFSD_OPEN_READ)) return UFSD_RC_INVALID;
 
-    disk = stc->disks[gfile->disk_idx];
+    disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
 
     /* Everything that can fail before the read comes first, so the staging
@@ -827,7 +838,7 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->open_mode & UFSD_OPEN_WRITE)) return UFSD_RC_INVALID;
 
-    disk = stc->disks[gfile->disk_idx];
+    disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
     wrc = ufsd_check_write(disk, sess);
     if (wrc != UFSD_RC_OK) return wrc;
@@ -906,7 +917,7 @@ ftr_find(const UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
     if (gfile->flags & UFSD_GF_DIR) return UFSD_RC_ISDIR;
     if (!(gfile->open_mode & UFSD_OPEN_WRITE)) return UFSD_RC_INVALID;
 
-    disk = stc->disks[gfile->disk_idx];
+    disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
     rc = ufsd_check_write(disk, sess);
     if (rc != UFSD_RC_OK) return rc;
@@ -1123,14 +1134,13 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     gfile = &anchor->gfiles[gidx];
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+    disk = handle_disk(stc, gfile);
+    if (!disk) return UFSD_RC_IO;
     if (gfile->flags & UFSD_GF_GONE) {
         *(unsigned *)resp_data = 0U;
         *resp_data_len         = 4U;
         return UFSD_RC_OK;
     }
-
-    disk = stc->disks[gfile->disk_idx];
-    if (!disk) return UFSD_RC_IO;
 
     if (ufsd_fs_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;
@@ -1257,10 +1267,9 @@ do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     gfile = &anchor->gfiles[gidx];
     if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
     if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
-    if (gfile->flags & UFSD_GF_GONE)    return UFSD_RC_NOFILE;
-
-    disk = stc->disks[gfile->disk_idx];
+    disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
+    if (gfile->flags & UFSD_GF_GONE)    return UFSD_RC_NOFILE;
 
     if (ufsd_fs_ino_read(disk, gfile->ino, &dino) != UFSD_RC_OK)
         return UFSD_RC_IO;

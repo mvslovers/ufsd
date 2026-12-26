@@ -133,6 +133,11 @@ int          ufsd_flk_op(UFSD_ANCHOR *anchor, UFSREQ *req, unsigned gidx,
 ** Call before the file table entry is cleared. */
 void         ufsd_flk_close(UFSD_ANCHOR *anchor, unsigned gidx)             asm("UFSD@LKC");
 
+/* The disk in slot `disk_idx` is unmounted: its open files give up their
+** locks, and a request that waits for one is answered UFSD_RC_IO.  Call
+** while the file table entries still name the slot. */
+void         ufsd_flk_disk_gone(UFSD_ANCHOR *anchor, int disk_idx)          asm("UFSD@LKU");
+
 /* The address space of the session `token` has ended: drop its parked
 ** requests without a post.  Returns how many.  Call before closing its
 ** files. */

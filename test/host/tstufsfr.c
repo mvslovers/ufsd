@@ -153,6 +153,7 @@ setup(void)
 
     g_disk.blksize     = BLKSIZE;
     g_stc.disks[0]     = &g_disk;
+    g_stc.ndisks       = 1;
     g_gfile.flags      = UFSD_GF_USED;
     g_gfile.open_mode  = UFSD_OPEN_READ;
     g_gfile.disk_idx   = 0;
