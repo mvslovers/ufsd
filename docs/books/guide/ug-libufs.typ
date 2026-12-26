@@ -1222,11 +1222,13 @@ ones that were measured in the output of @ug-libufs-errors (the program
       message. Call #cmd("ufs_fsync") and look at #cmd("ufs_ferror") before it, as
       the first program does.],
     [A failed open for writing], [When #cmd("ufs_fopen") with the mode
-      #cmd("w") returns NULL for a file that exists, the file can be empty,
-      also with the code 4 (NOREQ, too many open files\; *a defect*, ufsd\#509).
-      Do not count on the old content. From release 2.0.0 it is either as it was or empty\; releases
-      1.5.3 and earlier, and the release candidate 2.0.0-rc1, could damage
-      it. The entry of #cmd("ufs_fopen") in the _UFSD
+      #cmd("w") returns NULL for a file that exists, the file can be empty, for
+      example with the code 52 (IO). Do not count on the old content. From
+      release 2.0.0 it is either as it was or empty. It is as it was with the
+      code 4 (NOREQ, too many open files), and when the program has no memory
+      for the handle\; for the second, link the program with the #cmd("libufs")
+      of 2.0.0. Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1,
+      emptied the file in both cases, and could damage it. The entry of #cmd("ufs_fopen") in the _UFSD
       Reference_ has the codes. Blocks that stay unused after such a failure are
       freed by #cmd("UFSFSCK") (@ug-recover-f2-unused).],
     [Partial writes], [If UFSD takes only a part of the text that
@@ -1312,7 +1314,7 @@ ones a program meets, with what was measured on the test system:
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
       the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
       as files. The 256 files that all sessions together may have open give
-      the same code.],
+      the same code. From release 2.0.0 such a call changes no file.],
     [Paths of #cmd("ufs_rename") and #cmd("ufs_link"): 254 together], [The two
       paths travel in one request of 256 bytes, each with its end mark. A pair
       of paths that is longer than 254 characters in all gets 20 (INVALID) from
