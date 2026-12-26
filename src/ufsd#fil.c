@@ -915,10 +915,11 @@ do_fwrite(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** holes, which take no block and read as zeros.
 **
 ** What can fail without changing anything comes first: the request is
-** validated, the end block is read, and ufsd_fs_bmap_free_from reads every
-** indirect block it is to give back before it frees one.  A write that fails
-** after blocks were freed leaves the size as it was; the inode is written so
-** that it no longer points to what was given back.
+** validated, and every indirect block that names something which goes is read.
+** The inode and the indirect blocks that stay are on the disk before a block
+** is freed (ufsd_f2_trunc, ufsd#479).  A failure can leave the file at its old
+** size with zeros behind the new end, or at the new size with blocks taken
+** that UFSFSCK gets back; the inode never names a free block.
 ** ============================================================ */
 
 /* The open file behind fd, for a request that changes it: its table entry,
@@ -959,13 +960,21 @@ ftr_find(const UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess, int fd,
 
 /* Format 2 sets the size in one call: a short last block gives back its
 ** fragments, a longer file gets its last block (ufsd#u1w.c).  The inode is
-** written after a failure too: the call may have changed it (a grown tail). */
+** written after a failure too: the call may have changed it (a grown tail).
+** A shorter file is written inside the call, so it gets its times first; a
+** call that changed nothing gives the old ones back. */
 static int
 ftr_f2(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned length)
 {
-    int rc = ufsd_f2_trunc(disk, ino, dino, length);
+    UFSD_DINODE was = *dino;
+    int         shorter = length < was.filesize;
+    int         rc;
 
-    if (rc == UFSD_RC_OK) ufsd_stamp(dino);
+    if (shorter) ufsd_stamp(dino);
+    rc = ufsd_f2_trunc(disk, ino, dino, length);
+    if (rc == UFSD_RC_OK && !shorter) ufsd_stamp(dino);
+    if (rc != UFSD_RC_OK && shorter && dino->filesize == was.filesize)
+        *dino = was;
     if (ufsd_fs_ino_write(disk, ino, dino) != UFSD_RC_OK) rc = UFSD_RC_IO;
     if (ufsd_fs_sync(disk) != UFSD_RC_OK && rc == UFSD_RC_OK) rc = UFSD_RC_IO;
     return rc;
