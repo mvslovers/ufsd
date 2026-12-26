@@ -6,7 +6,8 @@
 This appendix lists every message that UFSD, its cleanup program UFSDCLNP and
 the format utility UFSFMT can issue, in the order of the numbers. Each text is
 the one in the code of release 1.5.4. #cmd("UFSD158I") and
-#cmd("UFSD159W") are new in release 1.5.3.
+#cmd("UFSD159W") are new in release 1.5.3. #cmd("UFSD184E") and
+#cmd("UFSD186E") to #cmd("UFSD188E") are new in release 1.5.4.
 
 A message of UFSD or UFSDCLNP has the form #cmd("UFSDnnnx"), a message of the
 format utility #cmd("UFSFMTnnx"). The letter at the end is the severity:
@@ -146,9 +147,9 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD060I MOUNTED dsn ON path (mode)")], [The same, for a mount without an owner.],
     [#cmd("UFSD061E MOUNT: DISK TABLE FULL (n SLOTS)")], [The table of mounted file systems has 16 slots, the root included. The mount fails, and a UFSD123W follows when the statement was in the configuration.],
     [#cmd("UFSD061E PARMLIB (DD:UFSDPRM) UNUSABLE -- SHUTTING DOWN")], [The configuration could not be read, or has no ROOT statement. The reason is in the message before it: UFSD100W, UFSD105W or UFSD106E. UFSD ends with return code 8.],
-    [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD043E, UFSD044E, UFSD120E, UFSD124E). UFSD ends with return code 8.],
-    [#cmd("UFSD062E SUPERBLOCK VALIDATION FAILED FOR dsn")], [The superblock of the data set was read but a field in it is wrong. The data set is damaged or is not a file system of this version. UFSD124E follows.],
-    [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)")], [A block could not be read. UFSD gives this message once for each mounted file system, however many errors follow. The block number is the sector.],
+    [#cmd("UFSD061E CANNOT MOUNT ROOT FILESYSTEM -- SHUTTING DOWN")], [The root data set could not be mounted. The message before it says why (UFSD043E, UFSD044E, UFSD120E, UFSD124E or UFSD188E). UFSD ends with return code 8.],
+    [#cmd("UFSD062E SUPERBLOCK VALIDATION FAILED FOR dsn")], [The superblock of the data set was read but a field in it is wrong. The data set is damaged or is not a file system of this version. From release 1.5.4, a data set with a block size below 512 gets this message, too\; its superblock is not read. UFSD124E follows.],
+    [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (READ)")], [A block could not be read. UFSD gives this message once for each mounted file system, however many errors follow. The block number is the sector. From release 1.5.4, the read of the last block at a mount can give it, before UFSD186E or UFSD187W. After UFSD187W, the next read or write error is reported again.],
     [#cmd("UFSD063E I/O ERROR ON DSN=dsn BLOCK=n (WRITE)")], [A block could not be written. Once for each mounted file system, as the read form.],
     [#cmd("UFSD064I UNMOUNTING dsn FROM path")], [The answer to UNMOUNT, before the superblock is written back. Only UNMOUNT issues it. A stop writes the file systems back with UFSD130W or UFSD131I.],
     [#cmd("UFSD065E MOUNT: PATH MUST BE ABSOLUTE")], [The path of a mount does not begin with a slash. The mount fails.],
@@ -162,7 +163,7 @@ The answers to the MODIFY command are described with the commands in @ref-cmd.
     [#cmd("UFSD073I REBUILD: SCANNING ddname ...")], [REBUILD starts to scan a read/write file system.],
     [#cmd("UFSD074I REBUILD: ddname DONE, FREEBLK=n FREEINODE=n")], [The scan of a file system is over. The numbers are the entries in the caches of free blocks and free inodes after it, not the total of free blocks and inodes. The number of blocks counts the end mark (@ref-lim-free).],
     [#cmd("UFSD075E REBUILD: ddname FAILED RC=n")], [The scan failed, or REBUILD could not release a removed file (@ref-cmd-rebuild). The code is 44 (no free block found), 52 (input/output error) or the code of the superblock write. A failed scan itself writes nothing to the disk. From release 1.5.4, an inode that cannot be read makes the scan fail with 52, and while the block stays unreadable, mkdir and writes that need a new block get 44 (NOSPACE, @ref-cmd-rebuild). REBUILD goes on with the next file system.],
-    [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error.],
+    [#cmd("UFSD076I FREE INODE SCAN: FOUND n INODES (CACHE REFILLED TO n)")], [The cache of free inodes ran dry and was refilled by a scan. Like UFSD070I, it appears during a write, during a REBUILD or in the scan at a mount (UFSD158I), and is not an error. From release 1.5.4, the scan ends at the first block of the inode list that it cannot read, and the first number counts only the free inodes in front of that block (@ref-cmd-rebuild). A scan that finds none there issues no UFSD076I.],
     [#cmd("UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO END MARK, REBUILT (FREEBLK=n)")], [Release 1.5.3 and later. At the mount of a read/write file system, UFSD found a list of free blocks that does not end with the end mark. It scanned the file system, as REBUILD does, and wrote the list with the mark. The number is the entries in the cache of free blocks after the scan, and it counts the mark (@ref-lim-free): 51 for 50 blocks and the mark. UFSD070I and UFSD076I of the scan come before it, and UFSD060I of the mount after it. The message appears once for a file system, because the next mount finds the mark. A new disk from UFSFMT, which does not write the mark, gets it at its first read/write mount. No action.],
     [#cmd("UFSD159W FREE BLOCK LIST OF DSN=dsn HAS NO END MARK, REBUILD FAILED RC=n")], [Release 1.5.3 and later. The scan at the mount, described under UFSD158I, failed. The code is the one of UFSD075E: 44 (no free block found), 52 (input/output error) or the code of the superblock write. If the scan itself fails, the list of free blocks stays empty and nothing is written\; the next write that needs a block scans again. From release 1.5.4, an inode that cannot be read makes the scan fail with 52, and while the block stays unreadable, mkdir and writes that need a new block get 44 (NOSPACE). Files whose inodes can be read can still be read. If only the write of the superblock fails, the scan was good: the list in memory is complete, but the disk may not carry the end mark. In both cases the file system is mounted all the same. Remove the cause, for instance the input/output error that UFSD063E reported, and enter #cmd("F UFSD,REBUILD").],
   )
@@ -216,9 +217,9 @@ These messages come from the reading of the member that the DD statement #cmd("U
 ]
 
 
-=== Mount and Unmount Problems (120 to 133, and 184) <apx-messages-mnterr>
+=== Mount and Unmount Problems (120 to 133, and 184 to 188) <apx-messages-mnterr>
 
-#tab(caption: [Messages 120 to 133, and 184])[
+#tab(caption: [Messages 120 to 133, and 184 to 188])[
   #table(columns: (2.9in, 1fr),
     [Message], [Meaning and action],
     [#cmd("UFSD120E DYNALLOC FAILED FOR DSN=dsn (S99ERR=xxxx: text)")], [The data set could not be allocated. The code is the error code of the dynamic allocation in hexadecimal, and the text explains it. A data set that does not exist or is not cataloged gives this message. The mount fails.],
@@ -235,6 +236,9 @@ These messages come from the reading of the member that the DD statement #cmd("U
     [#cmd("UFSD132E UNMOUNT: CANNOT UNMOUNT ROOT FILESYSTEM")], [UNMOUNT named the root.],
     [#cmd("UFSD133E UNMOUNT: NO FILESYSTEM MOUNTED ON path")], [UNMOUNT named a path with nothing mounted on it. The command is folded to upper case, so a mount point with lower case letters is not found (@ref-cmd-umount).],
     [#cmd("UFSD184E MOUNT: dsn ALREADY MOUNTED ON path")], [The data set is mounted already, on the path in the message, and the existing or the new mount is read/write. The new mount fails\; the existing one keeps working. A catalog alias counts as the data set. In the configuration member, UFSD123W follows and the start goes on. A read/write request by an alias for a data set that is mounted read-only leaves it allocated exclusively to UFSD until that mount is unmounted, or, if its path has lower case letters, until UFSD stops (@ref-cmd-mount).],
+    [#cmd("UFSD186E MOUNT: dsn NOT MOUNTED, LAST BLOCK n CANNOT BE READ")], [Release 1.5.4 and later. The last block of the file system, as the superblock names it, cannot be read, and the mount is read/write. The data set is smaller than the file system, or the block is damaged. The data set is released and the mount fails\; in the configuration member, UFSD123W follows. UFSD063E comes first, unless the block number is above 16 777 215, which UFSD cannot read at all. Restore the data set from a copy. To reach the files that can still be read, mount it with MODE=RO (@ref-cmd-mount).],
+    [#cmd("UFSD187W MOUNT: dsn LAST BLOCK n CANNOT BE READ")], [Release 1.5.4 and later. The same finding as UFSD186E, for a read-only mount or for the root file system. The file system is mounted, and UFSD starts. What lies in blocks that cannot be read gets the return code 52. Restore the data set from a copy. Do this soon for the root: UFSD mounts it read/write.],
+    [#cmd("UFSD188E MOUNT: dsn NOT MOUNTED, NO STORAGE FOR A BLOCK BUFFER")], [Release 1.5.4 and later. UFSD got no storage to read the last block of the file system. The mount fails, in either mode. For the root, UFSD061E follows and UFSD ends with return code 8. Give UFSD a larger region, or try the mount again.],
   )
 ]
 

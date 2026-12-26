@@ -749,6 +749,15 @@ UFSD starts without it. Restore the data set from a copy, or format it again
 with #cmd("FORCE"), which destroys its files (@ug-disks). A disk that
 #cmd("UFSFMT") or #cmd("ufsd-utils") has formatted has the right number.
 
+#idx("data set too small")
+Release 1.5.4 also reads the last block of each file system at its mount. If the
+data set is smaller than the file system, or that block is damaged, a read/write
+mount that earlier releases accepted is now refused (#cmd("UFSD186E")). The root
+and a read-only mount get the warning #cmd("UFSD187W") and are mounted. A data
+set with a block size below 512 is refused in any case. After the first start,
+look for these messages and check the table with #cmd("F UFSD,MOUNT LIST")
+(@ug-ops-mount).
+
 *Programs that use UFSD need no rebuild.* The layout of the requests is the same
 as in 1.5.1 to 1.5.3. In a test for this book, the HTTPD 4.3.0 of the TK5 image
 with its mvsMF, neither rebuilt, created and listed files on a 1.5.4 server. The
@@ -984,6 +993,8 @@ That case has not been run.
     [#cmd("UFSD044E ddname: NOT A VALID UFS DISK (TYPE=xxxx)").], [The data
       set exists, but its first block is not that of a UFS file system.
       It was not formatted with UFSFMT.],
+    [#cmd("UFSD186E") or #cmd("UFSD187W").], [The data set is smaller than
+      the file system, or its last block is damaged (@ug-ops-mount).],
     [#cmd("UFSD062E") or #cmd("UFSD124E").], [A check of the superblock
       failed. The data set was not formatted with UFSFMT, or it is damaged.],
     [S106 at the start on a new library.], [The XMIT was sent in text mode.
