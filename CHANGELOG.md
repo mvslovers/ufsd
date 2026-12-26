@@ -209,9 +209,12 @@ Earlier releases are described on their GitHub release pages.
   storage, a read ended after the first 16 blocks as at the end of the file,
   without an error. A write could report success although it had put an empty
   block in the place of one that held data. Now both fail with "I/O error"
-  (`libufs` code 52, see `ufs_ferror`). The read delivers what is in front of
-  that point. The write takes no new block and leaves the data of the file as
-  it was; what it had already written up to that point is counted.
+  (`libufs` code 52, see `ufs_ferror`). `ufs_fread` asks the server in requests
+  of up to 4096 bytes: a request that ends in front of the first byte behind the
+  extra block is answered, and one that reaches it fails as a whole. A program
+  that reads in pieces can therefore get a little less than the first 16 blocks.
+  The write takes no new block and changes nothing from that point on; what it
+  had already written up to there is counted.
 
   The upgrade does not repair a file that was changed this way, or a copy that
   was cut short: write it again.
