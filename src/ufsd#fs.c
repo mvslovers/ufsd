@@ -124,7 +124,15 @@ ufsd_fs_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
 
     *written = 0U;
     rc = ufsd_f2_file_write(disk, ino, dino, pos, src, count, written);
-    if (*written != 0U) *sb_dirty = 1;
-    else if (rc != UFSD_RC_OK) (void)ufsd_f2_ino_write(disk, ino, dino);
+    if (*written != 0U) {
+        *sb_dirty = 1;
+    } else if (rc != UFSD_RC_OK) {
+        /* The inode can name a block the request added.  The group that has
+        ** it as used must be on the disk before a later read can push the
+        ** inode out (#538), so sync here: the caller does not, with nothing
+        ** written.  The request answers its own error either way. */
+        (void)ufsd_f2_ino_write(disk, ino, dino);
+        (void)ufsd_f2_sync(disk);
+    }
     return rc;
 }
