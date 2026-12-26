@@ -63,9 +63,8 @@ system completion code of the cancel is S222:
 The last message of the abend path says what state the storage and the SVC are
 in. The message of the screen above says that the SVC was given back. If the
 abend came before UFSD took the SVC, the number is not in the message. If the
-slot was not given back, for example because the entry no longer names the
-routine of UFSD and was left alone, the message says that, and it is the one to
-read:
+entry no longer names the routine of UFSD, UFSD leaves it alone, and the message
+says #cmd("NOT GIVEN BACK"). The three forms of the message are:
 
 #screen(```
 UFSD097W ABEND SHUTDOWN -- SVC 238 GIVEN BACK, CSA RETAINED, RECLAIMED AT NEXT START

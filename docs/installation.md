@@ -667,16 +667,18 @@ function is only applied, and the staging library is still there (step 5,
 
 ## 9. Recovery
 
-A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, or a
-stop that found clients still at work, the CSA is deliberately **retained**,
-so that a dump still has something to describe. The console shows `UFSD098W`
-for the stop with clients, and `UFSD098E` and then `UFSD097W` for a cancel or
-an abend. The SVC number is given back first, and a message says so: in
-`UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
-names no SVC when the abend came before the number was known, and for a
-stop with clients `UFSD169I` comes before `UFSD098W`. A start that finds the
-storage of a server that ended without giving the number back gives it back
-(`UFSD144I`).
+A clean `/P UFSD` frees all CSA. After a cancel (`/C UFSD`), an abend, a stop
+that found clients still at work, or a stop that could not give the SVC number
+back (`UFSD170W`), the CSA is deliberately **retained**, so that a dump still
+has something to describe. The console shows
+`UFSD098W` for the stop with clients, and `UFSD098E` and then `UFSD097W` for a
+cancel or an abend. The SVC number is given back first, and a message says so:
+in `UFSD097W` the text is "SVC n GIVEN BACK" or "SVC n NOT GIVEN BACK", or it
+names no SVC when the abend came before UFSD took the SVC, and for a stop with
+clients `UFSD169I` comes before `UFSD098W`. A start that finds the storage of a
+server that ended without giving the number back gives it back (`UFSD144I`). It
+leaves the entry alone, and says `UFSD175W`, if the entry no longer names the
+routine of that server.
 
 You do not normally have to do anything about it: `/S UFSD` reclaims the
 retained CSA and the stale SSCT before it registers. Just start it again.
