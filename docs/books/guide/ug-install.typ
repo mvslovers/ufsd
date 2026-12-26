@@ -516,7 +516,7 @@ What the system looks like between the two jobs, and after the second:
       still #cmd("REC APP ACC RGN"), but nothing for a release candidate that was
       never accepted (@ug-install-fromrc1).], [The mark, in both zones.],
     [#cmd("UFSD.AUFSDLOD")], [First install: empty. Upgrade: the modules of
-      the previous release.], [The new modules.],
+      the last accepted release; empty if there was none.], [The new modules.],
     [#cmd("UFSD.UFSDLOAD")], [present], [scratched],
   )
 ]

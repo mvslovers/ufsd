@@ -396,12 +396,12 @@ What the two jobs leave behind:
 
 | | After `UFSDINS` | After `UFSDACC` |
 |---|---|---|
-| Job end | first install: CC 0000, every step RC 00. Upgrade: CC 0004, `APPLY` RC 04 (`HMA2461`) | CC 0000: `GUARD`, `ACCEPT`, `CLEANUP` RC 00 |
+| Job end | first install: CC 0000, every step RC 00. Upgrade: CC 0004, `APPLY` RC 04 (`HMA2461`). Over a release candidate that was never accepted: CC 0000 ([Coming from 2.0.0-rc1](#coming-from-200-rc1)) | CC 0000: `GUARD`, `ACCEPT`, `CLEANUP` RC 00 |
 | `<fmid>` in the target zone (CDS) | `REC APP` | `REC APP ACC` |
 | `<fmid>` in the distribution zone (ACDS) | not found | `REC APP ACC RGN` |
-| the previous release (upgrade) | CDS: mark only (`DELBY = <fmid>`). ACDS: still `REC APP ACC RGN` | mark only, in both zones |
+| the previous release (upgrade) | CDS: mark only (`DELBY = <fmid>`). ACDS: still `REC APP ACC RGN`, but nothing for a release candidate that was never accepted ([Coming from 2.0.0-rc1](#coming-from-200-rc1)) | mark only, in both zones |
 | `UFSD.LINKLIB` | the new modules | the new modules |
-| `UFSD.AUFSDLOD` | first install: empty. Upgrade: the previous release's modules | the new modules, the same as in `UFSD.LINKLIB` |
+| `UFSD.AUFSDLOD` | first install: empty. Upgrade: the modules of the last accepted release; empty if there was none | the new modules, the same as in `UFSD.LINKLIB` |
 | `UFSD.UFSDLOAD` (staging library) | present | scratched |
 
 Until the accept job has run, the function is `REC APP`, the staging library is

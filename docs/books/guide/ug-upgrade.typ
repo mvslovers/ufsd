@@ -204,13 +204,14 @@ system of this chapter:
 #screen(raw(read("../ex/ug-install/apply-upgrade.txt")))
 
 The return code 4 is the message #cmd("HMA2461"): SMP finds no backup entry of
-#cmd("TUFS153") in the #cmd("SMPSCDS"), and a deleted release that was accepted
-never has one (@ug-install-from153). The pairs #cmd("HMA2240") and
-#cmd("HMA2380") show that the old modules are gone and the new ones are in, six
-of them. #cmd("HMA2240") names #cmd("LINKLIB") and #cmd("HMA2380") names #cmd("UFSLINK"), two DD names for the
-same library (@ug-install-ddname). Check the members of
-#cmd("UFSD.LINKLIB") (@ug-install-verify). Do not submit the accept job yet.
-It comes after you have tried the release (@ug-upgrade-clients).
+#cmd("TUFS153") in the #cmd("SMPSCDS"), and a deleted release that was
+accepted never has one (@ug-install-from153). The pairs #cmd("HMA2240") and
+#cmd("HMA2380") show that the old modules are gone and the new ones are in,
+six of them. #cmd("HMA2240") names #cmd("LINKLIB") and #cmd("HMA2380") names
+#cmd("UFSLINK"), two DD names for the same library (@ug-install-ddname). Check
+the members of #cmd("UFSD.LINKLIB") (@ug-install-verify). Do not submit the
+accept job yet. It comes after you have tried the release
+(@ug-upgrade-clients).
 
 == Step 5: Format the New Disks <ug-upgrade-format>
 
