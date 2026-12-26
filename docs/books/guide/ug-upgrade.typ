@@ -454,11 +454,11 @@ over 2.0.0. SMP refuses, because release 2.0.0 deleted 1.5.3:
 #screen(raw(read("../ex/ug-upgrade/smp-refused.txt")))
 
 Release 2.0.0 deleted 1.5.4 as well, and SMP refuses its package in the same
-way (#cmd("HMA3792 ** SYSMOD TUFS154 SELECTED FOR APPLY IS DELETED")). Of the
-way back to 1.5.4, only this refusal was run\; for the steps below, put
-#cmd("TUFS154") in place of #cmd("TUFS153"). If 1.5.4 was applied and never
-accepted, SMP stops earlier: the #cmd("RECV") step ends with the return code 8
-(#cmd("HMA3862 ** SYSMOD TUFS154 ALREADY RECEIVED")).
+way (#cmd("HMA3792 ** SYSMOD TUFS154 SELECTED FOR APPLY IS DELETED")). If 1.5.4
+was applied and never accepted, SMP stops earlier: the #cmd("RECV") step ends
+with the return code 8 (#cmd("HMA3862 ** SYSMOD TUFS154 ALREADY RECEIVED")). Of
+the way back to 1.5.4, only these two refusals were run\; for the steps below,
+put #cmd("TUFS154") in place of #cmd("TUFS153").
 
 The install job of 1.5.3 ends with the condition code 12: the #cmd("RECV") step
 received the function, the #cmd("APPLYCHK") step ended with the return code 12, and
