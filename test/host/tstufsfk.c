@@ -12,16 +12,24 @@
 ** the same file under two names, a directory handle, and a file table entry
 ** that is used again.  Locks belong to open files, not to sessions, so two
 ** handles of one session conflict.
+**
+** Also here, because this test has libufs, the file layer and the real session
+** lookup together: a handle from before a restart of the server, with data
+** still in its write buffer, used after the program has a new session (#467).
 */
 
 /* The requests go through the session lookup of ufsd#ses.c, as in ufsd_dispatch:
 ** a token in the slot-and-serial layout, a table of one session. */
 #define TOKEN         0x00010001U
 #define RIG_SESS_FIND 1
+#define RIG_SESS_REAL 1
 
 #include "ufsvol.h"
+#include <ext/time64.h>
 
 /* Stand-ins for what ufsd#ses.c calls and this test does not run. */
+static uclock64_t g_clock;              /* what the TOD clock shows */
+uclock64_t uclock64(void) { return g_clock; }
 void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
 { (void)a; (void)f; (void)x; (void)y; }
 int  __super(unsigned char key, unsigned char *save)
@@ -30,8 +38,9 @@ int  __prob(unsigned char key, unsigned char *save)
 { (void)key; (void)save; return 0; }
 
 /* ufsd#ses.c keeps an ASCB in an unsigned, as the 31-bit target does; the host
-** has 64-bit pointers, and the paths that do it (the open, the ASVT read) are
-** not run here. */
+** has 64-bit pointers, and the ASCB values here are small enough to survive it.
+** There is no CVT on the host. */
+#define UFSD_CVT ((CVT *)0)
 #pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
 #pragma GCC diagnostic ignored "-Wint-to-pointer-cast"
 #include "../../src/ufsd#ses.c"
@@ -306,14 +315,93 @@ test_foreign_caller(void)
     finish(&ufs);
 }
 
+/* One start of the server, as far as sessions and open files go: main()
+** clears UFSD_STC, the tables are new.  The volume stays mounted.  `now` is
+** what the clock shows. */
+static void
+server_start(uclock64_t now)
+{
+    ufsd_sess_free(&g_anchor);
+    g_stc.sess_serial = 0;
+    memset(g_gfiles, 0, sizeof g_gfiles);
+    g_clock = now;
+    CHECK_EQ(ufsd_sess_init(&g_anchor), 0, "restart: session table");
+}
+
+/* #467: a program keeps running while UFSD is restarted.  It takes a new
+** session, opens another file, and then closes the handle it still has from
+** before, whose write buffer is not empty. */
+static void
+test_restart(void)
+{
+    UFS     *old_ufs, *new_ufs;
+    UFSFILE *old_fp, *new_fp, *fp;
+    UFSDLIST st;
+    char     buf[64];
+    unsigned n;
+
+    /* /w, writable for the sessions the server opens below (they are
+    ** nobody's), then the rig's one session makes room for the real table. */
+    old_ufs = start_work(1024U);
+    CHECK(old_ufs != NULL, "restart: the volume and /w");
+    if (!old_ufs) return;
+    CHECK_EQ(ufs_chmod(old_ufs, "/w", 0777U), UFSD_RC_OK, "restart: /w is 0777");
+    ufsfree(&old_ufs);
+    g_anchor.sessions     = NULL;
+    g_anchor.max_sessions = 0;
+    g_rig_real_sess       = 1;
+
+    server_start(1000000000ULL);
+    old_ufs = ufsnew();
+    CHECK(old_ufs != NULL, "restart: session of the first server");
+    if (!old_ufs) return;
+    old_fp = ufs_fopen(old_ufs, "/w/old", "w");
+    CHECK(old_fp != NULL, "restart: /w/old is open for writing");
+    if (!old_fp) return;
+    /* fputs keeps the data in the handle until it is closed or flushed */
+    CHECK_EQ(ufs_fputs("OLD-DATA", old_fp), 8, "restart: buffered");
+
+    server_start(1090000000ULL);        /* 90 seconds later */
+    new_ufs = ufsnew();
+    CHECK(new_ufs != NULL, "restart: session of the second server");
+    if (!new_ufs) return;
+    CHECK(new_ufs->token != old_ufs->token,
+          "restart: the new server does not issue the old token");
+    new_fp = ufs_fopen(new_ufs, "/w/new", "w");
+    CHECK(new_fp != NULL, "restart: /new is open for writing");
+    if (!new_fp) return;
+    CHECK_EQ(ufs_fwrite("new", 1, 3, new_fp), 3U, "restart: written to /new");
+
+    ufs_fclose(&old_fp);                /* flush, then FCLOSE */
+    ufs_fclose(&new_fp);
+    fp = ufs_fopen(new_ufs, "/w/new", "r");
+    CHECK(fp != NULL, "restart: /w/new can be read back");
+    if (fp) {
+        memset(buf, 0, sizeof buf);
+        n = ufs_fread(buf, 1, sizeof buf - 1U, fp);
+        printf("  /w/new holds %u bytes: \"%s\"\n", n, buf);
+        CHECK(n == 3U && memcmp(buf, "new", 3) == 0,
+              "restart: the old handle wrote nothing into /w/new");
+        ufs_fclose(&fp);
+    }
+
+    ufsfree(&old_ufs);                  /* SESS_CLOSE of the old session */
+    CHECK_EQ(ufs_stat(new_ufs, "/w/new", &st), UFSD_RC_OK,
+             "restart: ufsfree of the old session left the new one");
+    ufsfree(&new_ufs);
+    ufsd_sess_free(&g_anchor);
+    g_rig_real_sess = 0;
+}
+
 int
 main(void)
 {
-    printf("TSTUFSFK: FLOCK (#290)\n");
+    printf("TSTUFSFK: FLOCK (#290), a handle from before a restart (#467)\n");
     test_conflict_and_close();
     test_names();
     test_parked();
     test_bad_requests();
     test_foreign_caller();
+    test_restart();
     return mbt_test_summary("TSTUFSFK");
 }

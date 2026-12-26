@@ -1,6 +1,6 @@
 /* TSTUFSFN.C - a disk UFSFMT formatted, mounted in a running UFSD (plan-2.0 B.5, #237)
 **
-** MVS-only: the calls go through libufs and the SSI into the server, so what
+** MVS-only: the calls go through libufs and the SVC into the server, so what
 ** is read is what UFSFMT wrote to a real BDAM data set, through the real block
 ** device, the real mount and the real session.  The host counterpart over RAM
 ** volumes is test/host/tstufsfm.c.

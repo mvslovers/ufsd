@@ -189,8 +189,8 @@ struct mig_res {
 **              objects are left out or times cut), _REFUSED or _FAILED.
 **   mig_copy   writes: t is the same disk mounted read/write
 **              (ufsd_fs_mount and ufsd_fs_attach).  It makes everything and
-**              syncs; the caller closes the mount (ufsd_fs_close), which marks
-**              the file system clean.
+**              syncs; the caller ends the mount with mig_close, which marks
+**              the file system clean after a copy that went through.
 **
 ** res is filled by both: the counts of the plan, then those of the copy, which
 ** must be the same. */

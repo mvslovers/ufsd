@@ -57,6 +57,7 @@
 #include "ufsdf2.h"
 #include "ufsfmt.h"
 #include "ufsfsck.h"
+#include <ext/time64.h>
 #include "../common/nmutil.h"
 #include <ibm/mvs/iefssobh.h>
 #include <mvs/subsys.h>
@@ -93,6 +94,7 @@ static unsigned       g_nrec;
 #include "ufsf2chk.h"
 
 /* Stand-ins for what ufsd#ses.c calls and this test does not run. */
+uclock64_t uclock64(void) { return 0; }
 void ufsd_trace(UFSD_ANCHOR *a, unsigned short f, unsigned x, unsigned short y)
 { (void)a; (void)f; (void)x; (void)y; }
 int  __super(unsigned char key, unsigned char *save)

@@ -164,7 +164,7 @@ fp_fail(UFSFILE *fp, int rc)
 ** A path that does not fit the inline area with its NUL (256 or more
 ** characters) is refused with UFSD_RC_INVALID before any request is
 ** built: sending a cut-off path would act on a different one.
-** Returns UFSD_RC_* (0 = ok, negative = SSI failure).
+** Returns UFSD_RC_* (0 = ok, negative = UFSD not reached).
 ** ============================================================ */
 static int
 path_req(unsigned func, unsigned token, const char *path)
@@ -1486,16 +1486,16 @@ ufs_sync(UFS *ufs)
 /* ============================================================
 ** Bulk read / write
 **
-** FREAD  max inline data: 256 - 4  = 252 bytes per SSI call
-** FWRITE max inline data: 256 - 8  = 248 bytes per SSI call
+** FREAD  max inline data: 256 - 4  = 252 bytes per call
+** FWRITE max inline data: 256 - 8  = 248 bytes per call
 ** Chunked automatically for larger transfers.
 ** ============================================================ */
 
-/* Max bytes per SSI call for inline path (UFSREQ_MAX_INLINE - overhead) */
+/* Max bytes per call for inline path (UFSREQ_MAX_INLINE - overhead) */
 #define LIBUFS_READ_INLINE  252U    /* FREAD inline: 256 - 4 (bytes_read)  */
 #define LIBUFS_WRITE_INLINE 248U    /* FWRITE inline: 256 - 8 (fd + count) */
 
-/* Max bytes per SSI call for 4K pool path */
+/* Max bytes per call for 4K pool path */
 #define LIBUFS_READ_CHUNK   4096U
 #define LIBUFS_WRITE_CHUNK  4096U   /* FWRITE 4K path via CSA buffer pool */
 
@@ -1533,7 +1533,7 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
         if (want > LIBUFS_READ_INLINE) {
             /*
             ** 4K path: provide client buffer as destination.
-            ** The SSI router copies from the CSA UFSBUF directly here.
+            ** The SVC routine copies from the CSA UFSBUF directly here.
             ** If the server is short of storage it answers inline instead
             ** (data_len > 4) and leaves buf_ptr alone -- handled below.
             */
@@ -1574,7 +1574,7 @@ ufs_fread(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
             if (got > want) got = want;
             memcpy(dst + done, ufscall.data + 4, got);
         } else {
-            /* data_len == 4: the router stored 'got' bytes through buf_ptr,
+            /* data_len == 4: the SVC routine stored 'got' bytes through buf_ptr,
             ** which only a 4K request offered. */
             if (want <= LIBUFS_READ_INLINE) {
                 fp_fail(fp, UFSD_RC_INVALID);
@@ -1658,7 +1658,7 @@ ufs_fwrite(void *ptr, UINT32 size, UINT32 nitems, UFSFILE *fp)
 
         if (ufscall.rc == UFSD_RC_INVALID && written == 0
             && want > LIBUFS_WRITE_INLINE) {
-            /* The router had no CSA buffer for the 4K path, so do_fwrite
+            /* The SVC routine had no CSA buffer for the 4K path, so do_fwrite
             ** found a count and no data and refused before it wrote
             ** anything (INVALID, byte count 0).  That is back-pressure,
             ** not a bad request: send this chunk again inline, 248 bytes
@@ -1783,14 +1783,14 @@ ufs_fgetc(UFSFILE *file)
 
     if (!file || file->fd < 0) return UFS_EOF;
 
-    /* Drain read-ahead buffer before issuing a new SSI request */
+    /* Drain read-ahead buffer before issuing a new request */
     if (file->rbuf_pos < file->rbuf_len)
         return (INT32)(unsigned char)file->rbuf[file->rbuf_pos++];
 
     /* Buffer empty -- bail out if EOF or error already flagged */
     if (file->flags & (LIBUFS_F_ERR | LIBUFS_F_EOF)) return UFS_EOF;
 
-    /* Refill: one ufs_fread call = one SSI request = LIBUFS_GETC_BUFSZ bytes */
+    /* Refill: one ufs_fread call = one request = LIBUFS_GETC_BUFSZ bytes */
     n = ufs_fread(file->rbuf, 1, (UINT32)LIBUFS_GETC_BUFSZ, file);
     if (n == 0) return UFS_EOF;
     file->rbuf_len = n;

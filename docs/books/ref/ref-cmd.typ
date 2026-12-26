@@ -118,6 +118,15 @@ or cut to 8 characters, or #cmd("(none)"). #cmd("FDS") is the number of open
 files and the most a session may have. Without a session table, the answer is
 #cmd("UFSD050I ACTIVE SESSIONS: 0").
 
+#idx("session", "token")
+#idx("token")
+The token has eight hexadecimal digits. The first four are the number of the
+slot. The last four are a serial that goes up by one with every session that
+UFSD opens, and goes on with 0000 after FFFF. At every start, UFSD takes the
+first value of the serial from the clock. A token from before the start is
+therefore unlikely to come again, though it is not impossible. Release 1.5.3
+handed out the same tokens in the same order after every start.
+
 #cmd("SESSIONS PRUNE") releases every session whose address space no longer
 exists, or, from release 2.0.0, whose job or step no longer runs in it. It answers with a
 #cmd("UFSD052I") line for each session it releases, and then with

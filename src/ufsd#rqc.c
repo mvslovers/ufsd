@@ -6,7 +6,7 @@
 ** into memory (CC 0, R1 unchanged); if unequal, load memory into R1 (CC 1,
 ** memory unchanged).
 **
-** No writable static: UFSD and UFSDSSIR are AC(1) (constraint 7).
+** No writable static: UFSD is AC(1) (constraint 7).
 */
 
 #include "ufsd.h"
