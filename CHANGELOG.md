@@ -400,9 +400,10 @@ blocks in common storage do not change. Two console messages are new:
   afterwards. Each such mount says `UFSD158I FREE BLOCK LIST OF DSN=dsn HAD NO
   END MARK, REBUILT (FREEBLK=n)`. If the scan fails, `UFSD159W` says so and the
   file system is mounted all the same (if the scan itself failed, nothing has
-  been written; if only the write of the superblock failed, the list in memory
-  is complete but the disk may not carry the mark; either way the next mount
-  scans again; run `F UFSD,REBUILD` once the cause is gone). A read-only mount
+  been written, and the next request that needs a block scans again; if only the
+  write of the superblock failed, the list in memory is complete but the disk
+  may not carry the mark; run `F UFSD,REBUILD` once the cause is gone). A
+  read-only mount
   never scans and never writes. The scan takes as long as a `REBUILD` of that
   file system, so the first start after the upgrade can take longer on a large
   disk. A disk that `UFSFMT` has formatted gets the scan at its first
