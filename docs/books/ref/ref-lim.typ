@@ -91,6 +91,11 @@ data blocks. The largest file therefore has (16 + _b_/4) blocks, and a write
 beyond that gets the return code 44 (no space), also when the disk is not
 full. There are no double or triple indirect blocks.
 
+#idx("indirect block")
+From release 1.5.4, when the indirect block of a file cannot be read, the first
+16 blocks of the file can still be read and written, and a read or a write
+beyond them gets the return code 52 (@ref-lib-fread, @ref-lib-fwrite).
+
 #tab(caption: [The largest file for each block size])[
   #table(columns: (1in, 1fr),
     [Block size], [Largest file],

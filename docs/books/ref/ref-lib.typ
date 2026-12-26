@@ -545,6 +545,17 @@ the file was opened for writing) and #cmd("UFSD_RC_IO"). Reading a file that was
 opened for writing sets the error flag, and it stays set until
 #cmd("ufs_clearerr") (@ref-lib-feof).
 
+#idx("indirect block")
+*An indirect block that cannot be read.* A file of more than 16 blocks keeps
+the addresses of its further blocks in an indirect block
+(@ref-lim-file). From release 1.5.4, when UFSD cannot read that block, or gets
+no storage to read it, a read that stays within the first 16 blocks is
+answered, and one that goes beyond them fails with #cmd("UFSD_RC_IO"). The
+failing request of up to 4096 bytes fails as a whole. A program that reads in
+pieces can therefore get a little less than the 16 blocks: at a block size of
+4096 and in pieces of 100 bytes, 65 500 of 65 536 bytes. Releases up to 1.5.3
+set #cmd("ufs_feof") there and no error.
+
 *Do not mix with #cmd("ufs_fgets") or #cmd("ufs_fgetc") on one handle:* they
 read ahead 4096 bytes into the handle, which #cmd("ufs_fread") does not look at.
 
@@ -571,6 +582,23 @@ they also stop a write in the middle of a file that was opened with success
 (@ref-lib-setuser). The items that were written before the failure are
 counted. 0 for a NULL argument, a size of 0, or a handle with the error flag
 set.
+
+#idx("indirect block")
+*An indirect block that cannot be read.* From release 1.5.4, a write beyond the
+first 16 blocks of a file fails with #cmd("UFSD_RC_IO") when UFSD cannot read
+the indirect block, or gets no storage to read it. It takes no new block and
+changes nothing from that point on. The bytes written up to there are counted.
+
+#idx("inode that cannot be written")
+*An inode or a superblock that cannot be written.* At the end of each request
+UFSD stores the new length and the new blocks of the file. From release 1.5.4,
+when it cannot do that, the request of up to 4096 bytes fails with
+#cmd("UFSD_RC_IO"), none of its bytes is counted, and the file position stays
+where it was before the request. The items of earlier requests of the same call
+are counted. If only the superblock could not be written, the file may already
+have its new length. Blocks that the request had taken can stay unused until
+#cmd("F UFSD,REBUILD") (@ref-cmd-rebuild). Releases up to 1.5.3 reported
+success.
 
 === ufs_fgets <ref-lib-fgets>
 

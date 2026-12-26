@@ -709,6 +709,14 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
       [The inodes are used up (@ug-libufs-limits). From release 1.5.4, the cause
       can also be a block of the inode list that cannot be read, on a file system
       that is not full (@ug-ops-rebuild).],
+    [#cmd("ufs_ferror") gives 52 after #cmd("ufs_fread"), #cmd("ufs_fwrite") or
+      #cmd("ufs_fsync")], [UFSD could not read or write the disk, or got no
+      storage for a work buffer. Look for #cmd("UFSD063E") on the console. From
+      release 1.5.4, a file whose indirect block cannot be read gives this code
+      beyond its first 16 blocks (64 KB at a block size of 4096). A write also
+      gives it when UFSD cannot write the inode or the superblock at the end of a
+      request\: the bytes of that request are not counted, so remove the cause
+      and write the file again.],
     [#cmd("ufs_ferror") gives 44], [The file reached 4 259 840 bytes, or the
       disk is full. From release 1.5.4, the cause can also be an inode that cannot
       be read (@ug-ops-rebuild).],
