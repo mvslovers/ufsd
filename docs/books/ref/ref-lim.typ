@@ -595,21 +595,31 @@ every call that adds, removes or renames a name (#cmd("ufs_fopen") when it
 creates a file, #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"),
 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_symlink")).
 
+A call that adds, removes or renames a name looks the name up first, and that
+step only reads. When it meets a pointer of a directory that leads past the end
+of the disk, the call fails there with 52 (IO) and does not reach the check.
+
 #tab(caption: [What a call leaves that ends at a damaged block pointer])[
   #table(columns: (1.3in, 1fr),
     [Call], [Result],
     [A write], [#cmd("ufs_fwrite") returns a short count, and #cmd("ufs_ferror")
       gives 8. The bytes written before the damaged block stay in the file and
       are counted. If the damaged pointer is the one of the first block that the
-      call would write, nothing is written and the size does not change.],
-    [#cmd("ufs_ftruncate")], [It returns 8. The file keeps its size and its
-      data.],
+      call would write, nothing is written and the size does not change.
+      #cmd("ufs_fputs") and #cmd("ufs_fputc") collect text and send it later, so
+      the 8 can show only then (@ref-lib-fputs).],
+    [#cmd("ufs_ftruncate")], [For a longer size, or when the damaged pointer is
+      on the way to the new end, it returns 8, and the file keeps its size and
+      its data. When the damaged pointer belongs to a block past the new end,
+      the file can already have the new size, and the code can be another one.
+      Read the size with #cmd("ufs_stat").],
     [A new or removed name], [UFSD goes through the blocks of a directory in
       their order. A new name is entered only if there is room for it before the
       damaged block, and a name behind that block cannot be removed.],
     [#cmd("ufs_rename")], [It can end with 8 after the new name has been
       entered. The old name and the new name then both exist and lead to the
-      same file or directory.],
+      same file or directory. If the new name belonged to another file before, it
+      no longer leads to that file.],
   )
 ]
 
