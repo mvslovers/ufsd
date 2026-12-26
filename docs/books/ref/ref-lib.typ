@@ -1163,6 +1163,13 @@ it touches the file, such as #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS") and
 - #cmd("UFSD_RC_NOREQ"): UFSD empties the file before it takes the entry for the
   open file. With 64 files open in the session, or 256 in all sessions, the call
   returns NULL and the file is empty.
+- #cmd("UFSD_RC_CORRUPT"): UFSD ended while the call waited for its answer, or
+  UFSD found the disk damaged while it freed the old blocks.
+- #cmd("UFSD_RC_INVALID"): only when the disk is damaged, and the old file names
+  a block that is not valid on it. A request that is not valid gets the same
+  code and leaves the file as it was.
+
+Check a damaged disk with #cmd("UFSFSCK") (@ref-fsck).
 
 #note[*A defect* (ufsd\#509): an open for writing that fails with
 #cmd("UFSD_RC_NOREQ") because too many files are open empties the file all the

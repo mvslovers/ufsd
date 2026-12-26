@@ -426,7 +426,10 @@ blocks can stay allocated that belong to no file. No file is damaged by this, an
 can get a block that is still named. The space is lost until the disk is
 repaired:
 
-+ Unmount the disk, or stop UFSD (@ug-ops-stop).
++ Unmount the disk, or stop UFSD (@ug-ops-stop). The root cannot be unmounted,
+  so for the root disk UFSD has to be stopped. After a failed read or write, or
+  a shortage of storage, remove the cause first, and expect #cmd("UFSD182W") at
+  the unmount or the stop (@ug-recover-f2-io).
 + Run #cmd("UFSFSCK") with #cmd("CHECK"). Blocks of this kind show as
   #cmd("UFSFSC204W"), free fragments that are marked in use, and lines for the
   counts that do not match can follow (@ug-recover-f2-check).
