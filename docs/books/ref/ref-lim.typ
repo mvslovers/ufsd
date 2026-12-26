@@ -627,8 +627,10 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
       call would write, nothing is written and the size does not change.
       #cmd("ufs_fputs") and #cmd("ufs_fputc") collect text and send it later, so
       the 8 can show only then (@ref-lib-fputs).],
-    [#cmd("ufs_ftruncate")], [It returns 8, and the file keeps its size and its
-      data.],
+    [#cmd("ufs_ftruncate")], [It returns 8. When the check refuses the call, the
+      file keeps its size and its data. A pointer to a block that is free already
+      passes the check, and the release can fail on it: the file then has the new
+      size, and blocks can stay marked as used.],
     [#cmd("ufs_fopen") for writing on a file that exists], [The open fails, and
       the file is empty. Its old blocks stay marked as used.],
     [#cmd("ufs_remove"), #cmd("ufs_rmdir"), #cmd("ufs_rename") onto an existing
@@ -653,8 +655,9 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
 The calls that release the blocks of a whole file or directory also release
 none when an index block cannot be read: they end with 52 (IO), and the last
 close returns no code. The blocks stay marked as used until #cmd("UFSFSCK") with
-#cmd("REPAIR") frees them. For a directory, #cmd("ufs_rmdir") can return 60
-instead, because its check that the directory is empty reads the same blocks.
+#cmd("REPAIR") frees them. For a directory, #cmd("ufs_rmdir"), or a
+#cmd("ufs_rename") onto it, can return 60 instead, because the check that the
+directory is empty reads the same blocks.
 
 The check does not find every damage. Apart from the two states above, a pointer
 that leads into the data area, to a block of another file or to free space,
@@ -663,13 +666,16 @@ passes it. A call that only reads does not make the check.
 #cmd("UFSFSCK") reports a pointer outside the data area with
 #cmd("UFSFSC212W") and does not repair it (@ref-fsck). When the call removed or
 emptied the file or directory, the pointer is gone with it, and #cmd("REPAIR")
-frees the blocks that stayed marked as used.
+frees the blocks that stayed marked as used. Run #cmd("REPAIR") also when
+#cmd("ufs_ftruncate") returned 8 and the file has the new size.
 
 #idx("damaged disk", "removing a file")
-A file that a refused #cmd("ufs_ftruncate") left still has its pointer. To free
-the disk of it, remove the file with every name that it has, then run
-#cmd("UFSFSCK") with #cmd("REPAIR"). The call that removes the last name returns
-8, and the file is gone all the same. #cmd("UFSFSC212W") names a file by its
+A file that #cmd("ufs_ftruncate") left with its old size and the code 8 still
+has its damaged pointer. To free the disk of it, remove the file with every name
+that it has, then run #cmd("UFSFSCK") with #cmd("REPAIR"). The removal of the
+last name returns 8 when no program has the file open. It returns 0 when one
+has, and the last close then releases no block. The name is gone in both cases,
+and #cmd("REPAIR") frees the file. #cmd("UFSFSC212W") names a file by its
 inode number, which #cmd("ufs_stat") gives in #cmd("inode_number"). This way is
 for a file: #cmd("ufs_rmdir") refuses a directory with 60 when a damaged pointer
 leads to its entries.

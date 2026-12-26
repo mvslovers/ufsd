@@ -1464,7 +1464,9 @@ code 52. UFSD then writes the indirect blocks that stay and the new size to the
 disk, and only then gives the old blocks back. After a later failure the call
 returns 52 too, and the file has its old size or the new one\; read it with
 #cmd("ufs_stat"). With the old size, what lay behind the new end can read as
-zeros.
+zeros. When the disk is damaged and an old block cannot be given back, for
+example because it is free already, the call returns 8 and the file has the new
+size (@ref-lim-badptr).
 
 A failed call, or a server that ends in the middle of one, can leave blocks
 allocated that belong to no file. #cmd("UFSFSCK") with #cmd("REPAIR") frees

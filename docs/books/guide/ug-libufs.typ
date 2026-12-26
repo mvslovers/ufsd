@@ -891,15 +891,25 @@ Do not repeat the call. Have the operator do this:
   #cmd("REPAIR") frees the blocks that the call left marked as used.
 
 #idx("damaged disk", "removing a file")
-A #cmd("ufs_ftruncate") to a shorter size that returned 8 keeps the file, and
-the damaged pointer with it. You can remove this one file in place of restoring
-or formatting the disk:
+When a #cmd("ufs_ftruncate") to a shorter size returned 8, the file is still
+there. Read its size with #cmd("ufs_stat"). The size tells what is left to do:
+
+- *The file has the new size.* The file was cut, and the call failed while it
+  gave the old blocks back, for example because one of them was free already.
+  You need not remove the file or restore the disk. Stop UFSD, or unmount the
+  disk, and run #cmd("UFSFSCK") with #cmd("REPAIR"), then with #cmd("CHECK").
+- *The file has the old size.* The damaged pointer is still there. You can
+  remove this one file in place of restoring or formatting the disk, as follows.
+
+In both cases, check what the file holds, because a read does not check a
+pointer. To remove a file that has the old size:
 
 + Have the disk mounted again. Copy what you still need from the file, and check
-  the copy, because a read does not check the pointer.
+  the copy.
 + Remove the file with #cmd("ufs_remove"). If the file has more than one name
-  (#cmd("ufs_link")), remove every one. The call that removes the last name
-  returns 8, and the file is gone all the same.
+  (#cmd("ufs_link")), remove every one. The removal of the last name returns 8
+  when no program has the file open, and 0 when one has. The name is gone in
+  both cases.
 + Stop UFSD, or unmount the disk, and run #cmd("UFSFSCK") with
   #cmd("REPAIR"). Then run it with #cmd("CHECK").
 
