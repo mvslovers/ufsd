@@ -208,7 +208,10 @@ see @ref-fmt-geometry.
       when it is the end mark.],
     [0EC], [4], [The number of entries in the cache of free inodes.],
     [0F0], [256], [The cache of free inodes, 64 entries.],
-    [1F0], [4], [The number of inodes in a block.],
+    [1F0], [4], [The number of inodes in a block, which is the block size
+      divided by 128. From release 1.5.4, the mount fails with
+      #cmd("UFSD062E") and #cmd("UFSD124E") on any other value. Earlier
+      releases refuse only 0.],
     [1F4], [4], [The block size as a shift count (12 for 4096).],
     [1F8], [4], [The block where the inode list begins.],
     [1FC], [4], [The block where the last scan for free blocks stopped. UFSD
