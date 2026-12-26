@@ -279,6 +279,8 @@ Release 2.0.0 and later. A file that is open when its last name is removed
 keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
 While the server runs, an open count in the table of open files keeps the
 inode and frees it, with its blocks, at the last close or when the session ends.
+If the file system is unmounted while the file is still open, the last close
+frees nothing (@ref-lib-unmount): the inode stays in use, as after a stop.
 
 If UFSD stops first, no one has the file open at the next start, and nothing
 names the inode. UFSD does not look for such inodes at a mount: the mount of a
