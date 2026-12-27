@@ -150,7 +150,7 @@ image_block(unsigned ino, unsigned lbn)
                   l % NIND);
 }
 
-static int
+static inline int
 truncate_to(int fd, unsigned len)
 {
     UFSCALL u;

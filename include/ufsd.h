@@ -1041,15 +1041,13 @@ int  ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
 ** the file handlers.  ufsd_req_string_ok: the NUL of the string at
 ** req->data[off] lies inside the data_len bytes the request carries.
 ** ufsd_check_write: UFSD_RC_OK, or why a write to disk is refused.
-** ufsd_stamp: ctime, mtime and atime of dino set to now.
-** ufsd_inode_release: clear the inode on disk, then give it back. */
+** ufsd_stamp: ctime, mtime and atime of dino set to now. */
 int  ufsd_req_string_ok(const UFSREQ *req, unsigned off)             asm("UFSD@RSO");
 int  ufsd_check_write(UFSD_DISK *disk, UFSD_SESSION *sess)           asm("UFSD@CKW");
 int  ufsd_parent_check(UFSD_DISK *disk, const UFSD_SESSION *sess,
                        unsigned parent_ino, const UFSD_DINODE *entry,
                        UFSD_DINODE *pdino)                           asm("UFSD@CKP");
 void ufsd_stamp(UFSD_DINODE *dino)                                   asm("UFSD@STP");
-int  ufsd_inode_release(UFSD_DISK *disk, unsigned ino)               asm("UFSD@IRL");
 
 /* ============================================================
 ** ufsd#sym.c -- path resolution and symbolic links

@@ -12,7 +12,7 @@
 ** clear, and then its inode on the disk is zero (mode 0).  Format 1 kept a
 ** cache of free inode numbers that a removed inode had to be cleared before
 ** entering, and a scan that refilled it; format 2 has neither: the inode is
-** zeroed and its bit cleared in one step (ufsd_f2_ino_release), and the
+** zeroed before its bit is cleared (ufsd_f2_ino_drop), and the
 ** checker of ufsf2chk.h reads the image back for both.  What is left to show:
 **
 **   - 100 files, or 100 directories, are made and removed: the free inode
@@ -471,12 +471,13 @@ check_clear_write_fails(int dirs)
     CHECK_EQ(ufsd_fs_sync(&g_disk), UFSD_RC_IO, "and a sync meets it again");
     CHECK(!image_inode_is_zero(ino), "the inode on the disk is untouched by the failed write");
 
-    /* The device is well again: nothing was lost on the way, the next sync
-    ** writes the cleared inode and its bit. */
+    /* The device is well again.  The name and the link count of 0 did not
+    ** reach the disk in the request, so nothing was freed (#481): the next
+    ** sync writes them, and the inode stays taken until UFSFSCK. */
     g_fail_wrec = 0;
     settle();
-    CHECK(image_inode_is_zero(ino), "the next sync clears the inode on the disk");
-    CHECK_EQ(free_inodes(), before + 1U, "and the inode is free");
+    CHECK(!image_inode_is_zero(ino), "the inode is not cleared");
+    CHECK_EQ(free_inodes(), before, "and stays taken");
     teardown_rc(dirs ? "rmdir, write failed" : "remove, write failed",
                 UFSD_FS_NOTCLEAN);
 }

@@ -354,6 +354,20 @@ sources = ["test/host/tstufsib.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c", "src/ufsd#u1a.c",
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSUN -- a file or directory that goes loses its name and its block pointers on the
+# disk before a block of it is free (#481): REMOVE, the last close, the stop and UNMOUNT
+# of removed open files, RENAME over a file and a directory, RMDIR, and MKDIR/SYMLINK
+# whose name cannot be entered; one failed read, write, allocation or block per run.
+# Then UFSFSCK REPAIR over images damaged as before.
+# Host-only (mvs = false).
+[test.TSTUFSUN]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsun.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsfsckf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "test/host/clalloc.c",
+           "src/ufsd#u1a.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSWA -- no inode goes to disk ahead of its cylinder group (#491): every
 # group write fails while a request allocates, then more requests push the
 # inode out, or the disk is stopped, unmounted or abends; with 8 buffers and

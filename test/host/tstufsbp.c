@@ -866,8 +866,8 @@ cuts(int kind)
 static int
 gives_inode(int kind)
 {
-    return kind == R_REMOVE || kind == R_RENAME || kind == R_RMDIR
-           || kind == R_RENDIR;
+    return kind == R_REMOVE || kind == R_RENAME || kind == R_CLOSE
+           || kind == R_RMDIR || kind == R_RENDIR;
 }
 
 static void

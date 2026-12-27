@@ -30,6 +30,9 @@
 ** the records, not of the changes: a stop inside that flush can leave a name
 ** without its inode or an inode without a name after a RENAME into another
 ** directory (TSTUFSNM counts the crash points).  UFSFSCK finds what is left.
+** An inode that goes is the exception (#481): ufsd_fs_ino_drop syncs before
+** and between, so that no name on the disk leads to it when it is emptied
+** and no inode on the disk names a block when the block is freed.
 ** A directory whose short last block has to move to take a name writes the
 ** records earlier, all that has changed up to there (#480, ufsd#u1w.c).
 **
@@ -189,14 +192,12 @@ ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 ** (ufsd_nam_disk_close).  After an abend or FORCE it stays in use, so nothing
 ** else is given its blocks, until UFSFSCK repairs the disk.
 **
-** The caller persists the superblock.
+** The caller syncs the link count; an inode that goes is synced here.
 ** ============================================================ */
 int
 ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                 unsigned ino, UFSD_DINODE *dino)
 {
-    int rc;
-
     if (dino->nlink > 0) dino->nlink--;
 
     if (dino->nlink > 0 || ufsd_nam_open_count(anchor, disk_idx, ino) > 0)
@@ -204,14 +205,9 @@ ufsd_nam_unlink(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk,
                ? UFSD_RC_OK : UFSD_RC_IO;
 
     /* The directory entry is already gone.  Report a failure rather than
-    ** claiming a clean unlink: what could not be released stays attributed
-    ** to the inode until UFSFSCK repairs the disk.  With a damaged pointer
-    ** (#575) the inode goes all the same: UFSFSCK never repairs that pointer,
-    ** and the blocks nothing names then are freed by its REPAIR. */
-    rc = ufsd_fs_bmap_free_all(disk, dino);
-    if (rc == UFSD_RC_CORRUPT) (void)ufsd_inode_release(disk, ino);
-    if (rc != UFSD_RC_OK) return rc;
-    return ufsd_inode_release(disk, ino);
+    ** claiming a clean unlink: what could not be released stays taken until
+    ** UFSFSCK repairs the disk. */
+    return ufsd_fs_ino_drop(disk, ino, dino);
 }
 
 /* ============================================================
@@ -227,7 +223,6 @@ ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)
     const UFSD_STC *stc;
     UFSD_DISK  *disk;
     UFSD_DINODE dino;
-    int         rc;
 
     if (!anchor || !anchor->gfiles || gidx >= anchor->max_gfiles)
         return UFSD_RC_OK;
@@ -248,11 +243,7 @@ ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)
     if (ufsd_fs_ino_read(disk, g.ino, &dino) != UFSD_RC_OK) return UFSD_RC_IO;
     if (dino.mode == 0 || dino.nlink != 0) return UFSD_RC_OK;
 
-    rc = ufsd_fs_bmap_free_all(disk, &dino);
-    if (rc != UFSD_RC_OK) return rc;
-    rc = ufsd_inode_release(disk, g.ino);
-    if (rc != UFSD_RC_OK) return rc;
-    return ufsd_fs_sync(disk);
+    return ufsd_fs_ino_drop(disk, g.ino, &dino);
 }
 
 /* ============================================================
@@ -737,12 +728,7 @@ rename_release_target(UFSD_ANCHOR *anchor, NAM_REN *r)
 
     rc = ufsd_nam_dir_nlink(p->odisk, p->npar, -1);   /* its ".." */
     if (rc != UFSD_RC_OK) return rc;
-    r->ndino.nlink = 0;
-    rc = ufsd_fs_bmap_free_all(p->odisk, &r->ndino);
-    if (rc == UFSD_RC_CORRUPT)          /* as in ufsd_nam_unlink */
-        (void)ufsd_inode_release(p->odisk, p->nino);
-    if (rc != UFSD_RC_OK) return rc;
-    return ufsd_inode_release(p->odisk, p->nino);
+    return ufsd_fs_ino_drop(p->odisk, p->nino, &r->ndino);
 }
 
 /* Steps 5 to 7: from the removal of the old name the request is done,
