@@ -540,7 +540,8 @@ runs_of(const SCEN *s, const MODE *m, int ends)
 
     memset(&t, 0, sizeof t);
     g_bad_runs = 0U;
-    g_false_clean = g_kept_unclean = 0U;
+    g_false_clean  = 0U;
+    g_kept_unclean = 0U;
     for (g_kind = 0; g_kind < F_KINDS; g_kind++) {
         for (g_nth = 1U; g_nth < 100U; g_nth++)
             if (!one_run(s, m, ends, &t)) break;
