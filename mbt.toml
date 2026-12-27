@@ -808,6 +808,14 @@ rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsst.c", "src/ufsd#svr.c"]
 
+# TSTUFSML -- the main loop (src/ufsd.c, included whole) reads a console command
+# while clients keep the request queue filled, and does not WAIT while requests
+# are left (#489). Host-only: stand-ins for the rest of the server.
+[test.TSTUFSML]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsml.c", "src/ufsd#svr.c"]
+
 # TSTUFSSV — the SVC transport from an unauthorized caller (plan-2.0 C.10): the
 # slot, an answer, a refused length, an S0C4 for a pointer into key 0 storage
 # and nothing left behind. Against a running UFSD; PARM='PEEK n' only reads the
