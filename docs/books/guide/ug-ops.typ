@@ -83,8 +83,9 @@ what failed. @ug-config-failure and @ug-install-trouble list the common
 ones.
 
 If the earlier run did not end cleanly, the start frees what it left behind
-before it goes on (@ug-recover-auto). If that earlier server still runs, the
-new one refuses to start with #cmd("UFSD002E").
+before it goes on (@ug-recover-auto). If that earlier server still runs, or is
+still stopping, the new one refuses to start with #cmd("UFSD002E")
+(@ug-recover-guard).
 
 == Stopping <ug-ops-stop>
 
@@ -121,8 +122,9 @@ From release 2.0.0, a disk can get #cmd("UFSD182W") in the place of
 #block(inset: (left: 1em))[#cmd("UFSD182W dsn: NOT MARKED CLEAN AFTER AN I/O OR STORAGE ERROR, RUN UFSFSCK")]
 
 That is a disk on which a read or a write failed, or on which a request got no
-storage for a work buffer, at any time since the mount. UFSD has written what it
-held, but the disk stays not clean. Check it
+storage for a work buffer, at any time since the mount, or a disk with a removed
+file that was still open and that the stop could not free. UFSD has written what
+it held, but the disk stays not clean. Check it
 with #cmd("UFSFSCK") before the next start (@ug-recover-f2-io).
 
 If one of these writes fails, there is
@@ -159,6 +161,11 @@ abended meanwhile, and ends the same way if it does not arrive in that time.
 
 Stop the programs that use UFSD, such as HTTPD or FTPD, before you stop
 UFSD. A request that UFSD has not answered when it stops is not completed.
+
+#idx("stop", "start during a stop")
+Wait for #cmd("UFSD099I") before you start UFSD or #cmd("UFSDCLNP") again. A
+start that is entered while the stop is still running is refused with
+#cmd("UFSD189W") (@ug-recover-guard).
 
 == The Operator Commands <ug-ops-commands>
 
@@ -425,7 +432,9 @@ is closed and freed all the same, but the disk is not marked clean: check it
 with #cmd("UFSFSCK") before you mount it again (@ug-recover-f2).
 From release 2.0.0 there is #cmd("UFSD182W") in the place of #cmd("UFSD131I")
 when a read or a write of the disk had failed, or a request had got no storage
-for a work buffer, since the mount. Check this disk in the same way
+for a work buffer, since the mount, or when a removed file that was still open
+could not be freed. A removed file that is open on the unmounted file system is
+freed by the unmount. Check a disk with #cmd("UFSD182W") in the same way
 (@ug-recover-f2-io).
 The example is the disk of @ug-disks-report:
 

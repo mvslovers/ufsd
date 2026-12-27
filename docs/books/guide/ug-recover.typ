@@ -40,6 +40,16 @@ running inside the SVC routine or touching the pools, and freeing them at that
 moment would abend that address space. The storage is therefore freed later,
 when no one can be using it. This is by design and not a defect.
 
+#idx("shutdown", "cancelled stop")
+A cancel or an abend that comes while a stop is still running is shorter. UFSD
+gives the SVC slot back, if the stop had not done so yet, keeps the common
+storage that the stop had not yet freed, and writes no message of its own:
+there is no #cmd("UFSD098E"), #cmd("UFSD097W") or #cmd("UFSD099I"). What the
+stop had not done, for example closing a disk, stays undone. The next start
+frees the storage, as after any abend. Only a cancel that comes after
+#cmd("UFSD095I") leaves what was not freed yet in the common storage until the
+next IPL\; the next start is not hindered by it.
+
 A client whose answer UFSD had ready, but had not yet posted, is told in the
 same way, so its job does not stay waiting. A request that UFSD was working on,
 or had answered, may have been carried out, although the call returns
@@ -155,39 +165,60 @@ the entry changed: the #cmd("UFSD097W") of that end says
 This covers every abnormal end of the server that MVS lets happen, including
 #cmd("FORCE"). You do not need to run anything else before the start.
 
-A file that a client had open when UFSD ended, and whose last name had been
-removed (@ug-libufs-open), is not in the common storage but on its disk: the
-inode stays with no link. The start does not free it: the inode and its blocks
-stay in use until #cmd("UFSFSCK") frees them (@ug-recover-f2-unlinked).
+A file that a client had open when UFSD abended or was cancelled, and whose
+last name had been removed (@ug-libufs-open), is not in the common storage but
+on its disk: the inode stays with no link. The start does not free it: the
+inode and its blocks stay in use until #cmd("UFSFSCK") frees them
+(@ug-recover-f2-unlinked).
 
 == When the Start Refuses <ug-recover-guard>
 
 #idx("liveness check")
-A reclaim must never free the storage of a server that is running. Before it
-touches anything, it takes the address of the server's address space control
+#idx("UFSD189W")
+#idx("stop", "start during a stop")
+A reclaim must never free the storage that a server is still using, whether the
+server is running or stopping. The anchor has two flags for this. _Active_ is
+set while the server serves requests. _Stopping_ is set from the moment a stop
+begins until the stop has finished with the common storage. When one of the two
+is set, the reclaim takes the address of the server's address space control
 block (ASCB) from the anchor and looks for it among the address spaces that
 exist. The result decides:
 
 #tab(caption: [What the start and UFSDCLNP do with the anchor they find])[
   #table(columns: (2.2in, 1.4in, 1fr),
     [The anchor], [#cmd("S UFSD")], [#cmd("S UFSDCLNP")],
-    [Flag _active_ is clear: a stop path ran], [Reclaims], [Reclaims],
-    [Flag set, and the ASCB is a live address space], [Refuses, with #cmd("UFSD155W") and
+    [Neither flag is set: the server has finished with the storage, or its
+      recovery has run], [Reclaims], [Reclaims],
+    [_Active_ is set, and the ASCB is a live address space: the server is
+      running], [Refuses, with #cmd("UFSD155W") and
       #cmd("UFSD002E")], [Refuses, with #cmd("UFSD155W") and #cmd("UFSD157W"),
       return code 8],
-    [Flag set, and the ASCB belongs to no address space], [Reclaims], [Reclaims],
-    [Flag set, and the ASCB is the caller's own], [Reclaims], [Reclaims],
-    [Flag set, and there is no ASCB to look at (#cmd("UFSD156W"))], [Refuses,
+    [_Stopping_ is set, and the ASCB is a live address space: the server is
+      stopping], [Refuses, with #cmd("UFSD189W") and
+      #cmd("UFSD002E")], [Refuses, with #cmd("UFSD189W") and #cmd("UFSD157W"),
+      return code 8],
+    [A flag is set, and the ASCB belongs to no address space], [Reclaims], [Reclaims],
+    [A flag is set, and the ASCB is the caller's own], [Reclaims], [Reclaims],
+    [A flag is set, and there is no ASCB to look at (#cmd("UFSD156W"))], [Refuses,
       with #cmd("UFSD002E")], [Reclaims],
   )
 ]
 
-Three of these rows need a word.
+Some of these rows need a word.
 
 - *Live server.* This is the case where UFSD is running and someone
   starts a second one, or runs the cleanup program. Nothing is freed. Stop
   the running server first, and do not try to get around the check: two
   servers cannot own one subsystem.
+- *Stopping server.* #cmd("S UFSD") or #cmd("S UFSDCLNP") was entered before
+  the stop had ended. Nothing is freed. Wait for #cmd("UFSD099I"), then enter
+  the command again. A start during a stop says:
+
+  #screen(raw(read("../ex/ug-recover/stopping.txt")))
+
+  #cmd("S UFSDCLNP") during the same stop says:
+
+  #screen(raw(read("../ex/ug-recover/stopping-clnp.txt")))
 - *The caller's own ASCB.* When an address space ends, its ASCB goes back to
   the system, and the next address space created, usually the restart itself,
   can get the same block. Without this row, a restart would find its
@@ -203,8 +234,10 @@ The check compares only the address of the ASCB. It reads nothing from the
 block, because the storage of an ended address space may be reused. That
 leaves one error, and it is the harmless one: if the address has been handed
 to a third address space, a server that is really dead looks alive, and the
-start refuses. Check with #cmd("D A,L"). If no UFSD is listed, the subsystem
-entry is an orphan that the check cannot recognise, and an IPL is the way out.
+start refuses. This takes an end that left a flag set, for example one without
+the recovery of UFSD. Check with #cmd("D A,L"). If no UFSD is listed, the
+subsystem entry is an orphan that the check cannot recognise. The refusal lasts
+as long as that other address space exists\; an IPL ends it in any case.
 
 == The Cleanup Program UFSDCLNP <ug-recover-clnp>
 
@@ -244,6 +277,9 @@ Its messages, in the order they come:
       free. Return code 0.],
     [#cmd("UFSD155W"), #cmd("UFSD157W")], [The server is running. Nothing was
       freed. Return code 8.],
+    [#cmd("UFSD189W"), #cmd("UFSD157W")], [The server is stopping. Nothing was
+      freed. Return code 8. Run the program again after #cmd("UFSD099I"), if
+      there is still something to free.],
     [#cmd("UFSD171I"), #cmd("UFSD152W")], [#cmd("UFSD171I"): clients that waited
       for an answer are told that UFSD is gone. #cmd("UFSD152W"): a client count
       did not reach zero, and the storage is freed all the same.
@@ -275,7 +311,8 @@ at the console after each step:
 
 + #cmd("P UFSD") asks for a normal stop. Wait about 10 seconds for the
   drain, and a little longer if clients are slow to leave.
-+ #cmd("C UFSD") cancels it. The abend path runs, and the storage is kept.
++ #cmd("C UFSD") cancels it. The storage is kept. If the cancel comes while a
+  stop is running, UFSD writes no message of its own (@ug-recover-ends).
 + #cmd("FORCE UFSD") only if the cancel did not end it. MVS refuses a
   #cmd("FORCE") for an address space that can still be cancelled
   (#cmd("IEE838I ... CANCELABLE - ISSUE CANCEL BEFORE FORCE")), so issue
@@ -365,11 +402,15 @@ Run it on a disk
 - after an open for writing, the growth of a file or a directory, or a
   #cmd("ufs_ftruncate") to a shorter size failed because a block could not be
   read or written or storage ran short, when the space is wanted back
-  (@ug-recover-f2-unused), and
-- when a file was open while its last name was removed and the server ended
-  before the close. UFSD does not free such an inode at the next mount, so it
-  stays in use until #cmd("UFSFSCK") repairs the disk
-  (@ug-recover-f2-unlinked).
+  (@ug-recover-f2-unused),
+- when a file was open while its last name was removed and the server abended
+  or was cancelled before the close. UFSD does not free such an inode at the
+  next mount, so it stays in use until #cmd("UFSFSCK") repairs the disk
+  (@ug-recover-f2-unlinked), and
+- after a removal, a rename onto an existing name, or a #cmd("ufs_mkdir") or
+  #cmd("ufs_symlink") that failed because a block could not be read or written,
+  or that the end of the server interrupted, when the space is wanted back
+  (@ug-recover-f2-unused).
 
 === After a Failed Read or Write <ug-recover-f2-io>
 
@@ -399,7 +440,11 @@ not clean, so check it before it is mounted again:
   not marked clean, and #cmd("UFSD063E") names only the other one. After a
   shortage of storage, the console has
   #cmd("Out of memory, bytes needed=n") and a traceback, which the C library
-  writes. They name no disk.
+  writes. They name no disk. There is a third cause, which the text of
+  #cmd("UFSD182W") does not name: at this stop or unmount, UFSD could not free
+  a removed file that was still open, for example because one of its block
+  pointers is damaged (@ug-libufs-damaged). Then neither message has to be
+  there.
 + Remove the cause. For an I/O error, check the data set and its volume. For
   storage, give the step a larger #cmd("REGION") (@ug-config-proc), or write
   smaller numbers for #cmd("BLKBUF") and #cmd("CGBUF") (@ug-config-blkbuf).
@@ -431,52 +476,6 @@ run #cmd("UFSFSCK") and mount it again.
 when the mark could not be written because a block could not be read.
 #cmd("UFSD063E") before it says #cmd("READ") or #cmd("WRITE").]
 
-#idx("old content", "after a failed write")
-#idx("failed write", "old content in a file")
-#idx("UFSD_RC_CORRUPT", "after a failed write")
-#note[*A defect* (ufsd\#539): when a write or #cmd("ufs_ftruncate") adds a whole
-block to a file and the data of the block cannot be written, the block stays
-part of the file. It still holds what was stored in it before, which can be data
-of a removed file of another user. The request fails or is cut short. What
-follows depends on where the block is:
-
-- *Before the end of the file,* where the file had a hole: a read returns the
-  old content instead of zeros.
-- *Past the end of the file, after the first 12 blocks* (48 KB at the block size
-  4096): nothing shows at once. Writing on at the end of the file overwrites the
-  old content. A later write that skips bytes of this block, a write further
-  behind, or #cmd("ufs_ftruncate") to a longer size can make it visible.
-- *Past the end of the file, among the first 12 blocks:* as long as the file
-  ends before the block, another write to it fails with
-  #cmd("UFSD_RC_CORRUPT") (8), and so do the next open for writing and the
-  removal of its last name. That open leaves the file empty all the same, and
-  that removal removes the file. Neither frees a block of the file\; they stay
-  marked as used until #cmd("UFSFSCK") with #cmd("REPAIR") frees them. A write
-  further behind, or #cmd("ufs_ftruncate") to a longer size, can make old
-  content visible.
-
-A block after the first 12 can also be left in this way, without a failed write,
-when UFSD ends by an abend, a cancel or a failure of the system while a file
-grows or a hole in it is filled. In a hole, the old content shows at once.
-#cmd("UFSFSCK") then reports a wrong block count (#cmd("UFSFSC213W")), and
-#cmd("REPAIR") corrects the count only. The old content stays, and after that
-#cmd("UFSFSCK") reports nothing for the file.
-
-To put it right, remove the cause, open the file for writing and write it again
-from its source. If the open fails, open it a second time. After a call that
-ended with 8, run #cmd("UFSFSCK") with #cmd("REPAIR") to get the blocks back.
-
-#cmd("UFSFSCK") does not see old content, but it can see a block past the end of
-the file. While the file ends before the block, it reports #cmd("UFSFSC214W"),
-with a #cmd("NUMBER") below 12 for a block among the first 12 and of 12 or more
-for a block after them. With 12 or more, the finding does no harm to the file as
-it is, but the block can still hold old content (@ug-recover-f2-left).
-After a failed write, #cmd("UFSFSCK") reports nothing for a block in a hole, or
-once the file has grown past the block. So note which files had a failed write,
-and which files were being written when UFSD ended. After the files are written
-again, #cmd("UFSFSCK") with #cmd("REPAIR") frees the blocks that a failed open
-left behind (@ug-recover-f2-repair).]
-
 === Blocks That No File Uses <ug-recover-f2-unused>
 
 #idx("unused blocks")
@@ -501,28 +500,82 @@ these operations:
   The file has its old size or the new one. With the old size, what lay behind
   the new end can read as zeros.
 
-No file can get a block that another file still names.
+Removing something can leave the same, and also inodes without a name:
+
+#idx("ufs_remove", "interrupted")
+#idx("ufs_rmdir", "interrupted")
+#idx("ufs_rename", "interrupted")
+- *A removal,* that is #cmd("ufs_remove"), #cmd("ufs_rmdir"), a
+  #cmd("ufs_rename") onto an existing name, or the last close of a removed
+  file, also the one that a stop or an unmount makes. UFSD writes to the disk
+  first that the name is gone and the link count is 0, then the cleared inode,
+  and only then frees the blocks and the inode. A step that fails leaves taken
+  what is not freed yet.
+- *A #cmd("ufs_mkdir") or #cmd("ufs_symlink") that failed.* UFSD takes back
+  what it had made in the same order.
+
+No file can get a block that another file still names, and no name leads to a
+free inode.
 
 Releases 1.5.3 and earlier, and the release candidate 2.0.0-rc1, could leave a
 file that was opened for writing naming blocks that were already free. The
 release candidate could do the same with a file or a directory that had grown,
 and with a file that #cmd("ufs_ftruncate") had made shorter.
 
-The space of blocks that no file uses is lost until the disk is repaired:
+The space that stays taken is lost until the disk is repaired:
 
 + Unmount the disk, or stop UFSD (@ug-ops-stop). The root cannot be unmounted,
   so for the root disk UFSD has to be stopped. After a failed read or write, or
   a shortage of storage, remove the cause first, and expect #cmd("UFSD182W") at
   the unmount or the stop (@ug-recover-f2-io).
-+ Run #cmd("UFSFSCK") with #cmd("CHECK"). Blocks of this kind show as
-  #cmd("UFSFSC204W"), free fragments that are marked in use, and lines for the
-  counts that do not match can follow (@ug-recover-f2-check).
-+ Run it with #cmd("REPAIR"). It sets the fragment map from the inodes, which
-  frees the blocks (@ug-recover-f2-repair).
++ Run #cmd("UFSFSCK") with #cmd("CHECK"). Blocks that no file uses show as
+  #cmd("UFSFSC204W"), free fragments that are marked in use, and an inode
+  without a name as #cmd("UFSFSC231W"). Lines for maps and counts that do not
+  match can follow (@ug-recover-f2-check).
++ Run it with #cmd("REPAIR"). It frees the inodes without a name and sets the
+  fragment map from the inodes, which frees the blocks
+  (@ug-recover-f2-repair). A file with data whose link count had not yet
+  reached the disk is not freed: it gets a name in #cmd("/lost+found")
+  (@ug-recover-f2-lf), so a file that was being removed can show up there.
 + Mount the disk again, or start UFSD (@ug-recover-f2-mount).
+
+#cmd("REPAIR") does not free everything. A directory that no directory names
+stays, and so does, on a disk without #cmd("/lost+found"), a file with data
+whose link count had not reached the disk. The run then ends with return code 8
+(@ug-recover-f2-left).
 
 #cmd("F UFSD,REBUILD") does not free them: it does not scan a disk of format 2
 (@ug-ops-rebuild).
+
+=== Disks of the Release Candidate 2.0.0-rc1 <ug-recover-f2-rc1>
+
+#idx("2.0.0-rc1", "disks it wrote")
+#idx("old content", "written by 2.0.0-rc1")
+#idx("UFSFSC232W")
+The release candidate 2.0.0-rc1 could leave damage on a disk that release 2.0.0
+does not make and does not repair by itself:
+
+- *Old content.* After a write that failed, or a server that ended while a file
+  grew, a file can hold a block with what was stored there before, which can be
+  data of a removed file of another user. #cmd("UFSFSCK") does not see old
+  content. Write such a file again from its source.
+- *Shared fragments.* When #cmd("ufs_ftruncate") to a shorter size had left a
+  file ending inside a block that was never written, a short write into that
+  block could leave the file naming fragments that are free. #cmd("UFSFSCK") reports #cmd("UFSFSC203W") while no
+  other file has taken them, and #cmd("REPAIR") sets this right. Once two files
+  claim them it reports #cmd("UFSFSC220W"), names both inodes and does not
+  repair it (@ug-recover-f2-left).
+- *An interrupted removal,* or a failed #cmd("ufs_mkdir") or
+  #cmd("ufs_symlink"). A file can name blocks that are free, or a name can lead
+  to a free inode. Stop UFSD and run #cmd("UFSFSCK") with
+  #cmd("REPAIR") before anything else is written to the disk. A file that
+  #cmd("REPAIR") brings back and that is larger than about 4 MB (at the block
+  size 4096) can read as zeros beyond that size.
+- *A name of a free inode.* #cmd("REPAIR") leaves it, with
+  #cmd("UFSFSC232W INODE n IS FREE AND n ENTRY(IES) NAME IT"). Start UFSD and
+  remove the name before anything else is written to the disk, with
+  #cmd("ufs_remove") or the delete of a client, also when it was the name of a
+  directory. The removal returns 8 (CORRUPT), and the name is gone. Then run #cmd("UFSFSCK") again.
 
 === Before You Run It <ug-recover-f2-before>
 
@@ -657,8 +710,10 @@ that had no name was in #cmd("/lost+found") (@ug-recover-f2-lf).
 
 #idx("UFSFSCK", "unlinked inode")
 A file that was open when its last name was removed, and that the server still
-held when it ended, is an inode with link count 0 and no name. UFSD does not
-free it at the next mount. #cmd("UFSFSCK") frees it. The example is the same copy of the disk, with the name of one file
+held when it abended or was cancelled, is an inode with link count 0 and no
+name. A removal that was interrupted can leave the same
+(@ug-recover-f2-unused). UFSD does not free such an inode at the next mount.
+#cmd("UFSFSCK") frees it. The example is the same copy of the disk, with the name of one file
 removed and its link count set to 0, which is what such a file looks like. The
 check finds one thing:
 
@@ -987,8 +1042,11 @@ MVS is as it was until you load the copy back.
     [#cmd("UFSD096E")], [The recovery after an abend did not find the control
       block of the server. Nothing was quiesced and the storage is kept. The
       next start frees it.],
-    [#cmd("UFSD002E")], [A start was refused because a server is running, or
-      because the anchor cannot be checked.],
+    [#cmd("UFSD002E")], [A start was refused because a server is running or
+      stopping, or because the anchor cannot be checked. The message before it
+      says which.],
+    [#cmd("UFSD189W")], [A start or #cmd("UFSDCLNP") found a server that is
+      still stopping and freed nothing.],
     [#cmd("UFSD003E")], [A start could not free the storage of an earlier run,
       because it could not enter supervisor state (#cmd("UFSD143E") before it).
       The step ends with return code 8.],

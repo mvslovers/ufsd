@@ -52,7 +52,11 @@ A client issues that SVC. The routine #cmd("UFSDSVC") runs in the address space
 and under the task of the client, in supervisor state. It checks the parameter list
 of the client in the storage key of the client, copies the request into a block
 of the common storage, queues it, wakes UFSD and waits there for the answer. UFSD
-takes the requests off the queue one at a time and posts the client. The
+takes the requests off the queue one at a time and posts the client. Release
+2.0.0 and later: after at most 32 requests it looks at its console, also while
+requests are left on the queue, and serves those next without a wait in
+between. A #cmd("MODIFY") or #cmd("STOP") command is therefore answered while
+clients keep the queue filled. The
 routine copies the answer back in the key of the client. It copies at most 256
 bytes of parameter and at most 4096 bytes of data. A parameter list or a buffer
 that the key of the client may not store to (or fetch from) is touched in that key,
@@ -191,14 +195,14 @@ points where an error is listed, and the task is not usable then.
       runtime, a warning if the build came from a changed working tree, and the
       way to the authority. The recovery from an abend is active from here
       on.],
-    [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD143E"), #cmd("UFSD171I"),
+    [#cmd("UFSD155W"), #cmd("UFSD156W"), #cmd("UFSD189W"), #cmd("UFSD143E"), #cmd("UFSD171I"),
       #cmd("UFSD152W"), #cmd("UFSD144I"), #cmd("UFSD175W"), #cmd("UFSD145I") to
       #cmd("UFSD148I"), #cmd("UFSD153W"), #cmd("UFSD154I")],
       [The reclaim of an earlier run (@ref-stc-reclaim). They appear only if an
       anchor of an earlier run exists. #cmd("UFSD152W") can also come after
       #cmd("UFSD144I").],
-    [#cmd("UFSD002E"), #cmd("UFSD003E")], [The reclaim found a running server, an anchor
-      that cannot be checked, or failed. Return code 8.],
+    [#cmd("UFSD002E"), #cmd("UFSD003E")], [The reclaim found a running or a stopping
+      server, an anchor that cannot be checked, or failed. Return code 8.],
     [[#cmd("UFSD004I")]], [An earlier run was reclaimed.],
     [#cmd("UFSD092E")], [The anchor in the common storage could not be allocated. Return
       code 8.],
@@ -268,6 +272,8 @@ chapter on recovery of the _UFSD User's Guide_. In short:
   UFSD is gone (#cmd("UFSD171I"));
 - an anchor of a running server is not touched, and the start ends with
   #cmd("UFSD155W") and #cmd("UFSD002E")\;
+- an anchor of a server that is still stopping is not touched either, and the
+  start ends with #cmd("UFSD189W") and #cmd("UFSD002E")\;
 - an anchor that cannot be checked is not touched by the start either
   (#cmd("UFSD156W"), #cmd("UFSD002E")). #cmd("UFSDCLNP") frees it
   (@ref-stc-clnp);
@@ -286,11 +292,14 @@ keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
 Release 1.5.4 keeps such a file until its last close, too.
 While the server runs, an open count in the table of open files keeps the
 inode and frees it, with its blocks, at the last close or when the session ends.
-If the file system is unmounted while the file is still open, the last close
-frees nothing (@ref-lib-unmount): the inode stays in use, as after a stop.
+An unmount of the file system and a stop of the server free such a file, too,
+as its last close would. If it cannot be freed then, because a read or a write
+fails or a block pointer is damaged, the file system is not marked clean
+(#cmd("UFSD182W")).
 
-If UFSD stops first, no one has the file open at the next start, and nothing
-names the inode. UFSD does not look for such inodes at a mount: the mount of a
+If UFSD abends or is cancelled first, no one has the file open at the next
+start, and nothing names the inode. UFSD does not look for such inodes at a
+mount: the mount of a
 file system reads no inode list, and no message tells of it. The inode stays in
 use, with its blocks, until #cmd("UFSFSCK") finds it and frees it (the section
 "Checking a Disk of Format 2" of the _UFSD User's Guide_ and @ref-fsck).
@@ -320,9 +329,11 @@ storage.
       sets are closed. One message for each file system. For a file system of
       format 2 the close writes what UFSD still holds of the groups, the
       summaries, the superblock and the block buffers, and then, with a write of
-      its own, the mark that says the disk is clean. #cmd("UFSD182W") says that
+      its own, the mark that says the disk is clean. Before the close, a removed
+      file that is still open is freed. #cmd("UFSD182W") says that
       the close went through, but that since the mount a read or a write of the
-      disk failed, or a request got no storage for a work buffer.
+      disk failed, or a request got no storage for a work buffer, or such a
+      file could not be freed.
       #cmd("UFSD130W") says that a write of the close failed. After either one
       the disk is not marked clean.],
     [#cmd("UFSD163W")], [Release 2.0.0 and later, and only for a file system
@@ -358,12 +369,17 @@ storage.
 
 The task ends with return code 0, also after #cmd("UFSD098W").
 
+#idx("stop", "start during a stop")
+From the first step until the end procedure is through with the common storage,
+a start and #cmd("UFSDCLNP") free nothing and say #cmd("UFSD189W")
+(@ref-stc-reclaim).
+
 === The Abend Path <ref-stc-abend>
 
 #idx("ESTAE")
 UFSD has a recovery routine for abends of the task (ESTAE). It runs when the
 task abends or is cancelled. In the usual case it writes these messages, in
-this order:
+this order (during a stop it writes none, see below):
 
 #screen(```
 UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN
@@ -396,8 +412,16 @@ not enter supervisor state (#cmd("UFSD097E") below). A stop and #cmd("UNMOUNT")
 write the clean mark, when every write of the close went through and nothing
 failed since the mount.
 
-Two other cases exist:
+Three other cases exist:
 
+#idx("stop", "cancelled")
+- *An abend or a cancel during a stop.* The routine gives the SVC slot back,
+  if the stop had not done so yet, and ends. It writes no message and frees no
+  storage\; what the stop had not done stays undone. The next start or
+  #cmd("UFSDCLNP") reclaims, also when the ASCB of the server belongs to
+  another address space by then. After #cmd("UFSD095I") there is nothing to
+  reclaim: what the stop had not freed stays in the common storage until the
+  next IPL.
 - *#cmd("UFSD096E").* The routine did not find the control block of the task.
   Nothing was quiesced, and the storage is kept. No other message follows.
 - *#cmd("UFSD097E").* The routine could not enter supervisor state. The
@@ -406,7 +430,8 @@ Two other cases exist:
   refuses only with #cmd("UFSD155W") or #cmd("UFSD156W"). Only after
   #cmd("UFSD156W") does #cmd("UFSDCLNP") work. After #cmd("UFSD155W") it
   refuses too. The message comes before the superblocks are
-  written. The same message can also appear at a normal stop. This path was
+  written. The same message can also appear at a normal stop. Removed files
+  that are still open are not freed on either way. This path was
   read from the source and has not been run.
 
 Before the first message, in one window in key 0, the routine clears the active
@@ -463,6 +488,7 @@ program reads no input and takes no parameter. Start the procedure with
     [#cmd("UFSD142I")], [0], [The subsystem is not registered. There is nothing to
       free.],
     [#cmd("UFSD155W"), #cmd("UFSD157W")], [8], [The server is running. Nothing was freed.],
+    [#cmd("UFSD189W"), #cmd("UFSD157W")], [8], [The server is stopping. Nothing was freed.],
     [#cmd("UFSD143E")], [8], [The program could not enter supervisor state.],
     [#cmd("UFSD171I"), #cmd("UFSD152W"), #cmd("UFSD144I"), #cmd("UFSD175W"),
       #cmd("UFSD145I") to #cmd("UFSD148I")], [], [The steps of the reclaim
@@ -477,5 +503,5 @@ program reads no input and takes no parameter. Start the procedure with
 If the anchor does not name a live address space, #cmd("UFSDCLNP") reclaims it,
 including the case that the anchor carries no address space at all
 (#cmd("UFSD156W")). Where #cmd("S UFSD") refuses with #cmd("UFSD156W"), #cmd("UFSDCLNP")
-works. After #cmd("UFSD155W") it refuses as well. The
+works. After #cmd("UFSD155W") or #cmd("UFSD189W") it refuses as well. The
 table of decisions is in the _UFSD User's Guide_.

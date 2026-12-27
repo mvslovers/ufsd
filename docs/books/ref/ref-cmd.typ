@@ -281,7 +281,8 @@ of the groups, the summaries, the superblock and the block buffers. Only when
 every one of these writes went through does UFSD write the mark that says the
 disk is clean, with a write of its own, and only for a disk that was clean at
 the mount and had no failed read or write, and no request without storage for a
-work buffer, since then. After #cmd("UFSD130W") or #cmd("UFSD182W") the disk is
+work buffer, since then. Before the close, a removed file that is still open is
+freed\; if that fails, the disk is not marked clean either. After #cmd("UFSD130W") or #cmd("UFSD182W") the disk is
 not marked clean, and the data set is freed all the same. Check it with #cmd("UFSFSCK") (@ref-fsck) before you
 mount it again. The root
 cannot be unmounted (#cmd("UFSD132E")); a path with nothing mounted on it gets

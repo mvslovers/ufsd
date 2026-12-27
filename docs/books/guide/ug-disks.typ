@@ -736,8 +736,9 @@ closed properly. #cmd("UFSFSCK") and #cmd("fsck_ffs") read it, and so does UFSD.
   unmount or the stop then writes what UFSD still holds, says #cmd("UFSD182W")
   in the place of #cmd("UFSD131I") and leaves the flag *not clean*: a change
   can be only half on the disk, however well the later writes went. This holds
-  also when the request that failed only read, or had written nothing. Check
-  the disk with #cmd("UFSFSCK") (@ug-recover-f2-io).
+  also when the request that failed only read, or had written nothing. The same
+  happens when the unmount or the stop cannot free a removed file that is still
+  open. Check the disk with #cmd("UFSFSCK") (@ug-recover-f2-io).
 - The read of the last block at the mount (#cmd("UFSD187W")) is the one
   exception. A root disk that is too short can be marked clean again at the
   stop, so the mark does not say that the disk is complete.

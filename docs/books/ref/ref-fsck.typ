@@ -11,8 +11,8 @@ is a job for it, and it is not authorised, so it runs as a normal job step. It i
 the check of a disk that UFSD mounts: #cmd("REBUILD") scans nothing
 (@ref-cmd-rebuild). It is not a command of the server: it reads the whole disk and
 needs the disk to itself. It also frees an inode that lost its last name while a
-client had the file open and the server stopped before the close
-(@ref-stc-unlinked). How to use it after a failure is the subject of the
+client had the file open and the server abended or was cancelled before the
+close (@ref-stc-unlinked). How to use it after a failure is the subject of the
 _UFSD User's Guide_ (chapter "Recovery After a Failure"). This chapter
 describes the program itself.
 
