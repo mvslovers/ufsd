@@ -79,7 +79,9 @@ kind = "application"
 # cc370: libc370 2.30.0 needs cc370 >= 1.6.5 (every header #errors below it);
 # 1.6.5 also fixes an unsigned compare that followed a test against zero
 # (cc370#1031), so the own code changes by a few hundred bytes.
-cc370 = "1.6.5"
+# 1.6.6: ld370 up to 1.6.5 can leave a section out of a load module without
+# any message (mvslovers/cc370#1052).
+cc370 = "1.6.6"
 libc370 = "2.30.0"
 mbt = "3.2"
 
