@@ -1,0 +1,168 @@
+#!/bin/bash
+# stopguard.sh [--no-swap]
+#
+# STC test of #577: a start or UFSDCLNP entered while UFSD is stopping leaves
+# the common storage alone.  A normal stop clears ACTIVE first and then goes on
+# closing disks, draining and freeing; TSTUFSAB PARM='DELAY n' is a client
+# that holds the drain up for n seconds, so that there is something to hit.
+#
+#   during     S UFSD and S UFSDCLNP while the stop drains: both say UFSD189W
+#              and free nothing, the stop ends with UFSD099I, the next start
+#              finds nothing to reclaim
+#   kept       the client stays longer than the drain waits: UFSD098W, and the
+#              next start reclaims
+#   killed     the server is cancelled in the middle of its stop: the flag of
+#              the stop is left, the address space is gone, the next start
+#              reclaims
+#   cancelled  a running server is cancelled: UFSDCLNP cleans up
+#
+# Throwaway container only.  The environment is the one `mvsce-target up` /
+# `mvsce-target status NAME` prints; nothing is read from ~/.mbt/targets.toml.
+# From the repository root, after
+#
+#   eval "$(mvsce-target up NAME)"            # or `status NAME`
+#   mbt build --all && mbt deploy --target env    # -> UFSD.DEV.LINKLIB
+#   test/stc/f2root.sh
+#   test/stc/stopguard.sh --no-swap
+#   mvsce-target down NAME
+#
+# The library of the test modules is IBMUSER.UFSD.V2R0M0D.TESTLIB (TESTLIB=dsn
+# names another one); the script puts TSTUFSAB there with `mbt test --mvs`.
+#
+# Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
+
+set -uo pipefail
+
+swap=1
+[ "${1:-}" = "--no-swap" ] && swap=0
+
+here=$(cd "$(dirname "$0")" && pwd)
+fail=0
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/stopguard.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=test/stc/stclib.sh
+. "$here/stclib.sh"
+stc_env
+
+testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
+
+# ---- helpers ----------------------------------------------------------
+
+# after MARK PATTERN   how often PATTERN was said since mark MARK
+declare -A mark
+marks="UFSD002E UFSD004I UFSD096I UFSD098E UFSD098I UFSD098W UFSD099I
+       UFSD145I UFSD149I UFSD152W UFSD157W UFSD189W"
+note() { local m; for m in $marks; do mark[$m]=$(count "$m "); done; }
+since() { echo $(( $(count "$1 ") - ${mark[$1]} )); }
+await() { wait_for "$1 " $(( ${mark[$1]} + ${2:-1} )) "${3:-60}" || echo "   (no $1)"; }
+
+# hold SECONDS   a client that keeps the drain waiting that long
+hold() {
+    cat > "$tmp/hold.jcl" <<JCL
+//UFSHOLD  JOB (ACCT),'STOPGUARD',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
+//S01      EXEC PGM=TSTUFSAB,PARM='DELAY $1'
+//STEPLIB  DD DSN=$testlib,DISP=SHR
+//SYSPRINT DD SYSOUT=*
+//SYSTERM  DD SYSOUT=*
+//
+JCL
+    local n
+    n=$(count "TSTUFSAB DELAY ARMED")
+    submit_job "$tmp/hold.jcl" >/dev/null || die "submit of the holding job failed"
+    wait_for "TSTUFSAB DELAY ARMED" $((n + 1)) 90 || die "the holding job did not arm"
+}
+
+released() {
+    wait_for "TSTUFSAB DELAY RELEASED" "$1" 120 || die "the holding job did not end"
+}
+
+# ---- setup ------------------------------------------------------------
+
+[ "$swap" = 1 ] && swap_in
+
+echo "== the test modules"
+(cd "$here/../.." && mbt test --mvs --target env -only TSTUFSAB \
+    > "$tmp/mbt-test.txt" 2>&1) || die "TSTUFSAB not in $testlib"
+stc_stop
+stc_start
+
+# ---- a start and UFSDCLNP while the stop drains -----------------------
+
+echo "== during: S UFSD and S UFSDCLNP while the stop drains"
+r=$(count "TSTUFSAB DELAY RELEASED")
+hold 7
+note
+console "/P UFSD" 1 >/dev/null
+await UFSD098I
+console "/S UFSD" 1 >/dev/null
+await UFSD189W 1 30
+console "/S UFSDCLNP" 1 >/dev/null
+await UFSD157W 1 30
+check "both came before the stop had ended" 0 "$(since UFSD099I)"
+await UFSD099I
+released $((r + 1))
+check "both were refused (UFSD189W)" 2 "$(since UFSD189W)"
+check "the start gave up (UFSD002E)" 1 "$(since UFSD002E)"
+check "UFSDCLNP gave up (UFSD157W)" 1 "$(since UFSD157W)"
+check "neither touched the SSCT (UFSD145I)" 0 "$(since UFSD145I)"
+check "the stop freed the CSA itself (UFSD096I)" 1 "$(since UFSD096I)"
+check "no abend (UFSD098E)" 0 "$(since UFSD098E)"
+note
+stc_start
+check "the next start had nothing to reclaim (UFSD004I)" 0 "$(since UFSD004I)"
+
+# ---- the stop keeps the CSA --------------------------------------------
+
+echo "== kept: the client stays longer than the drain waits"
+r=$(count "TSTUFSAB DELAY RELEASED")
+hold 20
+note
+console "/P UFSD" 1 >/dev/null
+await UFSD098W
+await UFSD099I
+check "the stop kept the CSA (UFSD098W)" 1 "$(since UFSD098W)"
+stc_start
+check "the next start reclaimed it (UFSD004I)" 1 "$(since UFSD004I)"
+check "and was not refused (UFSD189W)" 0 "$(since UFSD189W)"
+released $((r + 1))
+
+# ---- the server is cancelled in the middle of its stop -----------------
+
+echo "== killed: C UFSD while the stop drains"
+r=$(count "TSTUFSAB DELAY RELEASED")
+hold 25
+note
+e=$(count "IEF450I UFSD ")
+console "/P UFSD" 1 >/dev/null
+await UFSD098I
+sleep 2
+console "/C UFSD" 1 >/dev/null
+wait_for "IEF450I UFSD " $((e + 1)) 60 || die "UFSD did not end on /C"
+check "the stop did not end (UFSD099I)" 0 "$(since UFSD099I)"
+sleep 3
+stc_start
+check "the next start reclaimed the CSA (UFSD004I)" 1 "$(since UFSD004I)"
+check "and was not refused (UFSD189W)" 0 "$(since UFSD189W)"
+released $((r + 1))
+
+# ---- a running server is cancelled -------------------------------------
+
+echo "== cancelled: C UFSD, then UFSDCLNP"
+note
+e=$(count "IEF450I UFSD ")
+console "/C UFSD" 1 >/dev/null
+wait_for "IEF450I UFSD " $((e + 1)) 60 || die "UFSD did not end on /C"
+sleep 3
+console "/S UFSDCLNP" 1 >/dev/null
+await UFSD149I
+check "UFSDCLNP cleaned up (UFSD149I)" 1 "$(since UFSD149I)"
+check "with nothing left in flight (UFSD152W)" 0 "$(since UFSD152W)"
+stc_start
+check "the start after it had nothing to reclaim (UFSD004I)" 0 "$(since UFSD004I)"
+
+if [ "$fail" = 0 ]; then
+    echo "== all checks passed"
+else
+    echo "== a check FAILED"
+fi
+exit "$fail"

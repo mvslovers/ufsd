@@ -14,14 +14,17 @@
 ** (src/ufsd#rcl.c) and UFSD startup runs it itself, so after an abend
 ** a plain /S UFSD suffices.  UFSDCLNP stays the standalone fallback:
 ** emergencies, older load libraries, and the case startup refuses --
-** an anchor flagged ACTIVE whose server ASCB cannot be checked.
+** an anchor flagged ACTIVE (or QUIESCE) whose server ASCB cannot be
+** checked.
 **
 ** It reclaims with force=1, which since #53 no longer means
-** "unconditionally": a UFSD whose address space is still in the ASVT
-** is off limits here too.  Any UFSD_RECLAIM_ACTIVE reaching this
-** program therefore means a PROVEN live server -- force already covers
-** the undecidable case -- so the refusal below can say so plainly.
-** There is no override: stop UFSD first (/P, or FORCE if it hangs).
+** "unconditionally": a UFSD that is running or stopping (#577) and whose
+** address space is still in the ASVT is off limits here too.  Any
+** UFSD_RECLAIM_ACTIVE reaching this program therefore means a PROVEN live
+** server -- force already covers the undecidable case -- so the refusal
+** below can say so plainly.
+** There is no override: stop UFSD first (/P, or FORCE if it hangs) and
+** let the stop end.
 **
 ** Recovery cycle after UFSD abend:
 **   /S UFSD           (reclaims the orphan itself, then starts)
@@ -57,9 +60,9 @@ main(int argc, char **argv)
         return 0;
     }
     if (rc == UFSD_RECLAIM_ACTIVE) {
-        /* UFSD155W named the address space.  Nothing was touched. */
-        wtof("UFSD157W UFSDCLNP: CLEANUP SUPPRESSED -- "
-             "STOP UFSD FIRST (/P UFSD)");
+        /* UFSD155W or UFSD189W said why.  Nothing was touched. */
+        wtof("UFSD157W UFSDCLNP: CLEANUP SUPPRESSED -- UFSD MUST HAVE "
+             "ENDED (/P UFSD, UFSD099I)");
         return 8;
     }
     if (rc != UFSD_RECLAIM_DONE)

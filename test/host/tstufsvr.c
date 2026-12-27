@@ -59,11 +59,15 @@ __issup(void)
     return g_sup;
 }
 
+static unsigned g_flags_post;           /* the anchor flags at the last POST */
+static UFSD_ANCHOR g_anchor;
+
 void
 __xmpost(void *ascb, void *ecb, unsigned postcode)
 {
     (void)ascb; (void)postcode;
     if (g_posts < 8) g_posted[g_posts] = ecb;
+    g_flags_post = g_anchor.flags;
     g_posts++;
 }
 
@@ -77,7 +81,6 @@ ufsd_client_alive(const UFSREQ *req)
 
 #define NREQ UFSD_REQ_POOL_COUNT
 
-static UFSD_ANCHOR g_anchor;
 static UFSREQ      g_reqs[NREQ];
 static SVCENTRY    g_slot;
 static char        g_routine[16];       /* "the routine": only its address counts */
@@ -356,6 +359,20 @@ test_close(void)
     CHECK_EQ((int)g_reqs[0].state, (int)UFSREQ_S_STOP, "close: the parked caller is told");
     CHECK_EQ((int)g_posts, 1, "close: and posted");
     CHECK_EQ((int)g_super_calls, 1, "close: one key 0 window");
+
+    /* a stop that keeps the CSA: QUIESCE goes after the last look at the
+    ** anchor, the walk of the pool included (#577) */
+    fixture();
+    g_anchor.flags  = UFSD_ANCHOR_QUIESCE;
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    ufsd_svc_close(&g_anchor);
+    CHECK_EQ((int)g_flags_post, (int)UFSD_ANCHOR_QUIESCE,
+             "close: QUIESCE is still on while the callers are told");
+    CHECK_EQ((int)g_anchor.flags, 0, "close: and off at the end");
+
+    fixture();
+    g_reqs[0].state = UFSREQ_S_PARKED;
+    ufsd_svc_close(&g_anchor);
 
     /* once more, as ufsd_shutdown() does after ufsd_recover() */
     CHECK_EQ(ufsd_svc_close(&g_anchor), 0, "close: idempotent");
