@@ -8,9 +8,10 @@
 **
 ** ufsd.c is included whole and ufsd#svr.c is the real one.  The drain, the
 ** restore and the order of the teardown are what runs on the target; all
-** other parts of the server are stand-ins.  main() is compiled under another
-** name and not called, and its MVS assembler statements are left out.  The
-** state is file statics: this is a test, not an AC(1) module.
+** other parts of the server are stand-ins, the plain ones in srvstub.h.
+** main() is compiled under another name and not called, and its MVS assembler
+** statements are left out.  The state is file statics: this is a test, not an
+** AC(1) module.
 */
 
 #include <mbtcheck.h>
@@ -22,6 +23,7 @@
 #define main ufsd_main
 #include "../../src/ufsd.c"
 #undef main
+#include "srvstub.h"
 
 static UFSD_ANCHOR g_anchor;
 static UFSREQ      g_reqs[UFSD_REQ_POOL_COUNT];
@@ -68,45 +70,12 @@ ufsd_svc_unload(UFSD_ANCHOR *anchor)
 }
 
 void ufsd_csa_free(UFSD_ANCHOR *anchor)     { (void)anchor; g_csa_freed++; }
-void ufsd_anchor_free(UFSD_ANCHOR *anchor)  { (void)anchor; }
 void ufsd_ssct_free(UFSD_ANCHOR *anchor)    { anchor->ssct = NULL; }
-void ufsd_gft_free(UFSD_ANCHOR *anchor)     { (void)anchor; }
-void ufsd_sess_free(UFSD_ANCHOR *anchor)    { (void)anchor; }
-void ufsd_flk_destroy(UFSD_FLKTAB *tab)     { (void)tab; }
-void ufsd_ufs_term(UFSD_STC *stc, int abend) { (void)stc; (void)abend; }
-
-int
-__super(unsigned char pswkey, unsigned char *savekey)
-{
-    (void)pswkey;
-    if (savekey) *savekey = 0x80;
-    return 0;
-}
-
-int
-__prob(unsigned char pswkey, unsigned char *savekey)
-{
-    (void)pswkey; (void)savekey;
-    return 0;
-}
-
-int  __issup(void)                              { return 0; }
-int  __estae(ESTAE_OP op, void *fp, void *udata)
-{ (void)op; (void)fp; (void)udata; return 0; }
-void __xmpost(void *ascb, void *ecb, unsigned postcode)
-{ (void)ascb; (void)ecb; (void)postcode; }
-int  ufsd_client_alive(const UFSREQ *req)       { (void)req; return 1; }
 
 /* ---- what only main() calls, for the linker --------------------- */
 
-void *__ascb(unsigned asid)          { (void)asid; return NULL; }
 COM  *__gtcom(void)                  { return NULL; }
-int   __cibset(unsigned count)       { (void)count; return 0; }
 CIB  *__cibget(void)                 { return NULL; }
-int   __cibdel(CIB *cib)             { (void)cib; return 0; }
-int   __isauth(void)                 { return 0; }
-int   clib_apf_setup(const char *pgm) { (void)pgm; return 0; }
-const char *libc370_version(void)    { return ""; }
 
 int
 ecb_timed_waitlist(ECB **ecblist, ECB *timeecb, unsigned bintvl,
@@ -117,38 +86,15 @@ ecb_timed_waitlist(ECB **ecblist, ECB *timeecb, unsigned bintvl,
 }
 
 UFSD_ANCHOR *ufsd_anchor_alloc(void)          { return NULL; }
-int  ufsd_csa_init(UFSD_ANCHOR *a)            { (void)a; return 0; }
-int  ufsd_ssct_init(UFSD_ANCHOR *a)           { (void)a; return 0; }
-int  ufsd_svc_load(UFSD_ANCHOR *a)            { (void)a; return 0; }
-int  ufsd_svc_take(UFSD_ANCHOR *a, unsigned n) { (void)a; (void)n; return 0; }
-int  ufsd_sess_init(UFSD_ANCHOR *a)           { (void)a; return 0; }
-int  ufsd_gft_init(UFSD_ANCHOR *a)            { (void)a; return 0; }
-int  ufsd_ufs_init(UFSD_STC *stc)             { (void)stc; return 0; }
-int  ufsd_reclaim(int force)                  { (void)force; return 0; }
 UFSREQ *ufsd_dequeue(UFSD_ANCHOR *a)          { (void)a; return NULL; }
 void ufsd_dispatch(UFSD_ANCHOR *a, UFSREQ *r) { (void)a; (void)r; }
-void ufsd_server_ecb_reset(UFSD_ANCHOR *a)    { (void)a; }
 int  ufsd_process_cib(UFSD_STC *u, CIB *cib)  { (void)u; (void)cib; return 0; }
-unsigned ufsd_sweep_orphans(UFSD_ANCHOR *a)   { (void)a; return 0; }
-unsigned ufsd_sess_cleanup(UFSD_ANCHOR *a)    { (void)a; return 0; }
-unsigned ufsd_flk_drop_gone(UFSD_ANCHOR *a)   { (void)a; return 0; }
-int  ufsd_sess_alive(UFSD_ANCHOR *a, unsigned token)
-{ (void)a; (void)token; return 1; }
-void ufsd_flk_post(UFSD_ANCHOR *a, UFSREQ *r, int rc)
-{ (void)a; (void)r; (void)rc; }
 
 UFSD_FLKTAB *
 ufsd_flk_create(UFSD_FLKPOST post, UFSD_FLKSWEEP sweep, UFSD_FLKALIVE alive)
 {
     (void)post; (void)sweep; (void)alive;
     return NULL;
-}
-
-int
-ufsd_idr_load(UFSD_STC *stc, UFSD_IDTAB **out, UFSD_IDINFO *info)
-{
-    (void)stc; (void)out; (void)info;
-    return 0;
 }
 
 /* ---- the fixture ------------------------------------------------ */
