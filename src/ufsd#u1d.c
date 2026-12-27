@@ -186,7 +186,9 @@ dir_fill(DWALK *d, unsigned boff, unsigned ino, unsigned type,
                              DE_FIXED + namlen + 1U);
 }
 
-/* Append a chunk holding only the name. */
+/* Append a chunk holding only the name.  The chunk is made in the block
+** buffer at the offset the size gives, so a size that is no whole number of
+** chunks is refused: it would end behind the buffer. */
 static int
 dir_grow(DWALK *d, unsigned dir_ino, unsigned ino, unsigned type,
          const char *name, unsigned namlen)
@@ -197,6 +199,7 @@ dir_grow(DWALK *d, unsigned dir_ino, unsigned ino, unsigned type,
     int            rc;
     unsigned char *c = d->buf + boff;
 
+    if (size % F2_DIRBLK != 0U) return UFSD_RC_CORRUPT;
     memset(c, 0, F2_DIRBLK);
     de_put(c, ino, F2_DIRBLK, type, name, namlen);
     d->lbn = (unsigned)-1;
