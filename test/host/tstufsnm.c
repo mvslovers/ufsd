@@ -48,6 +48,13 @@
 ** right after the UNMOUNT and again after a new filesystem has taken the free
 ** slot, and that no access through A changes a byte of any volume.
 **
+** A removed file that is still open when the server stops or the filesystem
+** is unmounted (ufsd#589) is checked through ufsd_nam_disk_close(), the call
+** ufsd#ini.c makes for both (ufsd#ini.c itself is not built here): the free
+** blocks and inodes after a fresh mount, the handles after UNMOUNT, the other
+** filesystems, one write and one read failing at a time, and a damaged block
+** pointer.
+**
 ** The images and the counters are file statics: this is a test, not an AC(1)
 ** module.
 */
@@ -90,6 +97,8 @@ static UFSD_DISK g_disk[4];
 static unsigned  g_writes;              /* block writes since arm_crash()    */
 static unsigned  g_fail_at;             /* this write and every later one fail */
 static int       g_fail_once;           /* ... or this write alone             */
+static unsigned  g_reads;               /* block reads since arm_read()        */
+static unsigned  g_rfail_at;            /* this read fails, this one only      */
 
 /* The image the checker of ufsf2chk.h looks at: set to a volume by
 ** check_clean(). */
@@ -126,6 +135,8 @@ ufsd_blk_read(UFSD_DISK *disk, unsigned sector, void *buf)
     const VOL *v = vol_of(disk);
 
     if (v == NULL || sector >= v->nrec) return UFSD_RC_IO;
+    g_reads++;
+    if (g_rfail_at != 0U && g_reads == g_rfail_at) return UFSD_RC_IO;
     memcpy(buf, v->img + (size_t)sector * BSZ, BSZ);
     return UFSD_RC_OK;
 }
@@ -3199,6 +3210,370 @@ test_unmount(void)
     g_stc.flk = NULL;
 }
 
+/* ============================================================
+** P UFSD and UNMOUNT release a removed file that is still open (ufsd#589)
+**
+** ufsd#ini.c is not built on the host: rm_close() is the call it makes for a
+** disk written read/write, at UNMOUNT and at the stop.
+** ============================================================ */
+
+#define RM_SIZE (20U * BSZ)         /* past the 12 direct blocks */
+
+/* The free counts of a volume, as STATFS reports them. */
+typedef struct rm_free { unsigned blocks, inodes; } RM_FREE;
+
+static int
+rm_close(unsigned slot)
+{
+    return ufsd_nam_disk_close(&g_anchor, (int)slot, g_stc.disks[slot]);
+}
+
+static RM_FREE
+rm_free_of(const UFSD_DISK *d)
+{
+    UFSD_FSSTAT st;
+    RM_FREE     f;
+
+    ufsd_fs_stat(d, &st);
+    f.blocks = (unsigned)st.bfree;
+    f.inodes = (unsigned)st.ifree;
+    return f;
+}
+
+/* The stop, as ufsd_ufs_term(stc, abend) does it; rc[] gets the answer for
+** each slot. */
+static void
+rm_stop(int abend, int *rc)
+{
+    for (unsigned i = 0; i < g_stc.ndisks; i++) {
+        UFSD_DISK *d = g_stc.disks[i];
+
+        rc[i] = abend ? ufsd_fs_abort(d, 0) : rm_close(i);
+        (void)ufsd_bc_detach(&g_stc, d);
+        (void)ufsd_cg_detach(&g_stc, d);
+        ufsd_f2_umount(d);
+        g_stc.disks[i] = NULL;
+    }
+    g_stc.ndisks = 0;
+}
+
+/* The image of volume v mounted again, as after a restart: the free counts
+** and whether it says clean, and the inodes left without a name. */
+static int
+rm_restart(int v, RM_FREE *f, unsigned *unnamed)
+{
+    UFSD_DISK *d = &g_disk[v];
+    AUDIT      a;
+    int        clean;
+
+    d->flags         = UFSD_DISK_OPEN | (v == UM_ROOT ? UFSD_DISK_ROOT : 0U);
+    d->no_clean_mark = 0U;
+    if (ufsd_fs_mount(d) != UFSD_RC_OK) return -1;
+    *f    = rm_free_of(d);
+    clean = (int)d->f2->clean;
+    audit(v, &a);
+    *unnamed = a.open_unnamed;
+    ufsd_f2_umount(d);
+    return clean;
+}
+
+/* What is open when the server stops or the filesystem is unmounted: /a/g
+** with three handles of three sessions, /a/h with one, /g on the root with
+** one; all three removed.  /a/w keeps its name and is open for writing.
+** before[] gets the free counts before the files to be removed existed. */
+typedef struct rm_open {
+    int      g1, g2, g3, h, w, r;
+    unsigned wino, hino;            /* the inodes of /a/w and /a/h */
+} RM_OPEN;
+
+/* /a/w still has its name and holds the 100 bytes written to it. */
+static void
+rm_named_file_is_there(unsigned ino, const char *tag)
+{
+    UFSD_DISK    *d = &g_disk[UM_A];
+    UFSD_DINODE   dino;
+    unsigned char buf[BSZ], want[UM_SIZE];
+    char          msg[120];
+
+    d->flags = UFSD_DISK_OPEN;
+    nm_fill(want, sizeof want, SEED_A + 7);
+    snprintf(msg, sizeof msg, "%s: /a/w keeps its name and what was written", tag);
+    CHECK(ufsd_fs_mount(d) == UFSD_RC_OK
+          && ufsd_fs_ino_read(d, ino, &dino) == UFSD_RC_OK
+          && dino.nlink == 1U && dino.filesize == 100U
+          && ufsd_f2_data_read(d, dino.addr[0], buf) == UFSD_RC_OK
+          && memcmp(buf, want, 100U) == 0, msg);
+    ufsd_f2_umount(d);
+}
+
+static UFS *
+rm_setup(RM_OPEN *o, RM_FREE *before)
+{
+    UFS *ufs = um_start();
+    int  ok;
+
+    CHECK(ufs != NULL, "rm: setup");
+    if (ufs == NULL) return NULL;
+    cw_use(CW_C);
+    o->w = um_fopen("/a/w", UFSD_OPEN_WRITE);      /* cuts it to nothing */
+    CHECK(o->w >= 0 && um_write(o->w, 0U, 100U, SEED_A + 7) == UFSD_RC_OK,
+          "rm: /a/w open and written");
+    um_flush();
+    before[UM_ROOT] = rm_free_of(g_stc.disks[0]);
+    before[UM_A]    = rm_free_of(g_stc.disks[1]);
+    before[UM_B]    = rm_free_of(g_stc.disks[2]);
+
+    ok = nm_put_file(ufs, "/a/g", RM_SIZE, 51) && nm_put_file(ufs, "/a/h", RM_SIZE, 52)
+         && nm_put_file(ufs, "/g", RM_SIZE, 53);
+    o->wino = nm_ino_of(ufs, "/a/w");
+    o->hino = nm_ino_of(ufs, "/a/h");
+    cw_use(CW_A);
+    /* /a/h before /a/g in the file table: the file with three handles is not
+    ** the first one the close reads */
+    o->h  = um_fopen("/a/h", UFSD_OPEN_READ);
+    o->g1 = um_fopen("/a/g", UFSD_OPEN_READ);
+    o->r  = um_fopen("/g", UFSD_OPEN_READ);
+    cw_use(CW_B);
+    o->g2 = um_fopen("/a/g", UFSD_OPEN_READ);
+    cw_use(CW_C);
+    o->g3 = um_fopen("/a/g", UFSD_OPEN_READ);
+    ok = ok && o->g1 >= 0 && o->g2 >= 0 && o->g3 >= 0 && o->h >= 0
+         && o->r >= 0
+         && ufs_remove(ufs, "/a/g") == UFSD_RC_OK
+         && ufs_remove(ufs, "/a/h") == UFSD_RC_OK
+         && ufs_remove(ufs, "/g") == UFSD_RC_OK;
+    cw_use(CW_A);
+    CHECK(ok, "rm: three files open and removed");
+    um_flush();
+    CHECK(rm_free_of(g_stc.disks[1]).inodes == before[UM_A].inodes - 2U
+          && rm_free_of(g_stc.disks[0]).inodes == before[UM_ROOT].inodes - 1U,
+          "rm: the removed files are still allocated");
+    return ufs;
+}
+
+#define RM_SAME(v, got, tag) \
+    do { \
+        CHECK_EQ((got).blocks, before[v].blocks, tag ": free blocks as before the file"); \
+        CHECK_EQ((got).inodes, before[v].inodes, tag ": free inodes as before the file"); \
+    } while (0)
+
+static void
+rm_case_stop(void)
+{
+    RM_OPEN  o;
+    RM_FREE  before[3], f;
+    unsigned unnamed;
+    int      rc[UFSD_MAX_DISKS];
+    UFS     *ufs = rm_setup(&o, before);
+
+    if (ufs == NULL) return;
+    rm_stop(0, rc);
+    CHECK(rc[0] == UFSD_RC_OK && rc[1] == UFSD_RC_OK && rc[2] == UFSD_RC_OK,
+          "stop: every disk closes");
+    CHECK_EQ(rm_restart(UM_ROOT, &f, &unnamed), 1, "stop: the root says clean");
+    CHECK_EQ(unnamed, 0U, "stop: no inode without a name on the root");
+    RM_SAME(UM_ROOT, f, "stop, root");
+    CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 1, "stop: /a says clean");
+    CHECK_EQ(unnamed, 0U, "stop: no inode without a name on /a");
+    RM_SAME(UM_A, f, "stop, /a");
+    rm_named_file_is_there(o.wino, "stop");
+    ufsfree(&ufs);
+}
+
+/* The abend path releases nothing, as before. */
+static void
+rm_case_abend(void)
+{
+    RM_OPEN  o;
+    RM_FREE  before[3], f;
+    unsigned unnamed;
+    int      rc[UFSD_MAX_DISKS];
+    UFS     *ufs = rm_setup(&o, before);
+
+    if (ufs == NULL) return;
+    rm_stop(1, rc);
+    CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 0, "abend: /a says not clean");
+    CHECK_EQ(unnamed, 2U, "abend: the removed files of /a stay allocated");
+    CHECK_EQ(f.inodes, before[UM_A].inodes - 2U, "abend: two inodes in use");
+    ufsfree(&ufs);
+}
+
+static void
+rm_case_unmount(void)
+{
+    RM_OPEN  o;
+    RM_FREE  before[3], f;
+    unsigned unnamed, inodes_b;
+    int      hb, hn, rc;
+    UFS     *ufs = rm_setup(&o, before);
+
+    if (ufs == NULL) return;
+    /* a removed open file on B, which stays mounted */
+    CHECK(nm_put_file(ufs, "/b/g", RM_SIZE, 54), "unmount: /b/g");
+    cw_use(CW_B);
+    hb = um_fopen("/b/g", UFSD_OPEN_READ);
+    CHECK_EQ(ufs_remove(ufs, "/b/g"), UFSD_RC_OK, "unmount: /b/g removed");
+    um_flush();
+    inodes_b = rm_free_of(g_stc.disks[2]).inodes;
+    um_snap();
+
+    CHECK_EQ(rm_close(1U), UFSD_RC_OK, "unmount: close of /a");
+    (void)ufsd_bc_detach(&g_stc, g_stc.disks[1]);
+    (void)ufsd_cg_detach(&g_stc, g_stc.disks[1]);
+    ufsd_f2_umount(g_stc.disks[1]);
+    ufsd_disk_remove(&g_anchor, &g_stc, 1U);
+
+    um_flush();
+    CHECK(memcmp(g_um_img[2], g_vol[UM_B].img,
+                 (size_t)g_vol[UM_B].nrec * BSZ) == 0,
+          "unmount: /b is not touched");
+    CHECK_EQ(rm_free_of(g_stc.disks[1]).inodes, inodes_b,
+             "unmount: the removed file of /b stays allocated");
+    CHECK(um_read_is(hb, 0U, 100U, 54, &rc), "unmount: and can be read");
+
+    /* a new open before the old handles are used: no slot of theirs */
+    cw_use(CW_A);
+    hn = um_fopen("/b/f", UFSD_OPEN_READ);
+    CHECK(hn >= 0 && hn != o.g1 && hn != o.r, "unmount: a new open");
+    um_read_is(o.g1, 0U, 100U, 51, &rc);
+    CHECK_EQ(rc, UFSD_RC_IO, "unmount: the old handle gets I/O error");
+    CHECK(um_read_is(hn, 0U, 100U, SEED_B, &rc), "unmount: the new one reads /b/f");
+    CHECK_EQ(um_fd(UFSREQ_FCLOSE, o.g1, 0U, 4U), UFSD_RC_OK, "unmount: old handle closes");
+    CHECK(um_read_is(o.r, 0U, 100U, 53, &rc), "unmount: the removed file of the root reads on");
+    CHECK_EQ(um_fd(UFSREQ_FCLOSE, o.r, 0U, 4U), UFSD_RC_OK, "unmount: and its last close");
+    CHECK_EQ(um_fd(UFSREQ_FCLOSE, o.h, 0U, 4U), UFSD_RC_OK, "unmount: handle of h closes");
+    cw_use(CW_B);
+    CHECK_EQ(um_fd(UFSREQ_FCLOSE, o.g2, 0U, 4U), UFSD_RC_OK, "unmount: second handle closes");
+    CHECK_EQ(um_fd(UFSREQ_FCLOSE, hb, 0U, 4U), UFSD_RC_OK, "unmount: last close on /b");
+    check_clean(UM_ROOT, "unmount of /a, root");
+    check_clean(UM_B, "unmount of /a, /b");
+
+    CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 1, "unmount: /a says clean");
+    CHECK_EQ(unnamed, 0U, "unmount: no inode without a name on /a");
+    RM_SAME(UM_A, f, "unmount, /a");
+    rm_named_file_is_there(o.wino, "unmount");
+    ufsfree(&ufs);
+}
+
+/* One write, or one read, of the close of /a fails.  The close goes on, says
+** so, and the disk does not say clean.  A file that was tried once is not
+** tried again for another handle: with one handle or three on /a/g, the same
+** is left. */
+#define RM_TRIES 64U
+
+static void
+rm_fail_sweep(int reads)
+{
+    const char *kind = reads ? "read" : "write";
+    unsigned    left[RM_TRIES], total = 0U;
+
+    for (unsigned handles = 1U; handles <= 3U; handles += 2U) {
+        unsigned n;
+
+        for (n = 1U; n < RM_TRIES; n++) {
+            RM_FREE  before[3], f;
+            RM_OPEN  o;
+            unsigned unnamed, done;
+            int      rc;
+            char     msg[120];
+            UFS     *ufs = rm_setup(&o, before);
+
+            if (ufs == NULL) return;
+            if (handles == 1U) {
+                (void)um_fd(UFSREQ_FCLOSE, o.g3, 0U, 4U);
+                cw_use(CW_B);
+                (void)um_fd(UFSREQ_FCLOSE, o.g2, 0U, 4U);
+                cw_use(CW_A);
+                um_flush();
+            }
+            if (reads) {
+                g_reads    = 0U;
+                g_rfail_at = n;
+            } else {
+                g_fail_once = 1;
+                arm_crash(n);
+            }
+            rc          = rm_close(1U);
+            done        = reads ? g_reads : g_writes;
+            g_rfail_at  = 0U;
+            g_fail_at   = 0U;
+            g_fail_once = 0;
+
+            (void)ufsd_bc_detach(&g_stc, g_stc.disks[1]);
+            (void)ufsd_cg_detach(&g_stc, g_stc.disks[1]);
+            ufsd_f2_umount(g_stc.disks[1]);
+            ufsd_disk_remove(&g_anchor, &g_stc, 1U);
+
+            if (done < n) {                 /* past the last one */
+                ufsfree(&ufs);
+                break;
+            }
+            snprintf(msg, sizeof msg, "%s %u, %u handle(s): the close says so",
+                     kind, n, handles);
+            CHECK(rc != UFSD_RC_OK, msg);
+            snprintf(msg, sizeof msg, "%s %u, %u handle(s): not clean",
+                     kind, n, handles);
+            CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 0, msg);
+            if (handles == 1U) {
+                left[n] = unnamed;
+            } else {
+                snprintf(msg, sizeof msg, "%s %u: more handles, the same is left",
+                         kind, n);
+                CHECK_EQ(unnamed, left[n], msg);
+            }
+            ufsfree(&ufs);
+        }
+        CHECK(n > 1U && n < RM_TRIES, "errors: every one of the close was tried");
+        if (handles == 1U) total = n;
+        else CHECK_EQ(n, total, "errors: more handles, no more writes or reads");
+    }
+}
+
+/* A removed file that cannot be freed, here for a block pointer that names no
+** block: the others are freed, the close goes through, and the disk does not
+** say clean although every write went through. */
+static void
+rm_case_damaged(void)
+{
+    RM_OPEN     o;
+    RM_FREE     before[3], f;
+    UFSD_DINODE dino;
+    unsigned    unnamed;
+    UFS        *ufs = rm_setup(&o, before);
+
+    if (ufs == NULL) return;
+    CHECK_EQ(ufsd_fs_ino_read(g_stc.disks[1], o.hino, &dino), UFSD_RC_OK,
+             "damaged: inode of the removed /a/h");
+    dino.addr[0] = 0x7FFFFF00U;
+    CHECK_EQ(ufsd_fs_ino_write(g_stc.disks[1], o.hino, &dino), UFSD_RC_OK,
+             "damaged: a pointer that names no block");
+    um_flush();
+
+    CHECK_EQ(rm_close(1U), UFSD_FS_NOTCLEAN, "damaged: the close says not clean");
+    (void)ufsd_bc_detach(&g_stc, g_stc.disks[1]);
+    (void)ufsd_cg_detach(&g_stc, g_stc.disks[1]);
+    ufsd_f2_umount(g_stc.disks[1]);
+    ufsd_disk_remove(&g_anchor, &g_stc, 1U);
+
+    CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 0, "damaged: /a does not say clean");
+    CHECK_EQ(unnamed, 1U, "damaged: only the damaged file stays allocated");
+    ufsfree(&ufs);
+}
+
+static void
+test_removed_open_at_close(void)
+{
+    printf("\n--- a removed open file at the stop and at UNMOUNT (ufsd#589) ---\n");
+    rm_case_stop();
+    rm_case_abend();
+    rm_case_unmount();
+    rm_fail_sweep(0);
+    rm_fail_sweep(1);
+    rm_case_damaged();
+    ufsd_flk_destroy(g_stc.flk);
+    g_stc.flk = NULL;
+}
+
 int
 main(void)
 {
@@ -3218,5 +3593,6 @@ main(void)
     test_removed_cwd();
     test_cwd_write_errors();
     test_unmount();
+    test_removed_open_at_close();
     return mbt_test_summary("TSTUFSNM");
 }
