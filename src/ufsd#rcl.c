@@ -20,7 +20,8 @@
 ** server or one that died before even its ESTAE ran (FORCE).  A normal stop
 ** clears it first and then goes on closing disks, draining and freeing: in
 ** the same store it sets UFSD_ANCHOR_QUIESCE, and takes it off again only
-** when it keeps the CSA and is through with it.  The ESTAE does not set it.
+** when it keeps the CSA and is through with it.  The ESTAE does not set it,
+** and takes it off when a stop is cancelled or abends (#604).
 ** With either flag the anchor's server_ascb answers --
 ** ufsd_server_state() looks that ASCB up in the ASVT:
 **

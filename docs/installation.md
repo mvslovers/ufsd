@@ -751,8 +751,10 @@ retained CSA and the stale SSCT before it registers. Just start it again.
 Wait for a stop to end (`UFSD099I UFSD SHUTDOWN COMPLETE`) before you start
 UFSD again or run `UFSDCLNP`. A stop can take some seconds while it waits for
 clients. A start or `UFSDCLNP` in that time frees nothing and says
-`UFSD189W UFSD IS STOPPING -- WAIT FOR UFSD099I`, followed by `UFSD002E` or
-`UFSD157W`.
+`UFSD189W RECLAIM: UFSD IS STOPPING -- WAIT FOR UFSD099I`, followed by
+`UFSD002E` or `UFSD157W`. A stop that does not end, because you cancelled it or
+it abended, gives the SVC number back; there is no `UFSD099I` to wait for, start
+UFSD again as after any abend.
 
 The start also refuses to reclaim when the server it finds is still running
 (`UFSD155W`, `UFSD002E`), and when it cannot check that (`UFSD156W`).
