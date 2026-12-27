@@ -49,6 +49,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/mount64.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.UFS64.*"
 
 N=63
 hlq=IBMUSER.UFS64        # the names TSTUFSMS mounts

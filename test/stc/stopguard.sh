@@ -33,8 +33,9 @@
 #   test/stc/stopguard.sh --no-swap
 #   mvsce-target down NAME
 #
-# The library of the test modules is IBMUSER.UFSD.V2R0M0D.TESTLIB (TESTLIB=dsn
-# names another one); the script puts TSTUFSAB there with `mbt test --mvs`.
+# The library of the test modules is <HLQ>.UFSD.<VRM of mbt.toml>.TESTLIB
+# (TESTLIB=dsn names another one); the script puts TSTUFSAB there with `mbt test
+# --mvs`.
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
@@ -52,7 +53,7 @@ trap '[ -n "$idleproc" ] && delete_ds "$idleproc"; rm -rf "$tmp"' EXIT
 . "$here/stclib.sh"
 stc_env
 
-testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
+stc_testlib
 
 # ---- helpers ----------------------------------------------------------
 

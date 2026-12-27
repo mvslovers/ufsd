@@ -49,6 +49,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/f2fmt.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.UFSFM.*"
 
 stamp=$(date +%H%M%S)
 dsns=()

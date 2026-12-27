@@ -37,7 +37,7 @@
 # Unless --no-swap is given, the script stops UFSD, copies the modules from
 # UFSD.DEV.LINKLIB into the library the started task runs from, and starts it
 # again, then puts TSTUFSSV and TSTUFSAB into the test library with `mbt test
-# --mvs` (IBMUSER.UFSD.V2R0M0D.TESTLIB; TESTLIB=dsn names another one).
+# --mvs` (<HLQ>.UFSD.<VRM of mbt.toml>.TESTLIB; TESTLIB=dsn names another one).
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
@@ -58,7 +58,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/svcslot.XXXXXX")
 . "$here/stclib.sh"
 stc_env
 
-testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
+stc_testlib
 svc=238
 nhammer=5                  # one per initiator that takes class A, once 4 to 6 are started
 

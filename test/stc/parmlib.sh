@@ -49,6 +49,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/parmlib.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access IBMUSER.UFSPRM.ROOT IBMUSER.UFSPRM.DATA
 
 q=IBMUSER.UFSPRM
 linklib=SYS2.LINKLIB          # in the link list of MVS/CE and TK5

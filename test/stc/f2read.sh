@@ -51,6 +51,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/f2read.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.UFS1.*"
 
 dsa=IBMUSER.UFS1.T$(date +%H%M%S)A
 dsb=IBMUSER.UFS1.T$(date +%H%M%S)B
