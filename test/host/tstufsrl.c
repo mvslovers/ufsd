@@ -17,6 +17,10 @@
 ** the reclaim touches nothing.  With neither flag, as after an abend, the
 ** ASVT is not asked: the old ASCB may still be there, or belong to another.
 **
+** A stop can unchain the SSCT and free the anchor between the reclaim's look
+** at the eye catcher and its read of the flags, which then read as off.  So
+** the reclaim looks for the SSCT a second time before it writes (ufsd#604).
+**
 ** ufsd#rcl.c, included whole, and ufsd#svr.c are the real ones.  The CVT and
 ** the ASVT are two structures of this test.  The SSCT, the key-0 window, the
 ** POST, the timed wait and FREEMAIN are stand-ins that note what was called
@@ -64,6 +68,8 @@ static int         g_leaves_on_poll;    /* ... or during the first poll      */
 
 static ASVT        g_asvt;              /* one address space                 */
 static int         g_ssct_gone;         /* no longer in the chain            */
+static unsigned    g_finds;             /* ssct_find() calls                 */
+static SSCT       *g_found_later;       /* what every later look finds       */
 static unsigned    g_removed;           /* ssct_remove() calls               */
 static unsigned    g_ssct_freed;
 static unsigned    g_frees;             /* FREEMAINs                         */
@@ -72,7 +78,12 @@ static unsigned    g_active;            /* UFSD155W                          */
 
 /* ---- stand-ins -------------------------------------------------- */
 
-SSCT *ssct_find(const char *name) { (void)name; return &g_ssct; }
+SSCT *
+ssct_find(const char *name)
+{
+    (void)name;
+    return (g_finds++ == 0U) ? &g_ssct : g_found_later;
+}
 
 int
 ssct_remove(SSCT *ssct)
@@ -189,6 +200,8 @@ fixture(void)
     g_asvt.asvtmaxu = 1U;
     g_cvt.cvtasvt = &g_asvt;
     g_ssct_gone = 0;
+    g_finds = 0;
+    g_found_later = &g_ssct;
     g_removed = 0;
     g_ssct_freed = 0;
     g_frees = 0;
@@ -422,9 +435,31 @@ test_ssct_gone(void)
     CHECK_EQ((int)g_ssct_freed, 0, "gone: not freed a second time");
 }
 
+/* the stop unchained the SSCT and freed the anchor after the first look:
+** the flags read as off, the second look finds no SSCT, or another one */
+static void
+test_ssct_second_look(void)
+{
+    static SSCT other;
+    SSCT       *later[2] = { NULL, &other };
+    unsigned    i;
+
+    for (i = 0; i < 2U; i++) {
+        fixture_held();
+        g_found_later = later[i];
+
+        CHECK_EQ(ufsd_reclaim(0), UFSD_RECLAIM_NONE, "second look: nothing to reclaim");
+        CHECK_EQ((int)g_anchor.svc_taken, 1, "second look: the slot is left");
+        CHECK_EQ((int)g_removed, 0, "second look: the SSCT is left");
+        CHECK_EQ((int)g_frees, 0, "second look: nothing is freed");
+        CHECK_EQ((int)g_posts, 0, "second look: nobody is posted");
+    }
+}
+
 int
 main(void)
 {
+    test_ssct_second_look();
     test_stopping();
     test_stop_killed();
     test_after_abend();

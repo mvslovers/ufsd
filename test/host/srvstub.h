@@ -1,12 +1,15 @@
 /* SRVSTUB.H - what src/ufsd.c calls outside itself and ufsd#svr.c, for the
 ** tests that include ufsd.c whole (TSTUFSST, TSTUFSML): the stand-ins that
 ** neither of them scripts.  Each does nothing and reports success.  What a
-** test watches or steers it defines itself.  Include after "../../src/ufsd.c". */
+** test watches or steers it defines itself; a test that does so for the key
+** window or for ESTAE defines SRVSTUB_OWN_KEY or SRVSTUB_OWN_ESTAE first.
+** Include after "../../src/ufsd.c". */
 #ifndef SRVSTUB_H
 #define SRVSTUB_H
 
 /* ---- the C library ---------------------------------------------- */
 
+#ifndef SRVSTUB_OWN_KEY
 int
 __super(unsigned char pswkey, unsigned char *savekey)
 {
@@ -22,9 +25,13 @@ __prob(unsigned char pswkey, unsigned char *savekey)
     return 0;
 }
 
+#endif
+
 int  __issup(void)                              { return 0; }
+#ifndef SRVSTUB_OWN_ESTAE
 int  __estae(ESTAE_OP op, void *fp, void *udata)
 { (void)op; (void)fp; (void)udata; return 0; }
+#endif
 void __xmpost(void *ascb, void *ecb, unsigned postcode)
 { (void)ascb; (void)ecb; (void)postcode; }
 void *__ascb(unsigned asid)          { (void)asid; return NULL; }

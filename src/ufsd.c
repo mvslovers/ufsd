@@ -21,8 +21,9 @@
 **
 ** ESTAE recovery (AP-1d+):
 **   - ufsd_recover() registered immediately after APF setup
-**   - ufsd_shutdown() deletes the ESTAE as its first action to
-**     prevent re-entrant recovery on clean or emergency shutdown
+**   - a normal stop keeps it until ufsd_shutdown() returns: cancelled or
+**     abending there, it only shuts the door (UFSD_QUIESCE, #604)
+**   - the emergency shutdown deletes it first, to prevent re-entry
 **
 ** Shutdown quiescing (Issue #30):
 **   ufsd_shutdown() clears UFSD_ANCHOR_ACTIVE FIRST, so the routine
@@ -132,8 +133,16 @@ upcase(char *dst, unsigned n, const char *src)
 ** flag, and CSA all survived untouched.  The eye catcher check
 ** guards against any future drift in that plumbing.
 **
-** ufsd_shutdown() deletes the ESTAE as its first action, so
-** this routine is never called re-entrantly.
+** ufsd_shutdown() in its abend form deletes the ESTAE as its first
+** action, so this routine is never called re-entrantly.
+**
+** A normal stop (UFSD_QUIESCE in the STC block) keeps this exit: a
+** stop that was cancelled would otherwise leave QUIESCE on the anchor
+** and the SVC slot taken, and a start or UFSDCLNP would be refused for
+** as long as the ASCB block belongs to anybody (#604).  There it does
+** step 1 and percolates, nothing else.  It does that for as long as
+** ufsd->anchor is set: the stop clears the field before the anchor can
+** go to somebody else.
 ** ============================================================ */
 static void
 ufsd_recover(SDWA *sdwa)
@@ -151,8 +160,12 @@ ufsd_recover(SDWA *sdwa)
     ** key-0 window, before the first WTO.  No message yet: ufsd_shutdown()
     ** reports the outcome in the last WTO of the abend path, the one that
     ** reliably reaches the console. */
-    if (ufsd && memcmp(ufsd->eye, "**UFSD**", 8) == 0 && ufsd->anchor)
-        ufsd_svc_close(ufsd->anchor);
+    if (ufsd && memcmp(ufsd->eye, "**UFSD**", 8) == 0) {
+        if (ufsd->anchor)
+            ufsd_svc_close(ufsd->anchor);
+        if (ufsd->flags & UFSD_QUIESCE)
+            goto percolate;             /* cancelled in its stop */
+    }
 
     wtof("UFSD098E UFSD ABEND INTERCEPTED -- EMERGENCY SHUTDOWN");
 
@@ -164,6 +177,7 @@ ufsd_recover(SDWA *sdwa)
              "CSA RETAINED");
     }
 
+percolate:
     /* Percolate: let MVS produce the abend dump and terminate */
     sdwa->SDWARCDE = SDWACWT;
 }
@@ -244,9 +258,14 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
     if (mode != UFSD_SHUT_ABEND)
         wtof("UFSD098I UFSD SHUTTING DOWN");
 
-    /* Delete ESTAE first: prevents re-entrant recovery if shutdown
-    ** itself encounters an error. */
-    __estae(ESTAE_DELETE, NULL, NULL);
+    /* The abend path deletes the ESTAE first: no re-entrant recovery if
+    ** shutdown itself encounters an error.  A normal stop keeps it and says
+    ** so: see ufsd_recover() (#604).  Its parameter is on main()'s stack,
+    ** so every way back from a normal stop deletes it. */
+    if (mode == UFSD_SHUT_ABEND)
+        __estae(ESTAE_DELETE, NULL, NULL);
+    else
+        ufsd->flags |= UFSD_QUIESCE;
 
     anchor = ufsd->anchor;
 
@@ -275,7 +294,7 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
             wtof("UFSD097E CANNOT ENTER SUPERVISOR STATE -- "
                  "CSA RETAINED, RECLAIMED AT NEXT START");
             ufsd_ufs_term(ufsd, 1);
-            return;                       /* free nothing */
+            goto leave;                   /* free nothing */
         }
         anchor->flags = (anchor->flags & ~UFSD_ANCHOR_ACTIVE)
                         | (mode == UFSD_SHUT_ABEND ? 0U : UFSD_ANCHOR_QUIESCE);
@@ -378,6 +397,9 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
         ufsd_ssct_free(anchor);
         wtof("UFSD095I SSCT DEREGISTERED");
     }
+    /* No start finds the anchor from here on.  The recovery exit must let
+    ** go of it before anything it looks at is freed (#604). */
+    ufsd->anchor = NULL;
     if (anchor->svc_lpa) {
         ufsd_svc_unload(anchor);
         wtof("UFSD036I SVC ROUTINE UNLOADED");
@@ -397,17 +419,21 @@ ufsd_shutdown(UFSD_STC *ufsd, int mode)
     ufsd_csa_free(anchor);
     wtof("UFSD096I CSA FREED");
     ufsd_anchor_free(anchor);             /* clears the eye catcher first */
-    ufsd->anchor = NULL;
     goto done;
 
 kept:
     /* The CSA stays, and the stop is through with it: QUIESCE goes, so the
     ** next reclaim may take it, also while this address space is still
-    ** ending.  Without key 0 the flag stays and the ASCB decides. */
+    ** ending.  Without key 0 the flag stays and the ASCB decides.
+    ** The recovery exit lets go of the anchor first: once QUIESCE is off a
+    ** new start may free it.  Cancelled between the two, QUIESCE stays. */
+    ufsd->anchor = NULL;
     ufsd_svc_close(anchor);
 
 done:
     wtof("UFSD099I UFSD SHUTDOWN COMPLETE");
+leave:
+    __estae(ESTAE_DELETE, NULL, NULL);
 }
 
 /* How many requests the main loop serves before it looks at the console

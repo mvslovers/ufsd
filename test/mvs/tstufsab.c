@@ -40,7 +40,12 @@
 ** off: by then a new server may have its anchor at the same address, and a
 ** count taken off that one would run it below zero.
 **
-** Without PARM='KILL', 'ORPHAN', 'UNHOOK' or 'DELAY' it does nothing, so a plain
+** PARM='IDLE n' does nothing for n seconds and first says which ASCB it runs
+** in: started as a task, it is the address space that takes over the ASCB
+** block of a UFSD that was cancelled (test/stc/stopguard.sh).  It needs no
+** UFSD and no authorization.
+**
+** Without PARM='KILL', 'ORPHAN', 'UNHOOK', 'DELAY' or 'IDLE' it does nothing, so a plain
 ** `mbt test --mvs` never takes the server down.  PARM='KILL aaaaaa' names
 ** the address (hex) the pointer is set to.  Without one the program looks for
 ** it: the first run of pages above the anchor, 64 KB long, that this
@@ -57,6 +62,7 @@
 #include <mvs/apf.h>
 #include <mvs/recovery.h>
 #include <mvs/subsys.h>
+#include <mvs/xmem.h>
 #include <s370/atomic.h>
 #include <mvs/wto.h>
 #include <ibm/mvs/ihascvt.h>
@@ -192,7 +198,8 @@ delay(const char *prog, unsigned seconds)
     }
     __uinc(&a->inflight);
     __prob(savekey, NULL);
-    wtof("TSTUFSAB DELAY ARMED, %u S", seconds);
+    wtof("TSTUFSAB DELAY ARMED, %u S, SERVER ASCB %08X", seconds,
+         (unsigned)a->server_ascb);
 
     flags = (volatile unsigned *)&a->flags;
     for (i = 0; i < 600U && (*flags & UFSD_ANCHOR_ACTIVE); i++)
@@ -209,6 +216,15 @@ delay(const char *prog, unsigned seconds)
     }
     wtof("TSTUFSAB DELAY RELEASED, %s",
          counted ? "COUNTED OUT" : "ITS ANCHOR IS GONE");
+    return 0;
+}
+
+/* IDLE: occupy an ASCB block and say which one */
+static int
+idle(unsigned seconds)
+{
+    wtof("TSTUFSAB IDLE IN ASCB %08X", (unsigned)__ascb(0));
+    sleep(seconds);
     return 0;
 }
 
@@ -229,6 +245,8 @@ main(int argc, char **argv)
         return unhook(argv[0]);
     if (argc >= 3 && strcmp(argv[1], "DELAY") == 0)
         return delay(argv[0], (unsigned)strtoul(argv[2], NULL, 10));
+    if (argc >= 3 && strcmp(argv[1], "IDLE") == 0)
+        return idle((unsigned)strtoul(argv[2], NULL, 10));
 
     if (argc < 2 || strcmp(argv[1], "KILL") != 0) {
         printf("TSTUFSAB: needs PARM='KILL' (abends the running UFSD), "

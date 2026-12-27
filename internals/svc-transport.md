@@ -283,6 +283,15 @@ long as the slot named the routine a caller could enter it, also after the drain
 had found nobody. It is turned away, `ACTIVE` being off, but it may still be in
 the module.
 
+*A stop that does not end* (#604). The ESTAE stays for a normal stop, which
+says so in the STC block (`UFSD_QUIESCE`). Cancelled or abending there, it does
+the one key-0 window of `ufsd_svc_close` and percolates: the slot back,
+`QUIESCE` off, nothing freed, no message. It does that only while
+`ufsd->anchor` is set. The stop clears that field before the anchor can become
+somebody else's: once the SSCT is removed and before anything behind it is
+freed, and, on the way that keeps the CSA, before `QUIESCE` goes. The exit is
+deleted before `ufsd_shutdown()` returns.
+
 **Abend and cancel (the ESTAE).** One key-0 window, before the first WTO:
 `ACTIVE` off, **then** the slot back, then the parked callers told
 (`ufsd_svc_close`). It takes no lock, issues no message and does no wait: a
@@ -302,9 +311,9 @@ after its last look at the anchor (`ufsd_svc_close`), so the next start reclaims
 also while the address space is still ending. The ESTAE does not set it: after an
 abend neither flag is on and the ASCB is not asked, because its block may have
 gone to another address space by then, which would refuse every start until that
-one ends. A server cancelled in the middle of its stop leaves `QUIESCE` on and is
-reclaimed once the ASVT no longer holds its ASCB. The same reuse of the ASCB
-block could there refuse a start, as it can for an orphan with `ACTIVE` on (#53).
+one ends. For the same reason the ESTAE takes it off when the stop is cancelled
+(above): with the flag left on, the next start and `UFSDCLNP` were refused for as
+long as the reused block stayed assigned (measured, #604).
 
 *An entry that is not ours* (it no longer names the routine of the anchor) is
 never written. `svc_taken` then stays set, so that the stop (`UFSD170W`), the
@@ -320,7 +329,10 @@ away by the routine, and one that is not there yet finds the anchor not active.
 
 **Reclaim of an orphan (next start, UFSDCLNP).** The anchor found by the SSCT is
 reclaimed as before (liveness by the server's ASCB in the ASVT, asked while
-`ACTIVE` or `QUIESCE` is on, #49, #53, #577), in this order: `ACTIVE` off, parked callers told, drain (telling again at every
+`ACTIVE` or `QUIESCE` is on, #49, #53, #577). Then the SSCT is looked for a second
+time (#604): a stop removes it before it frees anything, so one that freed the
+anchor between the eye catcher and the flags, which then read as off, is noticed
+and nothing is written. Then in this order: `ACTIVE` off, parked callers told, drain (telling again at every
 poll; whenever somebody was in the routine, also when the woken callers are
 counted out already, because the count goes down before the caller has left the
 module and the 0.2 s settle is for that, #451; with nobody there nothing is
@@ -369,6 +381,8 @@ Container, MVS/CE, UFSD 2.0.0-dev, unauthorized callers (batch and TSO).
 | A caller that parks after the ESTAE has walked the pool (#492), and one whose block the ESTAE finds after the push; a delay of 15 s built into a copy of the routine for the test only | `test/stc/park.sh` (two CPUs) | both end while UFSD is down, told it is gone (`R15` = 8). Without the second look the first one waited until the next start |
 | The reclaim settles whenever somebody was in the routine, and waits for nothing when nobody was (#451) | `TSTUFSRL` (host) | |
 | The stop and the reclaim let 0.2 s pass between giving the slot back and freeing the routine, with nobody seen before, and read the count again (#520) | `TSTUFSST`, `TSTUFSRL` (host) | |
+| A stop cancelled while the anchor is the server's, and after it has let go of it; the second look for the SSCT (#604) | `TSTUFSST`, `TSTUFSRL` (host) | the door is shut and nothing freed; then nothing is written |
+| `/C UFSD` in the middle of a stop, another started task gets the server's ASCB block (it says which one it has), then `S UFSD`, and in a second round `S UFSDCLNP` | `test/stc/stopguard.sh` (`reused`) | both reclaim while that task runs, no `UFSD189W`, the slot was given back before. Without the exit `S UFSD` ends with `UFSD189W` and `UFSD002E` |
 | The stop, the server's release of abandoned and orphaned blocks, the lock table | `TSTUFSVR`, `TSTUFSFQ`, `TSTUFSFL` (host) | |
 | A cancel between the server's CS to DONE and its `POST`, two CPUs | by hand, with a delay built into the server for the test only | the block stays until the late `POST`, then comes back; no abend |
 | `/C UFSD` while one batch caller loops in PINGs, with a delay loop built into the server for the test only (#420; one CPU) | by hand, one caller per cancel | delay between the CS and the `POST`: 0 of 26 callers left waiting, without the change 12 of 22. Delay between the `POST` and the clearing of `post_due`: 0 of 20, no abend |
@@ -388,15 +402,22 @@ purpose.
 
 ## 5. Known and accepted (for the security review)
 
-- **The reclaim reads the anchor without holding anything** (#577). `QUIESCE`
-  is set before the stop frees a block, so a reclaim that reads the flags of a
-  live anchor leaves everything alone. What is left: the stop removes and frees
-  the SSCT and then the anchor between the `ssct_find()` of a reclaim and its
-  look at the eye catcher. The SSCT is not freed twice, the reclaim frees it
-  only when it was still in the chain. A reclaim that had read a good eye
-  catcher and was then held back until the stop had freed everything and its
-  address space had ended would free the pools again. Read from the code; the
-  window was not provoked.
+- **The reclaim reads the anchor without holding anything** (#577, #604).
+  `QUIESCE` is set before the stop frees a block, so a reclaim that reads the
+  flags of a live anchor leaves everything alone, and one that reads them from a
+  freed anchor finds the SSCT gone at its second look. What is left: the second
+  look compares addresses, so it cannot tell a new server's SSCT at the same
+  address from the old one, which takes a whole stop and a whole start between
+  the two looks. Read from the code; the window was not provoked.
+
+- **What the exit of the stop does not cover** (#604). It does not run when the
+  whole address space is taken away (memory termination): `QUIESCE` stays, and
+  the slot too if the stop had not come that far, and a reused ASCB block
+  refuses a start until its new owner ends. Cancelled after the stop has removed
+  the SSCT, the common storage not yet freed stays until the IPL: no reclaim
+  finds it. The slot is given back by then. Cancelled on the way that keeps the
+  CSA, between the two steps that let go of the anchor, `QUIESCE` stays and the
+  ASCB decides. Read from the code; these windows were not provoked.
 
 - **What the recovery exit does not cover** (#307). It does not run when the
   whole address space is taken away (memory termination; a `CANCEL` is not

@@ -82,8 +82,9 @@ ufsd_svc_restore(UFSD_ANCHOR *anchor)
 /* ============================================================
 ** ufsd_svc_close
 **
-** The door, shut by an abend, or by a stop that keeps the CSA and is
-** through with it, in one key-0 window and in this order.  ACTIVE off
+** The door, shut by an abend (also one inside a stop, #604), or by a stop
+** that keeps the CSA and is through with it, in one key-0 window and in this
+** order.  ACTIVE off
 ** first, so a caller still on its way in is turned away by the
 ** routine with a return code; then the slot back, which costs an IPL if it
 ** is missed; then the callers already parked are told.  The slot is given

@@ -20,7 +20,8 @@
 ** server or one that died before even its ESTAE ran (FORCE).  A normal stop
 ** clears it first and then goes on closing disks, draining and freeing: in
 ** the same store it sets UFSD_ANCHOR_QUIESCE, and takes it off again only
-** when it keeps the CSA and is through with it.  The ESTAE does not set it.
+** when it keeps the CSA and is through with it.  The ESTAE does not set it,
+** and takes it off when a stop is cancelled or abends (#604).
 ** With either flag the anchor's server_ascb answers --
 ** ufsd_server_state() looks that ASCB up in the ASVT:
 **
@@ -245,6 +246,13 @@ ufsd_reclaim(int force)
             break;                        /* orphan after FORCE    */
         }
     }
+
+    /* A stop can have unchained the SSCT and freed the anchor after the eye
+    ** catcher was read: the flags then read as off, and the ASCB was not
+    ** asked.  The stop unchains the SSCT before it frees anything, so a
+    ** second look comes before the first write (#604). */
+    if (ssct_find(UFSD_SSNAME) != ssct)
+        return UFSD_RECLAIM_NONE;
 
     /* --- Step 1: close the door and wake the parked callers ---
     ** Clear UFSD_ANCHOR_ACTIVE so the routine turns every new caller away,

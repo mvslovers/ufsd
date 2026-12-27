@@ -42,7 +42,7 @@ typedef union ufstimev {
 ** ============================================================ */
 
 #define UFSD_ACTIVE    0x80000000U
-#define UFSD_QUIESCE   0x40000000U
+#define UFSD_QUIESCE   0x40000000U  /* in its normal stop (ufsd_recover) */
 
 /* ============================================================
 ** Forward declarations for all control blocks
@@ -810,7 +810,8 @@ int  ufsd_process_cib(UFSD_STC *ufsd, CIB *cib);
 **                   clear ANCHOR_ACTIVE and set ANCHOR_QUIESCE, wake the
 **                   parked callers, drain in-flight clients, give the SVC
 **                   slot back, then release CSA.  Where the CSA is kept,
-**                   ANCHOR_QUIESCE is taken off at the end (#577).
+**                   ANCHOR_QUIESCE is taken off at the end (#577).  The
+**                   ESTAE stays for it and only shuts the door (#604).
 ** UFSD_SHUT_ABEND   ESTAE recovery path: clear ANCHOR_ACTIVE, give the SVC
 **                   slot back (the step whose absence costs an IPL) and
 **                   wake the parked callers, in this order
@@ -911,7 +912,9 @@ void ufsd_ssct_free(UFSD_ANCHOR *anchor)                             asm("UFSD@S
 **                  is no longer ours), -1 = key 0 unreachable.  Safe from
 **                  an ESTAE (no message, no wait)
 ** ufsd_svc_close   the door shut by an abend, in one key-0 window: ACTIVE off,
-**                  the slot back, the parked callers told (the ESTAE)
+**                  the slot back, the parked callers told, QUIESCE off (the
+**                  ESTAE, also of a stop that does not end; a stop that keeps
+**                  the CSA)
 ** ufsd_client_alive is the caller's address space of a request still there?
 ** ufsd_svc_wake    tell every parked caller that there will be no answer;
 **                  the caller holds key 0; returns how many it told
