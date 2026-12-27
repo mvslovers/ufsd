@@ -442,4 +442,40 @@ check_file_keep(UFS *ufs, const char *path, unsigned size, unsigned keep,
     return bad;
 }
 
+/* FTRUNCATE on an open file.  Returns the rc of the server. */
+static inline int
+srv_ftruncate(int fd, unsigned length)
+{
+    UFSCALL u;
+
+    memset(&u, 0, sizeof u);
+    u.func = UFSREQ_FTRUNCATE;
+    u.token = TOKEN;
+    *(unsigned *)u.data       = (unsigned)fd;
+    *(unsigned *)(u.data + 4) = length;
+    u.data_len = 8U;
+    serve(&u);
+    return u.rc;
+}
+
+/* Every free fragment of the image gets the byte `mark`: what its last owner
+** might have left there.  The server must hold nothing that is not written. */
+static inline void
+mark_free(int mark)
+{
+    SBI s;
+
+    read_sb(&s);
+    for (unsigned c = 0; c < s.ncg; c++) {
+        unsigned rec = (cgstart_of(&s, c) + s.cblkno) / s.frag;
+        const unsigned char *cg = g_img + (size_t)rec * BSZ;
+        const unsigned char *fm = cg + f2_get32(cg + CG_FREEOFF);
+
+        for (unsigned k = 0; k < s.fpg && s.fpg * c + k < s.size; k++)
+            if ((fm[k >> 3] >> (k & 7U)) & 1U)
+                memset(g_img + (size_t)(s.fpg * c + k) * s.fsize, mark,
+                       s.fsize);
+    }
+}
+
 #endif /* UFSVOL_H */
