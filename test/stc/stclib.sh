@@ -23,6 +23,9 @@ stc_env() {
     mauth="$MBT_TARGET_MVSMF_USER:$MBT_TARGET_MVSMF_PASSWORD"
     hauth="$MBT_TARGET_HERCULES_USER:$MBT_TARGET_HERCULES_PASSWORD"
     stc_loadlib
+    # mbt gives a test job 120 s unless told otherwise; on a busy host a job
+    # takes longer, and the script would go on (and stop UFSD) under it
+    export MBT_TEST_TIMEOUT=${MBT_TEST_TIMEOUT:-900}
 }
 
 # stc_loadlib   sets $loadlib, the library the started task runs from: the
