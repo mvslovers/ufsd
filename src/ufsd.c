@@ -395,6 +395,11 @@ done:
     wtof("UFSD099I UFSD SHUTDOWN COMPLETE");
 }
 
+/* How many requests the main loop serves before it looks at the console
+** again.  Clients can refill the queue as fast as it is emptied, so "until it
+** is empty" may never come (#489). */
+#define UFSD_REQ_BATCH      32U
+
 int
 main(int argc, char **argv)
 {
@@ -403,6 +408,7 @@ main(int argc, char **argv)
     COM          *com;
     CIB          *cib;
     UFSREQ      *req;
+    unsigned      batch;      /* requests left to serve in this pass */
     unsigned     *ecblist[4]; /* WAIT ECBLIST: up to 3 entries + sentinel */
     unsigned      count;
     int           flk_wait;   /* a FLOCK is parked: wait with a timer */
@@ -670,16 +676,20 @@ main(int argc, char **argv)
         ** Use a double-check loop: reset server_ecb, then drain.
         ** If a new request arrived between the last dequeue and the
         ** reset, we catch it in the next iteration before WAIT.
+        ** At most UFSD_REQ_BATCH requests per pass: what is left is served
+        ** after the console commands, without a WAIT in between.
         */
         if (anchor) {
+            batch = UFSD_REQ_BATCH;
             do {
-                while ((req = ufsd_dequeue(anchor)) != NULL) {
+                while (batch > 0U && (req = ufsd_dequeue(anchor)) != NULL) {
                     ufsd.busy = 1U;     /* what the ESTAE routine reads */
                     ufsd_dispatch(anchor, req);
                     ufsd.busy = 0U;
+                    batch--;
                 }
                 ufsd_server_ecb_reset(anchor);
-            } while (anchor->req_head != NULL);
+            } while (batch > 0U && anchor->req_head != NULL);
 
             /* What a caller that has gone left with the server (#307): a
             ** parked FLOCK, and answered blocks whose POST was still on
@@ -722,7 +732,9 @@ main(int argc, char **argv)
             ufsd.flk_ecb = 0;
             ecblist[count++] = (unsigned *)&ufsd.flk_ecb;
         }
-        if (count) {
+        if (anchor && (anchor->req_ready != NULL || anchor->req_head != NULL)) {
+            /* Requests left over: no WAIT, their POST may not come again. */
+        } else if (count) {
             /* High bit on the LAST pointer marks the end of the list. */
             ecblist[count - 1] = (unsigned *)((unsigned)ecblist[count - 1]
                                               | 0x80000000U);
