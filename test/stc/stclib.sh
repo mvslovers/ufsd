@@ -88,6 +88,7 @@ stc_testlib() {
     case "${BASH_REMATCH[4]}" in
         -dev) vrm+=D ;;
         -rc*) vrm+=R${BASH_REMATCH[5]} ;;
+        *) ;;                           # a release: no suffix
     esac
     testlib=$MBT_TARGET_HLQ.UFSD.$vrm.TESTLIB
 }
@@ -99,21 +100,25 @@ stc_testlib() {
 # lines DATASET * has, plus UPDATE for UFSROOT: only one profile applies to a
 # data set, so without those lines the user of the target would lose its own
 # access.  Without the group nothing is done.  For a throwaway container only.
+# No "... | grep -q" here: grep leaves at the first match, the writer gets
+# SIGPIPE, and with pipefail a line that is there counts as missing.
 stc_disk_access() {
     local cntl="$mvsmf/restfiles/ds/SYS1.SECURE.CNTL" users profiles base new="" name line n
     users=$(curl -s -f -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$cntl(USERS)") ||
         die "cannot read SYS1.SECURE.CNTL(USERS)"
     # user in columns 1-8, group in columns 10-17
-    printf '%s\n' "$users" | LC_ALL=C grep -a -q '^.\{9\}UFSROOT ' || return 0
+    LC_ALL=C grep -a -q '^.\{9\}UFSROOT ' <<< "$users" || return 0
     profiles=$(curl -s -f -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$cntl(PROFILES)") ||
         die "cannot read SYS1.SECURE.CNTL(PROFILES)"
     profiles=${profiles//$'\r'/}
     # class in columns 1-8, name in 9-52, group in 53-60, access from 61
     base=$(printf '%s\n' "$profiles" | grep -a "^DATASET \* \{43\}")
     [ -n "$base" ] || die "SYS1.SECURE.CNTL(PROFILES) has no DATASET * lines"
+    # a UFSROOT line of DATASET * would be a second key next to the one added
+    base=$(grep -a -v '^.\{52\}UFSROOT ' <<< "$base")
     for name in "$@"; do
         line=$(printf 'DATASET %-44s%-8s%s' "$name" UFSROOT UPDATE)
-        printf '%s\n' "$profiles" | grep -a -q -x -F -- "$line" && continue
+        grep -a -q -x -F -- "$line" <<< "$profiles" && continue
         while IFS= read -r n; do
             new+=$(printf 'DATASET %-44s%s' "$name" "${n:52}")$'\n'
         done <<< "$base"

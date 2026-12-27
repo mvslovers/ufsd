@@ -81,6 +81,16 @@ JCL
     wait_for "TSTUFSAB DELAY ARMED" $((n + 1)) 90 || die "the holding job did not arm"
 }
 
+# refused_before_free   how many UFSD189W of this section the console log holds
+# in front of the stop's UFSD095I.  The order in the log, not the time at which
+# the script gets to look.
+refused_before_free() {
+    console "" | awk -v old="${mark[UFSD189W]}" '
+        /UFSD189W / { n++ }
+        /UFSD095I / { before = n }
+        END { print before - old }'
+}
+
 released() {
     wait_for "TSTUFSAB DELAY RELEASED" "$1" 120 || die "the holding job did not end"
 }
@@ -107,9 +117,9 @@ console "/S UFSD" 1 >/dev/null
 await UFSD189W 1 30
 console "/S UFSDCLNP" 1 >/dev/null
 await UFSD157W 1 30
-check "both came before the stop had ended" 0 "$(since UFSD099I)"
 await UFSD099I
 released $((r + 1))
+check "both came before the stop gave up the SSCT" 2 "$(refused_before_free)"
 check "both were refused (UFSD189W)" 2 "$(since UFSD189W)"
 check "the start gave up (UFSD002E)" 1 "$(since UFSD002E)"
 check "UFSDCLNP gave up (UFSD157W)" 1 "$(since UFSD157W)"
