@@ -38,21 +38,6 @@ typedef struct hcase {
 static unsigned char g_want[MAXLEN];    /* what /w/a must read               */
 
 static int
-set_size(int fd, unsigned length)
-{
-    UFSCALL u;
-
-    memset(&u, 0, sizeof u);
-    u.func = UFSREQ_FTRUNCATE;
-    u.token = TOKEN;
-    *(unsigned *)u.data       = (unsigned)fd;
-    *(unsigned *)(u.data + 4) = length;
-    u.data_len = 8U;
-    serve(&u);
-    return u.rc == UFSD_RC_OK;
-}
-
-static int
 write_at(int fd, unsigned pos, unsigned len, int id)
 {
     unsigned char buf[CHUNK];
@@ -99,30 +84,6 @@ others_unchanged(UFS *ufs)
     return bad == 0U;
 }
 
-/* Every free fragment gets the mark: the last owner of the space the write
-** takes left something there.  Nothing of it may wait in the server. */
-static int
-mark_free(void)
-{
-    SBI s;
-
-    if (ufsd_fs_sync(&g_disk) != UFSD_RC_OK) return 0;
-    ufsd_cg_discard(&g_disk);
-    ufsd_bc_discard(&g_disk);
-    read_sb(&s);
-    for (unsigned c = 0; c < s.ncg; c++) {
-        unsigned rec = (cgstart_of(&s, c) + s.cblkno) / s.frag;
-        const unsigned char *cg = g_img + (size_t)rec * BSZ;
-        const unsigned char *fm = cg + f2_get32(cg + CG_FREEOFF);
-
-        for (unsigned k = 0; k < s.fpg && s.fpg * c + k < s.size; k++)
-            if ((fm[k >> 3] >> (k & 7U)) & 1U)
-                memset(g_img + (size_t)(s.fpg * c + k) * s.fsize, MARK,
-                       s.fsize);
-    }
-    return 1;
-}
-
 static int
 image_ok(void)
 {
@@ -131,69 +92,113 @@ image_ok(void)
     return check_image("hole at the end") == 0U && g_chk_shared == 0U;
 }
 
+/* /w/a ends c->end bytes into block c->lbn, and that block is a hole.
+** Returns the open file, -1 when it cannot be made so. */
+static int
+make_hole_at_end(const HCASE *c, unsigned *free0)
+{
+    const unsigned base = c->lbn * BSZ;
+    int            fd;
+    int            n;
+    int            ok = 1;
+
+    if (c->loose) {
+        n = srv_open("/w/n");
+        if (n < 0 || !write_at(n, 0U, 100U, 3)) return -1;
+        srv_close(n);
+    }
+    memset(g_want, 0, sizeof g_want);
+    *free0 = free_frags();
+    fd = srv_open("/w/a");
+    if (fd < 0) return -1;
+    for (unsigned i = 0; ok && i < c->lbn; i++)
+        ok = write_at(fd, i * BSZ, BSZ, 1);
+    if (ok)
+        ok = srv_ftruncate(fd, base + 3U * BSZ) == UFSD_RC_OK
+             && srv_ftruncate(fd, base + c->end) == UFSD_RC_OK;
+    return ok ? fd : -1;
+}
+
+static int
+put_others(UFS *ufs)
+{
+    char path[16];
+    int  ok = 1;
+
+    for (unsigned i = 0; ok && i < NOTHER; i++) {
+        snprintf(path, sizeof path, "/w/f%u", i);
+        ok = put_file(ufs, path, OTHERLEN, 10 + (int)i) == OTHERLEN;
+    }
+    return ok;
+}
+
+/* The image and what every file reads.  Returns NULL, or what is wrong. */
+static const char *
+look(UFS *ufs, unsigned size)
+{
+    if (!image_ok()) return "a fragment is free and named, or named twice";
+    if (!reads_want(ufs, size)) return "/w/a reads something else";
+    if (!others_unchanged(ufs)) return "a further file is changed";
+    return NULL;
+}
+
+/* Every file goes again, and every fragment comes back. */
+static const char *
+remove_all(UFS *ufs, unsigned free0)
+{
+    char path[16];
+    int  ok = ufs_remove(ufs, "/w/a") == UFSD_RC_OK;
+
+    for (unsigned i = 0; ok && i < NOTHER; i++) {
+        snprintf(path, sizeof path, "/w/f%u", i);
+        ok = ufs_remove(ufs, path) == UFSD_RC_OK;
+    }
+    if (!ok) return "a remove fails";
+    if (!image_ok()) return "the image is wrong after the remove";
+    /* a directory that grew for the names would take from the count */
+    return free_frags() == free0 ? NULL : "fragments are lost";
+}
+
+/* The write into the hole, further files, then the whole block, as far as
+** the file goes and beyond.  Returns NULL, or what went wrong. */
+static const char *
+write_into(UFS *ufs, const HCASE *c, int fd)
+{
+    const unsigned base = c->lbn * BSZ;
+    unsigned       size = base + c->end;
+    const char    *bad;
+
+    if (ufsd_fs_sync(&g_disk) != UFSD_RC_OK) return "the sync fails";
+    /* nothing of the mark may wait in the server */
+    ufsd_cg_discard(&g_disk);
+    ufsd_bc_discard(&g_disk);
+    mark_free(MARK);
+
+    if (!write_at(fd, base + c->off, c->len, 2)) return "the write fails";
+    if (base + c->off + c->len > size) size = base + c->off + c->len;
+    if (!put_others(ufs)) return "a further file is not written";
+    bad = look(ufs, size);
+    if (bad) return bad;
+
+    if (!write_at(fd, base, BSZ, 4)) return "the second write fails";
+    return look(ufs, base + BSZ);
+}
+
 /* Returns NULL, or what went wrong. */
 static const char *
 run_case(const HCASE *c)
 {
-    const unsigned base = c->lbn * BSZ;
-    unsigned       size = base + c->end;
-    unsigned       free0;
-    char           path[16];
-    const char    *bad = NULL;
-    UFS           *ufs;
-    int            fd;
-    int            n;
+    UFS        *ufs = start_work(NREC);
+    const char *bad;
+    unsigned    free0 = 0;
+    int         fd;
 
-    ufs = start_work(NREC);
     if (ufs == NULL) return "the directory is not made";
-    memset(g_want, 0, sizeof g_want);
-    if (c->loose) {
-        n = srv_open("/w/n");
-        if (n < 0 || !write_at(n, 0U, 100U, 3)) return "/w/n is not made";
-        srv_close(n);
-        memset(g_want, 0, sizeof g_want);
-    }
-    free0 = free_frags();
-    fd = srv_open("/w/a");
-    if (fd < 0) return "/w/a is not made";
-    for (unsigned i = 0; i < c->lbn; i++)
-        if (!write_at(fd, i * BSZ, BSZ, 1)) return "/w/a is not written";
-    if (!set_size(fd, base + 3U * BSZ) || !set_size(fd, size))
-        return "/w/a does not get its size";
-
-    if (!mark_free()) return "the volume is not written";
-    if (!write_at(fd, base + c->off, c->len, 2)) return "the write fails";
-    if (base + c->off + c->len > size) size = base + c->off + c->len;
-
-    for (unsigned i = 0; i < NOTHER; i++) {
-        snprintf(path, sizeof path, "/w/f%u", i);
-        if (put_file(ufs, path, OTHERLEN, 10 + (int)i) != OTHERLEN)
-            return "a further file is not written";
-    }
-    if (!image_ok()) bad = "a fragment is free and named, or named twice";
-    else if (!reads_want(ufs, size)) bad = "/w/a reads something else";
-    else if (!others_unchanged(ufs)) bad = "a further file is changed";
-
-    /* the whole block, as far as the file goes and beyond */
-    if (!bad) {
-        if (!write_at(fd, base, BSZ, 4)) bad = "the second write fails";
-        else if (!image_ok()) bad = "the image is wrong after the second write";
-        else if (!reads_want(ufs, base + BSZ))
-            bad = "/w/a reads something else after the second write";
-        else if (!others_unchanged(ufs))
-            bad = "the second write changes a further file";
-    }
-
+    fd = make_hole_at_end(c, &free0);
+    if (fd < 0) return "/w/a is not set up";
+    bad = write_into(ufs, c, fd);
     srv_close(fd);
-    for (unsigned i = 0; !bad && i < NOTHER; i++) {
-        snprintf(path, sizeof path, "/w/f%u", i);
-        if (ufs_remove(ufs, path) != UFSD_RC_OK) bad = "a remove fails";
-    }
-    if (!bad && ufs_remove(ufs, "/w/a") != UFSD_RC_OK) bad = "a remove fails";
-    if (!bad && !image_ok()) bad = "the image is wrong after the remove";
-    /* a directory that grew for the names would take from the count */
-    if (!bad && free_frags() != free0) bad = "fragments are lost";
-
+    if (!bad) bad = remove_all(ufs, free0);
     ufsfree(&ufs);
     server_stops();
     return bad;
@@ -220,24 +225,22 @@ test_block(unsigned lbn, int loose)
     static const unsigned offs[] = { 0U, 100U, 1000U, 1500U, 2048U, 3500U,
                                      BSZ - 100U };
     static const unsigned lens[] = { 1U, 100U };
-    unsigned    runs = 0;
+    const unsigned noff = sizeof offs / sizeof offs[0];
+    const unsigned runs = (BSZ / FSZ) * 3U * noff * 2U;
     unsigned    failed = 0;
     char        msg[160];
 
-    for (unsigned f = 0; f < BSZ / FSZ; f++)
-        for (unsigned e = 0; e < 3U; e++)
-            for (unsigned o = 0; o < sizeof offs / sizeof offs[0]; o++)
-                for (unsigned l = 0; l < 2U; l++) {
-                    HCASE       c = { lbn, f * FSZ + in_frag[e], offs[o],
-                                      lens[l], loose };
-                    const char *bad = run_case(&c);
+    /* every combination of a fragment, a byte in it, a position and a length */
+    for (unsigned i = 0; i < runs; i++) {
+        unsigned    f = i / (3U * noff * 2U);
+        HCASE       c = { lbn, f * FSZ + in_frag[(i / (noff * 2U)) % 3U],
+                          offs[(i / 2U) % noff], lens[i % 2U], loose };
+        const char *bad = run_case(&c);
 
-                    runs++;
-                    if (bad == NULL) continue;
-                    if (failed++ == 0U)
-                        printf("  block %u, end %u, write %u at %u: %s\n",
-                               lbn, c.end, c.len, c.off, bad);
-                }
+        if (bad != NULL && failed++ == 0U)
+            printf("  block %u, end %u, write %u at %u: %s\n",
+                   lbn, c.end, c.len, c.off, bad);
+    }
     snprintf(msg, sizeof msg, "block %u%s: every case leaves every file its "
              "own fragments (%u of %u failed)", lbn,
              loose ? ", behind a loose fragment" : "", failed, runs);
