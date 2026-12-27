@@ -748,7 +748,13 @@ and says `UFSD175W`, if the entry no longer names the routine of that server.
 You do not normally have to do anything about it: `/S UFSD` reclaims the
 retained CSA and the stale SSCT before it registers. Just start it again.
 
-The start refuses to reclaim when the server it finds is still running
+Wait for a stop to end (`UFSD099I UFSD SHUTDOWN COMPLETE`) before you start
+UFSD again or run `UFSDCLNP`. A stop can take some seconds while it waits for
+clients. A start or `UFSDCLNP` in that time frees nothing and says
+`UFSD189W UFSD IS STOPPING -- WAIT FOR UFSD099I`, followed by `UFSD002E` or
+`UFSD157W`.
+
+The start also refuses to reclaim when the server it finds is still running
 (`UFSD155W`, `UFSD002E`), and when it cannot check that (`UFSD156W`).
 `UFSDCLNP` frees the same storage without starting a server. Use it when the
 start refuses with `UFSD156W` and you know that no server runs:
@@ -759,8 +765,8 @@ start refuses with `UFSD156W` and you know that no server runs:
 ```
 
 It is safe to run when UFSD is not registered; it reports that there is nothing
-to do and ends RC 0. When the server is running it refuses with `UFSD157W` and
-RC 8.
+to do and ends RC 0. When the server is running or stopping it refuses with
+`UFSD157W` and RC 8.
 
 Recovery is described in the _UFSD User's Guide_, chapter 8, "Recovery After a
 Failure"; the messages are in the _UFSD Reference_, appendix A.

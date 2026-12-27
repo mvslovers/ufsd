@@ -269,7 +269,8 @@ the write (an abend between them costs nothing; one between the write and the
 flag would cost an IPL). Only byte +4 is written, type 3 with APF off, because
 an unauthorized caller has to reach the routine. `UFSD167I` says what was found.
 
-**Clean stop (`/P UFSD`).** `ACTIVE` off and the parked callers told (`UFSD171I`
+**Clean stop (`/P UFSD`).** `ACTIVE` off and, in the same store, `QUIESCE` on
+(#577, below); the parked callers told (`UFSD171I`
 says how many), disks closed, then a **drain** that wakes again at every poll
 (behind the routine's own second look, section 2; and the drain waits for a
 `POST` still on its way to a caller that has gone), then
@@ -289,6 +290,22 @@ caller that parks after this one walk takes itself back (section 2, #492). The
 last WTO of the abend path (`UFSD097W`) says whether the slot was given back; the
 CSA is retained and the next start reclaims it (`UFSD004I`).
 
+*A stop is not an orphan* (#577). The stop goes on using the common storage for
+as long as it takes to close the disks and to drain, and `ACTIVE` is off all that
+time. The reclaim looked for the server's address space only with `ACTIVE` on, so
+a start or `UFSDCLNP` entered before `UFSD099I` freed the storage under the stop,
+and the stop freed it again, a new server's blocks at the same addresses
+included (measured). The stop therefore sets `QUIESCE` where it clears `ACTIVE`,
+and the reclaim asks the ASVT under either flag (`UFSD189W` for a server that is
+stopping). A stop that keeps the CSA (`UFSD098W`, `UFSD170W`) takes `QUIESCE` off
+after its last look at the anchor (`ufsd_svc_close`), so the next start reclaims
+also while the address space is still ending. The ESTAE does not set it: after an
+abend neither flag is on and the ASCB is not asked, because its block may have
+gone to another address space by then, which would refuse every start until that
+one ends. A server cancelled in the middle of its stop leaves `QUIESCE` on and is
+reclaimed once the ASVT no longer holds its ASCB. The same reuse of the ASCB
+block could there refuse a start, as it can for an orphan with `ACTIVE` on (#53).
+
 *An entry that is not ours* (it no longer names the routine of the anchor) is
 never written. `svc_taken` then stays set, so that the stop (`UFSD170W`), the
 ESTAE (`UFSD097W`, "NOT GIVEN BACK") and the reclaim (`UFSD175W`) report a slot
@@ -302,8 +319,8 @@ the routine. With `ACTIVE` off first, a caller that gets in between is turned
 away by the routine, and one that is not there yet finds the anchor not active.
 
 **Reclaim of an orphan (next start, UFSDCLNP).** The anchor found by the SSCT is
-reclaimed as before (liveness by the server's ASCB in the ASVT, #49, #53), in
-this order: `ACTIVE` off, parked callers told, drain (telling again at every
+reclaimed as before (liveness by the server's ASCB in the ASVT, asked while
+`ACTIVE` or `QUIESCE` is on, #49, #53, #577), in this order: `ACTIVE` off, parked callers told, drain (telling again at every
 poll; whenever somebody was in the routine, also when the woken callers are
 counted out already, because the count goes down before the caller has left the
 module and the 0.2 s settle is for that, #451; with nobody there nothing is
@@ -370,6 +387,16 @@ tests of #307 were also run on two CPUs; no other race has been provoked on
 purpose.
 
 ## 5. Known and accepted (for the security review)
+
+- **The reclaim reads the anchor without holding anything** (#577). `QUIESCE`
+  is set before the stop frees a block, so a reclaim that reads the flags of a
+  live anchor leaves everything alone. What is left: the stop removes and frees
+  the SSCT and then the anchor between the `ssct_find()` of a reclaim and its
+  look at the eye catcher. The SSCT is not freed twice, the reclaim frees it
+  only when it was still in the chain. A reclaim that had read a good eye
+  catcher and was then held back until the stop had freed everything and its
+  address space had ended would free the pools again. Read from the code; the
+  window was not provoked.
 
 - **What the recovery exit does not cover** (#307). It does not run when the
   whole address space is taken away (memory termination; a `CANCEL` is not
