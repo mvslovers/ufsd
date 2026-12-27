@@ -59,7 +59,7 @@ testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
 # after MARK PATTERN   how often PATTERN was said since mark MARK
 declare -A mark
 marks="UFSD002E UFSD004I UFSD096I UFSD098E UFSD098I UFSD098W UFSD099I
-       UFSD144I UFSD145I UFSD149I UFSD152W UFSD155W UFSD157W UFSD189W"
+       UFSD144I UFSD145I UFSD149I UFSD152W UFSD157W UFSD189W"
 note() { local m; for m in $marks; do mark[$m]=$(count "$m "); done; }
 since() { echo $(( $(count "$1 ") - ${mark[$1]} )); }
 await() { wait_for "$1 " $(( ${mark[$1]} + ${2:-1} )) "${3:-60}" || echo "   (no $1)"; }
@@ -173,7 +173,7 @@ check "the start after it had nothing to reclaim (UFSD004I)" 0 "$(since UFSD004I
 idleproc="SYS2.PROCLIB(UFSIDLE)"
 cat > "$tmp/ufsidle" <<JCL
 //UFSIDLE  PROC
-//IDLE     EXEC PGM=TSTUFSAB,PARM='IDLE 60'
+//IDLE     EXEC PGM=TSTUFSAB,PARM='IDLE 90'
 //STEPLIB  DD  DISP=SHR,DSN=$testlib
 //SYSPRINT DD  SYSOUT=*
 //SYSTERM  DD  SYSOUT=*
@@ -188,14 +188,15 @@ ascb() { console "" | grep -a -F -- "$1" | tail -1 | sed -n 's/.*ASCB \([0-9A-F]
 
 for cmd in UFSD UFSDCLNP; do
     echo "== reused: C UFSD while the stop drains, another task, then S $cmd"
-    # which ASCB the server has: UFSDCLNP names it while it refuses
-    note
-    console "/S UFSDCLNP" 1 >/dev/null
-    await UFSD157W 1 30
-    server=$(ascb "UFSD155W ")
-    [ -n "$server" ] || die "no ASCB of the server (UFSD155W)"
+    # A server started when nothing else of this script runs has the block
+    # that is handed out first once it has ended.
+    stc_stop
+    sleep 5
+    stc_start
     r=$(count "TSTUFSAB DELAY RELEASED")
     hold 25
+    server=$(ascb "TSTUFSAB DELAY ARMED")   # the holding job names it
+    [ -n "$server" ] || die "no ASCB of the server"
     note
     e=$(count "IEF450I UFSD ")
     console "/P UFSD" 1 >/dev/null
@@ -204,14 +205,22 @@ for cmd in UFSD UFSDCLNP; do
     console "/C UFSD" 1 >/dev/null
     wait_for "IEF450I UFSD " $((e + 1)) 60 || die "UFSD did not end on /C"
     check "the stop did not end (UFSD099I)" 0 "$(since UFSD099I)"
+    # The holding job ends first: while it runs, its storage takes pieces
+    # out of the area the server's ASCB block was freed from.
+    released $((r + 1))
     sleep 3
-    i=$(count "TSTUFSAB IDLE IN ASCB")
     done_=$(count "HASP395 UFSIDLE  ENDED")
-    console "/S UFSIDLE" 1 >/dev/null
-    wait_for "TSTUFSAB IDLE IN ASCB" $((i + 1)) 60 || die "UFSIDLE did not start"
-    other=$(ascb "TSTUFSAB IDLE IN ASCB")
-    echo "   server ASCB $server, UFSIDLE ASCB $other"
-    [ "$server" = "$other" ] || die "UFSIDLE did not get the server's ASCB block"
+    # Blocks freed earlier may be handed out first: start the task again,
+    # each instance keeps its block, until one has the server's.
+    for ((n = 1; n <= 8; n++)); do
+        i=$(count "TSTUFSAB IDLE IN ASCB")
+        console "/S UFSIDLE" 1 >/dev/null
+        wait_for "TSTUFSAB IDLE IN ASCB" $((i + 1)) 60 || die "UFSIDLE did not start"
+        other=$(ascb "TSTUFSAB IDLE IN ASCB")
+        echo "   server ASCB $server, UFSIDLE ASCB $other"
+        [ "$server" = "$other" ] && break
+    done
+    [ "$server" = "$other" ] || die "no UFSIDLE got the server's ASCB block"
     note
     if [ "$cmd" = UFSD ]; then
         stc_start
@@ -225,8 +234,7 @@ for cmd in UFSD UFSDCLNP; do
     check "and was not refused (UFSD189W)" 0 "$(since UFSD189W)"
     check "the SVC number was given back already (UFSD144I)" 0 "$(since UFSD144I)"
     [ "$cmd" = UFSD ] || stc_start
-    released $((r + 1))
-    wait_for "HASP395 UFSIDLE  ENDED" $((done_ + 1)) 90 || die "UFSIDLE did not end"
+    wait_for "HASP395 UFSIDLE  ENDED" $((done_ + n)) 150 || die "UFSIDLE did not end"
 done
 
 if [ "$fail" = 0 ]; then

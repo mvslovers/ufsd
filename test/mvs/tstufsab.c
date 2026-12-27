@@ -198,7 +198,8 @@ delay(const char *prog, unsigned seconds)
     }
     __uinc(&a->inflight);
     __prob(savekey, NULL);
-    wtof("TSTUFSAB DELAY ARMED, %u S", seconds);
+    wtof("TSTUFSAB DELAY ARMED, %u S, SERVER ASCB %08X", seconds,
+         (unsigned)a->server_ascb);
 
     flags = (volatile unsigned *)&a->flags;
     for (i = 0; i < 600U && (*flags & UFSD_ANCHOR_ACTIVE); i++)
