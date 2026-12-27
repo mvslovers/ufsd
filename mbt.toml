@@ -711,6 +711,15 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false          # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufslk.c", "client/libufs.c"]
 
+# TSTUFSRO -- a removed file that stays open while the server stops or its filesystem is
+# unmounted (#589): holds the handle until it fails.  test/stc/openrm.sh mounts /OPENRM,
+# acts and checks the disk with UFSFSCK; without that mount the test says so and ends.
+[test.TSTUFSRO]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false          # MVS-only: drives the server through the SVC
+parm = { batch = "run", tso = "skip" }   # it holds its handle once
+sources = ["test/mvs/tstufsro.c", "client/libufs.c"]
+
 # TSTUFSTH -- the tasks of one job against a running server (#313): subtasks made by
 # cthread_create_ex() each open a session of their own, and one uses the session its
 # parent opened; none may be refused as a foreign job. Needs a running UFSD and the
@@ -821,6 +830,14 @@ sources = ["test/host/tstufsrl.c", "src/ufsd#rcl.c", "src/ufsd#asv.c", "src/ufsd
 rent = false          # mbtcheck.h keeps file-static counters
 mvs = false           # needs the stand-in headers and its own stubs
 sources = ["test/host/tstufsst.c", "src/ufsd#svr.c"]
+
+# TSTUFSML -- the main loop (src/ufsd.c, included whole) reads a console command
+# while clients keep the request queue filled, and does not WAIT while requests
+# are left (#489). Host-only: stand-ins for the rest of the server.
+[test.TSTUFSML]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsml.c", "src/ufsd#svr.c"]
 
 # TSTUFSSV — the SVC transport from an unauthorized caller (plan-2.0 C.10): the
 # slot, an answer, a refused length, an S0C4 for a pointer into key 0 storage

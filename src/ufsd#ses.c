@@ -453,7 +453,7 @@ ufsd_sess_close(UFSD_ANCHOR *anchor, UFSREQ *req)
 
     /* Release any still-open file descriptors.  The last close of a file
     ** that has lost its last name frees it (#213); a failure there leaves the
-    ** inode for the next mount to reclaim. */
+    ** inode in use until UFSFSCK repairs the disk. */
     for (j = 0; j < UFSD_MAX_FD; j++) {
         if (sess->fd_table[j].gfile_idx != UFSD_FD_UNUSED) {
             ufsd_flk_close(anchor, sess->fd_table[j].gfile_idx);

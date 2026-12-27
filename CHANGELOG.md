@@ -48,10 +48,11 @@ Where 2.0.0 behaves differently from what the section 1.5.4 says:
 
 - A name below a regular file is answered with "not a directory" (36), where
   1.5.4 says it is not found (#392).
-- A file that was removed while it was open is not released by `P UFSD` or by
-  `F UFSD,UNMOUNT`. If it is still open then, its space stays in use until
-  `UFSFSCK` with `REPAIR` frees it. The same program, not
-  `MODIFY UFSD,REBUILD`, frees it after an abend or `FORCE` (#398).
+- A file that was removed while it was open is released by its last close, by
+  `P UFSD` and by `F UFSD,UNMOUNT`, as in 1.5.4. After an abend or `FORCE`
+  its space stays in use until `UFSFSCK` with `REPAIR` frees it, not
+  `MODIFY UFSD,REBUILD` (#398). When `P UFSD` or `UNMOUNT` cannot release such
+  a file, the disk is not marked clean and `UFSD182W` is issued (ufsd#589).
 - A directory is searched up to the first block that cannot be read. A name
   behind that block is answered with "I/O error" (52), also where 1.5.4 would
   have found it (#416).
@@ -359,6 +360,7 @@ not repaired by the conversion.
 | On a damaged disk, a write into a block that a file or directory already had went wherever its block pointer led. It could overwrite the superblock, a group block, inodes or other data of that disk and report success. `ufs_ftruncate` to a shorter size did the same with the block it clears at the new end and the index blocks it writes (ufsd#555). | A block pointer is checked before anything is read or written through it on behalf of such a request. When it does not lie in the data area of a cylinder group, the request ends with `UFSD_RC_CORRUPT` (8), nothing is written to the place it names and no block is allocated for it; bytes written before that block stay counted. A directory with such a pointer takes no new name past it. `UFSFSCK` reports the pointer as `UFSFSC212W`. Reads, and disks without such damage, behave as before. A pointer that names the data of another file is not recognised. |
 | On a damaged disk, releasing the blocks of a file or directory did not check where its block pointers lead. Opening the file for writing, truncating or removing it, `ufs_rmdir`, `ufs_rename` onto an existing name or the last close of a removed file could mark parts of the file system itself as free and report success, so that a later file could overwrite them (ufsd#575). | A block pointer is checked before the blocks it names are released and before an index block is read or written back. When it does not lie in the data area of a cylinder group, the request ends with `UFSD_RC_CORRUPT` (8) and releases no block. The same holds for a triple indirect pointer, which no file needs, and, for a request that releases a whole file, for a direct pointer behind the end of the file; such a request could release part of the file and end with 20. An open for writing has emptied the file by then; a removal or a rename is done, so the name and the file or directory are gone. Their blocks stay marked as used until `UFSFSCK` with `REPAIR` frees them. `ufs_ftruncate` to a shorter size leaves the file as it was, and `UFSFSCK` reports its pointer as `UFSFSC212W` and does not repair it. `ufs_rmdir` and a rename onto a directory also check the pointers they read to see that the directory is empty, and refuse with `UFSD_RC_NOTEMPTY` (60), changing nothing, when one is damaged. Disks without such damage behave as before. |
 | When an index block of a file could not be read, a request that releases the whole file could still release part of it. The file kept naming those blocks, and a later file could get them too. | The request ends with `UFSD_RC_IO` (52) and releases no block. |
+| While enough clients called UFSD without a pause, so that the request queue never ran empty, the server did not look at its console: `F UFSD,...` and `P UFSD` got no answer until the clients stopped (ufsd#489). | The server takes at most 32 requests from the queue and then reads its console, also while requests are left on the queue; those are served next, without a wait in between. |
 
 ### Read this first
 
