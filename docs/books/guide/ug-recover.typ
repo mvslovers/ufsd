@@ -564,7 +564,6 @@ does not make and does not repair by itself:
   among the first 12 blocks. #cmd("UFSFSCK") then reports
   #cmd("UFSFSC214W") with a #cmd("NUMBER") below 12, and from release 2.0.0
   these calls return 8 (CORRUPT):
-  - a write that reaches the block\;
   - an open for writing. It leaves the file empty all the same. Open it a
     second time, and write it\;
   - the removal of the last name. The name is gone.
