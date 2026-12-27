@@ -303,6 +303,18 @@ sources = ["test/host/tstufsod.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSHE -- a write into a file that ends in a hole takes every fragment the
+# size claims (#605): the end of the file in each fragment of a direct block,
+# the write at several places of it, then further files; the image is checked
+# and every file read. The fixture of TSTUFSFE. Host-only (mvs = false).
+[test.TSTUFSHE]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufshe.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSBP -- a write follows only a block pointer that names data (#555): each
 # pointer of the block map of an open file damaged in turn, then a write,
 # FTRUNCATE or a new name that goes through it. The fixture of TSTUFSFE.
