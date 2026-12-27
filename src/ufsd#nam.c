@@ -9,6 +9,8 @@
 ** ufsd_nam_unlink     one name less for an inode whose entry is already gone
 ** ufsd_nam_close      release a file table entry; the last close of an inode
 **                     without a name frees it
+** ufsd_nam_disk_close free what is open without a name, then close the
+**                     filesystem (UNMOUNT, stop)
 ** ufsd_nam_dir_nlink  a directory's link count, one subdirectory more or less
 ** ufsd_nam_dir_gone   a directory loses its inode: mark its handles, and take
 **                     it from the sessions that stand in it
@@ -183,9 +185,9 @@ ufsd_nam_dir_gone(const UFSD_ANCHOR *anchor, int disk_idx, unsigned ino)
 ** The directory entry of inode `ino` is gone; *dino is the inode as read
 ** before.  One link less.  At zero the inode and its blocks are freed -- but
 ** not while a file is open on it: the inode then stays, with no link, until
-** the last close (ufsd_nam_close).  If the server stops first, the inode
-** stays in use, so nothing else is given its blocks, until UFSFSCK repairs
-** the disk.
+** the last close (ufsd_nam_close), the UNMOUNT or the stop of the server
+** (ufsd_nam_disk_close).  After an abend or FORCE it stays in use, so nothing
+** else is given its blocks, until UFSFSCK repairs the disk.
 **
 ** The caller persists the superblock.
 ** ============================================================ */
@@ -251,6 +253,35 @@ ufsd_nam_close(UFSD_ANCHOR *anchor, unsigned gidx)
     rc = ufsd_inode_release(disk, g.ino);
     if (rc != UFSD_RC_OK) return rc;
     return ufsd_fs_sync(disk);
+}
+
+/* ============================================================
+** ufsd_nam_disk_close
+**
+** Close the filesystem in slot `disk_idx`, at UNMOUNT and at the stop of the
+** server.  A file that is open and has no name gets no last close any more,
+** so every handle of the disk goes through ufsd_nam_close() first: the last
+** one of an inode frees it, once.  The entry is then put back, as a session
+** still names its slot and a later FOPEN must not get it; it names no inode,
+** which is all that changes (a free entry names none either).  A file that
+** could not be freed leaves the disk not marked clean.
+** ============================================================ */
+int
+ufsd_nam_disk_close(UFSD_ANCHOR *anchor, int disk_idx, UFSD_DISK *disk)
+{
+    for (unsigned i = 0; anchor && i < anchor->max_gfiles; i++) {
+        UFSD_GFILE *g = &anchor->gfiles[i];
+
+        if (g->disk_idx == disk_idx && g->ino != 0U) {
+            UFSD_GFILE keep = *g;
+
+            keep.ino = 0U;
+            if (ufsd_nam_close(anchor, i) != UFSD_RC_OK)
+                disk->no_clean_mark = 1U;
+            *g = keep;
+        }
+    }
+    return ufsd_fs_close(disk);
 }
 
 /* ============================================================
