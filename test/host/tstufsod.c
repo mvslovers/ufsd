@@ -310,9 +310,9 @@ prepare(const SCEN *s, UFS *ufs, unsigned *ino)
     if (s->op == OP_NAME) {
         /* six such names fill two chunks of 512 bytes, one fragment */
         ok = ufs_mkdir(ufs, "/w/d") == UFSD_RC_OK;
-        for (unsigned i = 0; i < 6U && ok; i++) {
+        for (unsigned i = 0; i < 6U; i++) {
             long_name(path, i);
-            ok = make_name(ufs, path);
+            if (!make_name(ufs, path)) ok = 0;
         }
         return ok ? 0 : -1;
     }
@@ -381,7 +381,9 @@ reads_clean(const char *path)
     unsigned      n;
     int           ok = fp != NULL && ufs_stat(ufs, path, &st) == UFSD_RC_OK;
 
-    while (ok && (n = ufs_fread(buf, 1, sizeof buf, fp)) != 0U) {
+    while (ok) {
+        n = ufs_fread(buf, 1, sizeof buf, fp);
+        if (n == 0U) break;
         if (has_mark(buf, n)) ok = 0;
         got += n;
         if (got == 16U * BSZ && st.filesize > (DBL - 2U) * BSZ) {
@@ -489,7 +491,9 @@ one_run(const SCEN *s, unsigned nbuf, int ends, int what, TALLY *t)
     ufsd_bc_discard(&g_disk);
     mark_free();
 
-    g_seen = g_stuck = g_bad = 0U;
+    g_seen  = 0U;
+    g_stuck = 0U;
+    g_bad   = 0U;
     g_wfail = on_write;
     g_armed = 1;
     ok = request(s, ufs, fd);
