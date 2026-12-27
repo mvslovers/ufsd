@@ -283,6 +283,7 @@ chapter on recovery of the _UFSD User's Guide_. In short:
 #idx("unlinked inodes")
 Release 2.0.0 and later. A file that is open when its last name is removed
 keeps its inode, with a link count of 0, until the last close (@ref-lib-remove).
+Release 1.5.4 keeps such a file until its last close, too.
 While the server runs, an open count in the table of open files keeps the
 inode and frees it, with its blocks, at the last close or when the session ends.
 If the file system is unmounted while the file is still open, the last close

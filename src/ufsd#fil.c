@@ -303,6 +303,8 @@ do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (rc != UFSD_RC_OK) return rc;
 
     rc = ufsd_fs_bmap_free_all(disk, &dino);
+    if (rc == UFSD_RC_CORRUPT)          /* as in ufsd_nam_unlink (#575) */
+        (void)ufsd_inode_release(disk, dir_ino);
     if (rc != UFSD_RC_OK) return rc;
 
     rc = ufsd_inode_release(disk, dir_ino);

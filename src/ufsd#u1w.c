@@ -594,19 +594,27 @@ ufsd_f2_balloc(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
 /* ============================================================
 ** Freeing blocks (BSD ffs_truncate, ffs_indirtrunc)
 **
-** ind_free frees every block of the indirect tree at blk, `level` levels deep
-** (1: it points to data); the caller then frees blk.  A block is counted off
-** *blocks.  The one indirect buffer holds one node at a time, so a node is
-** read again after each child.  Depth three at most.
+** tree_free takes a subtree that goes as a whole: blk is a data block (level
+** 0) or an indirect block with that many levels below it; ind_free takes what
+** an indirect block names.  A block is counted off *blocks.  The one indirect
+** buffer holds one node at a time, so a node is read again after each child.
+** Depth three at most.
 **
 ** how says what the disk still knows of the tree.  IND_NAMED: the inode may
 ** name it, so a pointer to an indirect block below is zeroed as that goes.
 ** IND_GONE: nothing names it any more, no node is written.  IND_COUNT: nothing
 ** is freed, the blocks are only counted.
+**
+** Every block is checked to lie in the data area before it is read, written
+** back or freed (ufsd#575).  IND_COUNT checks them all, so a walk that counts
+** first frees nothing of a file with a damaged pointer (cut_walk).
 ** ============================================================ */
 #define IND_NAMED   0
 #define IND_GONE    1
 #define IND_COUNT   2
+
+static int tree_free(UFSD_DISK *disk, unsigned blk, unsigned level,
+                     unsigned *blocks, int how);
 
 static int
 ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
@@ -624,18 +632,12 @@ ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
     for (i = 0U; i < bsz / 4U; i++) {
         p = ptr_get(ib, i);
         if (p == 0U) continue;
-        if (level > 1U) {
-            rc = ind_free(disk, p, level - 1U, blocks, how);
-            if (rc != UFSD_RC_OK) return rc;
-            if (ufsd_bc_read(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
-                return UFSD_RC_IO;
-        }
-        if (how != IND_COUNT) {
-            rc = ufsd_f2a_free(disk, p, bsz);
-            if (rc != UFSD_RC_OK) return rc;
-        }
-        *blocks -= bsz / 512U;
-        if (how == IND_NAMED && level > 1U) {
+        rc = tree_free(disk, p, level - 1U, blocks, how);
+        if (rc != UFSD_RC_OK) return rc;
+        if (level == 1U) continue;
+        if (ufsd_bc_read(disk, F2_FBLK(f, blk), ib) != UFSD_RC_OK)
+            return UFSD_RC_IO;
+        if (how == IND_NAMED) {
             /* the node is read again after the next child, so the zeroed
             ** pointer must be on disk by then */
             ptr_put(ib, i, 0U);
@@ -646,56 +648,17 @@ ind_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
     return UFSD_RC_OK;
 }
 
-/* A subtree that goes as a whole: blk is a data block (level 0) or an
-** indirect block with that many levels below it. */
 static int
 tree_free(UFSD_DISK *disk, unsigned blk, unsigned level, unsigned *blocks,
           int how)
 {
     int rc = UFSD_RC_OK;
 
+    if (!ufsd_f2_ptr_ok(disk->f2, blk, F2_BSZ)) return UFSD_RC_CORRUPT;
     if (level != 0U) rc = ind_free(disk, blk, level, blocks, how);
     if (rc == UFSD_RC_OK && how != IND_COUNT)
         rc = ufsd_f2a_free(disk, blk, F2_BSZ);
     if (rc == UFSD_RC_OK) *blocks -= F2_BSZ / 512U;
-    return rc;
-}
-
-/* ============================================================
-** ufsd_f2_bmap_free_all
-**
-** Free every block of a file that goes as a whole: the indirect trees from the
-** highest down, then the direct blocks (a short last one is a run of
-** fragments).  The pointers freed are zero in *dino.  A file that stays is
-** made shorter by ufsd_f2_trunc, which frees in the order that needs.
-** ============================================================ */
-int
-ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
-{
-    const UFSD_F2 *f = disk->f2;
-    unsigned       i;
-    unsigned       size;
-    int            rc = UFSD_RC_OK;
-
-    if ((dino->mode & UFSD_IFMT) == UFSD_IFLNK && dino->filesize < f->symlen)
-        memset(dino->addr, 0, F2_NADDR * sizeof dino->addr[0]);
-    for (i = 3U; rc == UFSD_RC_OK && i != 0U; ) {
-        i--;
-        if (dino->addr[NDADDR + i] == 0U) continue;
-        rc = tree_free(disk, dino->addr[NDADDR + i], i + 1U,
-                       &dino->addr[F2_ADDR_BLOCKS], IND_NAMED);
-        if (rc == UFSD_RC_OK) dino->addr[NDADDR + i] = 0U;
-    }
-    for (i = NDADDR; rc == UFSD_RC_OK && i != 0U; ) {
-        i--;
-        if (dino->addr[i] == 0U) continue;
-        size = blksize(f, dino->filesize, i);
-        rc = ufsd_f2a_free(disk, dino->addr[i], size);
-        if (rc != UFSD_RC_OK) break;
-        dino->addr[i] = 0U;
-        dino->addr[F2_ADDR_BLOCKS] -= size / 512U;
-    }
-    if (rc == UFSD_RC_OK) dino->addr[F2_ADDR_BLOCKS] = 0U;
     return rc;
 }
 
@@ -763,7 +726,10 @@ cut_path(UFSD_DISK *disk, CUT *c, unsigned first)
 }
 
 /* What the new inode `in` no longer names: counted off *blocks (IND_COUNT) or
-** given back (IND_GONE). */
+** given back (IND_GONE).  An `in` with mode 0 names nothing: the file goes as a
+** whole.  A triple indirect pointer is damage whatever it names, as no size
+** reaches it, and its tree can be a walk without a practical end: refused
+** before any tree is walked. */
 static int
 cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
          unsigned *blocks, int how)
@@ -778,6 +744,7 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
     unsigned             i;
     int                  rc = UFSD_RC_OK;
 
+    if (c->old.addr[NDADDR + 2U] != 0U) return UFSD_RC_CORRUPT;
     for (i = 0U; rc == UFSD_RC_OK && i < 3U; i++) {
         p = c->old.addr[NDADDR + i];
         if (p != 0U && in->addr[NDADDR + i] == 0U)
@@ -797,11 +764,68 @@ cut_walk(UFSD_DISK *disk, const CUT *c, const UFSD_DINODE *in,
         if (p == 0U) continue;
         osize = blksize(f, c->old.filesize, i);
         keep  = in->addr[i] != 0U ? blksize(f, in->filesize, i) : 0U;
+        if (in->addr[i] != 0U && keep >= osize) continue;       /* it stays */
+        /* a pointer behind the end of a file that goes as a whole says the
+        ** size or the pointer is damaged: the release behind this walk would
+        ** fail on it with trees already free.  FTRUNCATE drops it, and there
+        ** osize can be 0 */
+        if ((in->mode == 0U && c->old.filesize <= i * bsz)
+            || !ufsd_f2_ptr_ok(f, p, osize != 0U ? osize : f->fsize))
+            return UFSD_RC_CORRUPT;
         if (keep >= osize) continue;
         if (how != IND_COUNT)
             rc = ufsd_f2a_free(disk, p + F2_NFRAG(f, keep), osize - keep);
         if (rc == UFSD_RC_OK) *blocks -= (osize - keep) / 512U;
     }
+    return rc;
+}
+
+/* ============================================================
+** ufsd_f2_bmap_free_all
+**
+** Free every block of a file that goes as a whole: the indirect trees from the
+** highest down, then the direct blocks (a short last one is a run of
+** fragments).  A walk that only counts comes first: a damaged pointer, or a
+** block it cannot read, ends the call there, with every block still taken
+** (ufsd#575).  The pointers freed are
+** zero in *dino.  A file that stays is made shorter by ufsd_f2_trunc, which
+** frees in the order that needs.
+** ============================================================ */
+int
+ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)
+{
+    const UFSD_F2 *f = disk->f2;
+    unsigned       i;
+    unsigned       size;
+    int            rc;
+    UFSD_DINODE    none;            /* what names the blocks afterwards */
+    CUT            c;
+    unsigned       n = 0U;          /* the count of cut_walk, not used  */
+
+    if ((dino->mode & UFSD_IFMT) == UFSD_IFLNK && dino->filesize < f->symlen)
+        memset(dino->addr, 0, F2_NADDR * sizeof dino->addr[0]);
+    memset(&none, 0, sizeof none);
+    memset(&c, 0, sizeof c);
+    c.old = *dino;
+    rc = cut_walk(disk, &c, &none, &n, IND_COUNT);
+    if (rc != UFSD_RC_OK) return rc;
+    for (i = 3U; rc == UFSD_RC_OK && i != 0U; ) {
+        i--;
+        if (dino->addr[NDADDR + i] == 0U) continue;
+        rc = tree_free(disk, dino->addr[NDADDR + i], i + 1U,
+                       &dino->addr[F2_ADDR_BLOCKS], IND_NAMED);
+        if (rc == UFSD_RC_OK) dino->addr[NDADDR + i] = 0U;
+    }
+    for (i = NDADDR; rc == UFSD_RC_OK && i != 0U; ) {
+        i--;
+        if (dino->addr[i] == 0U) continue;
+        size = blksize(f, dino->filesize, i);
+        rc = ufsd_f2a_free(disk, dino->addr[i], size);
+        if (rc != UFSD_RC_OK) break;
+        dino->addr[i] = 0U;
+        dino->addr[F2_ADDR_BLOCKS] -= size / 512U;
+    }
+    if (rc == UFSD_RC_OK) dino->addr[F2_ADDR_BLOCKS] = 0U;
     return rc;
 }
 

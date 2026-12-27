@@ -18,6 +18,7 @@
 ** ufsd_f2_data_read  the data at a fragment address         (UFSD@U1R)
 ** ufsd_f2_dir_lookup a name in a directory                  (UFSD@U1L)
 ** ufsd_f2_dir_next   the next entry of a directory          (UFSD@U1N)
+** ufsd_f2_dir_isempty only "." and ".." left?              (UFSD@FDY)
 ** ufsd_f2_link_read  the target of a symbolic link          (UFSD@U1K)
 ** ufsd_f2_stat       sizes and free counts                  (UFSD@U1S)
 **
@@ -463,7 +464,8 @@ ufsd_f2_ino_read(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *out)
 ** pointer of 0 is a hole, and so is an index past the triple range.
 **
 ** A read takes the pointers as they are.  A request that writes where they
-** lead walks with ufsd_f2_bmap_write (ufsd#555).
+** lead walks with ufsd_f2_bmap_write (ufsd#555), and so does the check that a
+** directory is empty, for the directory goes on its answer (ufsd#575).
 ** ============================================================ */
 
 /* Makes *cache hold the block at fragment address frag. */
@@ -562,7 +564,8 @@ ufsd_f2_bmap_write(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 ** (an entry boundary: 0, or what an earlier call returned) it finds the next
 ** entry that is in use, or, with name given, the first one of that name,
 ** and stores it in *out; *pos is the position after it.  UFSD_FS_END when
-** there is none.
+** there is none.  With check not 0 every pointer is checked before it is
+** followed; one that does not name data ends the walk with UFSD_RC_IO.
 **
 ** An entry that does not fit its 512-byte chunk, or whose length is not a
 ** multiple of 4, or whose name does not fit it, spoils the rest of its chunk:
@@ -574,7 +577,7 @@ ufsd_f2_bmap_write(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 ** ============================================================ */
 static int
 f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
-        const char *name, UFSD_DIRITEM *out)
+        const char *name, UFSD_DIRITEM *out, int check)
 {
     UFSD_BMWALK    w;
     unsigned char *buf;
@@ -612,7 +615,8 @@ f2_scan(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
     while (!found && p < size) {
         lbn  = p / bsz;
         boff = p % bsz;
-        rc = ufsd_f2_bmap_get(&w, lbn, &phys);
+        rc = check ? ufsd_f2_bmap_write(&w, lbn, &phys)
+                   : ufsd_f2_bmap_get(&w, lbn, &phys);
         if (rc != UFSD_RC_OK) break;
         if (phys != 0U && ufsd_f2_data_read(disk, phys, buf) != UFSD_RC_OK) {
             rc = UFSD_RC_IO;
@@ -674,7 +678,26 @@ int
 ufsd_f2_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir, unsigned *pos,
                  UFSD_DIRITEM *out)
 {
-    return f2_scan(disk, dir, pos, NULL, out);
+    return f2_scan(disk, dir, pos, NULL, out, 0);
+}
+
+/* Walk the entries until one that is not "." or "..".  A damaged pointer
+** reads as "not empty": what lies behind it may hold names (ufsd#575). */
+int
+ufsd_f2_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
+{
+    UFSD_DINODE  dino;
+    UFSD_DIRITEM item;
+    unsigned     pos;
+    int          rc;
+
+    if (ufsd_f2_ino_read(disk, dir_ino, &dino) != UFSD_RC_OK) return 0;
+    pos = 0U;
+    while ((rc = f2_scan(disk, &dino, &pos, NULL, &item, 1)) == UFSD_RC_OK) {
+        if (strcmp(item.name, ".") != 0 && strcmp(item.name, "..") != 0)
+            return 0;
+    }
+    return rc == UFSD_FS_END;
 }
 
 /* "No such entry" is said only after the whole directory has been read: a
@@ -696,7 +719,7 @@ ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino, const char *name,
     if ((dino.mode & UFSD_IFMT) != UFSD_IFDIR) return UFSD_RC_OK;
 
     pos = 0U;
-    rc = f2_scan(disk, &dino, &pos, name, &item);
+    rc = f2_scan(disk, &dino, &pos, name, &item, 0);
     if (rc == UFSD_FS_END) return UFSD_RC_OK;
     if (rc != UFSD_RC_OK) return rc;
     *ino = item.ino;

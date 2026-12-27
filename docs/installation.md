@@ -999,12 +999,24 @@ a **first installation**, for the disks an **upgrade**.
 
 **Read this first.** HTTPD 4.5.1, mvsMF 1.4.1 and FTPD 1.3.4 of Update 6 are
 linked with the `libufs` of UFSD 1.x and do not find UFSD 2.0.0. HTTPD starts, but
-a page under `/www` gives the HTTP status 404. mvsMF serves data sets and jobs, and
-answers a file request of UFSD with 503 (`UFSD subsystem not available`). FTPD
-serves data sets and jobs, and answers a `cd` to a UFSD directory with `550 UFS
-service not available`. Until releases of these programs are built for 2.0.0, only
-programs that you link with the `libufs` of 2.0.0 reach the files. If you need the
-web server or FTP on UFSD, stay on 1.5.2 for now.
+a page under `/www` gives the HTTP status 404. mvsMF serves data sets and jobs, but
+a file request of UFSD fails: under HTTPD 4.5.1 with 503 (`UFSD subsystem not
+available`). FTPD serves data sets and jobs, and answers a `cd` to a UFSD
+directory with `550 UFS service not available`.
+
+**For the web server, use HTTPD 4.7.0 or later.** It is built for UFSD 2.0 and
+serves the pages of the converted web disk again. Install it when UFSD 2.0.0 runs,
+as the [HTTPD installation guide](https://github.com/mvslovers/httpd/blob/main/docs/installation.md#tk5-update-6)
+says. mvsMF 1.4.1 runs under it, and data sets and jobs work, but a file request
+of UFSD still fails: a directory list gives 404 (`Path not found`), and reading,
+writing or deleting a file and making a directory give 500 (`Unknown UFSD error`).
+In the run, these requests changed no file on the disk.
+
+FTP on UFSD needs a release of FTPD that is built for UFSD 2.0.0, and the file
+services of mvsMF need such a release of mvsMF. Until you have them, only HTTPD
+4.7.0 or later and programs that you link with the `libufs` of 2.0.0 reach the
+files. If you need FTP on UFSD or the file services of mvsMF, stay on 1.5.2 for
+now. The same holds for the web server as long as HTTPD 4.7.0 is not released.
 
 | On the system | What you do |
 |---|---|
@@ -1051,6 +1063,8 @@ runs under the RAKF user `UFSD`.
    `HTTPD.WEBROOT.UFS2` (256 blocks), the sizes of the old disks, with `OWNER
    HERC01`, `GROUP ADMIN`, `UID 1000` and `GID 100`. UFSD may update both without
    a new RAKF rule (`UFSD.*` is under its user ID, `HTTPD.*` has a rule of TK5).
+   Each format step writes `IEC031I D37-04` to the job log and ends with return
+   code 0. This is expected.
 7. The files of the web disk belong to names that `UFSFMT` did not write.
    `UFSMIGR` with `CHECK` lists them (`A0611`, `IBMUSER`, group `SYSPROG`). Give
    the conversion these DD statements in both steps; the numbers are free numbers
@@ -1081,41 +1095,56 @@ runs under the RAKF user `UFSD`.
    new names. **Do not copy the sample procedure over `SYS2.PROCLIB(UFSD)`**: the
    sample reads `SYS2.PARMLIB`, which TK5 does not have. The procedure that is
    there reads `SYS2.SYSINLIB` and needs no change. `/S UFSD`; `UFSD000I` names
-   2.0.0. Start HTTPD again if you want mvsMF.
+   2.0.0. Start HTTPD again if you want mvsMF. For the web server, then install
+   HTTPD 4.7.0 or later (see "Read this first" above).
 9. When you have tried it and decided to stay, submit the accept job
    ([The accept job](#the-accept-job)). Later, delete `UFSD.OLD.LINKLIB`,
    `UFSD.OLD.SAMPLIB`, the two old disks and the members `UFSDPRM1` and
    `UFSDPRM2`.
 
-**The way back.** `/P HTTPD`, `/P UFSD`, this job, then `/S UFSD` and `/S HTTPD`.
-UFSD 1.5.2 then runs on the old disks, which UFSD 2.0.0 never wrote:
+**The way back.** UFSD 1.5.2 comes back with its library and the old disks, which
+UFSD 2.0.0 never wrote. HTTPD 4.7.0 gets no session from a UFSD 1.x. So if you have installed it
+in the meantime, go back to the HTTPD of Update 6 as well, in step 2.
 
-```jcl
-//UFSDBACK JOB (SYS),'UFSD BACK',
-//             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
-//             REGION=4096K
-//RENAME   EXEC PGM=IDCAMS
-//SYSPRINT DD  SYSOUT=*
-//SYSIN    DD  *
-  ALTER UFSD.LINKLIB NEWNAME(UFSD.NEW.LINKLIB)
-  ALTER UFSD.OLD.LINKLIB NEWNAME(UFSD.LINKLIB)
-/*
-//SAVENEW  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
-//SYSPRINT DD  SYSOUT=*
-//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
-//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
-//SYSIN    DD  DUMMY
-//PUTOLD   EXEC PGM=IEBGENER,COND=(0,NE)
-//SYSPRINT DD  SYSOUT=*
-//SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
-//SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
-//SYSIN    DD  DUMMY
-```
+1. `/P HTTPD` and `/P UFSD`. Wait for `$HASP395 HTTPD ENDED`.
+2. **Only if you have installed HTTPD 4.7.0:** rename `HTTPD.LINKLIB` to
+   `HTTPD.NEW.LINKLIB` and `HTTPD.OLD.LINKLIB` to `HTTPD.LINKLIB`, as "The way
+   back" in the [HTTPD installation guide](https://github.com/mvslovers/httpd/blob/main/docs/installation.md#tk5-update-6)
+   says. Without HTTPD 4.7.0, skip this step.
+3. Submit this job:
+
+   ```jcl
+   //UFSDBACK JOB (SYS),'UFSD BACK',
+   //             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+   //             REGION=4096K
+   //RENAME   EXEC PGM=IDCAMS
+   //SYSPRINT DD  SYSOUT=*
+   //SYSIN    DD  *
+     ALTER UFSD.LINKLIB NEWNAME(UFSD.NEW.LINKLIB)
+     ALTER UFSD.OLD.LINKLIB NEWNAME(UFSD.LINKLIB)
+   /*
+   //SAVENEW  EXEC PGM=IEBGENER,COND=(0,NE,RENAME)
+   //SYSPRINT DD  SYSOUT=*
+   //SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+   //SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM2)
+   //SYSIN    DD  DUMMY
+   //PUTOLD   EXEC PGM=IEBGENER,COND=(0,NE)
+   //SYSPRINT DD  SYSOUT=*
+   //SYSUT1   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM1)
+   //SYSUT2   DD  DISP=SHR,DSN=SYS2.SYSINLIB(UFSDPRM0)
+   //SYSIN    DD  DUMMY
+   ```
+
+4. `/S UFSD` and `/S HTTPD`.
 
 SMP still records `TUFS200` then, so go forward again before you run another SMP
-job for UFSD. **To try 2.0.0 again,** stop HTTPD and UFSD, run this job and start
-them; no SMP job is needed. What you wrote on the old disks in between is not on
-the new ones.
+job for UFSD. If you went back with HTTPD, the same holds for HTTPD: rename its
+libraries back before you run another SMP job for it.
+
+**To try 2.0.0 again,** stop HTTPD and UFSD, run this job and start
+them; no SMP job is needed. If you went back with HTTPD as well, bring HTTPD 4.7.0
+back before you start it. What you wrote on the old disks in between is not on the
+new ones.
 
 ```jcl
 //UFSDAGN  JOB (SYS),'UFSD AGAIN',
@@ -1138,7 +1167,10 @@ These steps, the way back and the second try (both before the accept job) were r
 on a throwaway TK5 Update 6 system as delivered (minimal configuration), with a
 package built from the source of the release. Under 2.0.0 all 28 files of the web
 disk, two of them written under 1.5.2 for the test, were read with the size and
-CRC-32 that they had before. The full configuration of TK5 was not tried.
+CRC-32 that they had before. The statements about HTTPD 4.7.0 come from a second
+run on TK5 Update 6, with packages of HTTPD 4.7.0 and UFSD 2.0.0 built from their
+source. Step 2 of the way back was not part of these runs. The full
+configuration of TK5 was not tried.
 
 ### Coming from 1.2.x
 

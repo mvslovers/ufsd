@@ -321,8 +321,7 @@ Five rules apply:
   the directory is not there, the mount is made all the same, with the warning
   #cmd("UFSD126W MOUNT POINT path NOT FOUND ON PARENT DISK"). A mount made from
   the member creates the directory (@ug-config-points). If UFSD cannot read a
-  directory on the way, the warning ends with #cmd("CANNOT BE READ ON PARENT DISK")
-  (release 2.0.0 and later).
+  directory on the way, the warning ends with #cmd("CANNOT BE READ ON PARENT DISK").
 - A data set that is written is mounted once. If it is mounted already, and
   that mount or the new one is read/write, the command ends with
   #cmd("UFSD184E") (see below).
@@ -348,7 +347,7 @@ add it to the member.
 #idx("UFSD186E")
 #idx("UFSD187W")
 #idx("UFSD188E")
-*A data set that is too short.* From release 2.0.0, the mount reads the last
+*A data set that is too short.* The mount reads the last
 block of the file system before it writes anything. The read fails when the data
 set is shorter than the file system, for example after a copy into a data set that
 is too small. A mount with #cmd("MODE=RW") then ends with these two messages,

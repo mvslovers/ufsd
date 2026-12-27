@@ -499,8 +499,8 @@ test_indirect_unreadable(void)
     CHECK_EQ(ufsd_fs_sync(&g_disk), UFSD_RC_OK, "unreadable: sync");
 
     /* The single indirect block: the map is an error, not a hole; free_all
-    ** frees the double tree (it is behind the single in the order of the
-    ** walk) and stops at the single block, whose pointer stays. */
+    ** releases nothing, for the pointers behind that block are not checked
+    ** (#575). */
     g_fail_rrec = sblk / (BSZ / 1024U);
     ufsd_fs_bmap_init(&w, &g_disk, &d);
     CHECK_EQ(ufsd_fs_bmap_get(&w, 20U, &phys), UFSD_RC_IO,
@@ -511,12 +511,39 @@ test_indirect_unreadable(void)
     CHECK_EQ(ufsd_fs_bmap_free_all(&g_disk, &d), UFSD_RC_IO,
              "unreadable: free_all through a bad single indirect block");
     CHECK_EQ(d.addr[NDIR], sblk, "unreadable: the single pointer is kept");
-    CHECK_EQ(d.addr[NDIR + 1U], 0, "unreadable: the double tree, read in full, went");
-    CHECK(free_frags() > before, "unreadable: what lay behind the double pointer is free");
+    CHECK_EQ(d.addr[NDIR + 1U], dblk, "unreadable: the double pointer is kept");
+    CHECK_EQ(free_frags(), before, "unreadable: nothing is released");
     g_fail_rrec = 0U;
     CHECK_EQ(ufsd_fs_ino_write(&g_disk, st.inode_number, &d), UFSD_RC_OK,
              "unreadable: inode written");
     audit_image("unreadable, single indirect block");
+    ufsfree(&ufs);
+
+    /* The same through a remove: the next file gets no block of the one that
+    ** could not be released. */
+    ufs = start_work(6000U);
+    CHECK(ufs != NULL, "unreadable: session (remove)");
+    if (!ufs) return;
+    CHECK_EQ(put_file(ufs, "/w/u", (unsigned)BLK(NB), 5), (unsigned)BLK(NB),
+             "unreadable: written (remove)");
+    CHECK_EQ(ufs_stat(ufs, "/w/u", &st), UFSD_RC_OK, "unreadable: stat (remove)");
+    CHECK_EQ(ufsd_fs_ino_read(&g_disk, st.inode_number, &d), UFSD_RC_OK,
+             "unreadable: inode read (remove)");
+    ufsfree(&ufs);
+    unmount_vol();
+    CHECK(mount_vol(), "unreadable: mounted for the remove");
+    ufs = ufsnew();
+    CHECK(ufs != NULL, "unreadable: session after the mount");
+    if (!ufs) return;
+    before = free_frags();
+    g_fail_rrec = d.addr[NDIR] / (BSZ / 1024U);
+    CHECK_EQ(ufs_remove(ufs, "/w/u"), UFSD_RC_IO,
+             "unreadable: remove with a bad single indirect block");
+    g_fail_rrec = 0U;
+    CHECK_EQ(free_frags(), before, "unreadable: the remove releases nothing");
+    CHECK_EQ(put_file(ufs, "/w/v", (unsigned)BLK(NB), 6), (unsigned)BLK(NB),
+             "unreadable: another file is written");
+    audit_image("unreadable, remove");
     ufsfree(&ufs);
 
     /* The second single indirect block under the double one: the first one

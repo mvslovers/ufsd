@@ -187,6 +187,7 @@ int  ufsd_f2_dir_lookup(UFSD_DISK *disk, unsigned dir_ino,
                         const char *name, unsigned *ino)             asm("UFSD@U1L");
 int  ufsd_f2_dir_next(UFSD_DISK *disk, const UFSD_DINODE *dir,
                       unsigned *pos, UFSD_DIRITEM *out)              asm("UFSD@U1N");
+int  ufsd_f2_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)          asm("UFSD@FDY");
 int  ufsd_f2_link_read(UFSD_DISK *disk, const UFSD_DINODE *dino,
                        char *buf, unsigned bufsz, unsigned *len)     asm("UFSD@U1K");
 void ufsd_f2_stat(const UFSD_DISK *disk, UFSD_FSSTAT *out)           asm("UFSD@U1S");
@@ -251,8 +252,10 @@ ufsd_fs_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
 { return ufsd_f2_dir_make(disk, self, parent, dino); }
 
 /* 1 when the directory holds nothing but "." and "..", 0 when it holds
-** something or cannot be read. */
-int  ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)         asm("UFSD@FDY");
+** something, cannot be read, or has a block pointer that does not name data. */
+static inline int
+ufsd_fs_dir_isempty(UFSD_DISK *disk, unsigned dir_ino)
+{ return ufsd_f2_dir_isempty(disk, dir_ino); }
 
 /* The next entry of a directory at or after *pos, a position that counts
 ** every slot, free ones too, from 0.  On UFSD_RC_OK *out holds the entry and
