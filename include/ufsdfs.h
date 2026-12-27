@@ -203,8 +203,10 @@ int  ufsd_f2_ino_alloc(UFSD_DISK *disk, unsigned parent, int isdir,
                        unsigned *ino)                                asm("UFSD@U1C");
 /* Zero the inode on disk and give it back; isdir says which count. */
 int  ufsd_f2_ino_free(UFSD_DISK *disk, unsigned ino, int isdir)      asm("UFSD@U1Z");
-/* The same for an inode in use: it finds out itself whether it is a directory. */
-int  ufsd_f2_ino_release(UFSD_DISK *disk, unsigned ino)              asm("UFSD@U12");
+/* An inode no name leads to goes, with its blocks, in the order that keeps a
+** name and a free block apart on the disk; synced.  *dino comes back empty. */
+int  ufsd_f2_ino_drop(UFSD_DISK *disk, unsigned ino,
+                      UFSD_DINODE *dino)                             asm("UFSD@U12");
 /* Free every block of a file that goes; *dino is changed, the caller writes
 ** it.  Its filesize says how long the last run of fragments is. */
 int  ufsd_f2_bmap_free_all(UFSD_DISK *disk, UFSD_DINODE *dino)       asm("UFSD@U1Y");
@@ -349,7 +351,7 @@ static inline int
 ufsd_fs_ino_alloc(UFSD_DISK *d, unsigned parent, int isdir, unsigned *ino)
 { return ufsd_f2_ino_alloc(d, parent, isdir, ino); }
 /* Give an inode that was never entered anywhere back (an inode that was in
-** use goes through ufsd_inode_release). */
+** use goes through ufsd_fs_ino_drop). */
 static inline void
 ufsd_fs_ino_free(UFSD_DISK *d, unsigned ino, int isdir)
 { (void)ufsd_f2_ino_free(d, ino, isdir); }
@@ -373,6 +375,10 @@ ufsd_fs_bmap_end(UFSD_BMWALK *w)        { ufsd_bmap_end(w); }
 static inline int
 ufsd_fs_bmap_free_all(UFSD_DISK *d, UFSD_DINODE *dino)
 { return ufsd_f2_bmap_free_all(d, dino); }
+/* The end of an inode that has lost its last name, or never got one. */
+static inline int
+ufsd_fs_ino_drop(UFSD_DISK *d, unsigned ino, UFSD_DINODE *dino)
+{ return ufsd_f2_ino_drop(d, ino, dino); }
 /* The longest symbolic link target ufsd_fs_link_make can store. */
 static inline unsigned
 ufsd_fs_link_max(const UFSD_DISK *d)    { return (unsigned)d->blksize - 1U; }

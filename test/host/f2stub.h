@@ -26,15 +26,15 @@ int
 ufsd_f2_ino_free(UFSD_DISK *d, unsigned i, int dir)
 { (void)d; (void)i; (void)dir; return UFSD_RC_IO; }
 #endif
-#ifndef F2STUB_OWN_ufsd_f2_ino_release
-int
-ufsd_f2_ino_release(UFSD_DISK *d, unsigned i)
-{ (void)d; (void)i; return UFSD_RC_IO; }
-#endif
 #ifndef F2STUB_OWN_ufsd_f2_bmap_get
 int
 ufsd_f2_bmap_get(UFSD_BMWALK *w, unsigned lbn, unsigned *phys)
 { (void)w; (void)lbn; (void)phys; return UFSD_RC_IO; }
+#endif
+#ifndef F2STUB_OWN_ufsd_f2_ino_drop
+int
+ufsd_f2_ino_drop(UFSD_DISK *d, unsigned i, UFSD_DINODE *n)
+{ (void)d; (void)i; (void)n; return UFSD_RC_IO; }
 #endif
 #ifndef F2STUB_OWN_ufsd_f2_bmap_free_all
 int

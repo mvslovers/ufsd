@@ -230,16 +230,14 @@ ufsd_mkdir_p(UFSD_DISK *disk, const char *path)
         ** up before the name that needs it (#213, #396). */
         rc = ufsd_nam_dir_nlink(disk, cur_ino, 1);
         if (rc != UFSD_RC_OK) {
-            (void)ufsd_fs_bmap_free_all(disk, &dino);
-            (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+            (void)ufsd_fs_ino_drop(disk, new_ino, &dino);  /* already failing */
             return rc;
         }
 
         rc = ufsd_fs_dir_add(disk, cur_ino, comp, new_ino);
         if (rc != UFSD_RC_OK) {
             (void)ufsd_nam_dir_nlink(disk, cur_ino, -1);
-            (void)ufsd_fs_bmap_free_all(disk, &dino);
-            (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+            (void)ufsd_fs_ino_drop(disk, new_ino, &dino);  /* already failing */
             return rc;
         }
 

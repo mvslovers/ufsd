@@ -522,8 +522,7 @@ ufsd_sym_symlink(UFSD_STC *stc, UFSD_SESSION *sess,
 
     rc = ufsd_fs_dir_add(disk, r.parent_ino, r.name, new_ino);
     if (rc != UFSD_RC_OK) {
-        (void)ufsd_fs_bmap_free_all(disk, &dino);
-        (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+        (void)ufsd_fs_ino_drop(disk, new_ino, &dino);  /* already failing */
         return rc;
     }
 

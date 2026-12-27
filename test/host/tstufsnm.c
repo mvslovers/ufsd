@@ -2666,8 +2666,9 @@ test_cwd_write_errors(void)
     CHECK(g_cf_reused[1] > 0U, "write errors: a file took the inode again");
     CHECK(g_cf_partial > 0U,
           "write errors: some failed request gave something back");
-    CHECK(g_cf_blocks_only > 0U,
-          "write errors: some failed request gave the blocks back, not the inode");
+    CHECK_EQ(g_cf_blocks_only, 0U,
+             "write errors: no failed request gave the blocks back without the "
+             "inode (#481)");
 }
 
 static void
@@ -3529,8 +3530,8 @@ rm_fail_sweep(int reads)
     }
 }
 
-/* A removed file that cannot be freed, here for a block pointer that names no
-** block: the others are freed, the close goes through, and the disk does not
+/* A removed file with a block pointer that names no block: the inode and the
+** other blocks are freed (#481), the close goes through, and the disk does not
 ** say clean although every write went through. */
 static void
 rm_case_damaged(void)
@@ -3556,7 +3557,7 @@ rm_case_damaged(void)
     ufsd_disk_remove(&g_anchor, &g_stc, 1U);
 
     CHECK_EQ(rm_restart(UM_A, &f, &unnamed), 0, "damaged: /a does not say clean");
-    CHECK_EQ(unnamed, 1U, "damaged: only the damaged file stays allocated");
+    CHECK_EQ(unnamed, 0U, "damaged: the inode goes all the same");
     ufsfree(&ufs);
 }
 

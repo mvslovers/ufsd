@@ -8,7 +8,7 @@
 ** ufsd_f2_ino_write       an inode, read-modify-write         (UFSD@U1W)
 ** ufsd_f2_ino_alloc       take an inode                       (UFSD@U1C)
 ** ufsd_f2_ino_free        zero an inode and give it back      (UFSD@U1Z)
-** ufsd_f2_ino_release     the end of an inode                 (UFSD@U12)
+** ufsd_f2_ino_drop        the end of an inode, with its blocks (UFSD@U12)
 ** ufsd_f2_balloc          room for a block of a file          (UFSD@U1O)
 ** ufsd_f2_bmap_free_all   free the whole block map            (UFSD@U1Y)
 ** ufsd_f2_trunc           set the size of a file              (UFSD@U1T)
@@ -994,16 +994,37 @@ ufsd_f2_file_write(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino,
 }
 
 /* ============================================================
-** ufsd_f2_release: the end of an inode, whatever it was
+** ufsd_f2_ino_drop: an inode that no name leads to goes, with its blocks
+** (ufsd#481).
+**
+** A sync writes the groups ahead of the inodes, so what has to reach the disk
+** first gets a sync of its own: the name is gone and the link count is 0,
+** then the inode is zero, then the blocks and the inode are free.  *dino is
+** the inode as read; it comes back zeroed.  Nothing is freed unless the zeroed
+** inode is on the disk; what a failure leaves taken stays so until UFSFSCK.
+** Once it is there the inode is freed whatever becomes of the blocks: with a
+** damaged pointer (#575) none is released.
 ** ============================================================ */
 int
-ufsd_f2_ino_release(UFSD_DISK *disk, unsigned ino)
+ufsd_f2_ino_drop(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino)
 {
     UFSD_DINODE old;
+    int         rc;
+    int         wrc;
 
-    if (ufsd_f2_ino_read(disk, ino, &old) != UFSD_RC_OK) return UFSD_RC_IO;
-    return ufsd_f2_ino_free(disk, ino,
-                            (old.mode & UFSD_IFMT) == UFSD_IFDIR);
+    dino->nlink = 0U;
+    if (ufsd_f2_ino_write(disk, ino, dino) != UFSD_RC_OK
+        || ufsd_f2_sync(disk) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    old = *dino;
+    dino->mode = 0U;
+    if (ufsd_f2_ino_write(disk, ino, dino) != UFSD_RC_OK
+        || ufsd_f2_sync(disk) != UFSD_RC_OK)
+        return UFSD_RC_IO;
+    rc = ufsd_f2_bmap_free_all(disk, &old);
+    wrc = ufsd_f2a_ifree(disk, ino, (old.mode & UFSD_IFMT) == UFSD_IFDIR);
+    if (wrc == UFSD_RC_OK) wrc = ufsd_f2_sync(disk);
+    return rc != UFSD_RC_OK ? rc : wrc;
 }
 
 /* ============================================================

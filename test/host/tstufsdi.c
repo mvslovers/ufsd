@@ -543,7 +543,10 @@ test_indirect_unreadable(void)
     CHECK_EQ(free_frags(), before, "unreadable: the remove releases nothing");
     CHECK_EQ(put_file(ufs, "/w/v", (unsigned)BLK(NB), 6), (unsigned)BLK(NB),
              "unreadable: another file is written");
-    audit_image("unreadable, remove");
+    /* the inode is gone; its blocks stay taken until UFSFSCK (#481) */
+    (void)audit_errors("unreadable, remove");
+    CHECK_EQ(g_chk_shared, 0U,
+             "unreadable: no block is free and named, or named twice");
     ufsfree(&ufs);
 
     /* The second single indirect block under the double one: the first one

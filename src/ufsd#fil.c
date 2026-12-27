@@ -59,22 +59,6 @@
 ** ============================================================ */
 
 /* ============================================================
-** ufsd_inode_release
-**
-** Give an inode back to the pool: the inode is zeroed on disk and its bit
-** cleared in one step (ufsd_f2_ino_release).  There is no cache of free
-** inodes to keep in order.
-**
-** The caller persists the allocator state.  Returns UFSD_RC_OK or the write
-** error.
-** ============================================================ */
-int
-ufsd_inode_release(UFSD_DISK *disk, unsigned ino)
-{
-    return ufsd_f2_ino_release(disk, ino);
-}
-
-/* ============================================================
 ** ufsd_stamp
 **
 ** Set ctime/mtime/atime on a UFSD_DINODE to current wallclock.
@@ -216,16 +200,14 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     ** before the name that needs it (#213). */
     rc = ufsd_nam_dir_nlink(disk, parent_ino, 1);
     if (rc != UFSD_RC_OK) {
-        (void)ufsd_fs_bmap_free_all(disk, &dino);
-        (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+        (void)ufsd_fs_ino_drop(disk, new_ino, &dino);  /* already failing */
         return rc;
     }
 
     rc = ufsd_fs_dir_add(disk, parent_ino, dir_name, new_ino);
     if (rc != UFSD_RC_OK) {
         (void)ufsd_nam_dir_nlink(disk, parent_ino, -1);
-        (void)ufsd_fs_bmap_free_all(disk, &dino);
-        (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+        (void)ufsd_fs_ino_drop(disk, new_ino, &dino);  /* already failing */
         return rc;
     }
 
@@ -302,15 +284,7 @@ do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     rc = ufsd_nam_dir_nlink(disk, parent_ino, -1);
     if (rc != UFSD_RC_OK) return rc;
 
-    rc = ufsd_fs_bmap_free_all(disk, &dino);
-    if (rc == UFSD_RC_CORRUPT)          /* as in ufsd_nam_unlink (#575) */
-        (void)ufsd_inode_release(disk, dir_ino);
-    if (rc != UFSD_RC_OK) return rc;
-
-    rc = ufsd_inode_release(disk, dir_ino);
-    if (rc != UFSD_RC_OK) return rc;
-
-    return ufsd_fs_sync(disk);
+    return ufsd_fs_ino_drop(disk, dir_ino, &dino);
 }
 
 /* ============================================================
@@ -576,7 +550,7 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
             }
             rc = ufsd_fs_dir_add(disk, parent_ino, file_name, new_ino);
             if (rc != UFSD_RC_OK) {
-                (void)ufsd_inode_release(disk, new_ino);  /* already failing: keep rc */
+                ufsd_fs_ino_free(disk, new_ino, 0);     /* no blocks yet */
                 return rc;
             }
             if (ufsd_fs_sync(disk) != UFSD_RC_OK) return UFSD_RC_IO;
