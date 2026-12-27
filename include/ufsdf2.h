@@ -262,14 +262,14 @@ int  ufsd_f2_ptr_ok(const UFSD_F2 *f, unsigned frag, unsigned size)  asm("UFSD@U
 int  ufsd_f2_bmap_write(UFSD_BMWALK *w, unsigned lbn, unsigned *phys) asm("UFSD@U1X");
 
 /* ---- block map and inode, ufsd#u1w.c ------------------------------------ */
-/* Give logical block lbn of the inode room for size bytes (a whole block, or
-** for a direct block at the end of the file a run of fragments); *phys is the
-** fragment address.  Everything the call added to the file reads as zeros,
-** except a whole block it allocated new (*fresh = 1), which the caller writes
-** all of.  See ufsd#u1w.c for the contract. */
+/* Put len bytes of src (never NULL) at byte off of logical block lbn of the
+** inode, giving it room for off + len bytes first (a whole block, or for a
+** direct block at the end of the file a run of fragments).  What the call
+** adds around them reads as zeros; what it adds is on the disk before
+** anything names it.  See ufsd#u1w.c for the contract. */
 int  ufsd_f2_balloc(UFSD_DISK *d, unsigned ino, UFSD_DINODE *dino,
-                    unsigned lbn, unsigned size, unsigned *phys,
-                    int *fresh)                                      asm("UFSD@U1O");
+                    unsigned lbn, unsigned off, const void *src,
+                    unsigned len)                                    asm("UFSD@U1O");
 /* Write len bytes at byte off of the run that starts at fragment address
 ** frag (off + len inside the run). */
 int  ufsd_f2_run_write(UFSD_DISK *d, unsigned frag, unsigned off,

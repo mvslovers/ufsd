@@ -58,26 +58,14 @@ ufsd_f2_dir_make(UFSD_DISK *disk, unsigned self, unsigned parent,
                  UFSD_DINODE *dino)
 {
     unsigned char chunk[F2_DIRBLK];
-    unsigned      phys;
-    int           fresh;
     int           rc;
 
     dino->filesize = 0U;
-    rc = ufsd_f2_balloc(disk, self, dino, 0U, F2_DIRBLK, &phys, &fresh);
-    if (rc != UFSD_RC_OK) return rc;
-
     memset(chunk, 0, sizeof chunk);
     de_put(chunk, self, 12U, DT_DIR, ".", 1U);
     de_put(chunk + 12U, parent, F2_DIRBLK - 12U, DT_DIR, "..", 2U);
-    if (fresh) {                                /* fsize 4096: not a layout */
-        (void)ufsd_f2_bmap_free_all(disk, dino);
-        return UFSD_RC_IO;
-    }
-    rc = ufsd_f2_run_write(disk, phys, 0U, chunk, F2_DIRBLK);
-    if (rc != UFSD_RC_OK) {
-        (void)ufsd_f2_bmap_free_all(disk, dino);
-        return rc;
-    }
+    rc = ufsd_f2_balloc(disk, self, dino, 0U, 0U, chunk, F2_DIRBLK);
+    if (rc != UFSD_RC_OK) return rc;
     dino->filesize = F2_DIRBLK;
     return UFSD_RC_OK;
 }
@@ -206,19 +194,14 @@ dir_grow(DWALK *d, unsigned dir_ino, unsigned ino, unsigned type,
     const unsigned bsz = F2_BSZ;
     unsigned       size = d->dino.filesize;
     unsigned       boff = size % bsz;
-    unsigned       phys;
-    int            fresh;
     int            rc;
-    unsigned char *c = d->buf;
+    unsigned char *c = d->buf + boff;
 
-    rc = ufsd_f2_balloc(d->disk, dir_ino, &d->dino, size / bsz,
-                        boff + F2_DIRBLK, &phys, &fresh);
-    if (rc != UFSD_RC_OK) return rc;
-    memset(c, 0, bsz);
-    de_put(c + boff, ino, F2_DIRBLK, type, name, namlen);
+    memset(c, 0, F2_DIRBLK);
+    de_put(c, ino, F2_DIRBLK, type, name, namlen);
     d->lbn = (unsigned)-1;
-    if (fresh) rc = ufsd_f2_data_write(d->disk, phys, c);
-    else       rc = ufsd_f2_run_write(d->disk, phys, boff, c + boff, F2_DIRBLK);
+    rc = ufsd_f2_balloc(d->disk, dir_ino, &d->dino, size / bsz,
+                        boff, c, F2_DIRBLK);
     if (rc != UFSD_RC_OK) return rc;
     d->dino.filesize = size + F2_DIRBLK;
     return ufsd_f2_ino_write(d->disk, dir_ino, &d->dino);
@@ -356,10 +339,6 @@ ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
                   UFSD_DINODE *dino)
 {
     const UFSD_F2 *f = disk->f2;
-    const unsigned bsz = F2_BSZ;
-    unsigned       phys;
-    char          *blk;
-    int            fresh;
     int            rc;
 
     if (tlen < f->symlen) {
@@ -369,24 +348,7 @@ ufsd_f2_link_make(UFSD_DISK *disk, const char *target, unsigned tlen,
         return UFSD_RC_OK;
     }
     dino->filesize = 0U;
-    rc = ufsd_f2_balloc(disk, 0U, dino, 0U, tlen, &phys, &fresh);
-    if (rc != UFSD_RC_OK) return rc;
-    dino->filesize = tlen;
-    if (fresh) {
-        blk = (char *)f2_workbuf(disk, bsz);
-        if (!blk) rc = UFSD_RC_IO;
-        else {
-            memset(blk, 0, bsz);
-            memcpy(blk, target, tlen);
-            rc = ufsd_f2_data_write(disk, phys, blk);
-            free(blk);
-        }
-    } else {
-        rc = ufsd_f2_run_write(disk, phys, 0U, target, tlen);
-    }
-    if (rc != UFSD_RC_OK) {
-        (void)ufsd_f2_bmap_free_all(disk, dino);
-        return rc;
-    }
-    return UFSD_RC_OK;
+    rc = ufsd_f2_balloc(disk, 0U, dino, 0U, 0U, target, tlen);
+    if (rc == UFSD_RC_OK) dino->filesize = tlen;
+    return rc;
 }

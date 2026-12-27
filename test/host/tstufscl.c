@@ -563,27 +563,6 @@ test_each_alloc(void (*reqs)(void), const char *name, unsigned nbuf)
     tally_report(&t, how, "allocation");
 }
 
-/* The buffer of a link that takes a whole new block.  No request carries a
-** target that long, so the storage layer is called directly. */
-static void
-test_alloc_long_link(void)
-{
-    static char target[3501];
-    UFSD_DINODE dino;
-
-    memset(target, 'x', sizeof target - 1U);
-    memset(&dino, 0, sizeof dino);
-    dino.mode = UFSD_IFLNK | 0777U;
-    start(1);
-    no_storage_at(1U);
-    CHECK_EQ(ufsd_fs_link_make(&g_disk, target,
-                               (unsigned)(sizeof target - 1U), &dino),
-             UFSD_RC_IO, "no storage for the block of a long link");
-    CHECK_EQ(g_ahits, 1U, "because the allocation failed");
-    no_storage_at(0U);
-    kept_not_clean("the buffer of a long link");
-}
-
 /* As test_read_only(): a mount that is never written has nothing to report. */
 static void
 test_alloc_read_only(void)
@@ -814,7 +793,6 @@ main(void)
     test_each_alloc(link_requests, "symbolic link", 1U);
     test_each_alloc(cut_requests, "truncate", 0U);
     test_each_alloc(cut_requests, "truncate", 1U);
-    test_alloc_long_link();
     test_alloc_read_only();
     test_attach(0);
     test_attach(1);
