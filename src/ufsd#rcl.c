@@ -246,6 +246,13 @@ ufsd_reclaim(int force)
         }
     }
 
+    /* A stop can have unchained the SSCT and freed the anchor after the eye
+    ** catcher was read: the flags then read as off, and the ASCB was not
+    ** asked.  The stop unchains the SSCT before it frees anything, so a
+    ** second look comes before the first write (#604). */
+    if (ssct_find(UFSD_SSNAME) != ssct)
+        return UFSD_RECLAIM_NONE;
+
     /* --- Step 1: close the door and wake the parked callers ---
     ** Clear UFSD_ANCHOR_ACTIVE so the routine turns every new caller away,
     ** and tell the callers already parked there is no answer.  Keep the eye

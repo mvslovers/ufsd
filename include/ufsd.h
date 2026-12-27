@@ -42,7 +42,7 @@ typedef union ufstimev {
 ** ============================================================ */
 
 #define UFSD_ACTIVE    0x80000000U
-#define UFSD_QUIESCE   0x40000000U
+#define UFSD_QUIESCE   0x40000000U  /* in its normal stop (ufsd_recover) */
 
 /* ============================================================
 ** Forward declarations for all control blocks

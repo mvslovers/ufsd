@@ -1,11 +1,19 @@
-/* TSTUFSST.C - the settle time of the stop (src/ufsd.c, ufsd#520) and the
-** flag that keeps a reclaim off it (ufsd#577)
+/* TSTUFSST.C - the settle time of the stop (src/ufsd.c, ufsd#520), the flag
+** that keeps a reclaim off it (ufsd#577) and the recovery exit of a stop that
+** is cancelled (ufsd#604)
 **
 ** Host-only.  As long as the SVC slot names the routine, a program can enter
 ** it, also after the drain of the stop has found nobody.  So ufsd_shutdown()
 ** lets 0.20 s pass after it has given the slot back, before it frees the
 ** routine, and reads the in-flight count again: a caller still there keeps the
 ** common storage (UFSD098W).
+**
+** A stop that is cancelled must not leave QUIESCE and the slot behind: its
+** recovery exit shuts the door as long as the anchor is this server's, and
+** writes nothing once the stop has forgotten it, which is before it frees it
+** and before it takes QUIESCE off a CSA it keeps.  The cancel is made at a
+** chosen point of the stop: the exit that ESTAE holds there is entered, and
+** the stop does not go on.
 **
 ** ufsd.c is included whole and ufsd#svr.c is the real one.  The drain, the
 ** restore and the order of the teardown are what runs on the target; all
@@ -16,6 +24,7 @@
 */
 
 #include <mbtcheck.h>
+#include <setjmp.h>
 #include <ibm/mvs/ihascvt.h>
 
 #define __asm__(...)                    /* STIMER and WAIT in main()         */
@@ -24,6 +33,8 @@
 #define main ufsd_main
 #include "../../src/ufsd.c"
 #undef main
+#define SRVSTUB_OWN_KEY
+#define SRVSTUB_OWN_ESTAE
 #include "srvstub.h"
 
 static UFSD_ANCHOR g_anchor;
@@ -42,12 +53,87 @@ static unsigned    g_kept;              /* UFSD098W                          */
 static unsigned    g_complete;          /* UFSD099I                          */
 static unsigned    g_flags_unload;      /* the anchor flags at the unload    */
 
+/* where the stop is cancelled */
+enum {
+    AT_NOWHERE, AT_DRAIN, AT_SSCT, AT_UNLOAD, AT_CSA, AT_KEPT
+};
+
+static void       *g_exit;              /* what ESTAE holds                  */
+static void       *g_exit_data;
+static unsigned    g_cancel_at;
+static unsigned    g_entered;           /* the exit was entered              */
+static int         g_percolated;
+static int         g_no_key;            /* __super fails                     */
+static jmp_buf     g_cancelled;
+static UFSD_ANCHOR g_after;             /* the anchor as the exit found it   */
+
+/* ---- ESTAE, the key window and the cancel ----------------------- */
+
+int
+__estae(ESTAE_OP op, void *fp, void *udata)
+{
+    g_exit      = (op == ESTAE_DELETE) ? NULL : fp;
+    g_exit_data = (op == ESTAE_DELETE) ? NULL : udata;
+    return 0;
+}
+
+/* RTM enters the exit with the parameter pair of libc370; the stop is over */
+static void
+cancel(void)
+{
+    void *param[2];
+    SDWA  sdwa;
+
+    g_cancel_at = AT_NOWHERE;
+    g_after     = g_anchor;
+    if (g_exit) {
+        param[0]      = g_exit;
+        param[1]      = g_exit_data;
+        sdwa.SDWAPARM = param;
+        sdwa.SDWARCDE = 99;
+        g_entered++;
+        ((void (*)(SDWA *))g_exit)(&sdwa);
+        g_percolated = (sdwa.SDWARCDE == SDWACWT);
+    }
+    longjmp(g_cancelled, 1);
+}
+
+/* The CSA is no longer this server's: whatever stands there now, the exit
+** must find no way to it. */
+static void
+cancel_gone(void)
+{
+    g_anchor.flags     = UFSD_ANCHOR_ACTIVE | UFSD_ANCHOR_QUIESCE;
+    g_anchor.svc_taken = 0U;
+    cancel();
+}
+
+int
+__super(unsigned char pswkey, unsigned char *savekey)
+{
+    (void)pswkey;
+    if (savekey) *savekey = 0x80;
+    return g_no_key;
+}
+
+int
+__prob(unsigned char pswkey, unsigned char *savekey)
+{
+    (void)pswkey; (void)savekey;
+    /* the window of the kept path that has just taken QUIESCE off */
+    if (g_cancel_at == AT_KEPT && g_anchor.flags == 0U)
+        cancel_gone();
+    return 0;
+}
+
 /* ---- what the stop calls ---------------------------------------- */
 
 int
 ecb_timed_wait(ECB *ecb, unsigned bintvl, unsigned postcode)
 {
     (void)ecb; (void)postcode;
+    if (g_cancel_at == AT_DRAIN)
+        cancel();
     if (bintvl == UFSD_DRAIN_SETTLE && !g_anchor.svc_taken) {
         g_settles_given++;
         g_anchor.inflight += g_count_late;  /* came in just before */
@@ -66,14 +152,30 @@ wtof(const char *t, ...)
 void
 ufsd_svc_unload(UFSD_ANCHOR *anchor)
 {
+    if (g_cancel_at == AT_UNLOAD)
+        cancel_gone();
     anchor->svc_lpa = NULL;
     g_unloaded++;
     g_flags_unload = anchor->flags;
     g_given_first = g_settles_given;
 }
 
-void ufsd_csa_free(UFSD_ANCHOR *anchor)     { (void)anchor; g_csa_freed++; }
-void ufsd_ssct_free(UFSD_ANCHOR *anchor)    { anchor->ssct = NULL; }
+void
+ufsd_csa_free(UFSD_ANCHOR *anchor)
+{
+    (void)anchor;
+    if (g_cancel_at == AT_CSA)
+        cancel_gone();
+    g_csa_freed++;
+}
+
+void
+ufsd_ssct_free(UFSD_ANCHOR *anchor)
+{
+    if (g_cancel_at == AT_SSCT)
+        cancel();                       /* still chained, nothing freed     */
+    anchor->ssct = NULL;
+}
 
 /* ---- what only main() calls, for the linker --------------------- */
 
@@ -130,6 +232,21 @@ fixture(void)
     g_kept = 0;
     g_complete = 0;
     g_flags_unload = 0;
+    memcpy(g_ufsd.eye, "**UFSD**", 8);
+    g_cancel_at = AT_NOWHERE;
+    g_entered = 0;
+    g_percolated = 0;
+    g_no_key = 0;
+    __estae(ESTAE_CREATE, (void *)ufsd_recover, &g_ufsd); /* as main() does */
+}
+
+/* stop, cancelled at `where` */
+static void
+stop_cancelled(unsigned where)
+{
+    g_cancel_at = where;
+    if (!setjmp(g_cancelled))
+        ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
 }
 
 static void
@@ -200,9 +317,77 @@ test_quiesce(void)
     CHECK_EQ((int)g_anchor.flags, 0, "abend: QUIESCE is not set");
 }
 
+/* cancelled while the anchor is this server's: the door is shut */
+static void
+test_cancel_before(void)
+{
+    static const unsigned where[2] = { AT_DRAIN, AT_SSCT };
+    unsigned i;
+
+    for (i = 0; i < 2U; i++) {
+        fixture();
+        g_anchor.inflight = (where[i] == AT_DRAIN) ? 1U : 0U;
+        stop_cancelled(where[i]);
+
+        CHECK_EQ((int)g_entered, 1, "before: an exit is there");
+        CHECK_EQ(g_percolated, 1, "before: it percolates");
+        CHECK_EQ((int)g_anchor.flags, 0, "before: QUIESCE and ACTIVE are off");
+        CHECK_EQ((int)g_anchor.svc_taken, 0, "before: the slot is given back");
+        CHECK(g_slot.svcepa == NULL, "before: the entry is what was found");
+        CHECK_EQ((int)g_unloaded, 0, "before: nothing is unloaded");
+        CHECK_EQ((int)g_csa_freed, 0, "before: nothing is freed");
+    }
+}
+
+/* cancelled after the stop has forgotten the anchor: nothing is written */
+static void
+test_cancel_after(void)
+{
+    static const unsigned where[3] = { AT_UNLOAD, AT_CSA, AT_KEPT };
+    unsigned i;
+
+    for (i = 0; i < 3U; i++) {
+        fixture();
+        g_anchor.inflight = (where[i] == AT_KEPT) ? 1U : 0U;
+        stop_cancelled(where[i]);
+
+        CHECK_EQ((int)g_entered, 1, "after: an exit is there");
+        CHECK_EQ(g_percolated, 1, "after: it percolates");
+        CHECK(memcmp(&g_anchor, &g_after, sizeof g_anchor) == 0,
+              "after: the anchor is not written");
+    }
+}
+
+/* every way back from the stop takes the exit with it: its parameter is on
+** the stack of main().  An abend has none of its own in the stop. */
+static void
+test_exit_gone(void)
+{
+    fixture();
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK(g_exit == NULL, "freed: no exit left");
+
+    fixture();
+    g_anchor.inflight = 1U;
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK(g_exit == NULL, "kept: no exit left");
+
+    fixture();
+    g_no_key = 1;                       /* UFSD097E */
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK(g_exit == NULL, "no key 0: no exit left");
+
+    fixture();
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_ABEND);
+    CHECK(g_exit == NULL, "abend: no exit left");
+}
+
 int
 main(void)
 {
+    test_cancel_before();
+    test_cancel_after();
+    test_exit_gone();
     test_nobody();
     test_late_caller();
     test_drain_ran_out();
