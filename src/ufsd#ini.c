@@ -670,7 +670,7 @@ ufsd_ufs_init(UFSD_STC *stc)
 
 /* What the operator is told when a disk was written back at UNMOUNT or at
 ** the stop; rc is the answer of ufsd_fs_close / ufsd_fs_abort. */
-static void
+static inline void
 report_writeback(const UFSD_DISK *disk, int rc)
 {
     if (rc == UFSD_FS_NOTCLEAN)
@@ -680,6 +680,47 @@ report_writeback(const UFSD_DISK *disk, int rc)
         wtof("UFSD130W SUPERBLOCK WRITEBACK FAILED FOR DSN=%s", disk->dsn);
     else
         wtof("UFSD131I SUPERBLOCK WRITTEN FOR DSN=%s", disk->dsn);
+}
+
+/* ============================================================
+** drop_disk
+**
+** Take the filesystem in slot `idx` away, at UNMOUNT and at the stop: write
+** it back, give back its buffers, close the data set and DYNFREE a DD that
+** ufsd_disk_mount_dyn allocated.  A removed file that is still open is freed
+** before the disk is marked clean (ufsd_nam_disk_close).  After an abend
+** (abend = 1) nothing is freed, the disk is not marked clean, and what a
+** request that did not finish (stc->busy) left in the caches is not written
+** (ufsd_fs_abort).  The pointer in stc->disks[idx] is stale afterwards.
+** ============================================================ */
+static void
+drop_disk(UFSD_STC *stc, unsigned idx, int abend)
+{
+    UFSD_DISK *disk = stc->disks[idx];
+    char       ddname[9];
+
+    /* Write superblock back to disk for RW filesystems */
+    if ((disk->flags & UFSD_DISK_OPEN) &&
+        !(disk->flags & UFSD_DISK_RDONLY)) {
+        report_writeback(disk,
+                         abend ? ufsd_fs_abort(disk, (int)stc->busy)
+                               : ufsd_nam_disk_close(stc->anchor, (int)idx,
+                                                     disk));
+    }
+    /* Whatever the block buffer still holds goes to disk first */
+    if (ufsd_bc_detach(stc, disk) != UFSD_RC_OK)
+        wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
+             disk->dsn);
+    if (ufsd_cg_detach(stc, disk) != UFSD_RC_OK)
+        wtof("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=%s",
+             disk->dsn);
+
+    /* Save ddname before close_disk frees the struct */
+    memcpy(ddname, disk->ddname, 9);
+    close_disk(disk);
+    /* Free DYNALLOC'd DDs (generated names start with "UFD") */
+    if (memcmp(ddname, "UFD", 3) == 0)
+        __dsfree(ddname);
 }
 
 /* ============================================================
@@ -697,34 +738,12 @@ void
 ufsd_ufs_term(UFSD_STC *stc, int abend)
 {
     unsigned i;
-    char     ddname[9];
 
     if (!stc) return;
 
     for (i = 0; i < stc->ndisks; i++) {
-        UFSD_DISK *d = stc->disks[i];
-        if (!d) continue;
-        /* Write superblock back to disk for RW filesystems */
-        if ((d->flags & UFSD_DISK_OPEN) &&
-            !(d->flags & UFSD_DISK_RDONLY)) {
-            int wrc = abend ? ufsd_fs_abort(d, (int)stc->busy)
-                            : ufsd_fs_close(d);
-
-            report_writeback(d, wrc);
-        }
-        /* Whatever the block buffer still holds goes to disk first */
-        if (ufsd_bc_detach(stc, d) != UFSD_RC_OK)
-            wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
-                 d->dsn);
-        if (ufsd_cg_detach(stc, d) != UFSD_RC_OK)
-            wtof("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=%s",
-                 d->dsn);
-        /* Save ddname before close_disk frees the struct */
-        memcpy(ddname, d->ddname, 9);
-        close_disk(d);
-        /* Free DYNALLOC'd DDs (generated names start with "UFD") */
-        if (memcmp(ddname, "UFD", 3) == 0)
-            __dsfree(ddname);
+        if (!stc->disks[i]) continue;
+        drop_disk(stc, i, abend);
         stc->disks[i] = NULL;
     }
     stc->ndisks = 0;
@@ -740,7 +759,6 @@ int
 ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
 {
     UFSD_DISK *disk;
-    char       ddname[9];
     unsigned   i;
     int        found;
 
@@ -768,24 +786,7 @@ ufsd_disk_umount(UFSD_STC *stc, const char *mountpath)
     disk = stc->disks[found];
     wtof("UFSD064I UNMOUNTING %s FROM %s", disk->dsn, disk->mountpath);
 
-    /* Write superblock back to disk for RW filesystems */
-    if ((disk->flags & UFSD_DISK_OPEN) &&
-        !(disk->flags & UFSD_DISK_RDONLY)) {
-        report_writeback(disk, ufsd_fs_close(disk));
-    }
-
-    if (ufsd_bc_detach(stc, disk) != UFSD_RC_OK)
-        wtof("UFSD163W BLOCK BUFFER WRITEBACK FAILED FOR DSN=%s",
-             disk->dsn);
-    if (ufsd_cg_detach(stc, disk) != UFSD_RC_OK)
-        wtof("UFSD165W GROUP CACHE WRITEBACK FAILED FOR DSN=%s",
-             disk->dsn);
-
-    /* Save ddname, close, DYNFREE if applicable */
-    memcpy(ddname, disk->ddname, 9);
-    close_disk(disk);
-    if (memcmp(ddname, "UFD", 3) == 0)
-        __dsfree(ddname);
+    drop_disk(stc, (unsigned)found, 0);
 
     ufsd_disk_remove(stc->anchor, stc, (unsigned)found);
 
