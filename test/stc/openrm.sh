@@ -41,6 +41,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/openrm.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access IBMUSER.OPENRM.ROOT IBMUSER.OPENRM.DISK
 
 root=IBMUSER.OPENRM.ROOT
 disk=IBMUSER.OPENRM.DISK

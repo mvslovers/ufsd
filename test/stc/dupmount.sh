@@ -49,6 +49,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/dupmount.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.DUPMNT.*"
 
 root=IBMUSER.DUPMNT.ROOT      # the root
 home=IBMUSER.DUPMNT.HOME      # mounted read/write at /u/ibmuser
@@ -170,9 +171,9 @@ curl -s -o /dev/null -w "   $parmlib($member): HTTP %{http_code}\n" -u "$mauth" 
 echo "== A: MOUNT statements of the configuration member"
 stc_stop
 set_mark
+n=$(count "UFSD001I UFSD ")
 console "/S UFSD,M=$member" 1 >/dev/null
 started=1
-n=$(count "UFSD001I UFSD ")
 wait_for "UFSD001I UFSD " $((n + 1)) 90 || die "UFSD did not come up with $member"
 log | tail -n +$((mark + 1)) | grep -a -E 'UFSD(000|001|060|123|184)' | sed 's/^/   /'
 
