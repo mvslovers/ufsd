@@ -40,9 +40,12 @@ upgrade routes use it too.
 | Distribution library | `UFSD.AUFSDLOD` |
 | Sample library | `UFSD.SAMPLIB` |
 
-The release candidate 2.0.0-rc1 has an FMID of its own, `TUFS2R1`, and installs
-through `UFSLINK` as well. The install of 2.0.0 over it deletes that id, and the
-jobs below name it, so they also remove a system that has the candidate alone.
+The release candidates have FMIDs of their own, `TUFS2R1` (2.0.0-rc1) and
+`TUFS2R2` (2.0.0-rc2), and install through `UFSLINK` as well. The install of
+2.0.0 over 2.0.0-rc1 deletes `TUFS2R1`. The jobs below name both ids, so they
+also remove a system that has a candidate alone. The output shown in this
+document is from runs made before 2.0.0-rc2: it does not list `TUFS2R2`, and a
+run of the jobs as they are printed has a line for that id as well.
 
 The data set names carry no version (issue #71), so there is only one UFSD
 installation on a system, whichever release put it there. Releases before 1.3.0
@@ -71,7 +74,7 @@ id of the
 current release and of its predecessor clears only the newest of them. Both ways
 below therefore name **every id UFSD has ever used** (`TUFS110`, `TUFS120`,
 `TUFS130`, `TUFS140`, `TUFS150`, `TUFS151`, `TUFS152`, `TUFS153`, `TUFS154`,
-`TUFS2R1` and `TUFS200`), and you need not know which releases the system has
+`TUFS2R1`, `TUFS2R2` and `TUFS200`), and you need not know which releases the system has
 seen. The jobs
 are written for releases up to 2.0.0. If a later release adds an id, it is added
 to every list here.
@@ -108,7 +111,7 @@ Three things in the job matter:
 - The `APPLY` and the `ACCEPT` step each carry a `HMASMP.LINKLIB`, a
   `HMASMP.UFSLINK` and a `HMASMP.AUFSDLOD` statement. SMP deletes a module
   through the DD name it recorded when it installed it: `UFSLINK` for release
-  2.0.0 and its release candidate, `LINKLIB` for every release before them.
+  2.0.0 and its release candidates, `LINKLIB` for every release before them.
   Submit the job with all three; one that the installed release does not use
   does no harm. The statements come
   after the `EXEC` statement and before `SMPCNTL`, in this order, as in the
@@ -132,12 +135,12 @@ Three things in the job matter:
   `APPLY` is not run, and a condition on a step that was not run holds nothing
   back.
 - The `++VER` statement is on two lines, and it has to stay so. SMP reads
-  columns 1 to 72 of a card and nothing after them. With all eleven ids on one
-  line the card is 109 characters long, and the `RECEIVE` ends with return code
+  columns 1 to 72 of a card and nothing after them. With all twelve ids on one
+  line the card is 117 characters long, and the `RECEIVE` ends with return code
   08 and the messages `HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68`
   and `HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT`.
   The `APPLY` and the `ACCEPT` step are then not run, and nothing is removed.
-  The first line of the job below is 59 characters long, the second 53.
+  The first line of the job below is 59 characters long, the second 61.
 
 Submit this job:
 
@@ -149,7 +152,7 @@ Submit this job:
 //SMPPTFIN DD  *
 ++FUNCTION(TUFSDEL) .
 ++VER(Z038) DELETE(TUFS110,TUFS120,TUFS130,TUFS140,TUFS150,
-   TUFS151,TUFS152,TUFS153,TUFS154,TUFS2R1,TUFS200) .
+   TUFS151,TUFS152,TUFS153,TUFS154,TUFS2R1,TUFS2R2,TUFS200) .
 /*
 //SMPCNTL  DD  *
  RESETRC .
@@ -192,8 +195,8 @@ HMA2050    RECEIVE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 
 The apply deletes the six load modules from the target library. After the accept
 job it also ends with return code 04, because SMP does not find `TUFS200` in the
-restore data set (`HMA2461`). On a system with the release candidate the line
-names `TUFS2R1`:
+restore data set (`HMA2461`). On a system with a release candidate the line
+names the id of that candidate, `TUFS2R1` or `TUFS2R2`:
 
 ```
  APPLY S(TUFSDEL) DIS(WRITE) .
@@ -331,14 +334,18 @@ and TK5 with a fresh installation, with an upgrade from 1.5.3 and with release
 had not. In the state before the accept job the `APPLY` ends with return code 00
 and prints no `HMA2461` line, and `UFSD.UFSDLOAD` is still there. A system with
 more than one product in the same zones, and a dummy function with a `++MAC`
-element instead of none have not been measured. Whatever the system, the `LIST`
-in step 4 is the proof.
+element instead of none have not been measured. With `TUFS2R2` in the lists,
+the jobs of steps 2 and 3 were run on a TK5 test system on which 2.0.0-rc2 had
+been installed over 2.0.0-rc1 and accepted: both libraries listed no member and
+the `LIST` found none of the ids. The [fallback](#the-fallback-uclin-alone) was
+run on MVS/CE with 2.0.0-rc2 installed over 1.5.4 and accepted: its `LIST` found
+none of the ids either. Whatever the system, the `LIST` in step 4 is the proof.
 
 ## 3. Free the ids
 
 The dummy function has not made the ids free. It has left `TUFSDEL` itself in
 both zones, with the status `REC APP ACC`, and a mark `DELBY = TUFSDEL` on every
-id it deleted that no release had deleted before. This job removes the twelve
+id it deleted that no release had deleted before. This job removes the thirteen
 entries from the CDS (what is applied)
 and the ACDS (what is accepted). It changes the two SMP data bases and no
 library:
@@ -352,6 +359,7 @@ library:
  UCLIN CDS .
   DEL SYSMOD(TUFSDEL) .
   DEL SYSMOD(TUFS200) .
+  DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
   DEL SYSMOD(TUFS154) .
   DEL SYSMOD(TUFS153) .
@@ -369,6 +377,7 @@ library:
  UCLIN ACDS .
   DEL SYSMOD(TUFSDEL) .
   DEL SYSMOD(TUFS200) .
+  DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
   DEL SYSMOD(TUFS154) .
   DEL SYSMOD(TUFS153) .
@@ -388,6 +397,8 @@ library:
  LIST ACDS SYSMOD(TUFSDEL) .
  LIST CDS  SYSMOD(TUFS200) .
  LIST ACDS SYSMOD(TUFS200) .
+ LIST CDS  SYSMOD(TUFS2R2) .
+ LIST ACDS SYSMOD(TUFS2R2) .
  LIST CDS  SYSMOD(TUFS2R1) .
  LIST ACDS SYSMOD(TUFS2R1) .
  LIST CDS  SYSMOD(TUFS154) .
@@ -452,7 +463,7 @@ Step `UCLACDS` gives the same. Any other message is not expected.
 ## 4. Read the LIST — this is the actual result
 
 The last step of the job is the result. For every id, in both zones, it must
-answer that the entry was not found. These are the first two of the twenty-four
+answer that the entry was not found. These are the first two of the twenty-six
 statements, as the step printed them:
 
 ```
@@ -478,8 +489,8 @@ installation).
 
 **Read the stanzas, not the return code of the step.** A mark that is still
 there answers with return code 00, so it does not raise the return code of the
-step above the 04 that you expect. The job has twenty-four `LIST` statements,
-and all twenty-four must show the id as not found. A stanza that names
+step above the 04 that you expect. The job has twenty-six `LIST` statements,
+and all twenty-six must show the id as not found. A stanza that names
 `TYPE = FUNCTION` is an entry that is still there, whether it shows the status
 `REC APP ACC` or only a `DELBY` of its successor. This is what the statements
 `LIST CDS SYSMOD(TUFS200)` and `LIST CDS SYSMOD(TUFSDEL)` print after step 2,
@@ -579,6 +590,7 @@ library:
   DEL LMOD(UFSMIGR) .
   DEL LMOD(UFSDSSIR) .
   DEL SYSMOD(TUFS200) .
+  DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
   DEL SYSMOD(TUFS154) .
   DEL SYSMOD(TUFS153) .
@@ -608,6 +620,7 @@ library:
   DEL MOD(UFSMIGR) .
   DEL MOD(UFSDSSIR) .
   DEL SYSMOD(TUFS200) .
+  DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
   DEL SYSMOD(TUFS154) .
   DEL SYSMOD(TUFS153) .
@@ -625,6 +638,8 @@ library:
  RESETRC .
  LIST CDS  SYSMOD(TUFS200) .
  LIST ACDS SYSMOD(TUFS200) .
+ LIST CDS  SYSMOD(TUFS2R2) .
+ LIST ACDS SYSMOD(TUFS2R2) .
  LIST CDS  SYSMOD(TUFS2R1) .
  LIST ACDS SYSMOD(TUFS2R1) .
  LIST CDS  SYSMOD(TUFS154) .
@@ -744,7 +759,7 @@ answers `HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR` and does
 nothing. With both blocks in one step, the ids that the system never had would
 leave the ACDS untouched.
 
-Then read the `LIST` as in step 4, here twenty-two statements without `TUFSDEL`,
+Then read the `LIST` as in step 4, here twenty-four statements without `TUFSDEL`,
 and, if you remove UFSD for good, scratch the libraries as in step 5. `UCLIN`
 changes only the inventory: until you scratch them, the load modules are still
 in the target library, and the copies that SMP accepted are in the distribution
@@ -823,9 +838,8 @@ Ask SMP which id owns the load module. This job lists the module in both zones:
 Read the `FMID` line of the stanza (the stanzas are shown in [step
 6](#6-check-the-result)). UFSD has used these ids, and no others: `TUFS110`,
 `TUFS120`, `TUFS130`, `TUFS140`, `TUFS150`, `TUFS151`, `TUFS152`, `TUFS153`,
-`TUFS154`, `TUFS2R1` (the release candidate 2.0.0-rc1) and `TUFS200`. If the
-`FMID` is one
-of them, the system belongs to the main way above and this section is not for
+`TUFS154`, `TUFS2R1` (2.0.0-rc1), `TUFS2R2` (2.0.0-rc2) and `TUFS200`. If the
+`FMID` is one of them, the system belongs to the main way above and this section is not for
 you. If it is any other id, such as `TUFS160`, you are in the right section.
 
 The steps are those of the main way, with two differences. `TUFS160` is named in
@@ -848,10 +862,10 @@ one change: `TUFS160` is added to the `DELETE` operand, between `TUFS154` and
 `HMASMP` statements, the `COND` on the later steps and the member list at the
 end, stays as it is there.
 
-Keep the card on two lines. With the twelve ids on one line it is 117 characters
+Keep the card on two lines. With the thirteen ids on one line it is 125 characters
 long, and SMP reads columns 1 to 72 and nothing after them (see the third point
 of step 2). The job of step 2 breaks the card after `TUFS150,`; the second line,
-with `TUFS160` on it, is 61 characters long.
+with `TUFS160` on it, is 69 characters long.
 
 ```
 //UFSDDEL  JOB (SYS),'UFSD DELETE',
@@ -861,7 +875,7 @@ with `TUFS160` on it, is 61 characters long.
 //SMPPTFIN DD  *
 ++FUNCTION(TUFSDEL) .
 ++VER(Z038) DELETE(TUFS110,TUFS120,TUFS130,TUFS140,TUFS150,
-   TUFS151,TUFS152,TUFS153,TUFS154,TUFS160,TUFS2R1,TUFS200) .
+   TUFS151,TUFS152,TUFS153,TUFS154,TUFS160,TUFS2R1,TUFS2R2,TUFS200) .
 /*
 //SMPCNTL  DD  *
  RESETRC .
@@ -940,11 +954,11 @@ statements of both `UCLIN` blocks and to the `LIST` statements. In the job that
 was run, `TUFS160` is the second `DEL` statement of each block, right after
 `TUFSDEL` and ahead of `TUFS200`. In the `LIST` step it follows `TUFSDEL` in the
 same way (`LIST CDS` for `TUFSDEL` and `TUFS160`, then `LIST ACDS` for both),
-and the eleven pairs for `TUFS200` down to `TUFS110` come after. Each zone now
-takes thirteen `DEL` statements, `TUFSDEL` and the twelve ids, and the `LIST` step
-has twenty-six statements.
+and the twelve pairs for `TUFS200` down to `TUFS110` come after. Each zone now
+takes fourteen `DEL` statements, `TUFSDEL` and the thirteen ids, and the `LIST`
+step has twenty-eight statements.
 
-Both `UCLIN` steps end with return code 00, and all thirteen `DEL` statements of
+Both `UCLIN` steps end with return code 00, and all fourteen `DEL` statements of
 each report `HMA2550 UPDATE COMPLETE`. The second zone needs no statement
 beyond these. The step `UCLCDS` begins like this:
 
@@ -961,7 +975,7 @@ HMA2550    UPDATE COMPLETE FOR TUFS200
 Step `UCLACDS` gives the same. Any other message is not expected.
 
 Read the `LIST` as in [step 4](#4-read-the-list--this-is-the-actual-result):
-all twenty-six statements must show their id as not found, and the step ends
+all twenty-eight statements must show their id as not found, and the step ends
 with return code 04. A stanza with `TYPE = FUNCTION` for `TUFS160` is an entry
 that is still there, in whichever zone it shows.
 

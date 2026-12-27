@@ -62,20 +62,30 @@ Current: **`TUFS154`** for 1.5.4, deleting `TUFS153`, `TUFS152`, `TUFS151`
 and `TUFS150` (every 1.5.x, board 2026-12-23); it is a patch, cut on the
 branch `release-1.5.x`, whose
 `mbt.toml` sets `fmid` and `delete` explicitly (1.5.2: `fmid = "TUFS152"`,
-`delete = ["TUFS151"]`). `main` carries `2.0.0-rc1` (there is no 1.6.0 and no
-1.7.0, ufsd#258). That candidate was published under **`TUFS2R1`** (board,
-2026-12-25), so that `TUFS200` stays free for the release, and the id is spent.
-`main` has no `fmid` line again: the FMID of 2.0.0 is derived, and `mbt package`
-refuses the tree until the version is `2.0.0`. The `delete` of `main` is
-explicit:
+`delete = ["TUFS151"]`). `main` carries `2.0.0-rc2` (there is no 1.6.0 and no
+1.7.0, ufsd#258). The first candidate, 2.0.0-rc1, was published under
+**`TUFS2R1`** (board, 2026-12-25), so that `TUFS200` stays free for the release,
+and the id is spent. The second, 2.0.0-rc2, is packaged under **`TUFS2R2`**: the
+`fmid` line of `main` is for that candidate only.
+
+**Before 2.0.0** (ufsd#618, started once `v2.0.0-rc2` is tagged): remove the
+`fmid` line, so that the FMID is derived again (`TUFS200`), and add `TUFS2R2` to
+`delete`, to the levels named in `docs/installation.md` and in the install and
+upgrade chapters of the User's Guide, and to `CHANGELOG.md`. With the `fmid`
+line left in, 2.0.0 is packaged as `TUFS2R2`; with `TUFS2R2` left out of
+`delete`, the install over 2.0.0-rc2 ends with RC 00 and `NOT SEL`. The removal
+jobs name `TUFS2R2` already.
+
+The `delete` of `main` is explicit:
 `delete = ["TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]`,
-the one place that says what 2.0.0 replaces: every 1.5.x (board,
-2026-12-23) and the
-release candidate (ufsd#418), so that the upgrade is direct from any of them.
+the one place that says what is replaced: every 1.5.x (board, 2026-12-23) and
+the first candidate (ufsd#418), so that the upgrade is direct from any of them.
+2.0.0 adds `TUFS2R2`, the second candidate (ufsd#618).
 An FMID that is not in the list is not replaced, and SMP ends with RC 00 and
 `NOT SEL` (measured with 2.0.0 over 2.0.0-rc1 and `TUFS2R1` left out: every step
 RC 00, all six modules `NOT SEL`). A further release candidate needs an id of
-its own, and that id joins `delete` and the lists named below. If a release
+its own; that id joins the removal jobs at once, and `delete` with the next
+package that replaces it. If a release
 before 2.0.0 is cut from `release-1.5.x`, its id joins them as well
 (`docs/installation.md` section 10, `TUFSDEL` in `docs/uninstall.md`).
 The derivation from `[project] version` and `[smp] prefix` (1.5.0 gave
@@ -91,8 +101,8 @@ mbt 3.0.0-dev 6db906e):
   `DELETE` of the previous minor's id whatever was released in between, so
   2.0.0 would delete `TUFS190`, a level that never existed, while a 1.5.x id
   is the installed owner. 2.0.0 is cut with
-  `delete = ["TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]`
-  beside the derived `fmid`. A successor that does not delete the installed
+  `delete = ["TUFS2R2", "TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151",
+  "TUFS150"]` beside the derived `fmid`. A successor that does not delete the installed
   owner of
   `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not
@@ -109,7 +119,7 @@ mbt 3.0.0-dev 6db906e):
   release; the release page carries the correction). `docs/installation.md`
   section 10 opens with the `LIST CDS/ACDS MOD(UFSD)` check -- keep it, and
   update its "direct upgrade" owners with every release: with 2.0.0 they are
-  `TUFS2R1`, `TUFS154`, `TUFS153`, `TUFS152`, `TUFS151` and `TUFS150`, all in
+  `TUFS2R2`, `TUFS2R1`, `TUFS154`, `TUFS153`, `TUFS152`, `TUFS151` and `TUFS150`, all in
   the 2.0.0 `delete` list. The chain through 1.5.3 does not help SMP: it looks
   only at
   the list of the release being installed. The ids of every release go into
@@ -123,7 +133,8 @@ released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
 `release-1.5.x`), `TUFS152` (1.5.2, released 2026-10-27 from `release-1.5.x`),
 `TUFS153` (1.5.3, released 2026-12-23 from `release-1.5.x`), `TUFS154` (1.5.4,
 released 2026-12-26 from `release-1.5.x`), and `TUFS2R1` (2.0.0-rc1, published
-2026-12-25 as a pre-release, ufsd#418). `TUFS160` and `TUFS170` go to no
+2026-12-25 as a pre-release, ufsd#418). `TUFS2R2` is taken for 2.0.0-rc2 and is
+spent once that candidate is published. `TUFS160` and `TUFS170` go to no
 release: 1.6.0 and 1.7.0 are not released, `main` ships as 2.0.0 (`TUFS200`).
 (A development
 build of `main` as 1.6.0-dev carried `TUFS160`; see the development-build

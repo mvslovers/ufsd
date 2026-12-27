@@ -177,5 +177,7 @@ minor after one, need explicit `fmid`/`delete`: 2.0.0 (`TUFS200`) sets
 `delete = ["TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]`,
 every 1.5.x (board, 2026-12-23: SMP deletes only what the list names, so the upgrade is
 direct from any 1.5.x) and `TUFS2R1`, the FMID of the published candidate
-2.0.0-rc1, which is spent (ufsd#418). Read `internals/releasing.md`
+2.0.0-rc1, which is spent (ufsd#418). While `main` carries 2.0.0-rc2 it also sets
+`fmid = "TUFS2R2"`, for that candidate only; **before 2.0.0 the line goes and
+`TUFS2R2` joins `delete`** (ufsd#618). Read `internals/releasing.md`
 before any release.
