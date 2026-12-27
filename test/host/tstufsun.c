@@ -2,7 +2,8 @@
 ** inode on the disk before a block of it is free (#481)
 **
 ** REMOVE, the last close of a removed file, RENAME over a file and over a
-** directory and RMDIR free an inode and its blocks.  A cylinder group goes to
+** directory and RMDIR free an inode and its blocks, and so do the stop and
+** UNMOUNT for files that were removed while open (#589).  A cylinder group goes to
 ** the disk ahead of the inode records of the same sync, so both have to be in
 ** separate syncs.  MKDIR and SYMLINK do the same when the name cannot be
 ** entered: the new inode and its block go again.
@@ -18,7 +19,9 @@
 **    made behind the request, /w/n and /w/b, whose name can go to the disk
 **    ahead of their inode);
 **  - a name /w/a that still leads to what the request removes finds it as it
-**    was.
+**    was;
+**  - after a stop or UNMOUNT, a disk that says it is clean has nothing
+**    UFSFSCK finds: a file that could not be freed keeps it not clean.
 **
 ** The last part damages images the way the server before #481 did and runs
 ** UFSFSCK REPAIR over them.
@@ -36,7 +39,7 @@
 
 /* ---- the requests -------------------------------------------------------- */
 
-enum { OP_REMOVE, OP_CLOSE, OP_OVER, OP_DIROVER, OP_RMDIR,
+enum { OP_REMOVE, OP_CLOSE, OP_STOP, OP_OVER, OP_DIROVER, OP_RMDIR,
        OP_MKDIR, OP_MKDIRP, OP_SYMLINK };
 
 typedef struct scen {
@@ -52,12 +55,13 @@ static const SCEN g_scen[] = {
     { "REMOVE, single indirect",            OP_REMOVE,  14U, 0U,   6U },
     { "REMOVE, double indirect",            OP_REMOVE,   1U, DBL,  7U },
     { "last close of a removed file",       OP_CLOSE,   14U, 0U,   4U },
+    { "stop and UNMOUNT, two removed files", OP_STOP,    14U, 0U,   9U },
     { "RENAME over a file",                 OP_OVER,    14U, 0U,   6U },
     { "RENAME over a directory",            OP_DIROVER,  0U, 0U,   6U },
     { "RMDIR",                              OP_RMDIR,    0U, 0U,   6U },
-    { "MKDIR, the directory has to move",   OP_MKDIR,    0U, 0U,   9U },
-    { "mkdir_p, the directory has to move", OP_MKDIRP,   0U, 0U,   9U },
-    { "SYMLINK, the directory has to move", OP_SYMLINK,  0U, 0U,   9U },
+    { "MKDIR, the directory has to move",   OP_MKDIR,    0U, 0U,  10U },
+    { "mkdir_p, the directory has to move", OP_MKDIRP,   0U, 0U,  10U },
+    { "SYMLINK, the directory has to move", OP_SYMLINK,  0U, 0U,  10U },
 };
 
 #define NSCEN (sizeof g_scen / sizeof g_scen[0])
@@ -66,6 +70,13 @@ static int
 makes_a_name(const SCEN *s)
 {
     return s->op >= OP_MKDIR;
+}
+
+/* The file is removed before the request and still open. */
+static int
+removed_open(const SCEN *s)
+{
+    return s->op == OP_CLOSE || s->op == OP_STOP;
 }
 
 /* "/w/p/" and a name of NAMELEN characters, the n-th one. */
@@ -88,6 +99,8 @@ static unsigned g_watch_gen;
 static unsigned g_watch_size;
 static unsigned g_bad_names;            /* bad names seen in the run        */
 static unsigned g_bad_runs;             /* runs of a set with a bad name    */
+static unsigned g_false_clean;          /* runs: clean, but findings        */
+static unsigned g_kept_unclean;         /* failed closes that left not clean */
 
 /* As image_inode(), from the superblock of the image: the check also runs
 ** when nothing is mounted. */
@@ -124,6 +137,32 @@ inode_is_used(unsigned ino)
     return (cg[ino >> 3] >> (ino & 7U)) & 1U;
 }
 
+/* The entry at e of an image directory.  Returns the directory it names,
+** for the walk to go into, else 0.  The two files made behind the request
+** (/w/n, /w/b) are left out. */
+static unsigned
+check_entry(const unsigned char *e)
+{
+    unsigned             child = f2_get32(e);
+    const unsigned char *ci;
+    unsigned             mode;
+    int                  one = e[7] == 1U;      /* a name of one character */
+
+    if (child == 0U || e[8] == '.') return 0U;
+    if (one && (e[8] == 'n' || e[8] == 'b')) return 0U;
+    ci   = disk_inode(child);
+    mode = f2_get16(ci + DI_MODE);
+    if (mode == 0U || !inode_is_used(child)) {
+        g_bad_names++;
+        return 0U;
+    }
+    if (one && e[8] == 'a' && child == g_watch_ino
+        && (f2_get32(ci + DI_GEN) != g_watch_gen
+            || f2_get32(ci + DI_SIZE_LO) != g_watch_size))
+        g_bad_names++;
+    return (mode & UFSD_IFMT) == UFSD_IFDIR ? child : 0U;
+}
+
 /* Every entry below directory `ino` of the image.  The directories of this
 ** test are small: direct blocks only, three levels. */
 static void
@@ -136,34 +175,18 @@ check_names(unsigned ino, unsigned depth)
         unsigned frag = f2_get32(di + DI_DB + 4U * lbn);
         unsigned n = size - lbn * BSZ < BSZ ? size - lbn * BSZ : BSZ;
         const unsigned char *p;
-        unsigned reclen;
+        unsigned off = 0U;
 
         if (frag == 0U || frag / 4U >= NREC) continue;
         p = rec_at(frag) + (frag % 4U) * 1024U;
-        for (unsigned off = 0U; off + 8U <= n; off += reclen) {
-            unsigned             child = f2_get32(p + off);
-            const unsigned char *ci;
-            unsigned             mode;
+        while (off + 8U <= n) {
+            unsigned reclen = f2_get16(p + off + 4U);
+            unsigned dir;
 
-            reclen = f2_get16(p + off + 4U);
             if (reclen < 8U) break;
-            if (child == 0U || p[off + 8U] == '.') continue;
-            if (p[off + 7U] == 1U
-                && (p[off + 8U] == 'n' || p[off + 8U] == 'b'))
-                continue;
-            ci   = disk_inode(child);
-            mode = f2_get16(ci + DI_MODE);
-            if (mode == 0U || !inode_is_used(child)) {
-                g_bad_names++;
-                continue;
-            }
-            if (child == g_watch_ino && p[off + 7U] == 1U
-                && p[off + 8U] == 'a'
-                && (f2_get32(ci + DI_GEN) != g_watch_gen
-                    || f2_get32(ci + DI_SIZE_LO) != g_watch_size))
-                g_bad_names++;
-            if ((mode & UFSD_IFMT) == UFSD_IFDIR && depth < 3U)
-                check_names(child, depth + 1U);
+            dir = check_entry(p + off);
+            if (dir != 0U && depth < 3U) check_names(dir, depth + 1U);
+            off += reclen;
         }
     }
 }
@@ -280,7 +303,12 @@ prepare_subject(const SCEN *s, RUN *r)
     }
     fd = make_subject(s);
     if (fd < 0) return 0;
-    if (s->op == OP_CLOSE) {
+    if (s->op == OP_STOP) {             /* a second one, a short file */
+        int fd2 = make_dense("/w/s", 1U, ID_N);
+
+        if (fd2 < 0 || ufs_remove(r->ufs, "/w/s") != UFSD_RC_OK) return 0;
+    }
+    if (removed_open(s)) {
         r->fd = fd;
         return ufs_remove(r->ufs, "/w/a") == UFSD_RC_OK;
     }
@@ -309,7 +337,7 @@ prepare(const SCEN *s, RUN *r)
         return 0;
     }
     if (ufsd_fs_sync(&g_disk) != UFSD_RC_OK) return 0;
-    if (!makes_a_name(s) && s->op != OP_CLOSE) {
+    if (!makes_a_name(s) && !removed_open(s)) {
         if (ufs_stat(r->ufs, "/w/a", &st) != UFSD_RC_OK) return 0;
         g_watch_ino  = st.inode_number;
         g_watch_gen  = f2_get32(image_inode(g_watch_ino) + DI_GEN);
@@ -341,6 +369,8 @@ request(const SCEN *s, RUN *r)
     switch (s->op) {
     case OP_REMOVE:  return ufs_remove(r->ufs, "/w/a") == UFSD_RC_OK;
     case OP_CLOSE:   return close_rc(r->fd) == UFSD_RC_OK;
+    case OP_STOP:
+        return ufsd_nam_disk_close(&g_anchor, 0, &g_disk) == UFSD_RC_OK;
     case OP_OVER:    return ufs_rename(r->ufs, "/w/s", "/w/a") == UFSD_RC_OK;
     case OP_DIROVER: return ufs_rename(r->ufs, "/w/d", "/w/a") == UFSD_RC_OK;
     case OP_RMDIR:   return ufs_rmdir(r->ufs, "/w/a") == UFSD_RC_OK;
@@ -371,6 +401,27 @@ next_request(void)
     srv_close(fd);
 }
 
+/* What drop_disk() does with the disk behind ufsd_nam_disk_close(). */
+static void
+drop_disk(void)
+{
+    (void)ufsd_bc_detach(&g_stc, &g_disk);
+    (void)ufsd_cg_detach(&g_stc, &g_disk);
+    ufsd_f2_umount(&g_disk);
+}
+
+/* UFSFSCK CHECK on the disk the stop or UNMOUNT left. */
+static void
+look_at_clean_mark(int done)
+{
+    UFSFSCK_RES res;
+    int         rc;
+
+    rc = ufsfsck_run(&g_io, NREC, BSZ, 0U, 0U, img_msg, NULL, &res);
+    if (res.clean && rc != UFSFSCK_RC_CLEAN) g_false_clean++;
+    if (!done && !res.clean) g_kept_unclean++;
+}
+
 /* ---- the runs ------------------------------------------------------------ */
 
 static int
@@ -382,11 +433,14 @@ armed_request(const SCEN *s, RUN *r, int ends, unsigned *writes)
     arm();
     g_wfail = on_write_names;
     done = request(s, r);
+    /* UNMOUNT goes on to give the buffers back; "the server ends" is a stop
+    ** cut short before that */
+    if (s->op == OP_STOP && !ends) drop_disk();
     g_armed = 0;
     *writes = g_writes - before;
     check_names(UFSD_ROOT_INO, 0U);
-    if (!ends) next_request();
-    disarm(ends);
+    if (!ends && s->op != OP_STOP) next_request();
+    disarm(ends || s->op == OP_STOP);   /* no reads from a closed disk */
     check_names(UFSD_ROOT_INO, 0U);
     return done;
 }
@@ -442,7 +496,19 @@ one_run(const SCEN *s, const MODE *m, int ends, TALLY *t)
     }
 
     done = armed_request(s, &r, ends, &writes);
-    if (!after_request(ends, done)) return 0;
+    if (s->op == OP_STOP) {
+        if (ends) {                     /* what is buffered is lost */
+            ufsd_cg_discard(&g_disk);
+            ufsd_bc_discard(&g_disk);
+            drop_disk();
+        }
+        look_at_clean_mark(done);
+        if (!mount_vol()) {
+            CHECK(0, "the volume is mounted again");
+            return 0;
+        }
+    }
+    if (!after_request(ends && s->op != OP_STOP, done)) return 0;
     if (!g_hit) t->writes = writes;
     if (!g_hit && makes_a_name(s)) {
         UFSD_DINODE d;
@@ -474,6 +540,7 @@ runs_of(const SCEN *s, const MODE *m, int ends)
 
     memset(&t, 0, sizeof t);
     g_bad_runs = 0U;
+    g_false_clean = g_kept_unclean = 0U;
     for (g_kind = 0; g_kind < F_KINDS; g_kind++) {
         for (g_nth = 1U; g_nth < 100U; g_nth++)
             if (!one_run(s, m, ends, &t)) break;
@@ -489,6 +556,11 @@ runs_of(const SCEN *s, const MODE *m, int ends)
     snprintf(msg, sizeof msg, "%s: writes and allocations were failed", how);
     CHECK(n[F_WRITE] > 0U && n[F_TORN] > 0U && n[F_STUCK] > 0U
           && t.failed > 0U && (!m->cold || n[F_READ] > 0U), msg);
+    if (s->op != OP_STOP) return;
+    snprintf(msg, sizeof msg, "%s: a disk that says clean has no finding", how);
+    CHECK_EQ(g_false_clean, 0U, msg);
+    snprintf(msg, sizeof msg, "%s: a failed close left it not clean", how);
+    CHECK(g_kept_unclean > 0U, msg);
 }
 
 /* The block writes of a request without a failure. */

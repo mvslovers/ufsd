@@ -343,9 +343,10 @@ sources = ["test/host/tstufsib.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
 # TSTUFSUN -- a file or directory that goes loses its name and its block pointers on the
-# disk before a block of it is free (#481): REMOVE, the last close, RENAME over a file and
-# a directory, RMDIR, and MKDIR/SYMLINK whose name cannot be entered; one failed read,
-# write, allocation or block per run. Then UFSFSCK REPAIR over images damaged as before.
+# disk before a block of it is free (#481): REMOVE, the last close, the stop and UNMOUNT
+# of removed open files, RENAME over a file and a directory, RMDIR, and MKDIR/SYMLINK
+# whose name cannot be entered; one failed read, write, allocation or block per run.
+# Then UFSFSCK REPAIR over images damaged as before.
 # Host-only (mvs = false).
 [test.TSTUFSUN]
 rent = false          # mbtcheck.h keeps file-static counters
