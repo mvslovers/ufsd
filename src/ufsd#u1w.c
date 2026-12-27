@@ -401,7 +401,8 @@ bal_last(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn)
 }
 
 /* A direct block: exists (maybe to grow) or is new.  It gets size bytes, of
-** which len from off on are src. */
+** which len from off on are src; a new block the file ends in gets at least
+** what the size of the file claims of it. */
 static int
 bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
            unsigned size, unsigned off, const void *src, unsigned len)
@@ -421,7 +422,13 @@ bal_direct(UFSD_DISK *disk, unsigned ino, UFSD_DINODE *dino, unsigned lbn,
             return ufsd_f2_run_write(disk, nb, off, src, len);
         return bal_grow(disk, ino, dino, lbn, osize, size, off, src, len);
     }
-    nsize = (dino->filesize < (lbn + 1U) * bsz) ? size : bsz;
+    /* the file may end in this block while it is a hole: the fragments up to
+    ** that end belong to it as soon as the block is named (#605) */
+    nsize = size;
+    if (dino->filesize > lbn * bsz) {
+        osize = blksize(f, dino->filesize, lbn);
+        if (osize > nsize) nsize = osize;
+    }
     rc = ufsd_f2a_alloc(disk, ufsd_f2a_pref(disk, ino, lbn, lbn,
                         lbn ? dino->addr[lbn - 1U] : 0U), nsize, &nb);
     if (rc != UFSD_RC_OK) return rc;

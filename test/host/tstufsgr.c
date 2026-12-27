@@ -259,21 +259,6 @@ pattern(unsigned char *p, unsigned pos, unsigned len, int id)
     }
 }
 
-static int
-srv_ftruncate(int fd, unsigned length)
-{
-    UFSCALL u;
-
-    memset(&u, 0, sizeof u);
-    u.func = UFSREQ_FTRUNCATE;
-    u.token = TOKEN;
-    *(unsigned *)u.data       = (unsigned)fd;
-    *(unsigned *)(u.data + 4) = length;
-    u.data_len = 8U;
-    serve(&u);
-    return u.rc;
-}
-
 /* Fills the fragment `want` with a file of one fragment, so that the run in
 ** front of it cannot grow where it is.  A run that ends at the end of a block
 ** cannot grow there anyway. */

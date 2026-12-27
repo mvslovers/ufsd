@@ -189,25 +189,6 @@ disk_has_mark(void)
     return 0;
 }
 
-/* Every free fragment gets the mark. */
-static void
-mark_free(void)
-{
-    SBI s;
-
-    read_sb(&s);
-    for (unsigned c = 0; c < s.ncg; c++) {
-        unsigned rec = (cgstart_of(&s, c) + s.cblkno) / s.frag;
-        const unsigned char *cg = g_img + (size_t)rec * BSZ;
-        const unsigned char *fm = cg + f2_get32(cg + CG_FREEOFF);
-
-        for (unsigned k = 0; k < s.fpg && s.fpg * c + k < s.size; k++)
-            if ((fm[k >> 3] >> (k & 7U)) & 1U)
-                memset(g_img + (size_t)(s.fpg * c + k) * s.fsize, MARK,
-                       s.fsize);
-    }
-}
-
 static void
 look_at_disk(void)
 {
@@ -249,21 +230,6 @@ write_at(int fd, unsigned pos, unsigned len, int id)
     fill(buf, len, id, (int)pos);
     set_pos(fd, pos);
     return srv_write(fd, buf, len, &w) == UFSD_RC_OK && w == len;
-}
-
-static int
-set_size(int fd, unsigned length)
-{
-    UFSCALL u;
-
-    memset(&u, 0, sizeof u);
-    u.func = UFSREQ_FTRUNCATE;
-    u.token = TOKEN;
-    *(unsigned *)u.data       = (unsigned)fd;
-    *(unsigned *)(u.data + 4) = length;
-    u.data_len = 8U;
-    serve(&u);
-    return u.rc == UFSD_RC_OK;
 }
 
 static int
@@ -323,7 +289,7 @@ prepare(const SCEN *s, UFS *ufs, unsigned *ino)
     for (unsigned i = 0; i < s->dense && ok; i++)
         ok = write_at(fd, i * BSZ, BSZ, 1);
     if (ok && s->tail != 0U) ok = write_at(fd, s->dense * BSZ, s->tail, 1);
-    if (ok && s->sized != 0U) ok = set_size(fd, s->sized);
+    if (ok && s->sized != 0U) ok = srv_ftruncate(fd, s->sized) == UFSD_RC_OK;
     if (ok && s->neighbor == NB_AFTER) ok = neighbor();
     if (ok) ok = ufs_stat(ufs, "/w/a", &st) == UFSD_RC_OK;
     if (ok) *ino = st.inode_number;
@@ -338,7 +304,7 @@ request(const SCEN *s, UFS *ufs, int fd)
 
     switch (s->op) {
     case OP_WRITE:  return write_at(fd, s->pos, s->len, 2);
-    case OP_TRUNC:  return set_size(fd, s->len);
+    case OP_TRUNC:  return srv_ftruncate(fd, s->len) == UFSD_RC_OK;
     case OP_MKDIR:  return ufs_mkdir(ufs, "/w/d") == UFSD_RC_OK;
     case OP_NAME:   long_name(path, 6U); return make_name(ufs, path);
     default:
@@ -414,10 +380,10 @@ follow(const SCEN *s, int what, int fd, unsigned ino)
         ok = write_at(fd, lbn * BSZ + 200U, 100U, 4);
         break;
     case AF_INTO:
-        ok = set_size(fd, (lbn + 1U) * BSZ);
+        ok = srv_ftruncate(fd, (lbn + 1U) * BSZ) == UFSD_RC_OK;
         break;
     case AF_PAST:
-        ok = set_size(fd, (lbn + 3U) * BSZ);
+        ok = srv_ftruncate(fd, (lbn + 3U) * BSZ) == UFSD_RC_OK;
         break;
     case AF_BEHIND:
         ok = write_at(fd, (lbn + 2U) * BSZ, 100U, 4);
@@ -489,7 +455,7 @@ one_run(const SCEN *s, unsigned nbuf, int ends, int what, TALLY *t)
     }
     ufsd_cg_discard(&g_disk);
     ufsd_bc_discard(&g_disk);
-    mark_free();
+    mark_free(MARK);
 
     g_seen  = 0U;
     g_stuck = 0U;
