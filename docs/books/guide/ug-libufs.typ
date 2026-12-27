@@ -474,15 +474,16 @@ another. The name is free at once, but UFSD keeps the
 inode, with no link, and its blocks for as long as any session has a file open
 on it. The blocks are freed
 
-- at the last #cmd("ufs_fclose") of the file, and
+- at the last #cmd("ufs_fclose") of the file,
+- at an unmount of its file system and at a stop of UFSD, and
 - when the session ends, with #cmd("ufsfree"), or when UFSD releases the
   session of a client that is gone: the operator enters #cmd("SESSIONS PRUNE")
   for a session whose address space is gone or whose job or step has ended (see
   the note below).
 
-If UFSD stops while the file is open, the inode and its blocks stay in use
-until #cmd("UFSFSCK") frees them (@ug-recover-f2-unlinked). The next mount does
-not free them.
+If UFSD abends or is cancelled while the file is open, the inode and its blocks
+stay in use until #cmd("UFSFSCK") frees them (@ug-recover-f2-unlinked). The
+next mount does not free them.
 
 A handle that is open on the file goes on reading it, and a handle that is open
 for writing goes on writing to it. No name leads to the file any more, and the

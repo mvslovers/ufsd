@@ -535,7 +535,8 @@ request that changed a counter, at an unmount and at the stop.
 read/write. The unmount and the stop write it as 1 again, with a write of
 its own after everything else, but only if it was 1 when the mount began,
 every write of the close went through, and since the mount no read or write of
-the data set failed and no request was left without storage for a work buffer
+the data set failed, no request was left without storage for a work buffer, and
+every removed file that was still open could be freed
 (#cmd("UFSD182W")). After a failed write of the close
 (#cmd("UFSD130W")) UFSD does not mark the disk clean. A disk that was 0 at the
 mount stays 0. An abend of the
@@ -575,9 +576,12 @@ chunk. The names are stored as UFSD receives them, which is EBCDIC (the section 
 and #cmd("REBUILD") skips it (#cmd("UFSD072I")). A disk after an abend or a cancel
 of the server is not clean, and UFSD does not mark a disk clean after
 #cmd("UFSD130W") or #cmd("UFSD182W"). An inode that lost its last name
-while a client had the file open, when the server stops before the last close,
-is not freed at the next mount. #cmd("UFSFSCK") (@ref-fsck)
-checks the disk and frees such an inode (@ref-stc-unlinked).
+while a client had the file open, when the server abends or is cancelled before
+the last close, is not freed at the next mount. A removal that is interrupted
+by a failed read or write, or by the end of the server, can leave inodes and
+blocks taken in the same way. #cmd("UFSFSCK") (@ref-fsck)
+checks the disk and frees them (@ref-stc-unlinked), with the exceptions that
+@ref-fsck-repair names.
 
 === A Damaged Block Pointer <ref-lim-badptr>
 
@@ -614,6 +618,12 @@ directory to see that it is empty. They make the check for every pointer that
 they follow there, and refuse the call with 60 (NOTEMPTY) when one fails, also
 if the directory shows no entries: UFSD cannot tell then that it is empty.
 
+#idx("damaged disk", "directory size")
+The size of a directory is checked, too, when a new name needs room that none
+of its chunks has. A size that is not a multiple of 512 is damage: the call
+ends with 8, the directory is not written, and no inode or block stays taken.
+#cmd("UFSFSCK") reports such a size with #cmd("UFSFSC215W").
+
 A call that adds, removes or renames a name looks the name up first, and that
 step only reads. When it meets a pointer of a directory that leads past the end
 of the disk, the call fails there with 52 (IO) and does not reach the check.
@@ -640,8 +650,10 @@ of the disk, the call fails there with 52 (IO) and does not reach the check.
     [#cmd("ufs_rmdir"), #cmd("ufs_rename") onto a directory, with a damaged
       pointer that leads to entries of that directory], [The call returns 60.
       Nothing on the disk changes.],
-    [The last close of a removed file], [No block is released. #cmd("ufs_fclose")
-      returns no code. #cmd("UFSFSCK") with #cmd("REPAIR") frees the file.],
+    [The last close of a removed file], [The inode is freed and no block is
+      released. #cmd("ufs_fclose") returns no code. #cmd("UFSFSCK") with
+      #cmd("REPAIR") frees the blocks. At a stop or an unmount, which close the
+      file, the disk is not marked clean (#cmd("UFSD182W")).],
     [A new or removed name], [UFSD goes through the blocks of a directory in
       their order. A new name is entered only if there is room for it before the
       damaged block, and a name behind that block cannot be removed.],
@@ -675,7 +687,7 @@ has its damaged pointer. To free the disk of it, remove the file with every name
 that it has, then run #cmd("UFSFSCK") with #cmd("REPAIR"). The removal of the
 last name returns 8 when no program has the file open. It returns 0 when one
 has, and the last close then releases no block. The name is gone in both cases,
-and #cmd("REPAIR") frees the file. #cmd("UFSFSC212W") names a file by its
+and #cmd("REPAIR") frees what stayed taken. #cmd("UFSFSC212W") names a file by its
 inode number, which #cmd("ufs_stat") gives in #cmd("inode_number"). This way is
 for a file: #cmd("ufs_rmdir") refuses a directory with 60 when a damaged pointer
 leads to its entries.

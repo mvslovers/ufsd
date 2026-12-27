@@ -719,8 +719,9 @@ blocks, until the last close of the file. The name is free at once. The
 open handles go on reading and writing. The blocks are freed at the last
 #cmd("ufs_fclose") of the file, when the session of the last handle ends with
 #cmd("ufsfree"), when UFSD releases the session of a client that is gone
-(@ref-cmd-sessions), or, if UFSD stops first, when #cmd("UFSFSCK") frees the
-inode (@ref-stc-unlinked). Only open files count, those of all sessions
+(@ref-cmd-sessions), and at an unmount of the file system or a stop of UFSD.
+After an abend or a cancel of UFSD they stay taken until #cmd("UFSFSCK") frees
+them (@ref-stc-unlinked). Only open files count, those of all sessions
 together\; an open directory does not. The same holds for a
 #cmd("ufs_rename") that replaces a file. Release 1.5.4 keeps such a
 file until its last close, too. Releases before 1.5.4 freed the blocks at the
@@ -732,6 +733,19 @@ moment the job ends. #cmd("SESSIONS PRUNE") releases it, and so does the next
 session open from the same initiator under another job
 (@ref-cmd-sessions). The blocks of a removed file that was open stay held until
 then.]
+
+#idx("ufs_remove", "interrupted")
+#idx("ufs_rmdir", "interrupted")
+#idx("ufs_rename", "interrupted")
+Release 2.0.0 and later: UFSD writes to the disk first that the name is gone,
+then the cleared inode, and only then frees the blocks and the inode. After a
+failed read or write, or an end of the server, no file on the disk names a free
+block and no name leads to a free inode. A call that returns
+#cmd("UFSD_RC_IO") can have removed the name all the same, and blocks and
+inodes can stay taken until #cmd("UFSFSCK") with #cmd("REPAIR") frees them
+(@ref-fsck-repair). The same holds for #cmd("ufs_rmdir"), for a
+#cmd("ufs_rename") onto an existing name, for the last close of a removed file,
+and for a #cmd("ufs_mkdir") or #cmd("ufs_symlink") that fails.
 
 *Return value:* 0, or a return code, or -1. Codes: #cmd("UFSD_RC_NOFILE"),
 #cmd("UFSD_RC_ISDIR"), #cmd("UFSD_RC_ROFS"), #cmd("UFSD_RC_EACCES"),
@@ -1233,8 +1247,9 @@ NULL, or a handle without the eye catcher of a file handle is ignored without a
 message, and the pointer keeps its value. If the file has lost its last name
 (@ref-lib-remove), the close of its last handle frees its blocks. When that
 fails (an input/output error, for instance), UFSD still closes the file, the
-call still frees the handle, and nothing is reported\; the inode stays with no
-link until #cmd("UFSFSCK") frees it (@ref-stc-unlinked).
+call still frees the handle, and nothing is reported\; what is not freed yet,
+the inode or its blocks, stays taken until #cmd("UFSFSCK") frees it
+(@ref-stc-unlinked).
 
 === ufs_fsync <ref-lib-fsync>
 
@@ -1607,6 +1622,9 @@ For a handle on the unmounted file system the table applies.
     [#cmd("ufs_fclose"), #cmd("ufs_dirclose")], [Work, and release the handle.],
   )
 ]
+
+A file whose last name had been removed while it was open is freed by the
+unmount, as by its last close.
 
 A later #cmd("MOUNT"), also of the same data set, does not bring a handle back.
 Close it and open the file again. Until it is closed, the handle counts as an
