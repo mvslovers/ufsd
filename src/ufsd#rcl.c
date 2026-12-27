@@ -13,26 +13,33 @@
 **                  CSA leak.  force=0.
 **   UFSDCLNP       standalone emergency utility.  force=1.
 **
-** Liveness (#53).  Neither caller may tear down a UFSD that is still
-** running.  UFSD_ANCHOR_ACTIVE alone cannot tell that apart: every path
+** Liveness (#53, #577).  Neither caller may tear down what a UFSD is still
+** using: a running one, or one that is stopping.  Two anchor flags open the
+** question.  UFSD_ANCHOR_ACTIVE is set while the server serves; every path
 ** out of a UFSD instance clears it, so a SET flag means either a live
-** server or one that died before even its ESTAE ran (FORCE).  The
-** anchor's server_ascb disambiguates -- ufsd_server_state() looks that
-** ASCB up in the ASVT:
+** server or one that died before even its ESTAE ran (FORCE).  A normal stop
+** clears it first and then goes on closing disks, draining and freeing: in
+** the same store it sets UFSD_ANCHOR_QUIESCE, and takes it off again only
+** when it keeps the CSA and is through with it.  The ESTAE does not set it.
+** With either flag the anchor's server_ascb answers --
+** ufsd_server_state() looks that ASCB up in the ASVT:
 **
-**   ACTIVE clear                       both callers reclaim
-**   ACTIVE + ASCB assigned    LIVE     both callers refuse
-**   ACTIVE + ASCB not found   DEAD     both callers reclaim
-**   ACTIVE + ASCB is our own  DEAD     both callers reclaim
-**   ACTIVE + no ASCB to check UNKNOWN  force reclaims, startup refuses
+**   neither flag                       both callers reclaim
+**   a flag + ASCB assigned    LIVE     both callers refuse
+**   a flag + ASCB not found   DEAD     both callers reclaim
+**   a flag + ASCB is our own  DEAD     both callers reclaim
+**   a flag + no ASCB to check UNKNOWN  force reclaims, startup refuses
+**
+** With neither flag the ASCB is not asked: after an abend the old address
+** space may still be ending, and its ASCB block may have gone to another.
 **
 ** `force` therefore no longer skips the liveness check -- it skips only
 ** the undecidable case.  A running server is off limits to UFSDCLNP as
-** well; stop it first.  Every error the scan can make lands on the safe
-** side: SQA address reuse can make a dead server look LIVE (cleanup is
-** refused, nothing is lost but convenience), while calling a live
-** server DEAD -- the one that frees CSA under live clients -- would
-** take an assigned ASVT entry that does not hold its own ASCB.
+** well; stop it first, and let the stop end.  Every error the scan can
+** make lands on the safe side: SQA address reuse can make a dead server
+** look LIVE (cleanup is refused, nothing is lost but convenience), while
+** calling a live server DEAD -- the one that frees CSA under live clients
+** -- would take an assigned ASVT entry that does not hold its own ASCB.
 **
 ** Quiescing (#39): clear UFSD_ANCHOR_ACTIVE, wake the callers parked in the
 ** SVC routine and, when somebody was in the routine (#451), DRAIN
@@ -119,6 +126,12 @@ ufsd_rcl_drain_or_warn(UFSD_ANCHOR *anchor)
     return 0;
 }
 
+/* The CVT, from page 0.  A host test names its own before it includes this
+** file. */
+#ifndef UFSD_PSA_CVT
+#define UFSD_PSA_CVT()  (*(CVT **)16)
+#endif
+
 /* Is the address space that owns this anchor still there?  Problem
 ** state: the CVT and the ASVT are fetch-accessible, and this runs
 ** before the key-0 window the teardown needs (same as
@@ -156,7 +169,7 @@ ufsd_server_state(UFSD_ANCHOR *anchor)
     if (anchor->server_ascb == __ascb(0))
         return UFSD_SRV_DEAD;             /* inherited, not inhabited */
 
-    cvt = *(CVT **)16;
+    cvt = UFSD_PSA_CVT();
     if (!cvt)
         return UFSD_SRV_UNKNOWN;
 
@@ -200,15 +213,21 @@ ufsd_reclaim(int force)
     anchor_ok = (anchor && memcmp(anchor->eye, "UFSDANCR", 8) == 0
                  && anchor->version >= 3U);
 
-    /* Liveness gate (#53).  An SSCT whose anchor never carried the eye
-    ** catcher cannot be a live server -- reclaim it.  Otherwise the
-    ** ACTIVE flag opens the question and the ASCB answers it; see the
-    ** table in the file header.  A refusal states here what was found;
-    ** what follows from it ("not starting" / "cleanup suppressed") is
-    ** the caller's message. */
-    if (anchor_ok && (anchor->flags & UFSD_ANCHOR_ACTIVE)) {
+    /* Liveness gate (#53, #577).  An SSCT whose anchor never carried the
+    ** eye catcher cannot be a live server -- reclaim it.  Otherwise ACTIVE
+    ** (running) or QUIESCE (stopping) opens the question and the ASCB
+    ** answers it; see the table in the file header.  A refusal states here
+    ** what was found; what follows from it ("not starting" / "cleanup
+    ** suppressed") is the caller's message. */
+    if (anchor_ok
+        && (anchor->flags & (UFSD_ANCHOR_ACTIVE | UFSD_ANCHOR_QUIESCE))) {
         switch (ufsd_server_state(anchor)) {
         case UFSD_SRV_LIVE:
+            if (anchor->flags & UFSD_ANCHOR_QUIESCE) {
+                wtof("UFSD189W RECLAIM: UFSD IS STOPPING -- WAIT FOR "
+                     "UFSD099I");
+                return UFSD_RECLAIM_ACTIVE;
+            }
             wtof("UFSD155W RECLAIM: UFSD IS ACTIVE IN ASCB %08X -- "
                  "NOT RECLAIMED (VERIFY WITH D A,L)",
                  (unsigned)(uintptr_t)anchor->server_ascb);
@@ -300,8 +319,10 @@ ufsd_reclaim(int force)
         return UFSD_RECLAIM_FAIL;
     }
 
-    ssct_remove(ssct);
-    ssct_free(ssct);
+    /* Freed only if it was still in the chain: a stop that ended between
+    ** ssct_find() above and here has removed and freed it (#577). */
+    if (!ssct_remove(ssct))
+        ssct_free(ssct);
     wtof("UFSD145I RECLAIM: SSCT DEREGISTERED");
 
     if (anchor_ok) {

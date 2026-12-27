@@ -1,12 +1,12 @@
 /* TSTUFSFE - a write whose data cannot be written must not leave an inode on
-** the disk that names a block the disk has as free (#538)
+** the disk that names a block the disk has as free (#538), nor one that reads
+** what the block held before (#539)
 **
 ** The request adds a direct block: the block is allocated, its data write
-** fails, and nothing of the request is written.  The inode names the block
-** all the same.  The server then goes on and serves reads, which push the
-** inode out of the block buffer.  If the cylinder group that has the block as
-** used is still only in storage at that time, the disk has a file that names
-** a free block, and the next file written after the server ended can get it.
+** fails, and nothing of the request is written.  The inode does not name the
+** block.  The server then goes on and serves reads, which push the inode out
+** of the block buffer.  The next file written after the server ended takes
+** free blocks.
 **
 ** Each request (an append, a write into a hole) is run with 8 block buffers
 ** and with 1.  The files read afterwards are in another directory: it, their
@@ -213,11 +213,11 @@ run(int hole, unsigned nbuf)
           "the request answers the I/O error and nothing written");
 
     CHECK_EQ(read_others(ufs), 0U, "the other files are read");
-    CHECK(inode_of(ufs, "/w/a", &d) == 0 && d.addr[lbn] != 0U
+    CHECK(inode_of(ufs, "/w/a", &d) == 0 && d.addr[lbn] == 0U
           && d.filesize == size,
-          "the inode names the new block, the size is as before");
-    CHECK_EQ(disk_ptr(g_di_at, lbn), d.addr[lbn],
-             "the reads pushed the inode out to the disk");
+          "the inode names no new block, the size is as before");
+    CHECK_EQ(disk_ptr(g_di_at, lbn), 0U,
+             "the inode on the disk names no new block either");
     look_at_disk();
     snprintf(msg, sizeof msg, "%s, %u: no inode on the disk ever names a "
              "free block", name, nbuf);

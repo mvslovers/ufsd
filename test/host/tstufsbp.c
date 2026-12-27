@@ -17,6 +17,11 @@
 **     holds the new end and writes the indirect blocks that stay;
 **   - a directory that takes one more name.
 **
+** A damaged size is the other thing a new name follows: a full directory
+** whose size on disk is no multiple of 512 must not take one more chunk.
+** The request ends with UFSD_RC_CORRUPT and takes no inode and no block; with
+** its real size the directory grows.
+**
 ** The calls that release blocks (#575) follow: an open for write of a file
 ** that is there, a remove, a shorter FTRUNCATE (to 0 and to one block), a
 ** rename onto the file, the last close of a removed one, rmdir and a rename
@@ -645,6 +650,97 @@ run_dir(int target)
                          g_snap + (size_t)g_t_rec * BSZ, BSZ) == 0,
                   "the named block is as it was", label);
     check_msg(free_frags() == g_free, "nothing is allocated", label);
+
+    ufsfree(&ufs);
+    server_stops();
+}
+
+/* ---- a directory whose size is damaged ----------------------------------- */
+
+#define DIRCHUNK    512U                /* a name lies in one of these       */
+#define FULLNAMES   16U                 /* two of 200 bytes fill a chunk     */
+
+static void
+set_dir_size(unsigned ino, unsigned size)
+{
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync before the size is set");
+    f2_put32(di_ptr(ino, 0U) - DI_DB + DI_SIZE_LO, size);
+    ufsd_bc_discard(&g_disk);
+}
+
+/* /w/d with 8 chunks that have no room for another name of 200 bytes. */
+static int
+make_full_dir(UFS **ufs, unsigned *ino)
+{
+    char     path[220];
+    UFSDLIST st;
+    int      fd;
+
+    *ufs = start_work(NREC);
+    if (!*ufs || ufs_mkdir(*ufs, "/w/d") != UFSD_RC_OK) return 0;
+    fd = srv_open("/w/s");
+    if (fd < 0) return 0;
+    srv_close(fd);
+    for (unsigned i = 0U; i < FULLNAMES; i++) {
+        snprintf(path, sizeof path, "/w/d/%0200u", i);
+        if (ufs_link(*ufs, "/w/s", path) != UFSD_RC_OK) return 0;
+    }
+    memset(&st, 0, sizeof st);
+    if (ufs_stat(*ufs, "/w/d", &st) != UFSD_RC_OK || st.filesize != BSZ)
+        return 0;
+    *ino = st.inode_number;
+    return 1;
+}
+
+/* A new file (dir == 0) or directory in it, with its size on disk set to
+** `size`. */
+static void
+run_dir_size(unsigned size, int dir)
+{
+    UFS           *ufs;
+    UFSD_DINODE    d;
+    UFSDLIST       st;
+    SBI            before;
+    SBI            after;
+    unsigned char  old[BSZ];
+    unsigned char *block;
+    unsigned       ino;
+    unsigned       frags;
+    char           path[220];
+    char           label[120];
+    int            rc;
+
+    snprintf(label, sizeof label, "new %s, directory size %u",
+             dir ? "directory" : "file", size);
+    snprintf(path, sizeof path, "/w/d/%0200u", FULLNAMES);
+    if (!make_full_dir(&ufs, &ino)) {
+        check_msg(0, "the full directory is made", label);
+        return;
+    }
+    set_dir_size(ino, size);
+    block = rec_at(f2_get32(di_ptr(ino, 0U)));
+    memcpy(old, block, BSZ);
+    read_sb(&before);
+    frags = free_frags();
+
+    rc = dir ? ufs_mkdir(ufs, path) : create_rc(path);
+    check_rc(rc, label);
+    CHECK(ufsd_fs_sync(&g_disk) == UFSD_RC_OK, "sync after the request");
+    check_msg(memcmp(block, old, BSZ) == 0, "the block is as it was", label);
+    read_sb(&after);
+    check_msg(after.nifree == before.nifree, "no inode stays taken", label);
+    check_msg(free_frags() == frags, "no block stays taken", label);
+
+    set_dir_size(ino, BSZ);
+    check_msg(ufs_stat(ufs, path, &st) != UFSD_RC_OK, "there is no new name",
+              label);
+    (void)audit_image(label);
+
+    rc = dir ? ufs_mkdir(ufs, path) : create_rc(path);
+    check_msg(rc == UFSD_RC_OK, "with its real size the name is made", label);
+    check_msg(inode_of(ufs, "/w/d", &d) == 0 && d.filesize == BSZ + DIRCHUNK,
+              "and the directory has grown by one chunk", label);
+    (void)audit_image(label);
 
     ufsfree(&ufs);
     server_stops();
@@ -1376,6 +1472,12 @@ main(void)
     run_dir(T_CG);
     run_dir(T_ITAB);
     run_dir(T_CSUM);
+
+    for (i = 0U; i < 2U; i++) {
+        run_dir_size(4000U, (int)i);
+        run_dir_size(3700U, (int)i);
+        run_dir_size(100U, (int)i);
+    }
 
     for (i = 0U; i < R_KINDS; i++) {
         int          dir   = i == R_RMDIR || i == R_RENDIR;

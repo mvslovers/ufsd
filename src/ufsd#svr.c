@@ -82,14 +82,17 @@ ufsd_svc_restore(UFSD_ANCHOR *anchor)
 /* ============================================================
 ** ufsd_svc_close
 **
-** The door, shut by an abend, in one key-0 window and in this order:
-** ACTIVE off first, so a caller still on its way in is turned away by the
+** The door, shut by an abend, or by a stop that keeps the CSA and is
+** through with it, in one key-0 window and in this order.  ACTIVE off
+** first, so a caller still on its way in is turned away by the
 ** routine with a return code; then the slot back, which costs an IPL if it
 ** is missed; then the callers already parked are told.  The slot is given
 ** back before the first WTO of the ESTAE and with no wait in between.
 ** (Restoring first would let a caller that does not look at ACTIVE, such as
 ** a loop of PINGs, meet the invalid-SVC routine and abend in its own
 ** task; measured with test/stc/svcslot.sh.)
+** QUIESCE goes last, after the last look at the anchor: from then on the
+** reclaim of a start or of UFSDCLNP may free it (#577).
 ** Returns what ufsd_svc_restore() returns.
 ** ============================================================ */
 int
@@ -108,6 +111,7 @@ ufsd_svc_close(UFSD_ANCHOR *anchor)
     anchor->flags &= ~UFSD_ANCHOR_ACTIVE;
     given = restore_locked(anchor);
     ufsd_svc_wake(anchor);
+    anchor->flags &= ~UFSD_ANCHOR_QUIESCE;
 
     if (was_sup)
         __super(savekey, NULL);
