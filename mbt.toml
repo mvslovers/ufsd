@@ -289,6 +289,20 @@ sources = ["test/host/tstufsfe.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufs
            "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
            "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
 
+# TSTUFSOD -- room a request adds to a file is on the disk before anything names
+# it (#539): each block write of a request that extends a file, fills a hole or
+# makes a directory or a long symbolic link fails in turn, over free fragments
+# that hold a mark; the server goes on or ends; the image is checked and the
+# file read, truncated, written, opened and removed. The fixture of TSTUFSFE.
+# Host-only (mvs = false).
+[test.TSTUFSOD]
+rent = false          # mbtcheck.h keeps file-static counters
+mvs = false           # needs the stand-in headers and its own stubs
+sources = ["test/host/tstufsod.c", "client/libufs.c", "src/ufsd#fil.c", "src/ufsd#flk.c", "src/ufsd#sym.c", "src/ufsd#prm.c",
+           "src/ufsd#nam.c", "src/ufsd#dir.c",
+           "src/ufsfmtf.c", "src/ufsd#bmp.c", "src/ufsd#fs.c", "src/ufsd#u1.c",
+           "src/ufsd#u1a.c", "src/ufsd#u1w.c", "src/ufsd#u1d.c", "src/ufsd#bbf.c", "src/ufsd#cgc.c"]
+
 # TSTUFSBP -- a write follows only a block pointer that names data (#555): each
 # pointer of the block map of an open file damaged in turn, then a write,
 # FTRUNCATE or a new name that goes through it. The fixture of TSTUFSFE.
