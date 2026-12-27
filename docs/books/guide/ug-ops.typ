@@ -164,8 +164,8 @@ UFSD. A request that UFSD has not answered when it stops is not completed.
 
 #idx("stop", "start during a stop")
 Wait for #cmd("UFSD099I") before you start UFSD or #cmd("UFSDCLNP") again. A
-start that is entered while the stop is still running is refused with
-#cmd("UFSD189W") (@ug-recover-guard).
+start that is entered while the stop is running, before #cmd("UFSD095I"), is
+refused with #cmd("UFSD189W") (@ug-recover-guard).
 
 == The Operator Commands <ug-ops-commands>
 

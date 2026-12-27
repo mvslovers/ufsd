@@ -370,9 +370,13 @@ storage.
 The task ends with return code 0, also after #cmd("UFSD098W").
 
 #idx("stop", "start during a stop")
-From the first step until the end procedure is through with the common storage,
-a start and #cmd("UFSDCLNP") free nothing and say #cmd("UFSD189W")
-(@ref-stc-reclaim).
+From the first step until the subsystem entry is deregistered
+(#cmd("UFSD095I")), a start and #cmd("UFSDCLNP") free nothing and say
+#cmd("UFSD189W") (@ref-stc-reclaim). After #cmd("UFSD095I") they find no
+entry: a start goes on, and #cmd("UFSDCLNP") says #cmd("UFSD142I"). A stop that
+keeps the common storage says no #cmd("UFSD095I"). There the refusal ends when
+the stop is through with the storage, shortly before #cmd("UFSD099I"). In both
+cases, wait for #cmd("UFSD099I").
 
 === The Abend Path <ref-stc-abend>
 

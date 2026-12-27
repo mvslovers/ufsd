@@ -210,9 +210,9 @@ Some of these rows need a word.
   starts a second one, or runs the cleanup program. Nothing is freed. Stop
   the running server first, and do not try to get around the check: two
   servers cannot own one subsystem.
-- *Stopping server.* #cmd("S UFSD") or #cmd("S UFSDCLNP") was entered before
-  the stop had ended. Nothing is freed. Wait for #cmd("UFSD099I"), then enter
-  the command again. A start during a stop says:
+- *Stopping server.* #cmd("S UFSD") or #cmd("S UFSDCLNP") was entered while
+  the server was stopping, before #cmd("UFSD095I"). Nothing is freed. Wait for
+  #cmd("UFSD099I"), then enter the command again. A start during a stop says:
 
   #screen(raw(read("../ex/ug-recover/stopping.txt")))
 
@@ -559,6 +559,18 @@ does not make and does not repair by itself:
   grew, a file can hold a block with what was stored there before, which can be
   data of a removed file of another user. #cmd("UFSFSCK") does not see old
   content. Write such a file again from its source.
+
+  After a failed write, such a block can also lie past the end of the file,
+  among the first 12 blocks. #cmd("UFSFSCK") then reports
+  #cmd("UFSFSC214W") with a #cmd("NUMBER") below 12, and from release 2.0.0
+  these calls return 8 (CORRUPT):
+  - an open for writing. It leaves the file empty all the same. Open it a
+    second time, and write it\;
+  - the removal of the last name. The name is gone.
+
+  Neither the open nor the removal frees a block of the file. After you have
+  written the files again, stop UFSD and run #cmd("UFSFSCK") with
+  #cmd("REPAIR") to get the blocks back.
 - *Shared fragments.* When #cmd("ufs_ftruncate") to a shorter size had left a
   file ending inside a block that was never written, a short write into that
   block could leave the file naming fragments that are free. #cmd("UFSFSCK") reports #cmd("UFSFSC203W") while no
@@ -838,7 +850,8 @@ code.
 
 This holds for this course of events only. With another cause, #cmd("UFSFSC214W")
 can mean that the size is damaged and that the file holds data that the size does
-not reach.
+not reach. A #cmd("NUMBER") below 12 on a disk that 2.0.0-rc1 wrote is described
+in @ug-recover-f2-rc1.
 
 To get rid of the harmless finding, repair a copy of the disk with
 #cmd("fsck_ffs -y") on a host (@ug-recover-f2-host). #cmd("fsck_ffs") reports
