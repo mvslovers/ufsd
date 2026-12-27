@@ -807,9 +807,10 @@ int  ufsd_process_cib(UFSD_STC *ufsd, CIB *cib);
 /* Shutdown modes for ufsd_shutdown().
 **
 ** UFSD_SHUT_NORMAL  clean STOP (/P, SHUTDOWN) or startup failure:
-**                   clear ANCHOR_ACTIVE, wake the parked callers, drain
-**                   in-flight clients, give the SVC slot back, then
-**                   release CSA.
+**                   clear ANCHOR_ACTIVE and set ANCHOR_QUIESCE, wake the
+**                   parked callers, drain in-flight clients, give the SVC
+**                   slot back, then release CSA.  Where the CSA is kept,
+**                   ANCHOR_QUIESCE is taken off at the end (#577).
 ** UFSD_SHUT_ABEND   ESTAE recovery path: clear ANCHOR_ACTIVE, give the SVC
 **                   slot back (the step whose absence costs an IPL) and
 **                   wake the parked callers, in this order
@@ -829,26 +830,29 @@ void ufsd_shutdown(UFSD_STC *ufsd, int mode);
 ** startup and the standalone UFSDCLNP utility.
 **
 ** Finds a registered UFSD_SSNAME SSCT and, unless it belongs to a UFSD
-** that is still running, quiesces and frees it: clear ANCHOR_ACTIVE, wake
-** the parked callers, drain inflight with the SVC routine still present,
-** give the SVC slot back, then deregister and free all CSA.
+** that is still running or stopping, quiesces and frees it: clear
+** ANCHOR_ACTIVE, wake the parked callers, drain inflight with the SVC
+** routine still present, give the SVC slot back, then deregister and free
+** all CSA.
 **
-** Still running is decided in two steps (#53).  Every shutdown path
-** clears ANCHOR_ACTIVE before the STC ends, so the flag being CLEAR is
-** proof of an orphan.  A SET flag is not proof of a live server -- an
-** instance killed before its ESTAE ran leaves it set too -- so the
-** anchor's server_ascb is looked up in the ASVT to tell the two apart:
+** Still there is decided in two steps (#53, #577).  ANCHOR_ACTIVE is set
+** while the server serves.  A normal stop clears it and sets ANCHOR_QUIESCE
+** in the same store, and takes that off only when it keeps the CSA and is
+** through with it.  With neither flag the anchor is an orphan, or given up.
+** A SET flag is not proof of a live server -- an instance killed before its
+** ESTAE ran, or in the middle of its stop, leaves it set -- so the anchor's
+** server_ascb is looked up in the ASVT to tell the two apart:
 **
-**   ACTIVE clear                          reclaim
-**   ACTIVE + server_ascb assigned         UFSD_RECLAIM_ACTIVE
-**   ACTIVE + server_ascb not in the ASVT  reclaim (orphan after FORCE)
-**   ACTIVE + server_ascb is the caller's  reclaim (SQA handed us the
+**   neither flag                          reclaim
+**   flag + server_ascb assigned           UFSD_RECLAIM_ACTIVE
+**   flag + server_ascb not in the ASVT    reclaim (orphan after FORCE)
+**   flag + server_ascb is the caller's    reclaim (SQA handed us the
 **                                         predecessor's ASCB block)
-**   ACTIVE + no ASCB to look up           UFSD_RECLAIM_ACTIVE unless
+**   flag + no ASCB to look up             UFSD_RECLAIM_ACTIVE unless
 **                                         `force`
 **
 ** `force` (UFSDCLNP) therefore skips only that last, undecidable case;
-** a running server is off limits to both callers.
+** a server that is running or stopping is off limits to both callers.
 ** Caller must be APF authorized and not under RTM. */
 /* Liveness states behind that table.  ufsd_server_state() is exported
 ** for TSTUFSRC (test/mvs/tstufsrc.c): the DEAD and UNKNOWN branches are

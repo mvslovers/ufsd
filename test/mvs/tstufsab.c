@@ -31,7 +31,16 @@
 ** reclaim UFSD175W.  What is written is what the slot held before UFSD, so
 ** the container is left as it was.
 **
-** Without PARM='KILL', 'ORPHAN' or 'UNHOOK' it does nothing, so a plain
+** PARM='DELAY n' is a client that holds up the drain of a stop
+** (test/stc/stopguard.sh): it counts itself into the calls in flight, waits
+** for the stop to close the door, lets n seconds pass and counts itself out
+** again.  A woken caller leaves the routine at once, so no real call can be
+** made to stay that long on purpose.  With n over the 10 s of the drain the
+** stop keeps the CSA (UFSD098W).  It counts itself out only while ACTIVE is
+** off: by then a new server may have its anchor at the same address, and a
+** count taken off that one would run it below zero.
+**
+** Without PARM='KILL', 'ORPHAN', 'UNHOOK' or 'DELAY' it does nothing, so a plain
 ** `mbt test --mvs` never takes the server down.  PARM='KILL aaaaaa' names
 ** the address (hex) the pointer is set to.  Without one the program looks for
 ** it: the first run of pages above the anchor, 64 KB long, that this
@@ -44,9 +53,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <mvs/apf.h>
 #include <mvs/recovery.h>
 #include <mvs/subsys.h>
+#include <s370/atomic.h>
+#include <mvs/wto.h>
 #include <ibm/mvs/ihascvt.h>
 
 #include "ufsd.h"
@@ -157,6 +169,49 @@ unhook(const char *prog)
     return 0;
 }
 
+/* DELAY: be one call in flight until `seconds` after the stop has begun */
+static int
+delay(const char *prog, unsigned seconds)
+{
+    SSCT          *ssct = ssct_find(UFSD_SSNAME);
+    UFSD_ANCHOR   *a    = ssct ? (UFSD_ANCHOR *)ssct->ssctsuse : NULL;
+    volatile unsigned *flags;
+    unsigned char  savekey;
+    unsigned       i;
+    int            rc, counted = 0;
+
+    if (!a || memcmp(a->eye, "UFSDANCR", 8) != 0
+        || !(a->flags & UFSD_ANCHOR_ACTIVE)) {
+        printf("TSTUFSAB DELAY: UFSD is not there\n");
+        return 8;
+    }
+    rc = clib_apf_setup(prog);
+    if (rc || __super(PSWKEY0, &savekey)) {
+        printf("TSTUFSAB DELAY: cannot authorize (RC %d)\n", rc);
+        return 8;
+    }
+    __uinc(&a->inflight);
+    __prob(savekey, NULL);
+    wtof("TSTUFSAB DELAY ARMED, %u S", seconds);
+
+    flags = (volatile unsigned *)&a->flags;
+    for (i = 0; i < 600U && (*flags & UFSD_ANCHOR_ACTIVE); i++)
+        sleep(1);
+    sleep(seconds);
+
+    if (__super(PSWKEY0, &savekey) == 0) {
+        if (memcmp(a->eye, "UFSDANCR", 8) == 0
+            && !(a->flags & UFSD_ANCHOR_ACTIVE)) {
+            __udec(&a->inflight);
+            counted = 1;
+        }
+        __prob(savekey, NULL);
+    }
+    wtof("TSTUFSAB DELAY RELEASED, %s",
+         counted ? "COUNTED OUT" : "ITS ANCHOR IS GONE");
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -172,6 +227,8 @@ main(int argc, char **argv)
         return orphan(argv[0]);
     if (argc >= 2 && strcmp(argv[1], "UNHOOK") == 0)
         return unhook(argv[0]);
+    if (argc >= 3 && strcmp(argv[1], "DELAY") == 0)
+        return delay(argv[0], (unsigned)strtoul(argv[2], NULL, 10));
 
     if (argc < 2 || strcmp(argv[1], "KILL") != 0) {
         printf("TSTUFSAB: needs PARM='KILL' (abends the running UFSD), "

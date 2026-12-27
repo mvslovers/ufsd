@@ -1,4 +1,5 @@
-/* TSTUFSST.C - the settle time of the stop (src/ufsd.c, ufsd#520)
+/* TSTUFSST.C - the settle time of the stop (src/ufsd.c, ufsd#520) and the
+** flag that keeps a reclaim off it (ufsd#577)
 **
 ** Host-only.  As long as the SVC slot names the routine, a program can enter
 ** it, also after the drain of the stop has found nobody.  So ufsd_shutdown()
@@ -39,6 +40,7 @@ static unsigned    g_unloaded;
 static unsigned    g_csa_freed;
 static unsigned    g_kept;              /* UFSD098W                          */
 static unsigned    g_complete;          /* UFSD099I                          */
+static unsigned    g_flags_unload;      /* the anchor flags at the unload    */
 
 /* ---- what the stop calls ---------------------------------------- */
 
@@ -66,6 +68,7 @@ ufsd_svc_unload(UFSD_ANCHOR *anchor)
 {
     anchor->svc_lpa = NULL;
     g_unloaded++;
+    g_flags_unload = anchor->flags;
     g_given_first = g_settles_given;
 }
 
@@ -126,6 +129,7 @@ fixture(void)
     g_csa_freed = 0;
     g_kept = 0;
     g_complete = 0;
+    g_flags_unload = 0;
 }
 
 static void
@@ -170,11 +174,38 @@ test_drain_ran_out(void)
     CHECK_EQ((int)g_kept, 1, "ran out: UFSD098W");
 }
 
+/* a normal stop sets QUIESCE where it clears ACTIVE, keeps it while it
+** frees, and takes it off when it keeps the CSA; an abend does not set it */
+static void
+test_quiesce(void)
+{
+    fixture();
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK_EQ((int)g_flags_unload, (int)UFSD_ANCHOR_QUIESCE,
+             "freed: QUIESCE and not ACTIVE while it frees");
+
+    fixture();
+    g_anchor.inflight = 1U;             /* the CSA is kept (UFSD098W)        */
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK_EQ((int)g_anchor.flags, 0, "kept: neither flag is left");
+
+    fixture();
+    g_slot.svcepa = &g_slot;            /* not ours any more (UFSD170W)      */
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_NORMAL);
+    CHECK_EQ((int)g_unloaded, 0, "not given back: the CSA stays");
+    CHECK_EQ((int)g_anchor.flags, 0, "not given back: neither flag is left");
+
+    fixture();
+    ufsd_shutdown(&g_ufsd, UFSD_SHUT_ABEND);
+    CHECK_EQ((int)g_anchor.flags, 0, "abend: QUIESCE is not set");
+}
+
 int
 main(void)
 {
     test_nobody();
     test_late_caller();
     test_drain_ran_out();
+    test_quiesce();
     return mbt_test_summary("TSTUFSST");
 }
