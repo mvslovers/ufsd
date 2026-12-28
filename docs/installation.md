@@ -620,8 +620,23 @@ it is not a setup to prefer.
 **TK5 Update 6 has a user `UFSD`**, so UFSD runs under it. Of the datasets that
 hold disks, its tables let that user update those under `UFSD.*` (the user's own
 datasets) and `HTTPD.*` (a rule of TK5). Every other disk needs a rule, for
-example a home disk `HERC01.UFSHOME`, in `SYS1.SECURE.CNTL(PROFILES)` (user or
-group in column 53, access in column 61):
+example a home disk `HERC01.UFSHOME`. Make the rule with the RAKF commands, not
+by editing `SYS1.SECURE.CNTL(PROFILES)` (RAKF 2.0.0 and later; TK5 Update 6 has
+2.1.1). Run them in a TSO batch job (`PGM=IKJEFT01`, each command from column 1)
+of a user with the SPECIAL authority in the group `RAKFADM`, on TK5 for example
+`HERC01`:
+
+```
+ADDSD HERC01.UFSHOME UACC(NONE)
+PERMIT HERC01.UFSHOME ID(ADMIN) ACCESS(ALTER)
+PERMIT HERC01.UFSHOME ID(UFSD) ACCESS(UPDATE)
+```
+
+Then `S RAKFPROF`, `P UFSD`, `S UFSD`. After the reload `LISTP HERC01` shows the
+rule (it is an authorized command and ends with `ABEND S047` where it is not in
+the table of authorized TSO commands, see the RAKF documentation);
+`RDELETE HERC01.UFSHOME CLASS(DATASET)` removes it. The table then has these
+lines (user or group in column 53, access in column 61):
 
 ```
 DATASET HERC01.UFSHOME                                      NONE
@@ -640,8 +655,9 @@ through UFSD. UFSD needs no `READ` for everybody. The disks under `UFSD.*` and
 `HTTPD.*` need no new rule, but on TK5 Update 6 everybody may read them, and
 with them every file on them.
 
-Change the member as a user of the group `RAKFADM` (on TK5 for example
-`HERC01`), then `S RAKF`, `P UFSD`, `S UFSD`.
+On an older RAKF, TK5 before Update 6 for example, there are no such commands:
+write the lines into the member yourself, then run `S RAKFPROF` and read the
+console before the next IPL.
 
 On TK5 Update 6, a name without `*` covers every dataset whose name begins with
 it: the rule above also covers `HERC01.UFSHOME2`, but not `HERC01.HOME2`. A
