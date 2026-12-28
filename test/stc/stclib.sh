@@ -22,7 +22,116 @@ stc_env() {
     mvsmf="$MBT_TARGET_MVSMF_URL/zosmf"
     mauth="$MBT_TARGET_MVSMF_USER:$MBT_TARGET_MVSMF_PASSWORD"
     hauth="$MBT_TARGET_HERCULES_USER:$MBT_TARGET_HERCULES_PASSWORD"
-    loadlib=MVSLOVER.UFSD.LOADLIB
+    stc_loadlib
+    # mbt gives a test job 120 s unless told otherwise; on a busy host a job
+    # takes longer, and the script would go on (and stop UFSD) under it
+    export MBT_TEST_TIMEOUT=${MBT_TEST_TIMEOUT:-900}
+}
+
+# stc_loadlib   sets $loadlib, the library the started task runs from: the
+# STEPLIB of the procedure UFSD, read from the procedure libraries.  The images
+# do not give that library the same name.  Anything but exactly one data set
+# name ends the script.
+stc_loadlib() {
+    local lib resp code found=""
+    for lib in SYS1.PROCLIB SYS2.PROCLIB; do
+        resp=$(curl -s -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" -w '\n%{http_code}' \
+               "$mvsmf/restfiles/ds/$lib(UFSD)") || die "cannot read $lib(UFSD)"
+        code=${resp##*$'\n'}
+        case "$code" in
+            200) found+=$(printf '%s\n' "${resp%$'\n'*}" | python3 -c '
+import re, sys
+steplib = False
+pending = None
+for line in sys.stdin.read().replace("\r", "").split("\n"):
+    line = line[:71].rstrip()
+    if not line.startswith("//") or line.startswith("//*"):
+        continue
+    if pending is None:
+        m = re.match(r"//(\S*)\s+(\S+)\s*(\S*)", line)
+        if not m:
+            continue
+        name, op, operands = m.groups()
+    else:
+        name, op, operands = pending[0], pending[1], pending[2] + line[2:].strip().split(" ")[0]
+    if operands.endswith(","):
+        pending = (name, op, operands)
+        continue
+    pending = None
+    # a DD without a name continues the concatenation of the one before it
+    steplib = op == "DD" and (name == "STEPLIB" or (steplib and name == ""))
+    if steplib:
+        d = re.search(r"(?:^|,)(?:DSN|DSNAME)=([^,]*)", operands)
+        print(d.group(1) if d else "?")
+')$'\n' ;;
+            404) ;;
+            *) die "cannot read $lib(UFSD): HTTP $code" ;;
+        esac
+    done
+    loadlib=$(printf '%s' "$found" | sed '/^$/d' | sort -u)
+    [[ "$loadlib" =~ ^[A-Z0-9$#@.-]+$ ]] ||
+        die "cannot tell the library of the UFSD procedure: STEPLIB of UFSD in SYS1.PROCLIB and SYS2.PROCLIB is '$(echo $loadlib)'"
+}
+
+# stc_testlib   sets $testlib, the test library `mbt test --mvs` deploys to:
+# <HLQ>.UFSD.<VRM of the version in mbt.toml>.TESTLIB (2.0.0-rc1 is V2R0M0R1,
+# 2.0.0-dev is V2R0M0D).  TESTLIB=dsn names another one.
+stc_testlib() {
+    local toml v vrm
+    if [ -n "${TESTLIB:-}" ]; then testlib=$TESTLIB; return; fi
+    [ -n "${MBT_TARGET_HLQ:-}" ] || die "MBT_TARGET_HLQ is not set"
+    toml=$(dirname "${BASH_SOURCE[0]}")/../../mbt.toml
+    v=$(sed -n '/^\[project\]/,/^\[[a-z]/s/^version *= *"\([^"]*\)".*/\1/p' "$toml")
+    [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-dev|-rc([0-9]+))?$ ]] ||
+        die "cannot read the version of $toml: '$v'"
+    vrm=V${BASH_REMATCH[1]}R${BASH_REMATCH[2]}M${BASH_REMATCH[3]}
+    case "${BASH_REMATCH[4]}" in
+        -dev) vrm+=D ;;
+        -rc*) vrm+=R${BASH_REMATCH[5]} ;;
+        *) ;;                           # a release: no suffix
+    esac
+    testlib=$MBT_TARGET_HLQ.UFSD.$vrm.TESTLIB
+}
+
+# stc_disk_access PROFILE...   let the started task write the test disks of a
+# script.  Where the RAKF users of the container know the group UFSROOT, UFSD
+# runs in it, and DATASET * gives that group READ only.  Each PROFILE (a data
+# set name, or a prefix ending in ".*") is added to the RAKF profiles with the
+# lines DATASET * has, plus UPDATE for UFSROOT: only one profile applies to a
+# data set, so without those lines the user of the target would lose its own
+# access.  Without the group nothing is done.  For a throwaway container only.
+# No "... | grep -q" here: grep leaves at the first match, the writer gets
+# SIGPIPE, and with pipefail a line that is there counts as missing.
+stc_disk_access() {
+    local cntl="$mvsmf/restfiles/ds/SYS1.SECURE.CNTL" users profiles base new="" name line n
+    users=$(curl -s -f -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$cntl(USERS)") ||
+        die "cannot read SYS1.SECURE.CNTL(USERS)"
+    # user in columns 1-8, group in columns 10-17
+    LC_ALL=C grep -a -q '^.\{9\}UFSROOT ' <<< "$users" || return 0
+    profiles=$(curl -s -f -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" "$cntl(PROFILES)") ||
+        die "cannot read SYS1.SECURE.CNTL(PROFILES)"
+    profiles=${profiles//$'\r'/}
+    # class in columns 1-8, name in 9-52, group in 53-60, access from 61
+    base=$(printf '%s\n' "$profiles" | grep -a "^DATASET \* \{43\}")
+    [ -n "$base" ] || die "SYS1.SECURE.CNTL(PROFILES) has no DATASET * lines"
+    # a UFSROOT line of DATASET * would be a second key next to the one added
+    base=$(grep -a -v '^.\{52\}UFSROOT ' <<< "$base")
+    for name in "$@"; do
+        line=$(printf 'DATASET %-44s%-8s%s' "$name" UFSROOT UPDATE)
+        grep -a -q -x -F -- "$line" <<< "$profiles" && continue
+        while IFS= read -r n; do
+            new+=$(printf 'DATASET %-44s%s' "$name" "${n:52}")$'\n'
+        done <<< "$base"
+        new+=$line$'\n'
+    done
+    [ -n "$new" ] || return 0
+    echo "== RAKF: UPDATE for UFSROOT on $*"
+    printf '%s\n%s' "$profiles" "$new" |
+        curl -s -f -o /dev/null -u "$mauth" -H "X-CSRF-ZOSMF-HEADER: 1" -H "Content-Type: text/plain" \
+             --data-binary @- -X PUT "$cntl(PROFILES)" || die "cannot write SYS1.SECURE.CNTL(PROFILES)"
+    n=$(count "RAKF PROFILES UPDATED")
+    console "/S RAKFPROF" 1 >/dev/null
+    wait_for "RAKF PROFILES UPDATED" $((n + 1)) 60 || die "RAKF did not reload the profiles"
 }
 
 # console "COMMAND" [COUNT]   send an operator command (no command: only fetch)

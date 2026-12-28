@@ -50,7 +50,7 @@ trap 'rm -rf "$tmp"' EXIT
 . "$here/stclib.sh"
 stc_env
 
-testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
+stc_testlib
 rounds=${ROUNDS:-3}
 
 # ---- helpers ----------------------------------------------------------

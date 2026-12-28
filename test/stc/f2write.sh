@@ -53,6 +53,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/f2write.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.UFS1.*"
 
 dsa=IBMUSER.UFS1.W$(date +%H%M%S)A
 dsb=IBMUSER.UFS1.W$(date +%H%M%S)B
@@ -101,6 +102,8 @@ wait_for "UFSD060I MOUNTED $dsa ON /F2A" $((m0 + 1)) 60 || echo "   (no UFSD060I
 m0=$(count "UFSD060I MOUNTED $dsb ON /F2B")
 console "/F UFSD,MOUNT DSN=$dsb,PATH=/F2B,MODE=RW" 1 >/dev/null
 wait_for "UFSD060I MOUNTED $dsb ON /F2B" $((m0 + 1)) 60 || echo "   (no UFSD060I for /F2B)"
+check "/F2A mounted (UFSD060I)" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsa ON /F2A")"
+check "/F2B mounted (UFSD060I)" 1 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsb ON /F2B")"
 check "/F2A mounted read/write" 0 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsa ON /F2A (RO)")"
 check "/F2B mounted read/write" 0 "$(console "" | grep -a -c -F "UFSD060I MOUNTED $dsb ON /F2B (RO)")"
 check "no UFSD164I (read-only fallback)" 0 "$(( $(count "UFSD164I") - w0 ))"
@@ -125,6 +128,9 @@ for f in json.load(sys.stdin):
         grep -a -E "FAIL|passed|failed|TSTUFSWR" "$tmp/listing.txt" | sed 's/^/   /'
     fi
 fi
+# TSTUFSWR ends with 0 without doing anything when /F2A is not there
+check "TSTUFSWR wrote /F2A and /F2B" 2 \
+    "$(tr -d '\r' < "$tmp/listing.txt" 2>/dev/null | grep -a -c -E '^TSTUFSWR: /F2[AB] *$')"
 
 echo "== unmount, download, fsck_ffs"
 for p in "a $dsa /F2A" "b $dsb /F2B"; do

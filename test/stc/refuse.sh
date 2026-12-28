@@ -68,6 +68,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/refuse.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access "IBMUSER.UFS1.*"
 
 [ -f "$src" ] || die "$src is missing"
 gzip -dc "$src" > "$tmp/zero.img"

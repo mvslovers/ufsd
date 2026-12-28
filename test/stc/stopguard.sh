@@ -33,8 +33,9 @@
 #   test/stc/stopguard.sh --no-swap
 #   mvsce-target down NAME
 #
-# The library of the test modules is IBMUSER.UFSD.V2R0M0D.TESTLIB (TESTLIB=dsn
-# names another one); the script puts TSTUFSAB there with `mbt test --mvs`.
+# The library of the test modules is <HLQ>.UFSD.<VRM of mbt.toml>.TESTLIB
+# (TESTLIB=dsn names another one); the script puts TSTUFSAB there with `mbt test
+# --mvs`.
 #
 # Exit code: 0 all checks passed, 1 a check failed, 2 the setup failed.
 
@@ -52,7 +53,7 @@ trap '[ -n "$idleproc" ] && delete_ds "$idleproc"; rm -rf "$tmp"' EXIT
 . "$here/stclib.sh"
 stc_env
 
-testlib=${TESTLIB:-$MBT_TARGET_HLQ.UFSD.V2R0M0D.TESTLIB}
+stc_testlib
 
 # ---- helpers ----------------------------------------------------------
 
@@ -78,6 +79,16 @@ JCL
     n=$(count "TSTUFSAB DELAY ARMED")
     submit_job "$tmp/hold.jcl" >/dev/null || die "submit of the holding job failed"
     wait_for "TSTUFSAB DELAY ARMED" $((n + 1)) 90 || die "the holding job did not arm"
+}
+
+# refused_before_free   how many UFSD189W of this section the console log holds
+# in front of the stop's UFSD095I.  The order in the log, not the time at which
+# the script gets to look.
+refused_before_free() {
+    console "" | awk -v old="${mark[UFSD189W]}" '
+        /UFSD189W / { n++ }
+        /UFSD095I / { before = n }
+        END { print before - old }'
 }
 
 released() {
@@ -106,9 +117,9 @@ console "/S UFSD" 1 >/dev/null
 await UFSD189W 1 30
 console "/S UFSDCLNP" 1 >/dev/null
 await UFSD157W 1 30
-check "both came before the stop had ended" 0 "$(since UFSD099I)"
 await UFSD099I
 released $((r + 1))
+check "both came before the stop gave up the SSCT" 2 "$(refused_before_free)"
 check "both were refused (UFSD189W)" 2 "$(since UFSD189W)"
 check "the start gave up (UFSD002E)" 1 "$(since UFSD002E)"
 check "UFSDCLNP gave up (UFSD157W)" 1 "$(since UFSD157W)"

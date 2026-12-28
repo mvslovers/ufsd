@@ -61,6 +61,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/identity.XXXXXX")
 # shellcheck source=test/stc/stclib.sh
 . "$here/stclib.sh"
 stc_env
+stc_disk_access IBMUSER.UFSETC.TEST
 
 hlq=IBMUSER
 etcds=$hlq.UFSETC.TEST       # the data set mounted at /etc
