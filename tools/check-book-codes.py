@@ -2,15 +2,17 @@
 """check-book-codes: the books give each return code the number it has.
 
 include/ufsdrc.h defines the return codes of the requests. The books repeat
-the numbers by hand. This check compares every place in docs/books that names
-a number together with a code:
+the numbers by hand. This check compares the places in docs/books that name a
+number together with a code, in these forms:
 
-  - "88 (MLINK)" and "76, (LOOP)" in the text
+  - "88 (MLINK)", "76, (LOOP)", "4 (NOREQ, too many open files)" and
+    "28, NOFILE" in the text, also with #cmd("UFSD_RC_MLINK") as the name
   - "UFSD_RC_PERM (84)", also inside #cmd("...")
   - the rows of the table of return codes, "[88], [0058], [MLINK]", with the
     hexadecimal value; every code that a client can get needs its row
 
-A number that stands without the name of its code is not checked.
+A number that stands without the name of its code is not checked. "The user 0
+(UFSD_RC_PERM)" names a user, not a return code, and is left out.
 
 Usage: tools/check-book-codes.py [ROOT]
 Exit 0: clean, 1: a book does not match include/ufsdrc.h.
@@ -27,7 +29,8 @@ TABLE = "docs/books/ref/ref-lim.typ"
 # Answers inside the server; no client gets them, so the table has no row.
 INTERNAL = {"PARKED", "NOSTOR"}
 
-TEXT = re.compile(r"\b(\d+),?\s+\(([A-Z]+)\)")
+TEXT = re.compile(r'(?<!\buser\s)\b(\d+)(?:,?\s+\(|,\s+)'
+                  r'(?:#cmd\(")?(?:UFSD_RC_)?([A-Z]+)\b')
 SYMBOL = re.compile(r'\bUFSD_RC_([A-Z]+)(?:"\))?\s+\((\d+)\)')
 ROW = re.compile(r"\[(\d+)\],\s*\[([0-9A-F]{4})\],\s*\[([A-Z]+)\]")
 
