@@ -13,14 +13,15 @@ in the package.
 
 **The release is accepted on the package the CI builds, never on one built
 locally.** `release.yml` runs mbt's reusable `release3.yml`, which installs
-the newest mbt 3 release at the time of the run and packages with it. The
-pin `[toolchain] mbt = "3.2"` is satisfied by any 3.2.x, so an older local
-3.2.x does not switch and builds a package of its own. That is how it went
-wrong twice: the candidates were packaged locally by an mbt whose install
-job still ran the `ACCEPT`; the published packages (mbt 3.0.1,
-mvslovers/mbt#328) have an install job that ends after the `APPLY` and a
-separate accept job, `ufsd-<version>-accept.jcl` (job `UFSDACC`: `GUARD`,
-`ACCEPT`, `CLEANUP`), and nobody had compared the guides with them.
+the newest mbt 3 release at the time of the run; that one switches to the mbt
+of `[toolchain] mbt` and packages with it. The pin is exact (`"3.2.1"`), so a
+local mbt switches to the same one. A pin of a release line (`"3.2"`) is
+satisfied by any 3.2.x, so an older local 3.2.x does not switch and builds a
+package of its own. That is how it went wrong twice: the candidates were
+packaged locally by an mbt whose install job still ran the `ACCEPT`; the
+published packages (mbt 3.0.1, mvslovers/mbt#328) have an install job that
+ends after the `APPLY` and a separate accept job,
+`ufsd-<version>-accept.jcl` (job `UFSDACC`: `GUARD`, `ACCEPT`, `CLEANUP`), and nobody had compared the guides with them.
 
 - What is measured for the release (first install, upgrade, removal, the
   guides, the release page) is the artefact of the release run
@@ -58,18 +59,15 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS154`** for 1.5.4, deleting `TUFS153`, `TUFS152`, `TUFS151`
-and `TUFS150` (every 1.5.x, board 2026-12-23); it is a patch, cut on the
-branch `release-1.5.x`, whose
-`mbt.toml` sets `fmid` and `delete` explicitly (1.5.2: `fmid = "TUFS152"`,
-`delete = ["TUFS151"]`). `main` ships as 2.0.0 (there is no 1.6.0 and no 1.7.0,
-ufsd#258). The two candidates were published under ids of their own, so that
-`TUFS200` stays free for the release: 2.0.0-rc1 under **`TUFS2R1`** (board,
+Current: **`TUFS200`** for 2.0.0, the version on `main` (there is no 1.6.0 and
+no 1.7.0, ufsd#258). `mbt.toml` has no `fmid` line, so the FMID is derived from
+the version. The two candidates were published under ids of their own, so that
+`TUFS200` stayed free for the release: 2.0.0-rc1 under **`TUFS2R1`** (board,
 2026-12-25) and 2.0.0-rc2 under **`TUFS2R2`** (2026-12-29). Both ids are spent.
-`mbt.toml` has no `fmid` line any more, so the FMID is derived from the version.
-While `version` is still `2.0.0-rc2`, `mbt package` builds no install package
-for this tree (the FMID would be the release's); that lasts until the version is
-`2.0.0`.
+The 1.5.x line is at **`TUFS154`** for 1.5.4, deleting `TUFS153`, `TUFS152`,
+`TUFS151` and `TUFS150` (every 1.5.x, board 2026-12-23); its patches are cut on
+the branch `release-1.5.x`, whose `mbt.toml` sets `fmid` and `delete`
+explicitly (1.5.2: `fmid = "TUFS152"`, `delete = ["TUFS151"]`).
 
 The `delete` of `main` is explicit:
 `delete = ["TUFS2R2", "TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]`,
@@ -80,11 +78,12 @@ and `NOT SEL` (measured with 2.0.0 over 2.0.0-rc2 and `TUFS2R2` left out, and
 over 2.0.0-rc1 and `TUFS2R1` left out: every step RC 00, all six modules
 `NOT SEL`).
 
-**Seven ids do not fit one `++VER` card.** mbt 3.2.0 writes the `DELETE` operand
-on one line, which ends in column 75, and `mbt package` stops. 2.0.0 needs an
-mbt that continues the operand on a further card (mvslovers/mbt#403). A further release candidate needs an id of
-its own; that id joins the removal jobs at once, and `delete` with the next
-package that replaces it. If a release
+**Seven ids do not fit one `++VER` card.** 2.0.0 needs mbt 3.2.1 or later, which
+continues the `DELETE` operand on a further card (mvslovers/mbt#403). mbt 3.2.0
+writes it on one line, which ends in column 75, and `mbt package` stops.
+
+A further release candidate needs an id of its own; that id joins the removal
+jobs at once, and `delete` with the next package that replaces it. If a release
 before 2.0.0 is cut from `release-1.5.x`, its id joins them as well
 (`docs/installation.md` section 10, `TUFSDEL` in `docs/uninstall.md`).
 The derivation from `[project] version` and `[smp] prefix` (1.5.0 gave

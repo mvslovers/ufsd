@@ -21,12 +21,11 @@ Client Address Space          UFSD STC Address Space
 
 ## Known Limitations
 
-- **No per-file permission system.** Access control is mount-level only (RO/RW mode + OWNER restriction). There are no per-file or per-inode permission checks. UFSD 2.0 is to enforce Unix permissions against the caller's identity; see [the 2.0 plan](internals/plan-2.0.md).
+- UFSD 2.0.0 enforces Unix permissions (owner, group, mode) against the identity of the caller, on top of the mount's RO/RW mode and `OWNER` restriction. There are no access control lists.
 - After `/C UFSD` the ESTAE gives the SVC back at once and deliberately retains the CSA and the subsystem entry that names it; the next `/S UFSD` reclaims them automatically (UFSDCLNP remains the standalone fallback)
-- No hard links or file locking. Symbolic links come with release 2.0.0 (see the _UFSD User's Guide_).
+- File locks cover a whole file and are advisory; there are no byte-range locks.
 - Maximum file size: 4 GB − 1 (single and double indirect blocks, from 2.0.0; 4.06 MB before, at the block size 4096)
-- Hard links, long names and permissions are planned in [`internals/plan-2.0.md`](internals/plan-2.0.md) (#204)
-- On-disk format is not finalized — images may not be portable across future versions
+- Disks of the 1.x releases (format 1) are not mounted by UFSD 2.0.0; `UFSMIGR` converts them (see Disk Setup below).
 
 ## Installation
 

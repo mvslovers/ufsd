@@ -2,13 +2,16 @@ schema = 3
 
 [project]
 name = "ufsd"
-version = "2.0.0-rc2"
+version = "2.0.0"
 kind = "application"
 
 [toolchain]
-# mbt: the mbt 3 release line this project is built with; another installed
-# mbt switches to a matching 3.2.x by itself. 3.2.0 is the floor: it is the
-# first with [smp.predecessor] (mvslovers/mbt#100).
+# mbt: the mbt 3 release this project is built with; another installed mbt,
+# an older 3.2.x included, switches to exactly this one by itself. 3.2.1 is
+# the floor: it continues the DELETE operand of the seven ids below on a
+# further card (mvslovers/mbt#403), 3.2.0 writes one card past column 71 and
+# `mbt package` stops. 3.2.0 is the first with [smp.predecessor]
+# (mvslovers/mbt#100).
 #
 # cc370 and libc370 pin what release.yml (mbt's release3.yml) builds the
 # published artifacts against; build.yml deliberately keeps floating on main
@@ -83,7 +86,7 @@ kind = "application"
 # any message (mvslovers/cc370#1052).
 cc370 = "1.6.6"
 libc370 = "2.30.0"
-mbt = "3.2"
+mbt = "3.2.1"
 
 # ── Load modules ─────────────────────────────────────────
 # UFSD — main daemon
