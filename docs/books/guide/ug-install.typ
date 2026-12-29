@@ -360,6 +360,101 @@ cause is a skipped release (@ug-install-upgrade).
 The command #cmd("LIST CDS MOD(UFSD) .") names the owner. The UCLIN job of the
 fallback in the removal chapter (@ug-remove-uclin) removes it.
 
+=== If the APPLY Failed and the Library Is Empty <ug-install-applyfail>
+
+#idx("APPLY", "failed")
+#idx("upgrade", "failed APPLY")
+#idx("REJECT", "after a failed APPLY")
+#idx("HMA2382")
+#idx("S806")
+In an upgrade the #cmd("APPLY") deletes the modules of the old release before
+it copies the new ones. If the copy fails, the step ends with return code 12,
+#cmd("UFSD.LINKLIB") is empty and the server cannot be started. The SMP output
+of the step shows the deletes (#cmd("HMA2240")) and then one #cmd("HMA2382")
+for each of the six modules:
+
+#screen(raw(read("../ex/ug-install/apply-failed.txt")))
+
+This screen is from an upgrade from 1.5.4. Over 2.0.0-rc2 there are six lines
+#cmd("HMA2240"), for #cmd("UFSLINK"), and #cmd("HMA3022") names
+#cmd("TUFS2R2") in place of #cmd("TUFS154").
+
+You recognise the state by this:
+
+- The step #cmd("APPLY") of the install job ends with #cmd("COND CODE 0012").
+- #cmd("UFSD.LINKLIB") has no member (@ug-install-verify).
+- #cmd("/S UFSD") ends with the abend S806:
+
+  #screen(raw(read("../ex/ug-install/start-failed.txt")))
+
+- #cmd("LIST CDS SYSMOD(TUFS200) .") shows
+  #cmd("STATUS = REC  APP  ERR"). The #cmd("APP") does not mean that anything
+  is installed.
+
+Submitting the install job again does not help: its step #cmd("RECV") ends with
+return code 8 (#cmd("HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED")), and
+#cmd("APPLY") does not run. It does no harm either. #cmd("RESTORE") is not a way
+out, although the header of the install job names it for an applied function:
+SMP refuses it with #cmd("HMA2452"), because the function deletes others.
+#cmd("REJECT") does work in this state. What @ug-remove-why says about it is
+about an #cmd("APPLY") that succeeded.
+
+#note[*A defect* (mbt\#407): *Do not submit the accept job in this state.* Its
+step #cmd("GUARD") does not stop it, although the header of the job says that it
+stops after an #cmd("APPLY") that ended with 8 or 12. The #cmd("ACCEPT") can end
+with return code 12 after it has deleted the accepted modules of the old release
+from #cmd("UFSD.AUFSDLOD"). After a second run of the install job it can end
+with return code 0, and #cmd("UFSD.LINKLIB") is still empty.]
+
+*The way back* is the same for both predecessors. Leave UFSD stopped. Look for
+the cause of the failed copy and remove it: the #cmd("IEBCOPY") messages of the
+#cmd("APPLY") step, under the DD name #cmd("COPPRINT"), name it. The staging
+library #cmd("UFSD.UFSDLOAD") needs no repair, because the install job scratches
+it and receives it again. The two data sets that you sent to MVS must still
+exist\; if not, send the files again (@ug-install-upload).
+
++ Take the SYSMOD out of the #cmd("SMPPTS"):
+
+  #screen(```
+  //UFSDREJ  JOB (SYS),'UFSD REJECT',
+  //             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+  //             REGION=4096K
+  //REJECT  EXEC SMPAPP
+  //SMPCNTL  DD  *
+   REJECT SELECT(TUFS200) .
+  /*
+  //
+  ```)
+
+  The job ends with #cmd("COND CODE 0000"):
+
+  #screen(raw(read("../ex/ug-install/reject-failed.txt")))
+
+  If it ends with 12 and
+  #cmd("HMA2462 ** SYSMOD TUFS200 NOT FOUND ON SMPPTS LIBRARY"), the accept job
+  has run in this state and accepted the SYSMOD. Go on with step 2.
++ Submit the install job again, with the same changes as the first time
+  (@ug-install-job). The steps up to #cmd("APPLYCHK") end with 0. The
+  #cmd("APPLY") ends with 0 over 2.0.0-rc2, and with 4 over 1.5.4
+  (#cmd("HMA2461"), as in any upgrade from it). It prints #cmd("HMA2380") for
+  each of the six modules.
++ List the members of #cmd("UFSD.LINKLIB") (@ug-install-verify). All six
+  modules must be there.
+
+Then go on as after any install job: after an upgrade from 1.x the new disks and
+the member, if you have not made them yet (@ug-upgrade-format), the start (@ug-install-start) and, when
+you have tried the release, the accept job (@ug-install-accept). Submit the
+accept job also if it ran in the failed state.
+
+*What was measured.* The way back was run on TK5 test containers with a package
+of release 2.0.0, over 1.5.4 (installed and accepted) and over 2.0.0-rc2
+(installed, not accepted). The copy was made to fail with a staging library that
+#cmd("IEBCOPY") could not read. The accept job in the failed state was run over
+both after a second run of the install job, and over 1.5.4 also at once. Not
+measured: MVS/CE, an #cmd("APPLY") step that ends with an abend or is cancelled,
+a full #cmd("UFSD.LINKLIB"), a new installation, and the conversion of old disks
+after the way back.
+
 == Procedures and Configuration <ug-install-proc>
 
 #idx("procedure")
@@ -605,6 +700,10 @@ the same data sets as the install job.
 #screen(raw(read("../ex/ug-install/accept.txt")))
 
 The screen shows the #cmd("ACCEPT") step. The job ends with #cmd("COND CODE 0000").
+
+#note[*A defect* (mbt\#407): #cmd("GUARD") does not stop the accept job after an
+#cmd("APPLY") that failed in the copy. List the members of
+#cmd("UFSD.LINKLIB") before you submit it (@ug-install-applyfail).]
 
 What the system looks like between the two jobs, and after the second:
 
@@ -1204,7 +1303,11 @@ That case has not been run.
       nothing about the data set. Check the JCL, then look at the library
       itself (@ug-install-verify).],
     [S806 at #cmd("/S UFSD").], [The #cmd("STEPLIB") of the procedure does not
-      name the library that the #cmd("APPLY") wrote to.],
+      name the library that the #cmd("APPLY") wrote to, or the library is empty
+      after a failed #cmd("APPLY") (@ug-install-applyfail).],
+    [#cmd("APPLY") ends with return code 12, and #cmd("UFSD.LINKLIB") is
+      empty.], [The copy failed after the old modules were deleted. Do not
+      submit the accept job (@ug-install-applyfail).],
     [#cmd("/S UFSD") is rejected, procedure not found.], [The procedure
       is not in a library of the started-task concatenation.],
     [#cmd("UFSD091E APF SETUP FAILED").], [There is no RAKF, so no SVC 244,
