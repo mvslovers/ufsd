@@ -136,8 +136,10 @@ UFSD releases before 2.0.0 held 16 file systems.
 == What Is in the Package <ug-intro-package>
 
 #idx("package")
-UFSD comes as a release on GitHub, in the repository mvslovers/ufsd. A
-release has four files. Only the first is needed for an installation.
+UFSD comes as a release on GitHub, in the repository mvslovers/ufsd. Release
+2.0.0 has four product files, which the table lists. Only the first is needed
+for an installation. The release also has the User's Guide and the Reference
+as PDF files, and #cmd("SHA256SUMS"), the checksums of all these files.
 
 #tab(caption: [The files of the release 2.0.0])[
   #table(columns: (2.4in, 1fr),

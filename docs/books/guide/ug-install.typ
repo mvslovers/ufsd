@@ -36,7 +36,7 @@ points of an upgrade.
 
 #idx("package", "contents")
 The package #cmd("ufsd-2.0.0-dist.zip") (or #cmd("ufsd-2.0.0-dist.tar.gz")) has
-six files. In their names, 2.0.0 is the release. (A package before 2.0.0 had
+six files. In their names, 2.0.0 is the release. (A package before 1.5.3 had
 five files, without the accept job, and its install job also accepted.)
 
 #tab(caption: [The files of the installation package])[
