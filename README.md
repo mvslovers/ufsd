@@ -32,12 +32,13 @@ Client Address Space          UFSD STC Address Space
 
 Download `ufsd-<version>-dist.zip` (or `.tar.gz`) from the
 [latest release](https://github.com/mvslovers/ufsd/releases/latest). It holds the
-load modules, the sample library, the two installation jobs and a step-by-step
-guide.
+load modules, the sample library, the three installation jobs (allocate, install
+and accept) and a step-by-step guide.
 
 Installation runs through **SMP 4**, the SMP that ships with MVS 3.8j: upload two
-XMITs, submit an allocation job once, submit the install job. The system then
-records what is installed, and there is a defined way back out again.
+XMITs, submit the allocation job once, submit the install job, and submit the
+accept job when you have tried the product. The system then records what is
+installed, and there is a defined way to remove UFSD again.
 
 The complete procedure — including which sample member to copy where, and the
 authorisation question — is [docs/installation.md](docs/installation.md), which
@@ -106,7 +107,9 @@ The libufs functions and how to call them from C and assembler are in the _UFSD 
 - **Mike Großmann** — author and maintainer of UFSD
 - **Michael Dean Rayborn** — original designer of the in-address-space UFS370 filesystem that UFSD is based on
 
-The on-disk format is derived from the Unix V7 filesystem, with code originally contributed to The NetBSD Foundation by UCHIYAMA Yasushi.
+Disk format 1, the format of UFSD 1.x, is derived from the Unix V7 filesystem, with code originally contributed to The NetBSD Foundation by UCHIYAMA Yasushi.
+
+Disk format 2, the only format UFSD 2.0.0 mounts, is the 4.4BSD Fast File System in its UFS1 form. See [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## License
 
