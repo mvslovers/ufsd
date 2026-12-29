@@ -38,11 +38,8 @@ first.]
 #idx("TUFS2R2")
 The release candidates have FMIDs of their own, #cmd("TUFS2R1") (2.0.0-rc1) and
 #cmd("TUFS2R2") (2.0.0-rc2), and install through #cmd("UFSLINK") as well. The
-install of 2.0.0 over 2.0.0-rc1 deletes #cmd("TUFS2R1"). The jobs below name
-both ids, so they also remove a system that has a candidate alone. The output
-shown in this chapter is from runs made before 2.0.0-rc2: it does not list
-#cmd("TUFS2R2"), and a run of the jobs as they are printed has a line for that
-id as well.
+install of 2.0.0 over a candidate deletes its FMID. The jobs below name both
+ids, so they also remove a system that has a candidate alone.
 
 The data set names carry no version, so there is only one UFSD installation
 on a system, whichever release put it there. Releases before 1.3.0 put the
@@ -62,8 +59,8 @@ before it and leaves its id in the inventory as a mark, in both zones:
 #screen(raw(read("../ex/ug-remove/mark-153.txt")))
 
 Release 2.0.0 leaves such a mark for every id of its #cmd("DELETE") list
-(#cmd("TUFS150") to #cmd("TUFS154"), and #cmd("TUFS2R1") of the release
-candidate), also on a system that never had them. A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1,
+(#cmd("TUFS150") to #cmd("TUFS154"), and #cmd("TUFS2R1") and #cmd("TUFS2R2")
+of the release candidates), also on a system that never had them. A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1,
 1.5.2, 1.5.3 and 1.5.4 to 2.0.0 carries one mark for every step. Deleting the
 id of the
 current release and of its predecessor clears only the newest of them. Both
@@ -223,7 +220,8 @@ If the libraries stay (@ug-remove-dev), so does the member.
 
 *What has been measured.* This job was run on TK5 test systems with a package of
 release 2.0.0 built from the source of the release: with a fresh installation of
-release 2.0.0 (the screens of this step), with the release candidate 2.0.0-rc1
+release 2.0.0 (the screens of this step, taken again with #cmd("TUFS2R2") in the
+list), with the release candidate 2.0.0-rc1
 alone, on a system that went from 1.5.3 over 2.0.0-rc1 to 2.0.0, with release
 1.4.0 alone, and on a system that was moved from 1.4.0 by the fallback (the
 leftover member above). Both libraries listed no member afterwards, apart from
@@ -241,8 +239,9 @@ measured. With #cmd("TUFS2R2") in the lists, the jobs of steps 2 and 3 were run
 on a TK5 test system on which 2.0.0-rc2 had been installed over 2.0.0-rc1 and
 accepted: both libraries listed no member and the #cmd("LIST") found none of the
 ids. The fallback (@ug-remove-uclin) was run on MVS/CE with 2.0.0-rc2 installed
-over 1.5.4 and accepted: its #cmd("LIST") found none of the ids either. Whatever
-the system, the #cmd("LIST") in step 4 is the proof.
+over 1.5.4 and accepted: its #cmd("LIST") found none of the ids either, and
+again on TK5 with 1.4.0 and a plain install of 2.0.0 (the output shown there).
+Whatever the system, the #cmd("LIST") in step 4 is the proof.
 
 === If the APPLY Ends With HMA2833 <ug-remove-2833>
 
@@ -766,8 +765,9 @@ the module, and not #cmd("TUFS160"):
 
 #cmd("TUFS160"), #cmd("TUFSDEL") and #cmd("TUFS140") are not found in either
 zone. #cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152"), #cmd("TUFS153"),
-#cmd("TUFS154") and
-#cmd("TUFS2R1") are there, in both zones, with #cmd("DELBY = TUFS200"): that is the mark which the
+#cmd("TUFS154"),
+#cmd("TUFS2R1") and #cmd("TUFS2R2") are there, in both zones, with
+#cmd("DELBY = TUFS200"): that is the mark which the
 release leaves for the ids of its #cmd("DELETE") list, as described in
 @ug-remove-what, and not a rest of the development build. Start
 UFSD and read the banner; it must name the release, and must not end in

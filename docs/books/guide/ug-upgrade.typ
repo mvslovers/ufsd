@@ -48,8 +48,8 @@ data sets are those of that system. Use your own.
 (@ug-install-from15). From 1.5.4, only the SMP part was run. An older release
 needs more work with SMP before step 4
 (@ug-install-upgrade). The steps after step 4 were not run from an older
-release. A system with the release candidate 2.0.0-rc1 has disks of format 2
-already, and needs no conversion (@ug-install-fromrc1).
+release. A system with a release candidate, 2.0.0-rc1 or 2.0.0-rc2, has disks of
+format 2 already, and needs no conversion (@ug-install-fromrc1).
 
 *The room.* The new data sets are new, so for a time the old and the new disks
 are on the system together. Make each new data set at least as large as the old

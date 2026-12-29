@@ -10,9 +10,9 @@ Earlier releases are described on their GitHub release pages.
 
 There is no release 1.6.0 and no release 1.7.0: what was planned for them
 ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
-`TUFS154`), or on the release candidate 2.0.0-rc1 (`TUFS2R1`), upgrades
-directly: 2.0.0 deletes these six functions and nothing older (see
-`docs/installation.md`, section 10).
+`TUFS154`), or on a release candidate, 2.0.0-rc1 (`TUFS2R1`) or 2.0.0-rc2
+(`TUFS2R2`), upgrades directly: 2.0.0 deletes these seven functions and nothing
+older (see `docs/installation.md`, section 10).
 
 **SMP installs the load library through a DD name of its own** (ufsd#413).
 `UFSD.LINKLIB` keeps its name, but SMP now knows it as `UFSLINK` instead of
