@@ -303,8 +303,8 @@ and the step ends with return code 0:
 
 The step then prints more reports; the screen shows the first. The status
 lines #cmd("DELETED") of the screen (the ids of every release 1.5.x and of the
-release candidate 2.0.0-rc1) also appear
-on a new installation, because the SYSMOD names those ids in its
+release candidates 2.0.0-rc1 and 2.0.0-rc2)
+also appear on a new installation, because the SYSMOD names those ids in its
 #cmd("DELETE") operand. The
 #cmd("ACCEPT") step of the accept job has the same messages for the library
 #cmd("AUFSDLOD") (@ug-install-accept).
@@ -353,9 +353,9 @@ If the list is empty although the job said success, the #cmd("APPLY") printed
 #cmd("NOT SEL") instead of #cmd("HMA2380"). Another SYSMOD owns the module
 names in the SMP inventory. A release deletes only the FMIDs of its
 #cmd("DELETE") list (for 2.0.0: #cmd("TUFS154") to #cmd("TUFS150"), and
-#cmd("TUFS2R1") of the
-release candidate 2.0.0-rc1), so the owner goes away with the installation only
-if you come from one of them. The usual
+#cmd("TUFS2R1") and
+#cmd("TUFS2R2") of the release candidates 2.0.0-rc1 and 2.0.0-rc2), so the owner
+goes away with the installation only if you come from one of them. The usual
 cause is a skipped release (@ug-install-upgrade).
 The command #cmd("LIST CDS MOD(UFSD) .") names the owner. The UCLIN job of the
 fallback in the removal chapter (@ug-remove-uclin) removes it.
@@ -672,11 +672,10 @@ The UFSD server of the image (1.4.0) was stopped before the libraries were
 changed. Not measured: the accept job on MVS/CE, and on a system with more than
 one SMP product in the zones. The listing of the #cmd("APPLY") of a first
 install and the two #cmd("LIST") screens of the FMID were taken again, with the
-#cmd("DELETE") list of the release, which also names #cmd("TUFS154") and
-#cmd("TUFS2R1"): the first
-on a first install, the two others on an upgrade from the accepted release
-candidate 2.0.0-rc1. An upgrade from an accepted 1.5.4 (a package built from the
-sources of that release) was run with that list, too.
+#cmd("DELETE") list of the release, which also names #cmd("TUFS154"),
+#cmd("TUFS2R1") and #cmd("TUFS2R2"), all three on a first install. An upgrade
+from an accepted 1.5.4 (a package built from the sources of that release) was run
+with that list before #cmd("TUFS2R2") joined it.
 
 == Upgrading from an Earlier Release <ug-install-upgrade>
 
@@ -698,8 +697,8 @@ FMIDs of its #cmd("DELETE") list. Run this under the SMP procedure:
 #tab(caption: [What the owner of MOD(UFSD) tells you])[
   #table(columns: (1in, 1fr),
     [Owner], [What to do],
-    [#cmd("TUFS2R1")], [From the release candidate 2.0.0-rc1
-      (@ug-install-fromrc1).],
+    [#cmd("TUFS2R2"), #cmd("TUFS2R1")], [From the release candidate 2.0.0-rc2
+      or 2.0.0-rc1 (@ug-install-fromrc1).],
     [#cmd("TUFS154"), #cmd("TUFS153")], [An upgrade from 1.5.4 or 1.5.3. Stop
       UFSD, run the install job, start UFSD.],
     [#cmd("TUFS152")], [From 1.5.2. This release deletes it as well, so the
@@ -722,7 +721,8 @@ Every release has an FMID of its own. #cmd("TUFS200"), the FMID of this
 release, deletes #cmd("TUFS154") (1.5.4), the FMIDs of the releases before it
 in the 1.5.x line (#cmd("TUFS153"), #cmd("TUFS152"), #cmd("TUFS151") and
 #cmd("TUFS150")), and
-#cmd("TUFS2R1"), the FMID of the release candidate 2.0.0-rc1. There is
+#cmd("TUFS2R1") and #cmd("TUFS2R2"), the FMIDs of the release candidates
+2.0.0-rc1 and 2.0.0-rc2. There is
 no release 1.6.0 and no release 1.7.0: what was planned for them ships with
 2.0.0. An owner of #cmd("MOD(UFSD)") that is not in that list (1.4.0 and older)
 stays, and then SMP installs nothing.
@@ -882,40 +882,44 @@ serve. What is new:
   for a name that is in none of them (@ug-disks-convert). Look at the owners after the
   conversion, too.
 
-=== From 2.0.0-rc1 <ug-install-fromrc1>
+=== From a Release Candidate <ug-install-fromrc1>
 
-#idx("upgrade", "from 2.0.0-rc1")
+#idx("upgrade", "from a release candidate")
 #idx("release candidate")
 #idx("TUFS2R1")
-The release candidate 2.0.0-rc1 has an FMID of its own, #cmd("TUFS2R1"). It
-installs into #cmd("UFSD.*") through the DD name #cmd("UFSLINK"), like this
-release, and this release deletes it. There is nothing to allocate. The
-candidate mounts disks of format 2 only, so there is nothing to convert. Stop
-UFSD with #cmd("/P UFSD"), run the install job (@ug-install-upload,
-@ug-install-job) and the accept job (@ug-install-accept), start UFSD with
-#cmd("/S UFSD"), and read #cmd("UFSD000I"): it must name the version and the
-commit you just installed.
+#idx("TUFS2R2")
+The release candidates have FMIDs of their own, #cmd("TUFS2R1") (2.0.0-rc1) and
+#cmd("TUFS2R2") (2.0.0-rc2). They install into #cmd("UFSD.*") through the DD
+name #cmd("UFSLINK"), like this release, and this release deletes them. There is
+nothing to allocate. A candidate mounts disks of format 2 only, so there is
+nothing to convert. Stop UFSD with #cmd("/P UFSD"), run the install job
+(@ug-install-upload, @ug-install-job) and the accept job (@ug-install-accept),
+start UFSD with #cmd("/S UFSD"), and read #cmd("UFSD000I"): it must name the
+version and the commit you just installed.
 
-This is the #cmd("APPLY") step over a candidate that was accepted. It ends with
-RC 04:
+This is the #cmd("APPLY") step over a candidate that was accepted, here
+2.0.0-rc1. It ends with RC 04:
 
 #screen(raw(read("../ex/ug-install/apply-rc1.txt")))
 
-Both #cmd("HMA2240") (the delete) and #cmd("HMA2380") (the copy) name
-#cmd("UFSLINK"). The element report of the job shows each module as
+Over 2.0.0-rc2 the lines are the same, and #cmd("HMA2461") names
+#cmd("TUFS2R2"). Both #cmd("HMA2240") (the delete) and #cmd("HMA2380") (the
+copy) name #cmd("UFSLINK"). The element report of the job shows each module as
 #cmd("APPLIED") under #cmd("TUFS200"), with a second line below it that reads
-#cmd("NOT SEL") for the deleted #cmd("TUFS2R1"). That line is normal.
+#cmd("NOT SEL") for the deleted candidate. That line is normal.
 
 *A candidate that was installed and never accepted* is upgraded in the same
 way. The #cmd("APPLY") then ends with RC 00 and prints no #cmd("HMA2461"). The
 accept job of the candidate is not needed first.
 
 Afterwards #cmd("LIST CDS MOD(UFSD)") names #cmd("TUFS200"). After the accept
-job, #cmd("TUFS2R1") is left as a mark (#cmd("DELBY = TUFS200")) in both zones.
+job, the candidate's FMID is left as a mark (#cmd("DELBY = TUFS200")) in both
+zones.
 
-Both cases were run on TK5 test systems, with the published package of
-2.0.0-rc1 and a package of 2.0.0 built from the source of the release. Running
-the server on its disks after these upgrades was not part of the runs.
+Both cases were run on TK5 test systems, with the published packages of
+2.0.0-rc1 and 2.0.0-rc2 and a package of 2.0.0 built from the source of the
+release. Running the server on its disks after these upgrades was not part of
+the runs.
 
 === From 1.5.3 or 1.5.4 <ug-install-from153>
 
@@ -1014,8 +1018,8 @@ above is the run from 1.5.3.
 1.4.0 (#cmd("TUFS140")) installs into #cmd("UFSD.*") like this release, so
 there is nothing to allocate and no #cmd("STEPLIB") to change. But this
 release deletes the 1.5.x FMIDs (#cmd("TUFS150") to #cmd("TUFS154")) and
-#cmd("TUFS2R1") only, and a
-system that went from 1.4.0 straight to 2.0.0 never had any of them.
+those of the two release candidates (#cmd("TUFS2R1"), #cmd("TUFS2R2")) only,
+and a system that went from 1.4.0 straight to 2.0.0 never had any of them.
 #cmd("TUFS140") still owns #cmd("MOD(UFSD)"):
 
 #screen(```
@@ -1074,8 +1078,8 @@ loads it. The removal of UFSD lists it once more (@ug-remove-dummy).
 
 1.3.0 (#cmd("TUFS130")) installs into #cmd("UFSD.*") already, so no name
 changes, and there is nothing to allocate and no #cmd("STEPLIB") to change.
-But this release deletes the 1.5.x FMIDs and #cmd("TUFS2R1") only, so
-#cmd("TUFS130") still owns
+But this release deletes the 1.5.x FMIDs, #cmd("TUFS2R1") and #cmd("TUFS2R2")
+only, so #cmd("TUFS130") still owns
 #cmd("MOD(UFSD)"), and a plain install prints #cmd("NOT SEL") and ends with
 RC 00 with nothing copied.
 
