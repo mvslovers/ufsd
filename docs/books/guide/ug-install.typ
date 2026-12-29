@@ -476,8 +476,47 @@ TK5 Update 6 let it update these:
 - the data sets #cmd("HTTPD.*"), by a rule of TK5.
 
 Every other disk needs a rule of its own, a home disk
-#cmd("HERC01.UFSHOME") for example. These are the lines for it in
-#cmd("SYS1.SECURE.CNTL(PROFILES)"). The user or group starts in column 53, the
+#cmd("HERC01.UFSHOME") for example. Make the rule with the RAKF commands, not by
+editing #cmd("SYS1.SECURE.CNTL(PROFILES)"). RAKF has them from 2.0.0 on\; TK5
+Update 6 has RAKF 2.1.1.
+
+#idx("ADDSD")#idx("PERMIT")#idx("LISTP")#idx("RDELETE")
+Run the commands in a TSO batch job of a user with the SPECIAL authority who is
+in the group #cmd("RAKFADM"), #cmd("HERC01") on TK5 for example:
+
+#screen(```
+//UFSRULE  JOB (1),'UFSD RULE',CLASS=A,MSGCLASS=H,GROUP=RAKFADM
+//TSO      EXEC PGM=IKJEFT01,DYNAMNBR=20
+//SYSPRINT DD SYSOUT=*
+//SYSTERM  DD SYSOUT=*
+//SYSIN    DD DUMMY
+//SYSTSPRT DD SYSOUT=*
+//SYSTSIN  DD *
+ADDSD HERC01.UFSHOME UACC(NONE)
+PERMIT HERC01.UFSHOME ID(ADMIN) ACCESS(ALTER)
+PERMIT HERC01.UFSHOME ID(UFSD) ACCESS(UPDATE)
+/*
+```)
+
+The answers:
+
+#screen(raw(read("../ex/ug-install/rakf-rule-commands.txt")))
+
+The commands change the table on disk. Make RAKF read it again with
+#cmd("S RAKFPROF"), then stop and start UFSD:
+
+#screen(```
+/S RAKFPROF
+/P UFSD
+/S UFSD
+```)
+
+After the reload #cmd("LISTP HERC01") shows the rule. It needs APF
+authorization: where it is not in the table of authorized TSO commands it ends
+with the abend S047 (see the documentation of RAKF). To remove the rule, run
+#cmd("RDELETE HERC01.UFSHOME CLASS(DATASET)") and reload.
+
+The table then has these lines. The user or group starts in column 53, the
 access in column 61:
 
 #screen(raw(read("../ex/ug-install/rakf-rule.txt")))
@@ -495,15 +534,9 @@ job does not go through UFSD. UFSD needs no #cmd("READ") for everybody.
 The disks under #cmd("UFSD.*") and #cmd("HTTPD.*") need no new rule, but on
 TK5 Update 6 everybody may read them, and with them every file on them.
 
-A user of the group #cmd("RAKFADM") may change the member,
-#cmd("HERC01") on TK5 for example. Then make RAKF read it again, and stop and
-start UFSD:
-
-#screen(```
-/S RAKF
-/P UFSD
-/S UFSD
-```)
+*On an older RAKF*, TK5 before Update 6 for example, there are no such commands.
+Write the lines into the member yourself, then run #cmd("S RAKFPROF") and read
+the console before the next IPL. A table that RAKF rejects is not loaded.
 
 #idx("RAKF", "rule without an asterisk")
 *On TK5 Update 6, a name without #cmd("*") covers every data set whose name
