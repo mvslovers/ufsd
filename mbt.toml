@@ -1091,24 +1091,20 @@ readme = "docs/installation.md"
 # install needs a throwaway id *and* throwaway module names -- a throwaway id
 # alone just measures the ownership wall above.
 prefix = "TUFS"  # the FMID follows from the version
-# For this candidate only, remove before 2.0.0 (ufsd#618). mbt does not package
-# a prerelease under the FMID of the release, and TUFS2R1 is spent on 2.0.0-rc1.
-fmid = "TUFS2R2"
 # 2.0.0 is the first release after the 1.5.x line (1.6.0 and 1.7.0 are not
 # released on their own, ufsd#258). The derivation would delete TUFS190, a
 # level that never existed, so this line names what is replaced: every 1.5.x and
-# the release candidate 2.0.0-rc1, which was published under an id of its own,
-# TUFS2R1 (ufsd#418), so that the upgrade runs directly from any of them. A FMID that is
-# not in this list is not replaced, and SMP ends with return code 0 and the old
-# modules shown as NOT SEL, without any effect. TUFS2R1 owns MOD(UFSD) after
+# both release candidates of 2.0.0, which were published under ids of their own,
+# TUFS2R1 for 2.0.0-rc1 (ufsd#418) and TUFS2R2 for 2.0.0-rc2 (ufsd#618), so that
+# the upgrade runs directly from any of them. A FMID that is not in this list is
+# not replaced, and SMP ends with return code 0 and the old modules shown as NOT
+# SEL, without any effect. TUFS2R2 owns MOD(UFSD) after 2.0.0-rc2, TUFS2R1 after
 # 2.0.0-rc1, TUFS154 after 1.5.4 and TUFS153 after 1.5.3; what a 1.5.x patch
 # deleted on the way does not matter, SMP reads the list of the release being
 # installed. Keep it equal to the FMIDs of every 1.5.x and of every release
-# candidate of 2.0.0 published before the one in `version`: the id that this tree
-# is packaged under (`fmid` above) does not belong here. TUFS2R2 joins the list
-# for 2.0.0 (ufsd#618). Keep it contained in the list in docs/installation.md
+# candidate of 2.0.0. Keep it contained in the list in docs/installation.md
 # section 10 and the TUFSDEL job of docs/uninstall.md.
-delete = ["TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]   # the levels this one replaces
+delete = ["TUFS2R2", "TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151", "TUFS150"]   # the levels this one replaces
 prereq = []                     # no [dependencies]; RAKF is a *runtime* one
 accept_fmid = true              # accept the FMID once so a PTF can be RESTOREd
 lklib = "UFSD.UFSDLOAD"         # staging: what the load XMIT is received into
@@ -1122,8 +1118,9 @@ target_dd = "UFSLINK"
 # The library that the 1.x levels in `delete` were installed through. The DELETE
 # of the 1.5.x modules goes by the DD name SMP has recorded for them, LINKLIB, so
 # the install job overrides it with UFSD's own library; without this it reaches
-# SYS1.LINKLIB and UFSDSSIR stays behind in UFSD.LINKLIB. 2.0.0-rc1 was installed
-# through UFSLINK, the DD name of target_dd above, so the install job needs both.
+# SYS1.LINKLIB and UFSDSSIR stays behind in UFSD.LINKLIB. 2.0.0-rc1 and 2.0.0-rc2
+# were installed through UFSLINK, the DD name of target_dd above, so the install
+# job needs both.
 # The table is for the move of the DD name only: it stays while `delete` names a
 # 1.x FMID and goes once the list names none (internals/releasing.md).
 [smp.predecessor]
