@@ -77,7 +77,8 @@ tracks were used.
 
 *The clients.* HTTPD, FTPD, mvsMF and every program of your own that is linked
 with the library of an earlier release do not find a UFSD of release 2.0.0
-(@ug-install-svc). Plan their stop and their relink with the stop of UFSD.
+(@ug-install-svc). Plan their stop and their new build with the stop of UFSD. A program of your own
+is compiled again and linked (@ug-libufs-relink).
 
 #idx("upgrade", "concatenated member")
 #idx("UFSDPRM", "concatenated")
@@ -95,7 +96,7 @@ Reference_). A member in a data set with spanned records (VS, VBS) ends the
 start with #cmd("UFSD106E").
 
 *The time.* UFSD is down from step 2 to step 9, and the clients from step 2
-until they are linked again. How long the conversion takes depends on the
+until they are compiled and linked again. How long the conversion takes depends on the
 disks. None larger than 5 MB was run.
 
 == Step 1: Look at What You Have <ug-upgrade-look>
@@ -367,8 +368,8 @@ SVC routine and the subsystem name #cmd("UFS2"). The three disks mount without
 the SVC number 238 taken, which is why that number must be free
 (@ug-install-svc).
 
-Look at the tree with the same program as in step 1, linked again with the
-library of 2.0.0:
+Look at the tree with the same program as in step 1, compiled again and linked
+with the header and the library of 2.0.0:
 
 #screen(raw(read("../ex/ug-upgrade/ls-after.txt")))
 
@@ -394,9 +395,9 @@ return code 12 against the server of step 9:
 A mvsMF that is linked with the library of an earlier release fails each file
 request of UFSD. Under an HTTPD of an earlier release it answers with the HTTP
 status 503 and the text #cmd("UFSD subsystem not available"). Under HTTPD 4.7.0
-the answers of mvsMF 1.4.1 are different (@ug-upgrade-tk5-clients). Link every
-program again (@ug-libufs-relink) and start the clients that are built for release
-2.0.0. For the web server that is HTTPD 4.7.0 or later.
+the answers of mvsMF 1.4.1 are different (@ug-upgrade-tk5-clients). Compile
+every program of your own again and link it (@ug-libufs-relink), and start the
+clients that are built for release 2.0.0. For the web server that is HTTPD 4.7.0 or later.
 
 When you have tried the release and decided to stay, submit the accept job
 (@ug-install-accept). After that:

@@ -1027,9 +1027,11 @@ storage left an entry `UFS1`. Neither the start nor `UFSDCLNP` of 2.0.0 looks
 for that name, so free it with the `UFSDCLNP` of the old release before you
 upgrade.
 
-**Every client is linked again.** A program that was linked with the `libufs`
-of an earlier release does not find UFSD of 2.0.0, and the other way round. See
-[Building clients](#12-building-clients).
+**Every client is compiled again and linked.** A program that was linked with
+the `libufs` of an earlier release does not find UFSD of 2.0.0, and the other way
+round. Linking it again is not enough: compile it with the `libufs.h` of 2.0.0
+and then link it with the `libufs.a` of 2.0.0, because `UFSDLIST` has changed.
+See [Building clients](#12-building-clients).
 
 **Stop the server.** `/P UFSD` before the install job, `/S UFSD` after. A
 running STC holds its own copy of the load module in storage and would go on
@@ -1578,13 +1580,25 @@ linkage convention are documented in the _UFSD User's Guide_ (ML05-0001),
 chapter 7, "Programming with libufs", and in the _UFSD Reference_ (ML05-0002),
 chapter 5, "The Client Library libufs".
 
-**A client is linked again for release 2.0.0.** A program that was linked with
+**A client is compiled again and linked for release 2.0.0.** Compile every
+source of the client with the `libufs.h` of 2.0.0, then link it with the
+`libufs.a` of 2.0.0. Linking the object modules of 1.x again is not enough,
+because `UFSDLIST` has another layout: `name` holds 256 bytes where it held 60,
+so the structure is 200 bytes larger and every field behind `name` has moved.
+In an object module compiled with the header of 1.x, `ufs_stat()` returns 0 and
+overwrites 200 bytes of the program's storage behind the structure. For this,
+the source of the program does not change. A project built with MBT names the
+new release as its dependency and runs `mbt deps --update`, `mbt clean` and
+`mbt build`; without `mbt clean`, `mbt build` can keep the old objects and the
+old load module.
+
+A program that was linked with
 the `libufs` of an earlier release looks for the subsystem `UFS1` and finds
 nothing, and a program linked with the `libufs` of 2.0.0 finds no `UFS2` in
 front of a server of an earlier release. In both cases the first call fails:
 `ufsnew()` returns `NULL` and nothing else happens. So stop the clients, stop
-UFSD, install the release, start UFSD, and start the clients that were linked
-again with the `libufs.a` of 2.0.0. A client needs no authority for this
+UFSD, install the release, start UFSD, and start the clients that were built
+again with 2.0.0. A client needs no authority for this
 (see the _UFSD User's Guide_, chapter 2, "Installing UFSD", the section "After the
 Upgrade to 2.0.0: the SVC and the Clients").
 
@@ -1614,7 +1628,7 @@ Upgrade to 2.0.0: the SVC and the Clients").
 | `UFSD124E` | The superblock of the disk of format 2 is one that UFSD does not accept, or it could not be read. The data set was not formatted with UFSFMT, or it is damaged |
 | `UFSD168E SVC n NOT FREE (EP xxxxxxxx LOCK xx, UNUSED EP xxxxxxxx) -- NOT STARTING` | Something else holds the SVC number, 238 unless the member says otherwise. UFSD touches nothing and the step ends with RC 8. Name a free number with `SVC NUMBER()` in the member — step 6 |
 | `UFSD180E CANNOT ALLOCATE LOCK TABLE` | There is no storage for the table of the file locks, a small table that UFSD takes from the region of the step. The start ends with RC 8. Give the step a larger `REGION` |
-| A client program cannot reach UFSD after the upgrade, its `ufsnew()` returns `NULL` | The program was linked with the `libufs` of an earlier release (or UFSD is of an earlier release). Link it again — section 12 |
+| A client program cannot reach UFSD after the upgrade, its `ufsnew()` returns `NULL` | The program was linked with the `libufs` of an earlier release (or UFSD is of an earlier release). Compile it again and link it — section 12 |
 | `S106` at start on a freshly installed library | The XMIT was uploaded in text mode. Re-upload in **binary** and re-run the install job |
 
 The meaning of every message, with the action to take, is in the _UFSD

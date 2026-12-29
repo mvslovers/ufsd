@@ -102,9 +102,11 @@ the handles. It does not check for concurrent use of one handle by two tasks.
 The functions need the C runtime of LIBC/370 (libc370): they allocate with
 #cmd("calloc") and #cmd("malloc"). They find UFSD through the subsystem entry
 #cmd("UFS2") and issue its SVC (@ref-stc-subsys). The calling task need not be
-authorised since release 2.0.0. A program that was linked with the library of an
-earlier release must be linked again (section "Linking Again After an
-Upgrade" of the _UFSD User's Guide_).
+authorised since release 2.0.0. A program that was built for a release 1.x must
+be compiled again with the #cmd("libufs.h") of 2.0.0 and then linked with the
+#cmd("libufs.a") of 2.0.0\; linking alone is not enough, because
+#cmd("UFSDLIST") is 200 bytes larger (section "Compiling and Linking Again After
+an Upgrade" of the _UFSD User's Guide_).
 
 === External Names <ref-lib-names>
 

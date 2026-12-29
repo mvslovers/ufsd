@@ -839,6 +839,7 @@ endings.
 === After the Upgrade to 2.0.0: the SVC and the Clients <ug-install-svc>
 
 #idx("upgrade", "SVC")
+#idx("recompile")
 #idx("relink")
 Release 2.0.0 changes how a client reaches UFSD (@ug-intro-how). Three things
 follow for an upgrade.
@@ -862,13 +863,15 @@ subsystem entry
 with the #cmd("UFSDCLNP") of the old release before the upgrade
 (@ug-recover-ssname).
 
-*Every client is linked again.* A program that was linked with the
+*Every client is compiled again and linked.* A program that was linked with the
 library of a release 1.x asks for the subsystem #cmd("UFS1") and finds
 nothing, and a program linked with the library of 2.0.0 does the same the other
-way round. A mixed pair does nothing but fail at the first call. Link every
-client again with the library of 2.0.0, and put the new UFSD and the new
-clients into service together (@ug-libufs-relink). No program needs authority
-any more. A program that calls #cmd("clib_apf_setup") can go on doing so.
+way round. A mixed pair does nothing but fail at the first call. Compile every
+client again with the #cmd("libufs.h") of 2.0.0 and then link it with the
+#cmd("libufs.a") of 2.0.0. Linking alone is not enough: #cmd("UFSDLIST") is 200
+bytes larger than before, and #cmd("ufs_stat") fills all of it
+(@ug-libufs-relink). Put the new UFSD and the new clients into service
+together. No program needs authority any more. A program that calls #cmd("clib_apf_setup") can go on doing so.
 
 #note[A build of the development tree that has the SVC transport and not yet the
 checks of identity and permissions lets every program on the system send any
@@ -878,7 +881,7 @@ to the address space that opened it (@ug-libufs-who).]
 
 Plan the stop of the old UFSD with the stop of its clients: stop the clients,
 stop UFSD (#cmd("P UFSD")), install the release, start UFSD, and start the
-relinked clients.
+rebuilt clients.
 
 === After the Upgrade to 2.0.0: Large Files and Large Directories <ug-install-large>
 
