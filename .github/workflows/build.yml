@@ -42,6 +42,10 @@ jobs:
       - name: Check the FMIDs in the guides
         run: python3 tools/check-guide-fmids.py
 
+      # The books repeat the numbers of include/ufsdrc.h by hand.
+      - name: Check the return codes in the books
+        run: python3 tools/check-book-codes.py
+
       # asm/ufsdsvc.asm reads UFSD_ANCHOR, UFSREQ, UFSBUF and UFSCALL by
       # offset; src/ufsd#svc.c asserts the same numbers at compile time.  It
       # is copied into CSA unrelocated, so it must have nothing to relocate:
