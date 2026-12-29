@@ -34,9 +34,9 @@ The entire build runs on the host with the `cc370` toolchain (`cc370` → `.o`,
 `mbt test --mvs`. The load modules are written locally under `build/` (e.g.
 `build/UFSD.iebcopy`) and reach MVS only after `mbt deploy`. The build is driven
 by `mbt.toml` (project metadata, toolchain, modules, tests, distribution);
-`[toolchain] mbt` names the mbt release it is built with, and a newer installed
-mbt switches to that one by itself. `libc370` is the cc370 sysroot (`-lc`), not a
-declared dependency; `ufsd` itself currently declares no `[dependencies]`, so
+`[toolchain] mbt` names the mbt release it is built with, and any other
+installed mbt switches to that one by itself. `libc370` is the cc370 sysroot
+(`-lc`), not a declared dependency; `ufsd` itself currently declares no `[dependencies]`, so
 `mbt deps` is a no-op until one is added.
 
 The MVS system `mbt deploy` and `mbt test --mvs` talk to is a *target*, kept once

@@ -6,7 +6,7 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
-## 2.0.0 (not yet released)
+## 2.0.0
 
 There is no release 1.6.0 and no release 1.7.0: what was planned for them
 ships with 2.0.0. A system on any release of the 1.5.x line (`TUFS150` to
@@ -72,6 +72,20 @@ not repaired by the conversion.
 
 ### Added
 
+- **Disk format 2, the UFS file system of 4.4BSD (UFS1)** (ufsd#233, ufsd#235,
+  ufsd#237). It is the only format UFSD 2.0.0 mounts, and `UFSFMT` writes it
+  unless `FORMAT 1` is given. A file name may have 255 characters (59 before),
+  and a file may grow to 4 GB − 1 (4,259,840 bytes before, at a block size of
+  4096). Owners and groups are numbers on the disk. `UFSFMT` takes the new
+  statements `FORMAT`, `UID`, `GID` (both 0 unless given), `FRAGSIZE` (1024)
+  and `GROUPSIZE` (16 MB), and without `INODES` it sets up one inode for each
+  8192 bytes. The block size is 4096 or 8192; UFSD writes to a disk of 4096
+  only and mounts one of 8192 read-only (`UFSD164I`). The new parameters
+  `BLKBUF(n)` and `CGBUF(n)` of the `ROOT` statement set how many block
+  buffers and cylinder group buffers UFSD keeps for the disks it writes (1 to
+  64, 8 each by default). With the longer names, `name` in `UFSDLIST` holds 256
+  bytes where it held 60.
+
 - **UFSMIGR, the conversion of a disk of format 1 to format 2** (ufsd#324).
   UFSD 2.0.0 mounts format 2 only (`UFSD041E`); a disk that UFSD 1.x wrote is
   copied by this batch program into a disk of format 2 that `UFSFMT` made. It
@@ -92,6 +106,36 @@ not repaired by the conversion.
   `UFSD.SAMPLIB(UFSMIGR)`. Return codes: 0 converted, 4 converted with objects
   left out or times cut, 8 refused (nothing written), 12 a read or write
   failed (a target that was written to is formatted again).
+
+- **UFSFSCK, the check and repair of a disk of format 2** (ufsd#238). A batch
+  program that runs without the server, from the load library of the release; a
+  sample job is in `UFSD.SAMPLIB(UFSFSCK)`. Allocate the data set `DISP=OLD`
+  and run it only while UFSD does not have the disk mounted. `CHECK`, the
+  default, reports and writes nothing; `REPAIR` sets right what the inodes
+  decide. Return codes: 0 consistent, 4 everything found was repaired, 8
+  something is wrong or left over (the report says what), 12 nothing could be
+  checked. It takes the place of `MODIFY UFSD,REBUILD`, which skips a disk of
+  format 2.
+
+- **Symbolic links** (ufsd#212): the new requests `SYMLINK` (`0x0036`),
+  `READLINK` (`0x0061`) and `LSTAT` (`0x0062`) with the library functions
+  `ufs_symlink`, `ufs_readlink` and `ufs_lstat`. A path follows the links it
+  crosses, at most 8 in one path, then the new code `UFSD_RC_LOOP` (76) is
+  returned. `ufs_stat`, `ufs_fopen`, `ufs_chgdir` and `ufs_diropen` follow a
+  link in the last name too; `ufs_lstat`, `ufs_readlink`, `ufs_remove` and
+  `ufs_symlink` do not.
+
+- **Rename, hard links, file times and file system totals** (ufsd#213): the new
+  requests `RENAME` (`0x0034`), `LINK` (`0x0035`), `UTIME` (`0x0063`) and
+  `STATFS` (`0x0064`) with the library functions `ufs_rename`, `ufs_link`,
+  `ufs_utime` and `ufs_statfs`. `ufs_rename` renames or moves a file or a
+  directory within one file system and replaces an existing file or empty
+  directory. `ufs_link` gives a file a second name; a directory gets none.
+  `ufs_utime` sets the access and the modification time, and `ufs_statfs`
+  returns the block size, the blocks and inodes (total and free), the longest
+  name and the mount flags. Two paths on different file systems get the new
+  code `UFSD_RC_XDEV` (80); `UFSD_RC_PERM` (84), `UFSD_RC_MLINK` (88) and
+  `UFSD_RC_BUSY` (92, a mount point) are new too.
 
 - **A new request, `FTRUNCATE` (`0x0025`), and the library function
   `ufs_ftruncate(fp, length)`** (ufsd#214). It sets the size of a file that is
