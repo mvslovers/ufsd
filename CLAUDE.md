@@ -96,6 +96,8 @@ conversion libc370 does not do there (floating point, `%ll`, `%j`, `%L`, `%n`).
 disk only through `include/ufsdfs.h`.
 `python3 tools/check-guide-fmids.py` checks that the removal jobs and the APPLY
 report in the guides name every FMID of `[smp] delete`.
+`python3 tools/check-book-codes.py` checks that the books give each return code
+the number of `include/ufsdrc.h`.
 `python3 tools/check-svc-mirror.py` checks the EQUs of the SVC routine against
 the C structures it reads, and that the routine has nothing to relocate (the
 host test TSTUFSOB checks that in the object, so `mbt test` needs `mbt build
