@@ -143,8 +143,8 @@ release has four files. Only the first is needed for an installation.
   #table(columns: (2.4in, 1fr),
     [File], [Contents],
     [#cmd("ufsd-2.0.0-dist.zip") or #cmd("ufsd-2.0.0-dist.tar.gz")], [The
-      installation package: the two XMIT files, the two JCL jobs and a
-      README with the same text as @ug-install.],
+      installation package: the two XMIT files, the three JCL jobs and a
+      README, the installation guide as a text file (@ug-install-files).],
     [#cmd("ufsd-2.0.0-load.xmit")], [The load modules alone, as an XMIT
       file. It is also in the installation package.],
     [#cmd("ufsd-2.0.0-lib.tar.gz")], [The headers and #cmd("libufs.a") for
