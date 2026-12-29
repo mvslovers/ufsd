@@ -381,6 +381,82 @@ even then: the members of the old release are in the library, and `UFSDSVC` and
 SMP **copies** these modules rather than re-binding them, which is why the
 authorisation code and the link attributes are exactly what the build produced.
 
+### If the `APPLY` failed and `UFSD.LINKLIB` is empty
+
+In an upgrade the `APPLY` deletes the modules of the old release before it
+copies the new ones. If the copy fails, the step ends with return code 12,
+`UFSD.LINKLIB` is empty and the server cannot be started. You recognise the
+state by this:
+
+- The step `APPLY` of the install job ends with `COND CODE 0012`. The SMP output
+  shows the deletes (`HMA2240`), then for each of the six modules
+
+  ```
+  HMA2382 ** COPY FAILED - MOD=UFSD - LMOD=UFSD - LIBRARY=UFSLINK - SYSMOD=TUFS200 - RETURN CODE=08
+  ```
+
+  and `HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 12`.
+- `UFSD.LINKLIB` has no member (the `UFSDLIST` job above).
+- `/S UFSD` ends with `IEF450I UFSD UFSD - ABEND S806 U0000`.
+- `LIST CDS SYSMOD(TUFS200) .` shows `STATUS = REC  APP  ERR`. The `APP` does
+  not mean that anything is installed.
+
+Submitting the install job again does not help: `RECV` ends with RC 08
+(`HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED`) and `APPLY` does not run. It does
+no harm either. `RESTORE` is not a way out, although the header of the install
+job names it for an applied function: SMP refuses it with `HMA2452`, because the
+function deletes others.
+
+> **A defect** ([mbt#407](https://github.com/mvslovers/mbt/issues/407)): **do
+> not submit the accept job in this state.** `GUARD` does not stop it, although
+> the header of the job says that it stops after an `APPLY` that ended with 8 or
+> 12. `ACCEPT` can end with RC 12 after it has deleted the accepted modules of
+> the old release from `UFSD.AUFSDLOD`. After a second run of the install job it
+> can end with RC 00, and `UFSD.LINKLIB` is still empty.
+
+**The way back** is the same for both predecessors. Leave UFSD stopped. Look for
+the cause of the failed copy and remove it: the `IEBCOPY` messages of the
+`APPLY` step, under the DD name `COPPRINT`, name it. `UFSD.UFSDLOAD` needs no
+repair, because the install job scratches it and receives it again. The two data
+sets you uploaded in step 3 must still exist; if not, upload the files again.
+
+1. Take the SYSMOD out of the `SMPPTS`:
+
+   ```
+   //UFSDREJ  JOB (SYS),'UFSD REJECT',
+   //             CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1),
+   //             REGION=4096K
+   //REJECT  EXEC SMPAPP
+   //SMPCNTL  DD  *
+    REJECT SELECT(TUFS200) .
+   /*
+   //
+   ```
+
+   The job ends with `COND CODE 0000` and `HMA2270 REJECT PROCESSING
+   SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200`. If it ends with 12 and
+   `HMA2462 ** SYSMOD TUFS200 NOT FOUND ON SMPPTS LIBRARY`, the accept job has
+   run in this state and accepted the SYSMOD. Go on with the next step.
+2. Submit the install job again, with the same changes as the first time. The
+   steps up to `APPLYCHK` end with 0. `APPLY` ends with 0 over 2.0.0-rc2, and
+   with 4 over 1.5.4 (`HMA2461`, as in any upgrade from it). It prints
+   `HMA2380` for each of the six modules.
+3. List the members of `UFSD.LINKLIB`. All six modules must be there.
+
+Then go on as after any install job: after an upgrade from 1.x the new disks and
+the member, if you have not made them yet (_UFSD User's Guide_, chapter 3,
+"Upgrading to UFSD 2.0.0"), the start and, when you have tried the release, the
+accept job. Submit the accept job also if it ran in the failed state.
+
+**What was measured.** The way back was run on TK5 test containers with a package
+of release 2.0.0, over 1.5.4 (installed and accepted) and over 2.0.0-rc2
+(installed, not accepted). The copy was made to fail with a staging library that
+`IEBCOPY` could not read. The accept job in the failed state was run over both
+after a second run of the install job, and over 1.5.4 also at once. Not measured:
+MVS/CE, an `APPLY` step that ends with an abend or is cancelled, a full
+`UFSD.LINKLIB`, a new installation, and the conversion of old disks after the
+way back.
+
 ### The accept job
 
 `ufsd-<version>-accept.jcl` (job `UFSDACC`) has three steps. Nothing in it needs
@@ -424,6 +500,11 @@ the install job: after an upgrade the install job ends CC 0004, and the accept
 job runs through all the same. Submit it after an install job whose
 `APPLYCHK` and `APPLY` ended RC 00, or RC 04 for `HMA2461` alone. Do not submit
 it after RC 08 or RC 12.
+
+**A defect** ([mbt#407](https://github.com/mvslovers/mbt/issues/407)): `GUARD`
+does not stop the accept job after an `APPLY` that failed in the copy. List the
+members of `UFSD.LINKLIB` first, and see
+[If the `APPLY` failed](#if-the-apply-failed-and-ufsdlinklib-is-empty).
 
 The `ACCEPT` step prints one `HMA2380` for each module, this time for the
 library `AUFSDLOD`:
@@ -1458,14 +1539,21 @@ Before the accept job the install job has only applied the function, and
 SMP refuses to restore a function that deletes another one (`HMA2452 … DELETES
 SYSMODS`), accepted or not. A `RESTORE` also takes the function out of the
 `SMPPTS`, so a `REJECT` after it finds nothing (`HMA2462`), and a retry starts
-with the install job again. `REJECT` is no way back for a function that is
-applied: after an upgrade it printed `HMA4081 … NOT APPLIED OR NOT ACCEPTED`
+with the install job again. `REJECT` is no way back for a function that an
+`APPLY` has **successfully** applied: after an upgrade it printed `HMA4081 … NOT APPLIED OR NOT ACCEPTED`
 and ended RC 04. It takes the function out of the `SMPPTS` and leaves it applied in
 the target zone, so a `REJECT` between the install job and the accept job makes the
 accept job end RC 12 (`HMA4012`). The
 measurements are described, with the package they were made on, in
-[The accept job](#the-accept-job). The way back that holds in every case is the
-next one.
+[The accept job](#the-accept-job).
+
+An `APPLY` that ended with RC 12 and left `UFSD.LINKLIB` empty is a different
+case. There `REJECT` ends with RC 00 and is the first step of the way back to a
+complete installation, see
+[If the `APPLY` failed](#if-the-apply-failed-and-ufsdlinklib-is-empty).
+
+The way to remove UFSD that holds after a successful `APPLY`, accepted or not,
+is the next one.
 
 The way back is a **dummy function**, `TUFSDEL`, that deletes every release of
 UFSD up to 2.0.0 and takes the load modules out of both libraries. It carries
@@ -1510,7 +1598,8 @@ Upgrade to 2.0.0: the SVC and the Clients").
 | `RECV1`/`RECV2` fails, target exists | Something else allocated it. RECEIVE refuses to merge; scratch it and re-run |
 | `APPLYCHK` ends non-zero, `APPLY` skipped | Read the SMP output — the check exists to stop before anything is written. A missing DD is the usual cause |
 | SMP reports success, but the module is not where you expected | A ddname says nothing about the dataset behind it. Check the JCL, then look at the library itself |
-| `S806` (module not found) at `/S UFSD` | `STEPLIB` in the procedure does not name the LINKLIB the APPLY wrote to |
+| `S806` (module not found) at `/S UFSD` | `STEPLIB` in the procedure does not name the LINKLIB the APPLY wrote to, or the library is empty after a failed `APPLY` |
+| `APPLY` ends RC 12 and `UFSD.LINKLIB` is empty | The copy failed after the old modules were deleted. Do not submit the accept job; see [If the `APPLY` failed](#if-the-apply-failed-and-ufsdlinklib-is-empty) |
 | `/S UFSD` rejected — procedure not found | Procedure not copied into a PROCLIB in the started-task concatenation |
 | `UFSD091E APF SETUP FAILED` | No RAKF (so no SVC 244) and no APF entry — see step 2 |
 | `S0C4` right after `UFSD047I`, only with an APF-authorized LINKLIB | Release 1.2.0 or earlier. Upgrade, or drop the APF entry and let SVC 244 do it |
