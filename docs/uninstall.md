@@ -1195,10 +1195,14 @@ HMA2050    RESTORE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 12
   out of the `SMPPTS` only. The target zone still holds it as applied (`REC
   APP`), the modules stay the owner's, and nothing was removed.
 
-**Do not `REJECT` between the two jobs.** The `REJECT` takes the function out of
-the `SMPPTS` and leaves it applied, so the accept job has nothing to accept. Its
-`GUARD` step ends RC 00, because the function is in the target zone, and its
-`ACCEPT` ends RC 12:
+**Do not `REJECT` between the two jobs after an `APPLY` that succeeded.** An
+`APPLY` that failed in an upgrade and left `UFSD.LINKLIB` empty is a different
+case: there `REJECT` is the first step of the way back, see
+[If the `APPLY` failed and `UFSD.LINKLIB` is empty](installation.md#if-the-apply-failed-and-ufsdlinklib-is-empty)
+in the installation guide. After a successful `APPLY`, the `REJECT` takes the
+function out of the `SMPPTS` and leaves it applied, so the accept job has nothing
+to accept. Its `GUARD` step ends RC 00, because the function is in the target
+zone, and its `ACCEPT` ends RC 12:
 
 ```
 HMA4012 ** SYSMOD TUFS200 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY

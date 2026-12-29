@@ -895,10 +895,13 @@ replaced:
   applied (#cmd("REC APP")), the modules stay the owner's, and nothing was
   removed.
 
-*Do not REJECT between the two jobs.* The #cmd("REJECT") takes the function out
-of the #cmd("SMPPTS") and leaves it applied, so the accept job has nothing to
-accept. Its #cmd("GUARD") step ends with RC 0, because the function is in the
-target zone, and its #cmd("ACCEPT") ends with RC 12:
+*Do not REJECT between the two jobs after an APPLY that succeeded.* An
+#cmd("APPLY") that failed in an upgrade and left #cmd("UFSD.LINKLIB") empty is a
+different case: there #cmd("REJECT") is the first step of the way back, see
+@ug-install-applyfail. After a successful #cmd("APPLY"), the #cmd("REJECT")
+takes the function out of the #cmd("SMPPTS") and leaves it applied, so the
+accept job has nothing to accept. Its #cmd("GUARD") step ends with RC 0, because
+the function is in the target zone, and its #cmd("ACCEPT") ends with RC 12:
 
 #screen(```
 HMA4012 ** SYSMOD TUFS200 SELECTED FOR ACCEPT NOT FOUND ON SMPPTS LIBRARY
