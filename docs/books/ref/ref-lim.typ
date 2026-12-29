@@ -65,7 +65,7 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       takes 255\; a longer one gets 20 (INVALID) from the library. Keep paths well
       below 250 characters.],
     [Links of a file], [65535], [The link count is 16 bits. #cmd("ufs_link") of
-      a file with 65535 links gets the return code 84 (MLINK). Release 2.0.0 and
+      a file with 65535 links gets the return code 88 (MLINK). Release 2.0.0 and
       later.],
     [Entries in a directory], [limited as a file is], [A directory is held in
       blocks as a file is (@ref-lim-file) and grows by one chunk of 512 bytes when
