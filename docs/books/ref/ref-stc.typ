@@ -80,8 +80,8 @@ with the request.
 
 Releases before 2.0.0 reached UFSD through the subsystem interface of MVS
 (#cmd("IEFSSREQ")) under the name #cmd("UFS1"), and needed an authorised caller.
-A program of such a release does not find #cmd("UFS2") (section "Linking Again
-After an Upgrade" of the _UFSD User's Guide_).
+A program of such a release does not find #cmd("UFS2") (section "Compiling and
+Linking Again After an Upgrade" of the _UFSD User's Guide_).
 
 == Authority <ref-stc-auth>
 

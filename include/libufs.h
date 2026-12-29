@@ -8,8 +8,11 @@
 ** the caller's storage in the caller's own storage key.
 **
 ** A program linked with libufs of 1.x cannot reach a UFSD 2.x, nor the other
-** way round: ufsnew() fails (returns NULL) and nothing else happens.  Relink
-** with the libufs of the server's release.
+** way round: ufsnew() fails (returns NULL) and nothing else happens.  Compile
+** the program again with the libufs.h of the server's release, then link it
+** with the libufs.a of that release.  Linking alone is not enough: UFSDLIST
+** is 200 bytes larger in 2.x than in 1.x (name holds 256 bytes, not 60), and
+** ufs_stat() fills the whole structure.
 **
 ** Types defined here are intentionally smaller than their ufs370
 ** counterparts: only the fields that libufs.c needs internally
@@ -222,8 +225,8 @@ struct libufs_dirdesc {
 ** Function declarations
 **
 ** asm() aliases match the MVS NCALIB member names exported by
-** ufs370.  A program that was linked against ufs370 can be
-** re-linked against libufs with no source changes.
+** ufs370.  A program written for ufs370 needs no source changes for libufs:
+** compile it with this header and link it with libufs.a.
 ** ============================================================ */
 
 /* Session lifecycle */

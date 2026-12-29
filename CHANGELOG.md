@@ -368,8 +368,16 @@ not repaired by the conversion.
 
 ### Read this first
 
-- **Relink every program that uses `libufs` with the `libufs` of this release,
-  and install `UFSD`, `UFSDSVC` and `UFSDCLNP` together.** A program linked with
+- **Compile every program that uses `libufs` again with the `libufs.h` of this
+  release, link it with its `libufs.a`, and install `UFSD`, `UFSDSVC` and
+  `UFSDCLNP` together.** Linking alone is not enough. `UFSDLIST` has another
+  layout: `name` holds 256 bytes where it held 60, so the structure is 200 bytes
+  larger and every field behind `name` has moved. In an object module compiled
+  with the header of 1.x, `ufs_stat()` returns 0 and overwrites 200 bytes of the
+  program's storage behind the structure. For this, the source of a program does
+  not change. A project built with MBT runs `mbt deps --update`, `mbt clean` and
+  `mbt build`; without `mbt clean`, `mbt build` can keep the old objects and the
+  old load module. A program linked with
   an older `libufs` finds no subsystem `UFS1` and fails at its first call
   (`ufsnew()` returns `NULL`, nothing else happens); a new `libufs` finds no
   `UFS2` in front of an older `UFSD` and fails the same way. `UFSDSSIR` is no

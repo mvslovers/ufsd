@@ -36,7 +36,7 @@ is that of this run. The section on disks of format 2
 (@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
 The sections on the authority (@ug-libufs-auth), on the identity (@ug-libufs-who), on the causes of a NULL from
-#cmd("ufsnew") (@ug-libufs-newnull) and on linking again (@ug-libufs-relink)
+#cmd("ufsnew") (@ug-libufs-newnull) and on compiling and linking again (@ug-libufs-relink)
 are the last exception: their programs were built and run with the library and
 the server of the source tree of release 2.0.0.
 The row for #cmd("ufs_ftruncate") in @ug-libufs-stdio follows the source of the tree that was
@@ -131,7 +131,7 @@ You can also build without MBT: put the #cmd("include") directory on the
 include path and give the linkage editor the archive. Only the MBT route was
 run for this book.
 
-Take the library of the same release as the UFSD that runs. The way
+Take the header and the library of the same release as the UFSD that runs. The way
 #cmd("libufs") reaches UFSD changed in release 2.0.0 (@ug-libufs-relink): a
 program linked with the library of an earlier release does not find a UFSD of
 2.0.0, and a program linked with the library of 2.0.0 does not find an earlier
@@ -926,10 +926,13 @@ code, or succeed.
 symbolic link gets 48 (NOINODES) when UFSD cannot take an inode for it, also
 when the reason is a damaged disk and inodes are free.]
 
-== Linking Again After an Upgrade <ug-libufs-relink>
+== Compiling and Linking Again After an Upgrade <ug-libufs-relink>
 
+#idx("libufs", "compile again")
 #idx("libufs", "relink")
+#idx("recompile")
 #idx("relink")
+#idx("mbt clean")
 The transport between #cmd("libufs") and UFSD changed in release 2.0.0.
 A program of release 1.x calls UFSD through the subsystem interface of MVS and
 asks for the subsystem #cmd("UFS1"). UFSD of 2.0.0 registers #cmd("UFS2") and is
@@ -950,15 +953,41 @@ reached through an SVC (@ug-intro-how). The two do not meet:
   server was not affected.)
 
 Every program, every product and every module that is linked with #cmd("libufs")
-therefore has to be linked again with the library of 2.0.0 when UFSD is
-upgraded, and at the same time. Take the library from the file
-#cmd("ufsd-2.0.0-lib.tar.gz") of the release (@ug-libufs-get), or, for a
-project that names UFSD as a dependency, change the version of the dependency
-and run #cmd("mbt deps") again. The calls of the library are the same, so
-the source of a program does not change. This holds for every program that
-includes #cmd("libufs.h"), the products that use UFSD as a client (HTTPD and
-FTPD, for example) included. Ask the notes of each product which of its
-releases is linked with the library of 2.0.0.
+therefore has to be compiled again with the #cmd("libufs.h") of 2.0.0 and then
+linked with the #cmd("libufs.a") of 2.0.0, at the same time as UFSD is
+upgraded. Linking its old object modules again is not enough, because
+#cmd("UFSDLIST") (@ug-libufs-names) has another layout. The field #cmd("name")
+has 256 bytes where it had 60, so the structure is 200 bytes larger:
+
+- #cmd("ufs_stat") clears and fills the whole structure. In an object module
+  compiled with the header of 1.x, it returns 0 and overwrites 200 bytes of the
+  storage of the program behind the structure.
+- #cmd("attr"), #cmd("owner"), #cmd("group"), #cmd("nlink") and #cmd("mtime")
+  follow #cmd("name") and have moved. An old object module looks for them in the
+  wrong place in an entry of #cmd("ufs_dirread").
+
+Take the header and the library from the file #cmd("ufsd-2.0.0-lib.tar.gz") of
+the release (@ug-libufs-get), and compile every source of the program again,
+not only those that you changed. A project that names UFSD as a dependency
+changes the version of the dependency and runs these commands:
+
+#screen(```
+mbt deps --update
+mbt clean
+mbt build
+```)
+
+Do not leave out #cmd("mbt clean"). #cmd("mbt deps") keeps the dates of the
+files of the release, and they can be older than your object modules and your
+load module. #cmd("mbt build") alone then takes these for current: it compiles
+and links nothing, and the module keeps the old library.
+
+For this, the source of a program does not change: the calls of the library are
+the same. A program that copies the name of an entry into storage of its own
+needs room for 256 bytes there (@ug-libufs-names). All this holds for every
+program that includes #cmd("libufs.h"), the products that use UFSD as a client
+(HTTPD and FTPD, for example) included. Ask the notes of each product which of
+its releases is built for UFSD 2.0.0.
 
 == Authority and Permissions <ug-libufs-auth>
 
@@ -1599,7 +1628,8 @@ the documentation of CC/370 (cc370) and LIBC/370 (libc370).
     [#cmd("ufsnew") returned NULL, #cmd("errno") 0], [UFSD is stopped or has
       no free session, or the program was linked with the library of an earlier
       release than UFSD. Look at the console and at #cmd("F UFSD,SESSIONS")
-      (@ug-ops-stats), and link the program again (@ug-libufs-relink).],
+      (@ug-ops-stats), and compile and link the program again
+      (@ug-libufs-relink).],
     [The step ends with condition code 12 and #cmd("ufsnew") returned NULL,
       #cmd("errno") 1], [Release before 2.0.0: the program is not
       authorised. Call #cmd("clib_apf_setup") first, or move to UFSD of
