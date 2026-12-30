@@ -10,11 +10,15 @@ return code says so. This check compares, for every id of the list:
   - each UCLIN step (DEL SYSMOD) and each LIST step (CDS and ACDS) there
   - the status report of a first install in the installation guides
 
+The list itself is checked against the version: it must name the release right
+before this one, and not the FMID of this release. SMP installs nothing over a
+release that the list does not name, and ends with return code 0 (ufsd#641).
+
 It also refuses a card of these jobs that is longer than 71 columns, and a
 removal job in which it does not find the statements that belong there.
 
 Usage: tools/check-guide-fmids.py [ROOT]
-Exit 0: clean, 1: a guide does not match mbt.toml.
+Exit 0: clean, 1: a guide does not match mbt.toml, or the list is wrong.
 """
 import os
 import re
@@ -109,10 +113,32 @@ def check_removal(want, rel):
                      for job in JOBS if job not in names]
 
 
+def check_list(version, smp):
+    """The delete list against the version, by the FMID rule of mbt.
+
+    The FMID of x.y.0 is the prefix, x, y and 0. A patch follows its own minor
+    release, x.y.0 follows x.(y-1).0. The release before x.0.0 does not follow
+    from the version, so there only the FMID of the release itself is checked.
+    """
+    major, minor, patch = map(int, version.split("-")[0].split("."))
+    prefix = smp["prefix"]
+    own = smp.get("fmid", f"{prefix}{major}{minor}{patch}")
+    errors = []
+    if own in smp["delete"]:
+        errors.append(f"mbt.toml: [smp] delete names {own}, the FMID of "
+                      f"{version} itself")
+    if patch or minor:
+        before = f"{prefix}{major}{minor if patch else minor - 1}0"
+        errors += missing([before], "mbt.toml",
+                          f"[smp] delete of {version}", smp["delete"])
+    return errors
+
+
 def main():
     with open(os.path.join(ROOT, "mbt.toml"), "rb") as f:
-        want = tomllib.load(f)["smp"]["delete"]
-    errors = []
+        conf = tomllib.load(f)
+    want = conf["smp"]["delete"]
+    errors = check_list(conf["project"]["version"], conf["smp"])
     for rel in REMOVAL:
         errors += check_removal(want, rel)
     for rel in REPORTS:
@@ -122,7 +148,7 @@ def main():
     for e in errors:
         print(e)
     if errors:
-        print(f"check-guide-fmids: {len(errors)} difference(s) from "
+        print(f"check-guide-fmids: {len(errors)} error(s) in or against "
               "[smp] delete in mbt.toml")
         return 1
     print(f"check-guide-fmids: {len(REMOVAL) + len(REPORTS)} files name all "
