@@ -324,11 +324,12 @@ TUFS153  DELETED   FUNCTION
 TUFS154  DELETED   FUNCTION
 TUFS2R1  DELETED   FUNCTION
 TUFS2R2  DELETED   FUNCTION
-TUFS200  APPLIED   FUNCTION  TUFS200
+TUFS200  DELETED   FUNCTION
+TUFS210  APPLIED   FUNCTION  TUFS210
 ```
 
 The element report that follows it has one line for each of the six modules:
-`APPLIED`, `TUFS200` as FMID and RMID, and `UFSLINK` as the library.
+`APPLIED`, `TUFS210` as FMID and RMID, and `UFSLINK` as the library.
 
 An upgrade ends the `APPLY` with RC 04 (`HMA2461`) instead, and that is also
 correct — see [section 10](#10-upgrading-from-an-earlier-release). The job
@@ -361,11 +362,12 @@ from 1.5.x `UFSDSSIR` is gone, because the SYSMOD deletes it (`HMA2240`, see
 If the listing is empty while the job log said success, the `APPLY` printed
 `NOT SEL` instead of `HMA2380`: some other SYSMOD owns those module names in
 the SMP inventory. A release deletes **only the FMIDs of its `DELETE` list**
-(for 2.0.0: `TUFS154` to `TUFS150`, and `TUFS2R1` and `TUFS2R2` of the release
-candidates 2.0.0-rc1 and 2.0.0-rc2), so the owner is cleared as part of the
-install only when you come from one of them. The usual cause is skipping a release: a
+(for 2.1.0: `TUFS200` of release 2.0.0, `TUFS154` to `TUFS150`, and `TUFS2R1` and
+`TUFS2R2` of the release candidates 2.0.0-rc1 and 2.0.0-rc2), so the owner is
+cleared as part of the install only when you come from one of them. The usual
+cause is skipping a release: a
 system still on 1.4.0 (`TUFS140`), 1.3.0 (`TUFS130`) or 1.2.x (`TUFS120`)
-installing 2.0.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
+installing 2.1.0 -- see section 10, which starts with the check that tells the cases apart. Otherwise the names were
 claimed by something this release does not know about: a test install under a
 throwaway id, or ufsd 1.1.x, which was never released but was applied on at
 least one system under `TUFS110`. `LIST CDS MOD(UFSD) .` names the owner;
@@ -382,6 +384,10 @@ SMP **copies** these modules rather than re-binding them, which is why the
 authorisation code and the link attributes are exactly what the build produced.
 
 ### If the `APPLY` failed and `UFSD.LINKLIB` is empty
+
+This was measured with release 2.0.0, whose FMID is `TUFS200`, and the messages
+below are those of that run. With 2.1.0 the release being installed is `TUFS210`:
+read `TUFS210` for `TUFS200` in them. The `REJECT` job names `TUFS210`.
 
 In an upgrade the `APPLY` deletes the modules of the old release before it
 copies the new ones. If the copy fails, the step ends with return code 12,
@@ -414,7 +420,8 @@ function deletes others.
 > the old release from `UFSD.AUFSDLOD`. After a second run of the install job it
 > can end with RC 00, and `UFSD.LINKLIB` is still empty.
 
-**The way back** is the same for both predecessors. Leave UFSD stopped. Look for
+**The way back** was the same over both predecessors it was run with, 1.5.4 and
+2.0.0-rc2. It has not been run over 2.0.0. Leave UFSD stopped. Look for
 the cause of the failed copy and remove it: the `IEBCOPY` messages of the
 `APPLY` step, under the DD name `COPPRINT`, name it. `UFSD.UFSDLOAD` needs no
 repair, because the install job scratches it and receives it again. The two data
@@ -428,7 +435,7 @@ sets you uploaded in step 3 must still exist; if not, upload the files again.
    //             REGION=4096K
    //REJECT  EXEC SMPAPP
    //SMPCNTL  DD  *
-    REJECT SELECT(TUFS200) .
+    REJECT SELECT(TUFS210) .
    /*
    //
    ```
@@ -438,7 +445,7 @@ sets you uploaded in step 3 must still exist; if not, upload the files again.
    `HMA2462 ** SYSMOD TUFS200 NOT FOUND ON SMPPTS LIBRARY`, the accept job has
    run in this state and accepted the SYSMOD. Go on with the next step.
 2. Submit the install job again, with the same changes as the first time. The
-   steps up to `APPLYCHK` end with 0. `APPLY` ends with 0 over 2.0.0-rc2, and
+   steps up to `APPLYCHK` end with 0. `APPLY` ended with 0 over 2.0.0-rc2, and
    with 4 over 1.5.4 (`HMA2461`, as in any upgrade from it). It prints
    `HMA2380` for each of the six modules.
 3. List the members of `UFSD.LINKLIB`. All six modules must be there.
@@ -453,9 +460,9 @@ of release 2.0.0, over 1.5.4 (installed and accepted) and over 2.0.0-rc2
 (installed, not accepted). The copy was made to fail with a staging library that
 `IEBCOPY` could not read. The accept job in the failed state was run over both
 after a second run of the install job, and over 1.5.4 also at once. Not measured:
-MVS/CE, an `APPLY` step that ends with an abend or is cancelled, a full
-`UFSD.LINKLIB`, a new installation, and the conversion of old disks after the
-way back.
+over 2.0.0, MVS/CE, an `APPLY` step that ends with an abend or is cancelled, a
+full `UFSD.LINKLIB`, a new installation, and the conversion of old disks after
+the way back.
 
 ### The accept job
 
@@ -538,7 +545,13 @@ list of the release, which also names `TUFS154`, `TUFS2R1` and `TUFS2R2`, the
 status report of a first install shown above was taken again, and so were the
 two `LIST` screens of the FMID in the User's Guide. An upgrade from an accepted
 1.5.4 (a package built from the sources of that release) was run with that list
-before `TUFS2R2` joined it. Not measured: the
+before `TUFS2R2` joined it.
+
+With the `DELETE` list of release 2.1.0, a package of 2.1.0 under a throwaway id
+was run on TK5 test containers: a first install, an upgrade over an accepted
+2.0.0 and one over an accepted 1.5.4 (both installed from their published
+packages), each with the accept job. In the status report above, `TUFS210` stands
+for the throwaway id of that first install. Not measured: the
 accept job on MVS/CE, and on a system with more than one SMP product in the
 zones.
 
@@ -875,6 +888,9 @@ Failure"; the messages are in the _UFSD Reference_, appendix A.
 
 ## 10. Upgrading from an earlier release
 
+The job output in this section was taken with release 2.0.0 where it names
+`TUFS200` as the release being installed. With 2.1.0 that release is `TUFS210`.
+
 The whole upgrade to release 2.0.0 from 1.5.3, with the new disks, the conversion,
 the member and the way back, is a walk-through with real output in the _UFSD User's
 Guide_ (ML05-0001), chapter 3, "Upgrading to UFSD 2.0.0". This section is the
@@ -895,8 +911,8 @@ member in a data set with spanned records (`VS`, `VBS`) ends the start with
 `UFSD106E`. The _UFSD Reference_ (ML05-0002), "The Member", has the details.
 
 **First ask SMP which FMID owns the modules**, because a release deletes only
-the FMIDs named in its `DELETE` list. This one names the whole 1.5.x line and
-the release candidates 2.0.0-rc1 and 2.0.0-rc2:
+the FMIDs named in its `DELETE` list. This one, 2.1.0, names release 2.0.0, the
+whole 1.5.x line and the release candidates 2.0.0-rc1 and 2.0.0-rc2:
 
 ```
 //LIST    EXEC SMPAPP
@@ -906,6 +922,8 @@ the release candidates 2.0.0-rc1 and 2.0.0-rc2:
 /*
 ```
 
+- **`TUFS200`:** an upgrade from 2.0.0. Run `/P UFSD`, the install job, then
+  `/S UFSD`. The disks are of format 2 already, so there is nothing to convert.
 - **`TUFS2R2`, `TUFS2R1`:** the release candidates 2.0.0-rc2 and 2.0.0-rc1. See
   [Coming from a release candidate](#coming-from-a-release-candidate).
 - **`TUFS154`, `TUFS153`:** an upgrade from 1.5.4 or 1.5.3. Run `/P UFSD`, the
@@ -925,10 +943,10 @@ the release candidates 2.0.0-rc1 and 2.0.0-rc2:
   latter. Run the allocation job, then the install job. **TK5 Update 6** is
   such a system, with UFSD 1.5.2: see [TK5 Update 6](#tk5-update-6).
 
-Each release has an FMID of its own. `TUFS200` (this release) deletes `TUFS154`
-(1.5.4), the FMIDs of the releases before it in the 1.5.x line (`TUFS153`,
-`TUFS152`, `TUFS151` and `TUFS150`), and `TUFS2R1` and `TUFS2R2`, the FMIDs of
-the release candidates 2.0.0-rc1 and 2.0.0-rc2. An owner of `MOD(UFSD)` that is not in that list (1.4.0 and older) is
+Each release has an FMID of its own. `TUFS210` (this release, 2.1.0) deletes
+`TUFS200` (2.0.0), `TUFS154` (1.5.4), the FMIDs of the releases before it in the
+1.5.x line (`TUFS153`, `TUFS152`, `TUFS151` and `TUFS150`), and `TUFS2R1` and
+`TUFS2R2`, the FMIDs of the release candidates 2.0.0-rc1 and 2.0.0-rc2. An owner of `MOD(UFSD)` that is not in that list (1.4.0 and older) is
 left in place, and then SMP installs nothing.
 
 **Release 2.0.0 mounts disks of format 2 only.** An upgrade changes nothing on the
@@ -1004,8 +1022,8 @@ alloc job would end `COND CODE 0008` at `CHECK` and allocate nothing —
 harmlessly, but it has nothing to do.
 
 **There is no `UCLIN` step any more.** Each release carries its own FMID and
-deletes the ones it replaces — 2.0.0 is `TUFS200` and its `++VER` reads
-`DELETE(TUFS2R2,TUFS2R1,TUFS154,TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes
+deletes the ones it replaces — 2.1.0 is `TUFS210` and its `++VER` reads
+`DELETE(TUFS200,TUFS2R2,TUFS2R1,TUFS154,TUFS153,TUFS152,TUFS151,TUFS150)`. SMP deletes
 the predecessor's load modules from the target library and copies the new ones in, and the module
 entries in its inventory become this release's. The removal in
 [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md) is
@@ -1056,7 +1074,10 @@ HMA2050    APPLY PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 
 This is the `APPLY` over an accepted 1.5.3 that had been installed from its
 published package. Over an accepted 1.5.4 the lines are the same, and `HMA2461`
-names `TUFS154`. That is the expected result of a replacement. The install job
+names `TUFS154`. Over an accepted 2.0.0 the `APPLY` of 2.1.0 ends the same way,
+with `HMA2461` naming `TUFS200`, and it prints `HMA2240` and `HMA2380` once for
+each of the six modules, both on `UFSLINK`. That is the expected result of a
+replacement. The install job
 ends `COND CODE 0004`, and the accept job runs through it: its gate is the entry of the new FMID
 in the target zone, not the return code of the install job.
 
@@ -1287,8 +1308,8 @@ is a **move**: the old datasets are not written to, and you scratch them
 yourself once the new server is up.
 
 **Only 1.3.0 deletes `TUFS120`.** A release deletes only the FMIDs of its
-`DELETE` list, so this release (`TUFS200`,
-`DELETE(TUFS2R2,TUFS2R1,TUFS154,TUFS153,TUFS152,TUFS151,TUFS150)`) leaves
+`DELETE` list, so this release (`TUFS210`,
+`DELETE(TUFS200,TUFS2R2,TUFS2R1,TUFS154,TUFS153,TUFS152,TUFS151,TUFS150)`) leaves
 `TUFS120` owning `MOD(UFSD)`. SMP then prints `NOT SEL` for every module that `TUFS120` owns,
 does not copy it and ends `RC 00`: the trap described under section 5 of this
 guide. Release the inventory by hand first, in step 2.
@@ -1395,17 +1416,17 @@ way, but the `APPLY` ends with RC 00 and prints no `HMA2461`. The accept job of
 the candidate is not needed first.
 
 Both cases were run on TK5 test systems over the published packages of
-2.0.0-rc1 and 2.0.0-rc2, with a package of 2.0.0 built from this source tree.
+2.0.0-rc1 and 2.0.0-rc2, with a package of 2.0.0 built from its source.
 Running the server on its disks after these upgrades was not
 part of the runs.
 
 ### Coming from 1.4.0
 
 1.4.0 (`TUFS140`) installs into `UFSD.*` like this release, so there is nothing
-to allocate and no `STEPLIB` to re-point. This release deletes the 1.5.x FMIDs
-(`TUFS150` to `TUFS154`) and those of the two release candidates (`TUFS2R1`,
-`TUFS2R2`) only, and a system that went from 1.4.0 straight to 2.0.0 never had
-any of them. `TUFS140` still owns `MOD(UFSD)`:
+to allocate and no `STEPLIB` to re-point. This release deletes `TUFS200`, the
+1.5.x FMIDs (`TUFS150` to `TUFS154`) and those of the two release candidates
+(`TUFS2R1`, `TUFS2R2`) only, and a system that is still on 1.4.0 never had any of
+them. `TUFS140` still owns `MOD(UFSD)`:
 
 ```
  LIST CDS  MOD(UFSD) .
@@ -1458,14 +1479,15 @@ ordinary upgrades), or release the inventory by hand:
    from the zones again. It does not touch the `SMPPTS`, where the received
    `TUFS200` stays: a second install job ends at `RECV` with return code 08
    (`HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED`), and the job header says that
-   no step after it runs. Take it out first with `REJECT S(TUFS200)`, the job
+   no step after it runs. Take it out first with `REJECT S(TUFS210)`, the job
    that [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
-   shows after the fallback: it ended RC 04 (`HMA4081`) and the `SMPPTS` then
-   no longer held `TUFS200`.
+   shows after the fallback. In the run with 2.0.0, `REJECT S(TUFS200)` ended
+   RC 04 (`HMA4081`), and the `SMPPTS` then no longer held `TUFS200`.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
 
-This route was run once with release 2.0.0, on a throwaway system that had 1.4.0
+This route was run once with release 2.0.0 (`REJECT S(TUFS200)`), on a
+throwaway system that had 1.4.0
 installed under SMP, after the plain install above had failed in the way shown.
 The fallback ended RC 08 for the ids that system never had (see uninstall.md), the
 `REJECT` ended RC 04, and steps 3 and 5 then ended RC 00 and copied the six modules
@@ -1478,8 +1500,8 @@ The removal of UFSD then lists it once more (uninstall.md, step 2).
 
 1.3.0 (`TUFS130`) already installs into `UFSD.*`, so there is no rename to
 cross: nothing to allocate and no `STEPLIB` to re-point. What it shares with
-1.2.x is the inventory wall — this release deletes the 1.5.x FMIDs, `TUFS2R1`
-and `TUFS2R2` only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL`
+1.2.x is the inventory wall — this release deletes `TUFS200`, the 1.5.x FMIDs,
+`TUFS2R1` and `TUFS2R2` only, so `TUFS130` still owns `MOD(UFSD)` and a plain install prints `NOT SEL`
 for the modules it owns and ends `RC 00` without installing the server.
 
 Either install 1.4.0 and 1.5.0 first and then this release (three
@@ -1558,7 +1580,7 @@ The way to remove UFSD that holds after a successful `APPLY`, accepted or not,
 is the next one.
 
 The way back is a **dummy function**, `TUFSDEL`, that deletes every release of
-UFSD up to 2.0.0 and takes the load modules out of both libraries. It carries
+UFSD up to 2.1.0 and takes the load modules out of both libraries. It carries
 no elements and is not a release FMID; the same procedure frees it again. Then
 a `UCLIN` job removes the entries from the two SMP zones, and you read the
 `LIST` and scratch the libraries. A way with `UCLIN` alone is the fallback.

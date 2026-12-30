@@ -6,6 +6,14 @@ address spaces through the `libufs` client library.
 
 Earlier releases are described on their GitHub release pages.
 
+## 2.1.0
+
+**2.1.0 replaces 2.0.0 directly** (ufsd#641). The release has the FMID `TUFS210`.
+A system on 2.0.0 (`TUFS200`), on any release of the 1.5.x line (`TUFS150` to
+`TUFS154`), or on a release candidate of 2.0.0, 2.0.0-rc1 (`TUFS2R1`) or
+2.0.0-rc2 (`TUFS2R2`), upgrades directly: 2.1.0 deletes these eight functions
+and nothing older (see `docs/installation.md`, section 10).
+
 ## 2.0.0
 
 There is no release 1.6.0 and no release 1.7.0: what was planned for them
