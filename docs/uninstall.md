@@ -824,7 +824,10 @@ HMA2481    THE RECEIVE FUNCTION WAS REQUESTED - NO SYSMODS MEET SPECIFICATIONS
 HMA2050    RECEIVE PROCESSING COMPLETED - HIGHEST RETURN CODE IS 08
 ```
 
-Take it out of the `SMPPTS` first. This step does that, and nothing else:
+Take it out of the `SMPPTS` first. The id in the job is the one of the release
+whose install job ran: `TUFS210` for 2.1.0, `TUFS200` for 2.0.0. Put that id
+into the `REJECT` and into the `LIST PTS` after it. This step takes the function
+out of the `SMPPTS`, and nothing else:
 
 ```
 //UFSDREJ  JOB (SYS),'UFSD REJECT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
@@ -845,8 +848,8 @@ HMA2270    REJECT PROCESSING SUCCESSFULLY COMPLETED FOR SYSMOD TUFS200
 HMA2050    REJECT PROCESSING COMPLETED - HIGHEST RETURN CODE IS 04
 ```
 
-A `LIST PTS SYSMOD(TUFS210) .` then does not find it, and the install job runs
-with return code 00 in every step.
+A `LIST PTS SYSMOD(TUFS210) .` (for 2.0.0: `TUFS200`) then does not find it,
+and the install job runs with return code 00 in every step.
 
 ## You installed a development build with a later FMID
 

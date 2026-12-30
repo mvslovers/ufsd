@@ -420,7 +420,8 @@ function deletes others.
 > the old release from `UFSD.AUFSDLOD`. After a second run of the install job it
 > can end with RC 00, and `UFSD.LINKLIB` is still empty.
 
-**The way back** is the same for both predecessors. Leave UFSD stopped. Look for
+**The way back** was the same over both predecessors it was run with, 1.5.4 and
+2.0.0-rc2. It has not been run over 2.0.0. Leave UFSD stopped. Look for
 the cause of the failed copy and remove it: the `IEBCOPY` messages of the
 `APPLY` step, under the DD name `COPPRINT`, name it. `UFSD.UFSDLOAD` needs no
 repair, because the install job scratches it and receives it again. The two data
@@ -444,7 +445,7 @@ sets you uploaded in step 3 must still exist; if not, upload the files again.
    `HMA2462 ** SYSMOD TUFS200 NOT FOUND ON SMPPTS LIBRARY`, the accept job has
    run in this state and accepted the SYSMOD. Go on with the next step.
 2. Submit the install job again, with the same changes as the first time. The
-   steps up to `APPLYCHK` end with 0. `APPLY` ends with 0 over 2.0.0-rc2, and
+   steps up to `APPLYCHK` end with 0. `APPLY` ended with 0 over 2.0.0-rc2, and
    with 4 over 1.5.4 (`HMA2461`, as in any upgrade from it). It prints
    `HMA2380` for each of the six modules.
 3. List the members of `UFSD.LINKLIB`. All six modules must be there.
@@ -459,9 +460,9 @@ of release 2.0.0, over 1.5.4 (installed and accepted) and over 2.0.0-rc2
 (installed, not accepted). The copy was made to fail with a staging library that
 `IEBCOPY` could not read. The accept job in the failed state was run over both
 after a second run of the install job, and over 1.5.4 also at once. Not measured:
-MVS/CE, an `APPLY` step that ends with an abend or is cancelled, a full
-`UFSD.LINKLIB`, a new installation, and the conversion of old disks after the
-way back.
+over 2.0.0, MVS/CE, an `APPLY` step that ends with an abend or is cancelled, a
+full `UFSD.LINKLIB`, a new installation, and the conversion of old disks after
+the way back.
 
 ### The accept job
 
@@ -1480,8 +1481,8 @@ ordinary upgrades), or release the inventory by hand:
    (`HMA3862 ** SYSMOD TUFS200 ALREADY RECEIVED`), and the job header says that
    no step after it runs. Take it out first with `REJECT S(TUFS210)`, the job
    that [uninstall.md](https://github.com/mvslovers/ufsd/blob/main/docs/uninstall.md#the-fallback-uclin-alone)
-   shows after the fallback: it ended RC 04 (`HMA4081`) and the `SMPPTS` then
-   no longer held `TUFS200`.
+   shows after the fallback. In the run with 2.0.0, `REJECT S(TUFS200)` ended
+   RC 04 (`HMA4081`), and the `SMPPTS` then no longer held `TUFS200`.
 3. **Steps 3 and 5**, then `/S UFSD` and read `UFSD000I` (step 8): it must name
    the version and commit you just installed.
 
