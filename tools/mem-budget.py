@@ -96,33 +96,31 @@ H_OSIO = "mvs/osio.h"
 # release tag stands for it.  BASE_UFSD and BASE_LIBUFS are the module lengths
 # of this commit, measured on it with this script's own link step
 # (ld370 --map), not carried over.  To move the base, build the new commit,
-# measure it the same way and change all three lines; the limits below follow.
+# measure it the same way and change all three lines; the limits below are
+# fixed numbers and do not follow the base.
 BASE_COMMIT = "7755f3eb388dd30fd77901db43a560279ea6be93"
 BASE_UFSD = 199048
 BASE_LIBUFS = 26816
 
-# The absolute code limits.  UFSD: the board's fixed upper bound for 2.0.0,
-# 233,472 bytes (57 pages of 4,096).  The board first set it on 2026-12-23 to
-# the 172,944 of b6cce58 plus step B at most 57,344 plus step C at most 12,288,
-# and lowered it on 2026-12-24 so that the saving of the stdio step is not
-# given away.  It is a total, so it does not move with the base commit above.
-# A PR that saves code (S3, S4) lowers it in the same PR to the measured length
-# rounded up to the page, plus one page; a bug fix that breaks the limit goes
-# to the board as a decision, the limit is never raised silently.  S3 (the
-# wtof() formatter of libc370 2.30.0, ufsd#330) was such a PR: 220,392 bytes,
-# 54 pages, plus one was 225,280.  S4 (the stdio block out, ufsd#339) is the
-# next: 185,432 bytes, rounded up to 46 pages, plus one is 192,512.  libufs: the
-# plan's allowance of 25,000 + 4,096 at b6cce58,
-# moved only by what FTRUNCATE (#214, step A) added: the length at 829b404, the
-# commit before its merge, was 26,384, that of BASE_COMMIT is 26,816.
-LIMIT_UFSD = 192512
-LIMIT_LIBUFS = 29096 + (BASE_LIBUFS - 26384)
+# The absolute code limits, in bytes.  Both are fixed numbers the board set
+# for 2.1.0 on 2027-01-01 for the four calls that open and remove relative to
+# an open directory (ufsd#645): UFSD 196,608, 48 pages of 4,096 (192,680
+# measured, limit before 192,512), and libufs 32,768, 8 pages (31,192
+# measured, before 29,528).  They are totals and do not move with the base
+# commit above.  They are not targets: storage stays the first requirement,
+# and every further rise, also for a bug fix that breaks a limit, needs a
+# decision of the board again; a limit is never raised silently.  A PR that
+# saves code lowers LIMIT_UFSD in the same PR to the measured length rounded
+# up to the page, plus one page.  How the limits of 2.0.0 came about is in
+# "Memory budget" of internals/plan-2.0.md.
+LIMIT_UFSD = 196608
+LIMIT_LIBUFS = 32768
 
 # The limits of internals/plan-2.0.md, "Memory budget": a measured figure must
 # not exceed its value.  The figure names are the keys of figures().
 LIMITS = {
-    K_UFSD:              LIMIT_UFSD,           # 192,512
-    "code.libufs":       LIMIT_LIBUFS,         # 29,528
+    K_UFSD:              LIMIT_UFSD,           # 196,608
+    "code.libufs":       LIMIT_LIBUFS,         # 32,768
     # 556 when the plan was written, 588 since #228 (UFSD_OWNER, +32), plus the
     # 72 of the identity (uid, gid, 16 groups, a count and a source: #288, C.3)
     K_SLOT:              588 + 72,

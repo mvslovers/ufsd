@@ -614,6 +614,13 @@ rent = false          # mbtcheck.h keeps file-static counters
 host = false                                        # MVS-only: drives the server through the SVC
 sources = ["test/mvs/tstufsnv.c", "client/libufs.c"]
 
+# TSTUFSAT -- the directory-relative calls against a running server (#645):
+# ufs_ldiropen, ufs_diropenat, ufs_removeat and ufs_rmdirat through the SVC.
+[test.TSTUFSAT]
+rent = false          # mbtcheck.h keeps file-static counters
+host = false                                        # MVS-only: drives the server through the SVC
+sources = ["test/mvs/tstufsat.c", "client/libufs.c"]
+
 # TSTUFSFD -- which format a data set holds (plan-2.0 B.3, #232): the boot block of
 # format 1 first, then the UFS1 magic at byte 9564 at every block size, and not the
 # copy in the backup superblock. ufsd_fs_detect() over a RAM image; stubs for the
