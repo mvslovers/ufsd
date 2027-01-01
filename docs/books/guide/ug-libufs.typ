@@ -35,6 +35,10 @@ is that of this run. The section on disks of format 2
 (@ug-libufs-f2) is another, and so is the section on writing them
 (@ug-libufs-f2-write): their programs were built and run with the library and the server
 of the code of release 2.0.0.
+The program of the section on an open directory (@ug-libufs-dirat) was built
+with the library of the source tree of release 2.1.0 and run, as a batch job on
+MVS/CE in a test system, against the server of that tree and once more against
+UFSD 2.0.0.
 The sections on the authority (@ug-libufs-auth), on the identity (@ug-libufs-who), on the causes of a NULL from
 #cmd("ufsnew") (@ug-libufs-newnull) and on compiling and linking again (@ug-libufs-relink)
 are the last exception: their programs were built and run with the library and
@@ -330,6 +334,8 @@ For the last component it depends on what the call does:
       #cmd("ufs_diropen")], [Is followed. The call acts on what the link leads
       to. #cmd("ufs_chgdir") and #cmd("ufs_diropen") on a link to a file get 36
       (NOTDIR), #cmd("ufs_fopen") on a link to a directory gets 40 (ISDIR).],
+    [#cmd("ufs_ldiropen") (release 2.1.0)], [Is not followed. The call opens a
+      directory only, and a link gets 36 (NOTDIR).],
     [#cmd("ufs_utime"), #cmd("ufs_statfs")], [Is followed. The call acts on
       what the link leads to.],
     [#cmd("ufs_lstat"), #cmd("ufs_readlink"), #cmd("ufs_remove")], [Is not
@@ -347,6 +353,9 @@ For the last component it depends on what the call does:
       gets 36 (NOTDIR), and the directory that the link leads to stays.],
   )
 ]
+
+#cmd("ufs_diropenat"), #cmd("ufs_removeat") and #cmd("ufs_rmdirat") take the
+name of one entry and no path (@ug-libufs-dirat). They never follow a link.
 
 #cmd("ufs_fopen") for writing on a link that leads nowhere creates the file
 that the link names, as #cmd("open") does in Unix, if the directory of that
@@ -469,8 +478,8 @@ The lines in order:
 #idx("open file", "removed")
 #idx("ufs_remove", "open file")
 A file that is open keeps its data after its last name has gone. This holds
-for #cmd("ufs_remove") and for a #cmd("ufs_rename") that replaces the file with
-another. The name is free at once, but UFSD keeps the
+for #cmd("ufs_remove"), for #cmd("ufs_removeat") (release 2.1.0) and for a
+#cmd("ufs_rename") that replaces the file with another. The name is free at once, but UFSD keeps the
 inode, with no link, and its blocks for as long as any session has a file open
 on it. The blocks are freed
 
@@ -505,8 +514,9 @@ not count them. Close every file and the session in every path out of a batch
 program.]
 
 #note[Only open files count, those of all sessions together. An open directory
-(#cmd("ufs_diropen")) does not keep a removed directory. #cmd("ufs_rmdir"), or
-a #cmd("ufs_rename") onto an empty directory, removes it at once.
+(#cmd("ufs_diropen")) does not keep a removed directory. #cmd("ufs_rmdir"),
+#cmd("ufs_rmdirat") (release 2.1.0) or a #cmd("ufs_rename") onto an empty
+directory removes it at once.
 
 #cmd("ufs_diropen") has read the whole listing when it returns, so a listing
 that your program holds does not change, and #cmd("ufs_dirread") goes on
@@ -527,6 +537,127 @@ subdirectories, as on Unix: the entry in its parent and its own #cmd(".") make
 2, and the #cmd("..") of each subdirectory adds 1. #cmd("ufs_mkdir"),
 #cmd("ufs_rmdir") and #cmd("ufs_rename") of a directory to another parent keep
 the count of the parents.
+
+== Working in an Open Directory <ug-libufs-dirat>
+
+#idx("directory", "calls on one entry")
+#idx("ufs_ldiropen")
+#idx("ufs_diropenat")
+#idx("ufs_removeat")
+#idx("ufs_rmdirat")
+A path is looked up again at every call. If a directory of the path is renamed
+between two calls of your program, and something else takes its name, the second
+call acts on what has the name now. Release 2.1.0 adds calls that name an entry
+by the handle of its directory and the name of the entry. They act in the
+directory that you opened, also after it, or a directory above it, has been
+renamed. Use them when your program works through the entries of a directory
+that others may rename, such as a job that processes the files of an input
+directory while another job sets the directory aside and makes a new one.
+
+#tab(caption: [The calls of release 2.1.0])[
+  #table(columns: (2.4in, 1fr),
+    [Call], [What it does],
+    [#cmd("ufs_ldiropen(ufs, path)")], [Opens a directory as #cmd("ufs_diropen")
+      does, but does not follow a symbolic link in the last component of the
+      path.],
+    [#cmd("ufs_diropenat(ufs, dir, name)")], [Opens a directory that is an entry
+      of #cmd("dir"). Returns a handle, or NULL.],
+    [#cmd("ufs_removeat(ufs, dir, name)")], [Removes a file or a symbolic link
+      that is an entry of #cmd("dir").],
+    [#cmd("ufs_rmdirat(ufs, dir, name)")], [Removes an empty directory that is an
+      entry of #cmd("dir").],
+  )
+]
+
+#cmd("dir") is a handle that #cmd("ufs_diropen"), #cmd("ufs_ldiropen") or
+#cmd("ufs_diropenat") returned for the same session. #cmd("name") is the name of
+one entry, not a path. The handle is closed with #cmd("ufs_dirclose") as usual.
+
+The calls need the library and the server of release 2.1.0 or later. Name the
+release in the project file of @ug-libufs-get, and add the module:
+
+#screen(```
+[dependencies]
+"mvslovers/ufsd" = "^2.1"
+
+[module.UFSDIRAT]
+sources = ["src/ufsdirat.c"]
+rent = false
+reus = false
+```)
+
+The program below makes a directory #cmd("inbox") and opens it. Then it renames
+the directory and makes a new #cmd("inbox") in its place, as another program
+could, and goes on working with the handle. It removes what it made at the end.
+
+#code(read("../ex/ug-libufs/ufsdirat.c"), numbers: true)
+
+Build and deploy as in @ug-libufs-build. The job is that of the first program
+with the name of the new module:
+
+#screen(raw(read("../ex/ug-libufs/dirat-job.txt")))
+
+The step ended with the condition code 0 and this output:
+
+#screen(raw(read("../ex/ug-libufs/dirat.txt")))
+
+#tab(caption: [The output of the program])[
+  #table(columns: (1.9in, 1fr),
+    [Lines], [What they show],
+    [#cmd("ldiropen to-inbox"), #cmd("diropen to-inbox")], [#cmd("to-inbox") is a
+      symbolic link to #cmd("inbox"). #cmd("ufs_ldiropen") does not follow it and
+      gets 36 (NOTDIR). #cmd("ufs_diropen") follows it and lists the directory.],
+    [#cmd("removeat a.txt"), #cmd("lstat")], [The directory is #cmd("inbox.old")
+      by now. The file #cmd("a.txt") is removed there (28, NOFILE), and the
+      #cmd("a.txt") of the new #cmd("inbox") stays (0).],
+    [#cmd("diropenat empty")], [A subdirectory of the open directory is opened. It
+      holds #cmd(".") and #cmd("..") only.],
+    [#cmd("diropenat link"), #cmd("rmdirat link")], [#cmd("link") is a symbolic
+      link to the directory #cmd("empty"). Neither call follows it: 36 (NOTDIR).],
+    [#cmd("removeat link"), #cmd("lstat")], [The link is removed, and the
+      directory that it led to is still there.],
+    [#cmd("removeat empty"), #cmd("rmdirat empty")], [#cmd("ufs_removeat") does
+      not remove a directory: 40 (ISDIR). #cmd("ufs_rmdirat") does.],
+    [#cmd("removeat ../inbox/a.txt")], [A name with a #cmd("/") is refused with 20
+      (INVALID). So are an empty name, #cmd(".") and #cmd("..").],
+    [#cmd("diropenat / tmp"), #cmd("rmdirat / tmp")], [#cmd("/tmp") is a mount
+      point. #cmd("ufs_diropenat") gets 80 (XDEV) and #cmd("ufs_rmdirat") gets 20
+      (INVALID). #cmd("ufs_removeat") gets 40 (ISDIR), as for any directory. To
+      open the file system mounted there, use the path.],
+    [#cmd("removeat, other session")], [A handle belongs to the session that
+      opened it: 56 (BADFD).],
+    [#cmd("removeat, closed handle")], [#cmd("ufs_dirclose") has set the pointer
+      to NULL, and a NULL handle gets 20 (INVALID).],
+  )
+]
+
+Keep the following in mind:
+
+- UFSD checks the permission bits at every call, as it does for
+  #cmd("ufs_diropen"), #cmd("ufs_remove") and #cmd("ufs_rmdir")
+  (@ug-libufs-perm). To remove an entry, the session needs write and search on the
+  open directory. That it could open the directory is not enough. A read only mount refuses the
+  removal with 68 (ROFS).
+- If the open directory itself has been removed, the calls get 28 (NOFILE). If
+  its file system has been unmounted, they get 52 (IO).
+- The listing of a handle is read when the directory is opened. An entry that you
+  remove through the handle stays in that listing.
+- #cmd("ufs_diropenat") and #cmd("ufs_ldiropen") store a code for
+  #cmd("ufs_last_rc") when they fail, and none when they succeed. Read it only
+  after a NULL.
+
+=== A Server Before 2.1.0
+
+#idx("UFSD_RC_NOTIMPL")
+A UFSD of release 2.0.0 does not know the four requests. It answers each with 24
+(NOTIMPL) and changes nothing. The same load module, run against UFSD 2.0.0,
+ended with the condition code 8:
+
+#screen(raw(read("../ex/ug-libufs/dirat-old.txt")))
+
+#cmd("ufs_diropen") works there as before. A program that has to run against both
+releases tests for #cmd("UFSD_RC_NOTIMPL") and falls back to the calls that take
+a path. A UFSD before 2.0.0 is not reached at all (@ug-libufs-relink).
 
 == Reading a Disk of Format 2 <ug-libufs-f2>
 
@@ -729,7 +860,8 @@ each in its own way:
       #cmd("ufs_chgdir"), #cmd("ufs_stat"), #cmd("ufs_lstat"),
       #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_setuser"), and from
       release 2.0.0 #cmd("ufs_rename"), #cmd("ufs_link"), #cmd("ufs_utime"),
-      #cmd("ufs_statfs"), #cmd("ufs_setids"), #cmd("ufs_getuser")],
+      #cmd("ufs_statfs"), #cmd("ufs_setids"), #cmd("ufs_getuser"), and from
+      release 2.1.0 #cmd("ufs_removeat"), #cmd("ufs_rmdirat")],
       [A return value other than 0. It is the return code of UFSD (28, 32, 68, \...),
       or -1 if the request did not reach UFSD at all. The calls for symbolic
       links (from release 2.0.0) can give 76 (LOOP) as well.],
@@ -737,7 +869,7 @@ each in its own way:
     [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_fputs"),
       #cmd("ufs_fgets")], [Fewer items than asked for, or NULL, or the end-of-file
       value. #cmd("ufs_ferror") on the handle gives the cause.],
-    [#cmd("ufs_diropen")], [NULL. From release 2.0.0 the return code is in #cmd("ufs_last_rc"), except for a path that is refused before a request is sent (see below).],
+    [#cmd("ufs_diropen"), and from release 2.1.0 #cmd("ufs_ldiropen"), #cmd("ufs_diropenat")], [NULL. From release 2.0.0 the return code is in #cmd("ufs_last_rc"), except for what is refused before a request is sent (see below).],
     [#cmd("ufsnew")], [NULL, and no return code.],
   )
 ]
@@ -764,7 +896,8 @@ nothing. Name the directory as its parent lists it. #cmd("ufs_rename"), #cmd("uf
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case, also 20
 (INVALID) for a NULL or empty path and for paths that do not fit one request
 (@ug-libufs-limits), and -1 if the request did not reach UFSD\; only a NULL
-#cmd("ufs") stores nothing. The calls on
+#cmd("ufs") stores nothing. The same holds for #cmd("ufs_removeat") and
+#cmd("ufs_rmdirat") (release 2.1.0). The calls on
 a file handle never set it; they use #cmd("ufs_ferror"), and a call that is
 refused before it is sent (for example a path that is too long for
 #cmd("ufs_fopen")) leaves it as it was. Read it right after the call.
@@ -772,7 +905,8 @@ refused before it is sent (for example a path that is too long for
 and to 52 (IO) if UFSD accepted the open and then the memory for the entries or a
 read failed. Releases before 2.0.0 did so only for the 52: after a refused open
 the value stayed as it was. A path of 256 characters or more is refused before a
-request is sent, and leaves the value as it was.
+request is sent, and leaves the value as it was. #cmd("ufs_ldiropen") stores 20
+(INVALID) for such a path.
 
 #screen(raw(read("../ex/ug-libufs/pit.txt")))
 
@@ -1385,7 +1519,8 @@ ones that were measured in the output of @ug-libufs-errors (the program
       first four) and #cmd("ufs_symlink"), which refuses a target and a path of
       255 characters or more together (@ug-libufs-symlink). #cmd("ufs_diropen") returns NULL, and
       #cmd("ufs_fopen") returns NULL for a path of 256 characters or more\;
-      neither sets #cmd("ufs_last_rc"). Release 2.0.0 and later: #cmd("ufs_fopen")
+      neither sets #cmd("ufs_last_rc"). #cmd("ufs_ldiropen") (release 2.1.0)
+      returns NULL and sets it to 20. Release 2.0.0 and later: #cmd("ufs_fopen")
       sends a path of 252 to 255 characters in a form that the server of release
       2.0.0 reads\; before, the limit of #cmd("ufs_fopen") was 251. UFSD 1.5.0 cut a path of 256
       characters or more to 255 in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"),
@@ -1413,7 +1548,8 @@ ones a program meets, with what was measured on the test system:
       should create the file.],
     [Sessions: 64], [The 65th #cmd("ufsnew") returns NULL.],
     [Open files in a session: 64], [The 65th #cmd("ufs_fopen") returns NULL with
-      the code 4 (NOREQ). Directories that #cmd("ufs_diropen") has open count
+      the code 4 (NOREQ). Open directories (#cmd("ufs_diropen"), and from release
+      2.1.0 #cmd("ufs_ldiropen") and #cmd("ufs_diropenat")) count
       as files. The 256 files that all sessions together may have open give
       the same code. Such a call changes no file. Releases 1.5.3 and earlier, and
       the release candidate 2.0.0-rc1, emptied an existing file that such a call

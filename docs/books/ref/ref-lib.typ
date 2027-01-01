@@ -22,7 +22,10 @@ against the source of the tree that was 1.7.0-dev then and run against a server
 built from it (see the _UFSD User's Guide_); where an entry says "from release
 2.0.0", an earlier library or server does not have the behaviour.
 #cmd("ufs_ftruncate") is new in release 2.0.0, too. Its entry was checked
-against the source of that tree only. The changes of release 2.0.0
+against the source of that tree only. #cmd("ufs_ldiropen"),
+#cmd("ufs_diropenat"), #cmd("ufs_removeat") and #cmd("ufs_rmdirat") are new in
+release 2.1.0. Their entries were checked against the source of that release,
+and the calls were run against a server built from it. The changes of release 2.0.0
 for file systems of format 2, which UFSD 2.0.0 mounts alone (names of up to 255 characters, #cmd("UFS_FNAME_MAX"),
 the request #cmd("DIRNAME"), the path of #cmd("ufs_fopen")) were checked against
 the source of that release and run against a server built from it. Where an
@@ -87,8 +90,9 @@ function says which one it uses.
     or -1 if the request did not reach UFSD. The value is also stored for
     #cmd("ufs_last_rc").],
   [NULL], [The function returns a null pointer. #cmd("ufs_fopen") stores the
-    code for #cmd("ufs_last_rc")\; #cmd("ufsnew") does not. #cmd("ufs_diropen")
-    does so only for one failure (see its entry).],
+    code for #cmd("ufs_last_rc")\; #cmd("ufsnew") does not. #cmd("ufs_diropen"),
+    #cmd("ufs_ldiropen") and #cmd("ufs_diropenat") store the code of a failure
+    (see their entries).],
   [Handle error], [The function on an open file returns fewer items than asked
     for, NULL or #cmd("UFS_EOF"), and stores the code in the handle.
     #cmd("ufs_ferror") reads it. -1 is stored if the request did not reach
@@ -132,6 +136,10 @@ and #cmd("ufsfree") have none; CC/370 (cc370) makes the names #cmd("UFSNEW") and
     [#cmd("ufs_diropen")], [#cmd("UFS#DOPN")], [Directories],
     [#cmd("ufs_dirread")], [#cmd("UFS#DRD")], [Directories],
     [#cmd("ufs_dirclose")], [#cmd("UFS#DCLS")], [Directories],
+    [#cmd("ufs_ldiropen")], [#cmd("UFS#DOPL")], [Directories],
+    [#cmd("ufs_diropenat")], [#cmd("UFS#DOPA")], [Directories],
+    [#cmd("ufs_removeat")], [#cmd("UFS#REMA")], [Directories],
+    [#cmd("ufs_rmdirat")], [#cmd("UFS#RDA")], [Directories],
     [#cmd("ufs_stat")], [#cmd("UFS#STAT")], [Directories],
     [#cmd("ufs_lstat")], [#cmd("UFS#LSTA")], [Directories],
     [#cmd("ufs_symlink")], [#cmd("UFS#SYML")], [Directories],
@@ -376,12 +384,14 @@ int ufs_last_rc(UFS *ufs);
 Returns the code that a function stored in the session handle last, or -1 if
 #cmd("ufs") is NULL. The functions that store it are #cmd("ufs_chgdir"),
 #cmd("ufs_mkdir"), #cmd("ufs_rmdir"), #cmd("ufs_remove"), #cmd("ufs_stat"),
-#cmd("ufs_fopen"), #cmd("ufs_setuser") and, for one failure,
-#cmd("ufs_diropen"), and from release 2.0.0 #cmd("ufs_lstat"),
+#cmd("ufs_fopen"), #cmd("ufs_setuser"), from release 2.0.0 #cmd("ufs_lstat"),
 #cmd("ufs_symlink"), #cmd("ufs_readlink"), #cmd("ufs_rename"),
 #cmd("ufs_link"), #cmd("ufs_utime"), #cmd("ufs_statfs"), #cmd("ufs_setids") and
-#cmd("ufs_getuser"). They store 0 on
-success. No other function stores it. #cmd("ufs_rename"), #cmd("ufs_link"),
+#cmd("ufs_getuser"), and from release 2.1.0 #cmd("ufs_removeat") and
+#cmd("ufs_rmdirat"). They store 0 on
+success.
+#cmd("ufs_diropen"), #cmd("ufs_ldiropen") and #cmd("ufs_diropenat") store the
+code of a failure and nothing on success. No other function stores it. #cmd("ufs_rename"), #cmd("ufs_link"),
 #cmd("ufs_utime") and #cmd("ufs_statfs") store the code in every case,
 #cmd("UFSD_RC_INVALID") for a refused argument and -1 if the request did not
 reach UFSD, except that a NULL #cmd("ufs") stores nothing. A
@@ -433,10 +443,13 @@ and one module of the server applies them:
       empties it).],
     [#cmd("ufs_fopen") for writing, the file is new], [Write and search on the
       directory that will hold it.],
-    [#cmd("ufs_diropen")], [Read on the directory.],
+    [#cmd("ufs_diropen"), #cmd("ufs_ldiropen")], [Read on the directory.],
+    [#cmd("ufs_diropenat")], [Search on the open directory, read on the
+      directory that is opened (release 2.1.0).],
     [#cmd("ufs_chgdir")], [Search on the directory.],
     [#cmd("ufs_mkdir"), #cmd("ufs_symlink"), #cmd("ufs_link"), #cmd("ufs_remove"),
-      #cmd("ufs_rmdir"), #cmd("ufs_rename")], [Write and search on every directory
+      #cmd("ufs_rmdir"), #cmd("ufs_rename"), and from release 2.1.0
+      #cmd("ufs_removeat"), #cmd("ufs_rmdirat")], [Write and search on every directory
       whose entries change. #cmd("ufs_link") asks nothing of the file. A directory
       that is moved to another parent needs write on itself, too.],
     [A directory with the sticky bit (#cmd("01000"))], [An entry may be removed or
@@ -503,6 +516,9 @@ block size of 4096, the entries #cmd(".") and #cmd("..") included, and gave
       cut a path of 256 characters or more to 255 and sent it with its 256th
       character in place of the terminating null\; UFSD 1.5.1 and later refuse it.],
     [#cmd("ufs_diropen")], [255], [Returns NULL; #cmd("ufs_last_rc") is not set (a path of 256 characters or more is refused before a request is sent).],
+    [#cmd("ufs_ldiropen")], [255], [Returns NULL for a path of 256 characters or
+      more, before a request is sent; #cmd("UFSD_RC_INVALID") is stored for
+      #cmd("ufs_last_rc") (release 2.1.0).],
     [#cmd("ufs_stat"), #cmd("ufs_lstat")], [255], [Return #cmd("UFSD_RC_INVALID")\;
       the code is not stored for #cmd("ufs_last_rc").],
     [#cmd("ufs_readlink")], [255], [Returns #cmd("UFSD_RC_INVALID") before a
@@ -581,6 +597,7 @@ The last name is followed or not as the call needs:
     [#cmd("ufs_statfs")], [yes], [Gives the totals of the file system of what the
       link leads to; 28 (NOFILE) if that does not exist.],
     [#cmd("ufs_lstat")], [no], [Describes the link.],
+    [#cmd("ufs_ldiropen")], [no], [36 (NOTDIR). Release 2.1.0.],
     [#cmd("ufs_readlink")], [no], [Reads the link.],
     [#cmd("ufs_remove")], [no], [Removes the link and gives its inode and its
       block back. What the link leads to is not touched.],
@@ -598,6 +615,9 @@ The last name is followed or not as the call needs:
       to stays.],
   )
 ]
+
+#cmd("ufs_diropenat"), #cmd("ufs_removeat") and #cmd("ufs_rmdirat") take no
+path, but the name of one entry (@ref-lib-at). They never follow a link.
 
 The codes 28, 36, 64 and 76 can come from the resolution of any call that takes
 a path, in addition to the codes of its entry. So can 52 (IO).
@@ -827,6 +847,118 @@ void ufs_dirclose(UFSDDESC **pddesc);
 
 Closes the directory, frees the entries and the handle, and sets the pointer to
 NULL.
+
+=== ufs_ldiropen <ref-lib-ldiropen>
+
+#idx("ufs_ldiropen")
+#screen(```
+UFSDDESC *ufs_ldiropen(UFS *ufs, const char *path);
+```)
+
+Release 2.1.0 and later. Opens a directory as #cmd("ufs_diropen") does, but does
+not follow a symbolic link in the last component of #cmd("path"). The links in
+the other components are followed. The handle is read and closed with
+#cmd("ufs_dirread") and #cmd("ufs_dirclose"). There is no pattern argument.
+
+*Return value:* the handle, or NULL. The codes in #cmd("ufs_last_rc") are those
+of #cmd("ufs_diropen"), and in addition #cmd("UFSD_RC_NOTDIR") for a symbolic
+link, #cmd("UFSD_RC_INVALID") for an empty path or one of 256 characters or
+more, and #cmd("UFSD_RC_NOTIMPL") from a server before release 2.1.0. A NULL
+argument returns NULL and stores nothing. A success stores nothing.
+
+=== ufs_diropenat, ufs_removeat and ufs_rmdirat <ref-lib-at>
+
+#idx("ufs_diropenat")
+#idx("ufs_removeat")
+#idx("ufs_rmdirat")
+#idx("directory", "calls on one entry")
+#screen(```
+UFSDDESC *ufs_diropenat(UFS *ufs, const UFSDDESC *dir,
+                        const char *name);
+int       ufs_removeat(UFS *ufs, const UFSDDESC *dir,
+                       const char *name);
+int       ufs_rmdirat(UFS *ufs, const UFSDDESC *dir,
+                      const char *name);
+```)
+
+Release 2.1.0 and later. Each call works on one entry of a directory that is
+open. The entry is named by the handle of its directory and its name, so what
+the call acts on does not change when that directory, or one above it, is
+renamed and something else takes its name.
+
+#tab(caption: [The parameters])[
+  #table(columns: (0.9in, 1fr),
+    [Parameter], [Meaning],
+    [#cmd("ufs")], [The session.],
+    [#cmd("dir")], [An open directory of the same session, from
+      #cmd("ufs_diropen"), #cmd("ufs_ldiropen") or #cmd("ufs_diropenat"). The
+      call does not close it.],
+    [#cmd("name")], [The name of one entry, not a path: 1 to 255 characters
+      without a #cmd("/"), and not #cmd(".") or #cmd("..").],
+  )
+]
+
+#cmd("ufs_diropenat") opens the directory #cmd("name") and reads its entries, as
+#cmd("ufs_diropen") does. The handle that it returns is used and closed like any
+other. #cmd("ufs_removeat") removes a file or a symbolic link, as
+#cmd("ufs_remove") does (@ref-lib-remove). #cmd("ufs_rmdirat") removes an empty
+directory, as #cmd("ufs_rmdir") does (@ref-lib-rmdir). What those entries say
+about open files, the number of links and a removal that fails holds for the
+two calls too.
+
+A symbolic link is never followed. The permission bits and the mount are checked
+at every call, the search right on #cmd("dir") included (@ref-lib-perm).
+
+#tab(caption: [A mount point as the name])[
+  #table(columns: (1.6in, 1fr),
+    [Call], [Result],
+    [#cmd("ufs_diropenat")], [#cmd("UFSD_RC_XDEV") (80)],
+    [#cmd("ufs_removeat")], [#cmd("UFSD_RC_ISDIR") (40)],
+    [#cmd("ufs_rmdirat")], [#cmd("UFSD_RC_INVALID") (20)],
+  )
+]
+
+*Return value:* #cmd("ufs_diropenat") returns the handle, or NULL with the code
+in #cmd("ufs_last_rc")\; a success stores nothing. #cmd("ufs_removeat") and
+#cmd("ufs_rmdirat") return 0 or a code, and store it for #cmd("ufs_last_rc").
+With a NULL #cmd("ufs"), #cmd("ufs_diropenat") returns NULL, the other two return
+-1, and nothing is stored.
+
+#tab(caption: [The return codes of the three calls])[
+  #table(columns: (2.1in, 1fr),
+    [Code], [Cause],
+    [#cmd("UFSD_RC_INVALID") (20)], [#cmd("dir") or #cmd("name") is NULL, which
+      includes a handle that #cmd("ufs_dirclose") has closed; #cmd("dir") is not a
+      directory handle; the name is empty, #cmd("."), #cmd("..") or has a
+      #cmd("/")\; #cmd("ufs_rmdirat") of a mount point.],
+    [#cmd("UFSD_RC_BADFD") (56)], [#cmd("dir") was opened with another session.],
+    [#cmd("UFSD_RC_NAMETOOLONG") (64)], [The name has more than 255
+      characters.],
+    [#cmd("UFSD_RC_NOFILE") (28)], [There is no such entry, or the open directory
+      has been removed.],
+    [#cmd("UFSD_RC_NOTDIR") (36)], [#cmd("ufs_diropenat") and
+      #cmd("ufs_rmdirat"): the entry is not a directory, a symbolic link
+      included.],
+    [#cmd("UFSD_RC_ISDIR") (40)], [#cmd("ufs_removeat"): the entry is a
+      directory.],
+    [#cmd("UFSD_RC_NOTEMPTY") (60)], [#cmd("ufs_rmdirat"): the directory is not
+      empty.],
+    [#cmd("UFSD_RC_XDEV") (80)], [#cmd("ufs_diropenat") of a mount point.],
+    [#cmd("UFSD_RC_EACCES") (72)], [A permission bit is missing, or, for a
+      removal, the #cmd("OWNER()") of the mount is another user.],
+    [#cmd("UFSD_RC_PERM") (84)], [A removal in a directory with the sticky bit by
+      a caller that owns neither the entry nor the directory.],
+    [#cmd("UFSD_RC_ROFS") (68)], [A removal on a file system that is mounted read
+      only.],
+    [#cmd("UFSD_RC_NOREQ") (4)], [#cmd("ufs_diropenat"): the session or the system
+      has no free file.],
+    [#cmd("UFSD_RC_IO") (52)], [The file system of #cmd("dir") has been
+      unmounted, or a read or write failed.],
+    [#cmd("UFSD_RC_NOTIMPL") (24)], [The server is of a release before 2.1.0.
+      Nothing is changed.],
+    [-1], [The request did not reach UFSD.],
+  )
+]
 
 === ufs_stat <ref-lib-stat>
 
@@ -1621,6 +1753,8 @@ For a handle on the unmounted file system the table applies.
       given up the locks of the file system. A call that was waiting returns 52.],
     [#cmd("ufs_dirread")], [Not affected. The list was read by
       #cmd("ufs_diropen") and is in the memory of the program.],
+    [#cmd("ufs_diropenat"), #cmd("ufs_removeat"), #cmd("ufs_rmdirat")], [On the
+      handle of the directory they get 52 (release 2.1.0).],
     [#cmd("ufs_fclose"), #cmd("ufs_dirclose")], [Work, and release the handle.],
   )
 ]
@@ -1706,12 +1840,17 @@ table gives the code of each request and the functions that send it.
     [0034], [RENAME], [#cmd("ufs_rename") (from release 2.0.0)],
     [0035], [LINK], [#cmd("ufs_link") (from release 2.0.0)],
     [0036], [SYMLINK], [#cmd("ufs_symlink") (from release 2.0.0)],
+    [0037], [REMOVEAT], [#cmd("ufs_removeat") (from release 2.1.0)],
+    [0038], [RMDIRAT], [#cmd("ufs_rmdirat") (from release 2.1.0)],
     [0040], [DIROPEN], [#cmd("ufs_diropen")],
-    [0041], [DIRREAD], [#cmd("ufs_diropen"), once for each entry. #cmd("ufs_dirread")
+    [0041], [DIRREAD], [#cmd("ufs_diropen"), #cmd("ufs_ldiropen") and
+      #cmd("ufs_diropenat"), once for each entry. #cmd("ufs_dirread")
       sends nothing: the entries are in the memory of the program.],
     [0042], [DIRCLOSE], [#cmd("ufs_dirclose")],
-    [0043], [DIRNAME], [#cmd("ufs_diropen"), once more for each entry whose name has
+    [0043], [DIRNAME], [The same three, once more for each entry whose name has
       more than 59 characters (release 2.0.0 and later).],
+    [0044], [LDIROPEN], [#cmd("ufs_ldiropen") (from release 2.1.0)],
+    [0045], [DIROPENAT], [#cmd("ufs_diropenat") (from release 2.1.0)],
     [0060], [STAT], [#cmd("ufs_stat")],
     [0061], [READLINK], [#cmd("ufs_readlink") (from release 2.0.0)],
     [0062], [LSTAT], [#cmd("ufs_lstat") (from release 2.0.0)],
@@ -1731,7 +1870,8 @@ directory) are known to the header, but no function of #cmd("libufs") sends
 them. UFSD answers a
 code that it has no handler for, in the range 0001 to 00FF, with
 #cmd("UFSD_RC_NOTIMPL"), and a code outside that range with
-#cmd("UFSD_RC_BADFUNC") and #cmd("UFSD151E").
+#cmd("UFSD_RC_BADFUNC") and #cmd("UFSD151E"). So a server before release 2.1.0
+answers the requests 0037, 0038, 0044 and 0045 with #cmd("UFSD_RC_NOTIMPL").
 
 == Limits of the Library <ref-lib-limits>
 
@@ -1755,8 +1895,8 @@ from the way the program uses it:
       #cmd("ufs_rename") and #cmd("ufs_link") together; 235 for
       #cmd("ufs_utime"). The table in @ref-lib-dir says what a longer path
       does.],
-    [Files of a session], [64, the open directories of #cmd("ufs_diropen")
-      included. All sessions together have 256 (@ref-lim-limits).],
+    [Files of a session], [64, the open directories of #cmd("ufs_diropen"),
+      #cmd("ufs_ldiropen") and #cmd("ufs_diropenat") included. All sessions together have 256 (@ref-lim-limits).],
     [Entries in a directory], [No fixed number; 1024 at the block size of 4096
       in UFSD releases before 2.0.0 (@ref-lim-limits).],
     [Bytes for each request], [4096 (the 4K path). Writing sends a piece of

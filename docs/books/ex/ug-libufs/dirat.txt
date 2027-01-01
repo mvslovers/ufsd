@@ -1,0 +1,17 @@
+ldiropen to-inbox        rc=36
+diropen  to-inbox        open: . .. a.txt b.txt empty link
+removeat a.txt           rc=0
+  lstat inbox.old/a.txt  rc=28
+  lstat inbox/a.txt      rc=0
+diropenat empty          open: . ..
+diropenat link           rc=36
+rmdirat link             rc=36
+removeat link            rc=0
+  lstat inbox.old/empty  rc=0
+removeat empty           rc=40
+rmdirat empty            rc=0
+removeat ../inbox/a.txt  rc=20
+diropenat / tmp          rc=80
+rmdirat / tmp            rc=20
+removeat, other session  rc=56
+removeat, closed handle  rc=20
