@@ -2685,6 +2685,15 @@ test_at_wire(void)
     begin();
     s_ok_u32(0U);
     ufs_dirclose(&dd);
+
+    /* a closed handle is NULL, not a bad fd */
+    begin();
+    CHECK_EQ(ufs_removeat(ufs, dd, "x"), UFSD_RC_INVALID, "closed: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, dd, "s"), UFSD_RC_INVALID, "closed: rmdirat");
+    CHECK(ufs_diropenat(ufs, dd, "s") == NULL, "closed: diropenat");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "closed: diropenat, last_rc");
+    EXPECT_CALLS(0, "closed: no request");
+
     close_session(&ufs);
 }
 

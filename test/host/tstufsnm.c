@@ -3689,6 +3689,11 @@ test_at_renamed(void)
     CHECK_EQ(ufs_rmdirat(ufs, q, "d"), UFSD_RC_NOTDIR, "renamed: rmdirat on it");
     CHECK(ufs_ldiropen(ufs, "/p/q/d") == NULL, "renamed: ldiropen does not follow");
     CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "renamed: ldiropen on it");
+    CHECK(ufs_ldiropen(ufs, "/p/q/d/") == NULL, "renamed: nor with a slash");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "renamed: ldiropen on link/");
+    old = ufs_ldiropen(ufs, "/p/q/d/.");
+    CHECK(at_lists(old, "d"), "renamed: link/. opens what the link leads to");
+    ufs_dirclose(&old);
     old = ufs_diropen(ufs, "/p/q/d", NULL);
     CHECK(at_lists(old, "x"), "renamed: diropen follows it to /v");
     ufs_dirclose(&old);
@@ -3736,6 +3741,55 @@ test_at_renamed_above(void)
 
     ufs_dirclose(&d);
     check_clean(0, "above");
+    ufsfree(&ufs);
+}
+
+/* A filesystem is mounted over the opened directory: the calls stay in the
+** directory they were opened on, which the mount now covers. */
+static void
+test_at_mounted_over(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *q, *d, *s;
+    UFSDLIST  st;
+
+    CHECK(ufs != NULL && at_build(ufs), "over: setup");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 100U, 4), "over: /p/q/d/s/y");
+    q = ufs_diropen(ufs, "/p/q", NULL);
+    d = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(q != NULL && d != NULL, "over: handles on /p/q and /p/q/d");
+
+    CHECK_EQ(ufs_stat(ufs, "/p/q", &st), UFSD_RC_OK, "over: inode of /p/q");
+    format_vol(1, NREC1, "/p/q/d");
+    CHECK(um_mount(ufs, &g_disk[1], "/p/q/d"), "over: mounted on /p/q/d");
+    g_stc.mountpt[1].pino = st.inode_number;
+
+    /* the same names in the mounted filesystem */
+    CHECK_EQ(ufs_mkdir(ufs, "/p/q/d/s"), UFSD_RC_OK, "over: mounted s");
+    CHECK(nm_put_file(ufs, "/p/q/d/x", 100U, 6), "over: mounted x");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 100U, 7), "over: mounted s/y");
+
+    s = ufs_diropenat(ufs, d, "s");
+    CHECK(at_lists(s, "y"), "over: diropenat opens the covered s");
+    CHECK_EQ(ufs_removeat(ufs, s, "y"), UFSD_RC_OK, "over: removeat in it");
+    ufs_dirclose(&s);
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_OK, "over: rmdirat");
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_OK, "over: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, q, "d"), UFSD_RC_INVALID,
+             "over: the covered directory is a mount point to its parent");
+
+    CHECK(nm_file_is(ufs, "/p/q/d/x", 100U, 6), "over: mounted x is as it was");
+    CHECK(nm_file_is(ufs, "/p/q/d/s/y", 100U, 7), "over: mounted s/y is as it was");
+    check_clean(1, "over: the mounted filesystem");
+
+    um_unmount(1U);
+    CHECK(!at_exists(ufs, "/p/q/d/x"), "over: x went from the covered directory");
+    CHECK(!at_exists(ufs, "/p/q/d/s"), "over: s too");
+    CHECK(at_exists(ufs, "/p/q/d"), "over: the directory itself is there");
+
+    ufs_dirclose(&d);
+    ufs_dirclose(&q);
+    check_clean(0, "over");
     ufsfree(&ufs);
 }
 
@@ -3954,6 +4008,7 @@ main(void)
     test_removed_open_at_close();
     test_at_renamed();
     test_at_renamed_above();
+    test_at_mounted_over();
     test_at_names();
     test_at_rights();
     test_at_gone();

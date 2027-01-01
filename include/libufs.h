@@ -303,16 +303,19 @@ void      ufs_dirclose(UFSDDESC **pddesc)                       asm("UFS#DCLS");
 
 /* Like ufs_diropen, but a symbolic link in the last component of the path is
 ** not followed: the call fails with UFSD_RC_NOTDIR.  (Links in the directory
-** part of the path are followed, as everywhere.) */
+** part of the path are followed, as everywhere.  So "link/" is refused like
+** "link", while "link/." opens the directory the link leads to.) */
 UFSDDESC *ufs_ldiropen(UFS *ufs, const char *path)              asm("UFS#DOPL");
 
 /* One entry of an open directory.  The three calls name the entry by the
 ** handle of its directory and its name, so that what they act on does not
 ** change when that directory, or one above it, is renamed and something else
-** takes its name.
+** takes its name.  Neither does it change when a filesystem is mounted over
+** the open directory: the calls go on working in the covered directory.
 **
-** dir is a directory opened with the same ufs (else UFSD_RC_BADFD).  name is
-** exactly one entry: an empty name, ".", ".." or a name with a '/' is
+** dir is a directory opened with the same ufs (else UFSD_RC_BADFD; NULL, which
+** is what ufs_dirclose leaves, is UFSD_RC_INVALID).  name is exactly one
+** entry: an empty name, ".", ".." or a name with a '/' is
 ** UFSD_RC_INVALID.  A symbolic link is never followed: ufs_removeat removes
 ** the link itself, ufs_diropenat and ufs_rmdirat answer UFSD_RC_NOTDIR.
 **
