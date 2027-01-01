@@ -59,8 +59,10 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS210`** for 2.1.0; `main` is version `2.1.0`. `mbt.toml` has no
-`fmid` line, so the FMID is derived from the version. 2.0.0 was released under
+Current: **`TUFS210`** for 2.1.0, released 2027-01-01 (tag `v2.1.0`); `main` is
+version `2.1.0`. `mbt.toml` has no `fmid` line, so the FMID is derived from the
+version. **The next release from `main` must delete `TUFS210`**, which its
+`delete` list does not name yet (ufsd#661). 2.0.0 was released under
 `TUFS200` (there is no 1.6.0 and no 1.7.0, ufsd#258). The two candidates of
 2.0.0 were published under ids of their own, so that `TUFS200` stayed free for the release: 2.0.0-rc1 under **`TUFS2R1`** (board,
 2026-12-25) and 2.0.0-rc2 under **`TUFS2R2`** (2026-12-29). Both ids are spent.
@@ -104,9 +106,9 @@ mbt 3.0.0-dev 6db906e):
   2.0.0 would delete `TUFS190`, a level that never existed, while a 1.5.x id
   is the installed owner. 2.0.0 is cut with
   `delete = ["TUFS2R2", "TUFS2R1", "TUFS154", "TUFS153", "TUFS152", "TUFS151",
-  "TUFS150"]` beside the derived `fmid`; 2.1.0 adds `TUFS200` to that list, where
-  the derivation would name `TUFS200` alone. A successor that does not delete the installed
-  owner of
+  "TUFS150"]` beside the derived `fmid`; 2.1.0 added `TUFS200` to that list, where
+  the derivation would have named `TUFS200` alone. A successor that does not
+  delete the installed owner of
   `MOD(UFSD)` should install nothing at RC 00 -- the element-ownership wall in
   `~/repos/mvs/.workspace/context/smp.md`, inferred for this case, not
   measured. A prerelease (`2.0.0-dev`, `2.0.0-rc1`) does not package at all
@@ -137,8 +139,9 @@ released 2026-10-20), `TUFS151` (1.5.1, released 2026-10-26 from
 `TUFS153` (1.5.3, released 2026-12-23 from `release-1.5.x`), `TUFS154` (1.5.4,
 released 2026-12-26 from `release-1.5.x`), `TUFS2R1` (2.0.0-rc1, published
 2026-12-25 as a pre-release, ufsd#418), `TUFS2R2` (2.0.0-rc2, published
-2026-12-29 as a pre-release, ufsd#618), and `TUFS200` (2.0.0, released
-2026-12-29). `TUFS160` and `TUFS170` go to no
+2026-12-29 as a pre-release, ufsd#618), `TUFS200` (2.0.0, released
+2026-12-29), and `TUFS210` (2.1.0, released 2027-01-01). `TUFS160` and
+`TUFS170` go to no
 release: 1.6.0 and 1.7.0 are not released, what was on `main` for them shipped as
 2.0.0 (`TUFS200`).
 (A development
