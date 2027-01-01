@@ -20,10 +20,10 @@ first.]
 
 == What UFSD Put on the System <ug-remove-what>
 
-#tab(caption: [What release 2.0.0 installed])[
+#tab(caption: [What release 2.1.0 installed])[
   #table(columns: (1.6in, 1fr),
     [Item], [Name],
-    [FMID], [#cmd("TUFS200")],
+    [FMID], [#cmd("TUFS210")],
     [Load modules], [#cmd("UFSD"), #cmd("UFSDSVC"), #cmd("UFSDCLNP"), #cmd("UFSFMT"),
       #cmd("UFSFSCK"), #cmd("UFSMIGR")],
     [Target library], [#cmd("UFSD.LINKLIB")],
@@ -34,12 +34,14 @@ first.]
   )
 ]
 
+#idx("TUFS200")
 #idx("TUFS2R1")
 #idx("TUFS2R2")
-The release candidates have FMIDs of their own, #cmd("TUFS2R1") (2.0.0-rc1) and
-#cmd("TUFS2R2") (2.0.0-rc2), and install through #cmd("UFSLINK") as well. The
-install of 2.0.0 over a candidate deletes its FMID. The jobs below name both
-ids, so they also remove a system that has a candidate alone.
+Release 2.0.0 (#cmd("TUFS200")) and the two release candidates of 2.0.0,
+#cmd("TUFS2R1") (2.0.0-rc1) and #cmd("TUFS2R2") (2.0.0-rc2), install through
+#cmd("UFSLINK") as well. The install of 2.1.0 over any of them deletes its FMID.
+The jobs below name all of these ids, so they also remove a system that has one
+of them.
 
 The data set names carry no version, so there is only one UFSD installation
 on a system, whichever release put it there. Releases before 1.3.0 put the
@@ -48,7 +50,7 @@ data sets of this kind, add the qualifier to every name below, and the FMID
 is the one of that release (#cmd("TUFS120") for 1.2.x).
 
 The staging library #cmd("UFSD.UFSDLOAD") is not on the list, because the
-accept job (#cmd("ufsd-2.0.0-accept.jcl")) scratches it in its last step. If
+accept job (#cmd("ufsd-2.1.0-accept.jcl")) scratches it in its last step. If
 the accept job never ran (you installed, tried the product, and want it gone),
 the library is still there, and the last step below scratches it with the
 others.
@@ -56,21 +58,21 @@ others.
 *Earlier releases left their FMIDs behind.* Each upgrade deletes the release
 before it and leaves its id in the inventory as a mark, in both zones:
 
-#screen(raw(read("../ex/ug-remove/mark-153.txt")))
+#screen(raw(read("../ex/ug-remove/mark-200.txt")))
 
-Release 2.0.0 leaves such a mark for every id of its #cmd("DELETE") list
-(#cmd("TUFS150") to #cmd("TUFS154"), and #cmd("TUFS2R1") and #cmd("TUFS2R2")
-of the release candidates), also on a system that never had them. A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1,
-1.5.2, 1.5.3 and 1.5.4 to 2.0.0 carries one mark for every step. Deleting the
-id of the
-current release and of its predecessor clears only the newest of them. Both
-ways below therefore name every id that UFSD has ever used (#cmd("TUFS110"),
-#cmd("TUFS120"), #cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"),
-#cmd("TUFS151"), #cmd("TUFS152"), #cmd("TUFS153"), #cmd("TUFS154"),
-#cmd("TUFS2R1"),
-#cmd("TUFS2R2") and #cmd("TUFS200")), and you need not know which releases the system has seen. The jobs are written for
-releases up to 2.0.0. If a later release adds an id, it is added to every list
-in this chapter.
+Release 2.1.0 leaves such a mark for every id of its #cmd("DELETE") list
+(#cmd("TUFS200"), #cmd("TUFS150") to #cmd("TUFS154"), and #cmd("TUFS2R1") and
+#cmd("TUFS2R2") of the release candidates), also on a system that never had
+them. A system that went from 1.2.x through 1.3.0, 1.4.0, 1.5.0, 1.5.1, 1.5.2,
+1.5.3, 1.5.4 and 2.0.0 to 2.1.0 carries one mark for every step. Deleting the id
+of the current release and of its predecessor clears only the newest of them.
+Both ways below therefore name every id that UFSD has ever used
+(#cmd("TUFS110"), #cmd("TUFS120"), #cmd("TUFS130"), #cmd("TUFS140"),
+#cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152"), #cmd("TUFS153"),
+#cmd("TUFS154"), #cmd("TUFS2R1"), #cmd("TUFS2R2"), #cmd("TUFS200") and
+#cmd("TUFS210")), and you need not know which releases the system has seen. The
+jobs are written for releases up to 2.1.0. If a later release adds an id, it is
+added to every list in this chapter.
 
 == Step 1: Stop the Server <ug-remove-stop>
 
@@ -92,7 +94,7 @@ SVC number that the dead server still held.
 SMP deletes a function when a later function names it in a #cmd("DELETE")
 operand, and it removes the load modules of the deleted function from the
 libraries on the way. The job below receives, applies and accepts such a
-function. #cmd("TUFSDEL") has no elements. It deletes all UFSD ids up to 2.0.0
+function. #cmd("TUFSDEL") has no elements. It deletes all UFSD ids up to 2.1.0
 in one #cmd("DELETE") statement.
 
 *#cmd("TUFSDEL") is not a release FMID.* No release of UFSD ships it, the
@@ -104,8 +106,9 @@ Three things in the job matter:
 - The #cmd("APPLY") and the #cmd("ACCEPT") step each carry a
   #cmd("HMASMP.LINKLIB"), a #cmd("HMASMP.UFSLINK") and a
   #cmd("HMASMP.AUFSDLOD") statement. SMP deletes a module through the DD name
-  that it recorded when it installed it: #cmd("UFSLINK") for release 2.0.0 and
-  its release candidates, #cmd("LINKLIB") for every release before them
+  that it recorded when it installed it: #cmd("UFSLINK") for the releases from
+  2.0.0 on and for the release candidates, #cmd("LINKLIB") for every release
+  before them
   (@ug-install-ddname). Submit the
   job with all three\; a statement that the installed release does not use does
   no harm. The statements come after the #cmd("EXEC") statement and before
@@ -118,7 +121,7 @@ Three things in the job matter:
     the systems measured), and #cmd("UFSD.LINKLIB") keeps its members. The
     member list of the last step is the only proof. (Measured with release
     1.5.2\; the behaviour is SMP's.)
-  - #cmd("HMASMP.UFSLINK"), on release 2.0.0: the #cmd("APPLY") ends with return
+  - #cmd("HMASMP.UFSLINK"), on a release from 2.0.0 on: the #cmd("APPLY") ends with return
     code 12 and #cmd("HMA2833 ** UFSLINK DDCARD MISSING"), and no load module is
     deleted. Do not just correct the job and submit it again
     (@ug-remove-2833).
@@ -131,10 +134,10 @@ Three things in the job matter:
   as the #cmd("APPLY"): when the #cmd("RECEIVE") fails, the #cmd("APPLY") is not
   run, and a condition on a step that was not run holds nothing back.
 - The #cmd("++VER") statement is on two lines, and it has to stay so. SMP reads
-  columns 1 to 72 of a card and nothing after them. With all twelve ids on one
-  line the card is 117 characters long, and the #cmd("RECEIVE") ends with return
+  columns 1 to 72 of a card and nothing after them. With all ids on one line the
+  card is far longer: measured with twelve ids, 117 characters, the #cmd("RECEIVE") ends with return
   code 08 and the messages #cmd("HMA2032 ** SYNTAX ERROR IN CONTROL STATEMENT AT COL 68") and #cmd("HMA3962 ** SYSMOD TUFSDEL HAS NO ++VER MODIFICATION CONTROL STATEMENT"). The #cmd("APPLY") and the #cmd("ACCEPT") step are then not run, and nothing is
-  removed. The first line of the job below is 59 characters long, the second 61.
+  removed. The first line of the job below is 59 characters long, the second 69.
 
 Submit this job:
 
@@ -146,7 +149,7 @@ Submit this job:
 //SMPPTFIN DD  *
 ++FUNCTION(TUFSDEL) .
 ++VER(Z038) DELETE(TUFS110,TUFS120,TUFS130,TUFS140,TUFS150,
-   TUFS151,TUFS152,TUFS153,TUFS154,TUFS2R1,TUFS2R2,TUFS200) .
+   TUFS151,TUFS152,TUFS153,TUFS154,TUFS2R1,TUFS2R2,TUFS200,TUFS210) .
 /*
 //SMPCNTL  DD  *
  RESETRC .
@@ -181,9 +184,9 @@ Read the three SMP steps one by one. The receive ends with return code 04:
 
 The apply deletes the six load modules from the target library. After the
 accept job it also ends with return code 04, because SMP does not find
-#cmd("TUFS200") in the restore data set (#cmd("HMA2461")). On a system with a
-release candidate the line names the id of that candidate, #cmd("TUFS2R1") or
-#cmd("TUFS2R2"):
+#cmd("TUFS210") in the restore data set (#cmd("HMA2461")). On a system with
+release 2.0.0 or a release candidate the line names the id of that release,
+#cmd("TUFS200"), #cmd("TUFS2R1") or #cmd("TUFS2R2"):
 
 #screen(raw(read("../ex/ug-remove/dummy-apply.txt")))
 
@@ -206,22 +209,32 @@ step does not run; the last step does, and shows what is still there. Read
 the output of the failed step; do not repeat the job before you know what it
 did.
 
-*One member can be left over.* On a system that was moved to 2.0.0 by the
-UCLIN fallback (@ug-remove-uclin), from 1.4.0 or older, the member
+*One member can be left over.* On a system that was moved to 2.0.0 or later by
+the UCLIN fallback (@ug-remove-uclin), from 1.4.0 or older, the member
 #cmd("UFSDSSIR") of the old release is still in both libraries after this step.
 The fallback took it out of the inventory of SMP without touching the libraries,
-and release 2.0.0 has no module of that name that SMP could replace. Nothing in
-release 2.0.0 loads it. The last step then lists it:
+and no release from 2.0.0 on has a module of that name that SMP could replace.
+Nothing in these releases loads it. The last step then lists it:
 
 #screen(raw(read("../ex/ug-remove/members-ssir.txt")))
 
 The last step of the chapter scratches both libraries and the member with them.
 If the libraries stay (@ug-remove-dev), so does the member.
 
-*What has been measured.* This job was run on TK5 test systems with a package of
+*What has been measured.* With release 2.1.0, this job and the job of step 3
+were run on a TK5 test system after a first install that was accepted: both
+libraries listed no member and the #cmd("LIST") found none of the ids. The
+screens of the steps 2 to 4 are from that run, apart from the one with the
+member #cmd("UFSDSSIR"), which is from release 2.0.0. On an install of 2.1.0 that was
+not accepted, the job without the #cmd("HMASMP.UFSLINK") statement
+(@ug-remove-2833), the fallback and the two #cmd("REJECT") jobs
+(@ug-remove-uclin) were run as well. The package was built from the source of the
+release.
+
+An earlier form of the job, without #cmd("TUFS210"), was run on TK5 test systems
+with a package of
 release 2.0.0 built from the source of the release: with a fresh installation of
-release 2.0.0 (the screens of this step, taken again with #cmd("TUFS2R2") in the
-list), with the release candidate 2.0.0-rc1
+release 2.0.0, with the release candidate 2.0.0-rc1
 alone, on a system that went from 1.5.3 over 2.0.0-rc1 to 2.0.0, with release
 1.4.0 alone, and on a system that was moved from 1.4.0 by the fallback (the
 leftover member above). Both libraries listed no member afterwards, apart from
@@ -248,7 +261,7 @@ Whatever the system, the #cmd("LIST") in step 4 is the proof.
 #idx("HMA2833")
 #idx("UFSLINK", "missing statement")
 A job without the #cmd("HMASMP.UFSLINK") statement, such as one that was written
-for a release 1.x, ends like this on release 2.0.0:
+for a release 1.x, ends like this on release 2.1.0:
 
 #screen(raw(read("../ex/ug-remove/dummy-nocard.txt")))
 
@@ -285,7 +298,7 @@ and deletes nothing from #cmd("UFSD.LINKLIB"), while its #cmd("ACCEPT") empties
 The dummy function has not made the ids free. It has left #cmd("TUFSDEL")
 itself in both zones, with the status #cmd("REC APP ACC"), and a mark
 #cmd("DELBY = TUFSDEL") on every id it deleted that no release had deleted
-before. This job removes the thirteen
+before. This job removes the fourteen
 entries from the CDS (what is applied) and the ACDS (what is accepted). It
 changes the two SMP data bases and no library:
 
@@ -297,6 +310,7 @@ changes the two SMP data bases and no library:
 //SMPCNTL  DD  *
  UCLIN CDS .
   DEL SYSMOD(TUFSDEL) .
+  DEL SYSMOD(TUFS210) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
@@ -315,6 +329,7 @@ changes the two SMP data bases and no library:
 //SMPCNTL  DD  *
  UCLIN ACDS .
   DEL SYSMOD(TUFSDEL) .
+  DEL SYSMOD(TUFS210) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
@@ -334,6 +349,8 @@ changes the two SMP data bases and no library:
  RESETRC .
  LIST CDS  SYSMOD(TUFSDEL) .
  LIST ACDS SYSMOD(TUFSDEL) .
+ LIST CDS  SYSMOD(TUFS210) .
+ LIST ACDS SYSMOD(TUFS210) .
  LIST CDS  SYSMOD(TUFS200) .
  LIST ACDS SYSMOD(TUFS200) .
  LIST CDS  SYSMOD(TUFS2R2) .
@@ -375,7 +392,7 @@ The step #cmd("UCLACDS") gives the same. Any other message is not expected.
 == Step 4: Read the LIST <ug-remove-list>
 
 The last step of the job is the result. For every id, in both zones, it must
-answer that the entry was not found. These are the first two of the twenty-six
+answer that the entry was not found. These are the first two of the twenty-eight
 statements, as the step printed them:
 
 #screen(raw(read("../ex/ug-remove/list-gone.txt")))
@@ -389,12 +406,12 @@ installation).
 
 *Read the stanzas, not the return code of the step.* A mark that is still
 there answers with return code 00, so it does not raise the return code of
-the step above the 04 that you expect. The job has twenty-six #cmd("LIST")
-statements, and all twenty-six must show the id as not found. A stanza that
+the step above the 04 that you expect. The job has twenty-eight #cmd("LIST")
+statements, and all twenty-eight must show the id as not found. A stanza that
 names
 #cmd("TYPE = FUNCTION") is an entry that is still there, whether it shows the
 status #cmd("REC APP ACC") or only a #cmd("DELBY") of its successor. This is
-what the statements #cmd("LIST CDS SYSMOD(TUFS200)") and
+what the statements #cmd("LIST CDS SYSMOD(TUFS210)") and
 #cmd("LIST CDS SYSMOD(TUFSDEL)") print after step 2, before step 3 has run:
 
 #screen(raw(read("../ex/ug-remove/list-present.txt")))
@@ -452,6 +469,12 @@ library:
 //UCLCDS  EXEC SMPAPP
 //SMPCNTL  DD  *
  UCLIN CDS .
+  DEL SYSMOD(TUFS210) MOD(UFSD) .
+  DEL SYSMOD(TUFS210) MOD(UFSDSVC) .
+  DEL SYSMOD(TUFS210) MOD(UFSDCLNP) .
+  DEL SYSMOD(TUFS210) MOD(UFSFMT) .
+  DEL SYSMOD(TUFS210) MOD(UFSFSCK) .
+  DEL SYSMOD(TUFS210) MOD(UFSMIGR) .
   DEL SYSMOD(TUFS200) MOD(UFSD) .
   DEL SYSMOD(TUFS200) MOD(UFSDSVC) .
   DEL SYSMOD(TUFS200) MOD(UFSDCLNP) .
@@ -472,6 +495,7 @@ library:
   DEL LMOD(UFSFSCK) .
   DEL LMOD(UFSMIGR) .
   DEL LMOD(UFSDSSIR) .
+  DEL SYSMOD(TUFS210) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
@@ -489,6 +513,12 @@ library:
 //UCLACDS EXEC SMPAPP
 //SMPCNTL  DD  *
  UCLIN ACDS .
+  DEL SYSMOD(TUFS210) MOD(UFSD) .
+  DEL SYSMOD(TUFS210) MOD(UFSDSVC) .
+  DEL SYSMOD(TUFS210) MOD(UFSDCLNP) .
+  DEL SYSMOD(TUFS210) MOD(UFSFMT) .
+  DEL SYSMOD(TUFS210) MOD(UFSFSCK) .
+  DEL SYSMOD(TUFS210) MOD(UFSMIGR) .
   DEL SYSMOD(TUFS200) MOD(UFSD) .
   DEL SYSMOD(TUFS200) MOD(UFSDSVC) .
   DEL SYSMOD(TUFS200) MOD(UFSDCLNP) .
@@ -502,6 +532,7 @@ library:
   DEL MOD(UFSFSCK) .
   DEL MOD(UFSMIGR) .
   DEL MOD(UFSDSSIR) .
+  DEL SYSMOD(TUFS210) .
   DEL SYSMOD(TUFS200) .
   DEL SYSMOD(TUFS2R2) .
   DEL SYSMOD(TUFS2R1) .
@@ -519,6 +550,8 @@ library:
 //LIST    EXEC SMPAPP
 //SMPCNTL  DD  *
  RESETRC .
+ LIST CDS  SYSMOD(TUFS210) .
+ LIST ACDS SYSMOD(TUFS210) .
  LIST CDS  SYSMOD(TUFS200) .
  LIST ACDS SYSMOD(TUFS200) .
  LIST CDS  SYSMOD(TUFS2R2) .
@@ -555,7 +588,16 @@ is no sign that a line did what you wanted, and a step that ends with return
 code 08 can also hide a statement that failed for another reason. Read every
 message, and take the #cmd("LIST") of step 4 as the only proof. The statements
 for #cmd("UFSDSSIR") are there for a system that comes from 1.5.4 or older;
-release 2.0.0 itself has no such module. This is the output of the step
+no release from 2.0.0 on has such a module.
+
+The #cmd("DEL SYSMOD(...) MOD(...)") statements name both #cmd("TUFS210") and
+#cmd("TUFS200"), because either release may own the modules. The set for the one
+that does not reports #cmd("HMA2532") or #cmd("HMA3572")
+(#cmd("MOD ... TO BE DELETED FROM ENTRY DOES NOT EXIST")), each followed by
+#cmd("HMA2560"). That is expected.
+
+The screen below was taken with release 2.0.0 and the fallback job of that
+release, without the statements for #cmd("TUFS210"). It is the output of the step
 #cmd("UCLCDS") on a system that had 1.4.0 installed and on which the plain
 install job of 2.0.0 had run once (the wall that @ug-install-from14 describes),
 so that #cmd("TUFS120") and #cmd("TUFS110") were never in its zone, and
@@ -574,26 +616,28 @@ return code 08, SMP does not execute the next #cmd("UCLIN") of the same
 step: it answers #cmd("HMA2293 ** CONTROL STATEMENT IGNORED DUE TO PREVIOUS ERROR") and does nothing. With both blocks in one step, the ids that the
 system never had would leave the ACDS untouched.
 
-Then read the #cmd("LIST") as in step 4, here twenty-four statements without
+Then read the #cmd("LIST") as in step 4, here twenty-six statements without
 #cmd("TUFSDEL"), and, if you remove UFSD for good, scratch the libraries as in
 step 5. #cmd("UCLIN") changes only the inventory: until you scratch them, the
 load modules are still in the target library, and the copies that SMP accepted
 are in the distribution library.
 
-*If the install job of 2.0.0 ran before the fallback,* the received
-#cmd("TUFS200") is still in the #cmd("SMPPTS"), and the fallback does not touch
-that data set. The next install job then ends in its #cmd("RECV") step with
-return code 08, and no later step runs:
+*If the install job of the release ran before the fallback,* its received
+function (#cmd("TUFS210") with 2.1.0) is still in the #cmd("SMPPTS"), and the
+fallback does not touch that data set. The next install job then ends in its
+#cmd("RECV") step with return code 08, and no later step runs:
 
 #screen(raw(read("../ex/ug-remove/fallback-already.txt")))
 
-Take it out of the #cmd("SMPPTS") first. This job does that, and nothing else:
+Take it out of the #cmd("SMPPTS") first. The id in the job is the one of the
+release whose install job ran: #cmd("TUFS210") for 2.1.0, #cmd("TUFS200") for
+2.0.0. This job does that, and nothing else:
 
 #screen(```
 //UFSDREJ  JOB (SYS),'UFSD REJECT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)
 //REJECT  EXEC SMPAPP
 //SMPCNTL  DD  *
- REJECT S(TUFS200) .
+ REJECT S(TUFS210) .
 /*
 //
 ```)
@@ -603,7 +647,7 @@ removed the function from both zones:
 
 #screen(raw(read("../ex/ug-remove/fallback-reject.txt")))
 
-A #cmd("LIST PTS SYSMOD(TUFS200) .") then does not find it, and the install job
+A #cmd("LIST PTS SYSMOD(TUFS210) .") then does not find it, and the install job
 runs with return code 00 in every step.
 
 == You Installed a Development Build with a Later FMID <ug-remove-dev>
@@ -616,7 +660,9 @@ refuses to package a pre-release without one (#cmd("[smp] fmid") in
 #cmd("TUFS160"). (A build of 2.0.0-dev from an older #cmd("mbt") is packaged
 under the id that #cmd("mbt") derives for 2.0.0, which is #cmd("TUFS200"): the
 main way names it. That case has not been run.) The examples of this section
-were run with a package of this tree under the throwaway id #cmd("TUFS160"). If
+were run with release 2.0.0 and the lists of that release, and with a package
+of this tree under the throwaway id #cmd("TUFS160"); the screens are from these
+runs. If
 you installed such a package by SMP, the system holds an id that no release of
 this book knows. Neither the dummy function of step 2 nor the lists of step 3
 name it, so it stays in both zones, and it still owns the load modules. Install
@@ -645,7 +691,7 @@ below). UFSD has used these ids, and no others: #cmd("TUFS110"),
 #cmd("TUFS120"), #cmd("TUFS130"), #cmd("TUFS140"), #cmd("TUFS150"),
 #cmd("TUFS151"), #cmd("TUFS152"), #cmd("TUFS153"), #cmd("TUFS154"),
 #cmd("TUFS2R1") (2.0.0-rc1),
-#cmd("TUFS2R2") (2.0.0-rc2) and #cmd("TUFS200"). If the
+#cmd("TUFS2R2") (2.0.0-rc2), #cmd("TUFS200") and #cmd("TUFS210"). If the
 #cmd("FMID") is one of them, the system belongs to the main way and this section
 is not for you. If it is any other id, such as #cmd("TUFS160"), you are in the
 right section.
@@ -656,11 +702,12 @@ named in every list, and the libraries stay.
 *Step 1.* Stop the server as in @ug-remove-stop.
 
 *Step 2.* Submit the job of @ug-remove-dummy with one change: #cmd("TUFS160") is
-added to the #cmd("DELETE") operand, between #cmd("TUFS154") and #cmd("TUFS2R1")
-on the second line of the #cmd("++VER") card. Everything else stays as it is
-there. Keep the card on two lines. With the thirteen ids on one line it is 125
-characters long, and SMP reads columns 1 to 72 and nothing after them. The
-second line, with #cmd("TUFS160") on it, is 69 characters long.
+added to the #cmd("DELETE") operand, on a third line of the #cmd("++VER") card.
+Everything else stays as it is there. The card needs the third line: with
+#cmd("TUFS160") on it, the second line would be 77 characters long, and SMP
+reads columns 1 to 72 and nothing after them. A #cmd("RECEIVE") of the card on
+three lines ended with return code 04 on TK5\; the rest of this section was run
+with the lists of 2.0.0.
 
 #screen(```
 //UFSDDEL  JOB (SYS),'UFSD DELETE',
@@ -670,7 +717,8 @@ second line, with #cmd("TUFS160") on it, is 69 characters long.
 //SMPPTFIN DD  *
 ++FUNCTION(TUFSDEL) .
 ++VER(Z038) DELETE(TUFS110,TUFS120,TUFS130,TUFS140,TUFS150,
-   TUFS151,TUFS152,TUFS153,TUFS154,TUFS160,TUFS2R1,TUFS2R2,TUFS200) .
+   TUFS151,TUFS152,TUFS153,TUFS154,TUFS2R1,TUFS2R2,TUFS200,TUFS210,
+   TUFS160) .
 /*
 //SMPCNTL  DD  *
  RESETRC .
@@ -699,13 +747,14 @@ second line, with #cmd("TUFS160") on it, is 69 characters long.
 //
 ```)
 
-The receive ends with return code 04 and echoes the card:
+The receive ends with return code 04 and echoes the card. This is the echo of
+the run with the lists of 2.0.0, which held #cmd("TUFS160") on the second line:
 
 #screen(raw(read("../ex/ug-remove/dev-recv.txt")))
 
 The apply deletes the six load modules of the development build and ends with
 return code 04. The #cmd("HMA2461") line names #cmd("TUFS160"), the id that the
-system had applied, and not #cmd("TUFS200") as in step 2. A build that was
+system had applied, and not #cmd("TUFS210") as in step 2. A build that was
 packaged before release 2.0.0 changed the DD name of the target library was
 installed through #cmd("LINKLIB"), and its lines name #cmd("LINKLIB")\; the job
 has the statements for both.
@@ -721,22 +770,22 @@ modules where they are.
 
 *Step 3.* Submit the job of @ug-remove-free with #cmd("TUFS160") added to the
 #cmd("DEL") statements of both UCLIN blocks and to the #cmd("LIST") statements.
-In the job that was run, #cmd("TUFS160") is the second #cmd("DEL") statement of
-each block, right after #cmd("TUFSDEL") and ahead of #cmd("TUFS200"). In the
-#cmd("LIST") step it follows #cmd("TUFSDEL") in the same way (#cmd("LIST CDS")
-for #cmd("TUFSDEL") and #cmd("TUFS160"), then #cmd("LIST ACDS") for both), and
-the twelve pairs for #cmd("TUFS200") down to #cmd("TUFS110") come after. Each
-zone now takes fourteen #cmd("DEL") statements, #cmd("TUFSDEL") and the thirteen
-ids, and the #cmd("LIST") step has twenty-eight statements. Both UCLIN steps end with
-return code 00, and all fourteen #cmd("DEL") statements of each report
-#cmd("HMA2550").
+In the job that was run, with the lists of 2.0.0, #cmd("TUFS160") is the
+second #cmd("DEL") statement of each block, right after #cmd("TUFSDEL") and ahead
+of #cmd("TUFS200"). In the #cmd("LIST") step it follows #cmd("TUFSDEL") in the
+same way (#cmd("LIST CDS") for #cmd("TUFSDEL") and #cmd("TUFS160"), then
+#cmd("LIST ACDS") for both), and the thirteen pairs for #cmd("TUFS210") down to
+#cmd("TUFS110") come after. Each zone now takes fifteen #cmd("DEL") statements,
+#cmd("TUFSDEL") and the fourteen ids, and the #cmd("LIST") step has thirty
+statements. Both UCLIN steps end with return code 00, and all fifteen
+#cmd("DEL") statements of each report #cmd("HMA2550").
 The second zone needs no statement beyond these. The step #cmd("UCLCDS") begins
 like this:
 
 #screen(raw(read("../ex/ug-remove/dev-uclcds.txt")))
 
 Step #cmd("UCLACDS") gives the same. Read the #cmd("LIST") as in
-@ug-remove-list: all twenty-eight statements must show their id as not found, and
+@ug-remove-list: all thirty statements must show their id as not found, and
 the step ends with return code 04. A stanza with #cmd("TYPE = FUNCTION") for
 #cmd("TUFS160") is an entry that is still there, in whichever zone it shows.
 
@@ -767,8 +816,9 @@ the module, and not #cmd("TUFS160"):
 zone. #cmd("TUFS150"), #cmd("TUFS151"), #cmd("TUFS152"), #cmd("TUFS153"),
 #cmd("TUFS154"),
 #cmd("TUFS2R1") and #cmd("TUFS2R2") are there, in both zones, with
-#cmd("DELBY = TUFS200"): that is the mark which the
-release leaves for the ids of its #cmd("DELETE") list, as described in
+#cmd("DELBY = TUFS200") in the screens, which are from release 2.0.0. With 2.1.0
+the mark reads #cmd("DELBY = TUFS210"), and #cmd("TUFS200") carries it too. That
+is the mark which the release leaves for the ids of its #cmd("DELETE") list, as described in
 @ug-remove-what, and not a rest of the development build. Start
 UFSD and read the banner; it must name the release, and must not end in
 #cmd("-DEV"):
@@ -838,7 +888,8 @@ SMP never owned these, so you have to take care of them:
 
 Since 1.5.3 the install job ends after the #cmd("APPLY"), and the #cmd("ACCEPT")
 is the step of the accept job. So the answer depends on which of the two jobs
-has run.
+has run. The messages of this section were taken with release 2.0.0, whose FMID
+is #cmd("TUFS200"). With 2.1.0 the release is #cmd("TUFS210").
 
 *After the accept job* neither way back is open. #cmd("RESTORE") refuses a
 SYSMOD that has been accepted. On a first install, where the function deletes
@@ -879,7 +930,7 @@ replaced:
   step ends with RC 4, because the function is no longer in the target zone, and
   the #cmd("NOTAPPL") step ends with RC 8, so that the #cmd("ACCEPT") step does
   not run. *The marks stay.* The #cmd("RESTORE") leaves the marks of the
-  ids of the #cmd("DELETE") list (#cmd("DELBY = TUFS200")) in the target
+  ids of the #cmd("DELETE") list (#cmd("DELBY = TUFS200") in this run) in the target
   zone. SMP then sees an install over entries that exist, and a #cmd("RESTORE")
   of the install job that follows is refused as in an upgrade
   (#cmd("DELETES SYSMODS")). Take that second install out with the dummy

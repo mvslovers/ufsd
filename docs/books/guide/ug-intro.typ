@@ -137,19 +137,19 @@ UFSD releases before 2.0.0 held 16 file systems.
 
 #idx("package")
 UFSD comes as a release on GitHub, in the repository mvslovers/ufsd. Release
-2.0.0 has four product files, which the table lists. Only the first is needed
+2.1.0 has four product files, which the table lists. Only the first is needed
 for an installation. The release also has the User's Guide and the Reference
 as PDF files, and #cmd("SHA256SUMS"), the checksums of all these files.
 
-#tab(caption: [The files of the release 2.0.0])[
+#tab(caption: [The files of the release 2.1.0])[
   #table(columns: (2.4in, 1fr),
     [File], [Contents],
-    [#cmd("ufsd-2.0.0-dist.zip") or #cmd("ufsd-2.0.0-dist.tar.gz")], [The
+    [#cmd("ufsd-2.1.0-dist.zip") or #cmd("ufsd-2.1.0-dist.tar.gz")], [The
       installation package: the two XMIT files, the three JCL jobs and a
       README, the installation guide as a text file (@ug-install-files).],
-    [#cmd("ufsd-2.0.0-load.xmit")], [The load modules alone, as an XMIT
+    [#cmd("ufsd-2.1.0-load.xmit")], [The load modules alone, as an XMIT
       file. It is also in the installation package.],
-    [#cmd("ufsd-2.0.0-lib.tar.gz")], [The headers and #cmd("libufs.a") for
+    [#cmd("ufsd-2.1.0-lib.tar.gz")], [The headers and #cmd("libufs.a") for
       programs that use UFSD. It is not needed to install or run UFSD.],
   )
 ]
