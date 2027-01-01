@@ -3575,6 +3575,417 @@ test_removed_open_at_close(void)
     g_stc.flk = NULL;
 }
 
+/* ============================================================
+** Directory-relative calls (ufsd#645): ufs_ldiropen, ufs_diropenat,
+** ufs_removeat, ufs_rmdirat
+**
+** Every test has a fixed order of calls: a rename, a removal or an UNMOUNT
+** sits between the open of a handle and its use.
+** ============================================================ */
+
+static int
+at_exists(UFS *ufs, const char *path)
+{
+    UFSDLIST st;
+
+    return ufs_lstat(ufs, path, &st) == UFSD_RC_OK;
+}
+
+/* Does the listing of the handle hold `name`?  Reads it from the start. */
+static int
+at_lists(UFSDDESC *d, const char *name)
+{
+    const UFSDLIST *e;
+
+    if (d == NULL) return 0;
+    d->cur = 0;
+    while ((e = ufs_dirread(d)) != NULL)
+        if (strcmp(e->name, name) == 0) return 1;
+    return 0;
+}
+
+/* The three calls on `name`: each has to answer `want` (diropenat by NULL and
+** ufs_last_rc). */
+static void
+at_all_answer(UFS *ufs, const UFSDDESC *dir, const char *name, int want,
+              const char *what)
+{
+    char msg[160];
+
+    snprintf(msg, sizeof msg, "%s: diropenat opens nothing", what);
+    CHECK(ufs_diropenat(ufs, dir, name) == NULL, msg);
+    snprintf(msg, sizeof msg, "%s: diropenat", what);
+    CHECK_EQ(ufs_last_rc(ufs), want, msg);
+    snprintf(msg, sizeof msg, "%s: removeat", what);
+    CHECK_EQ(ufs_removeat(ufs, dir, name), want, msg);
+    snprintf(msg, sizeof msg, "%s: rmdirat", what);
+    CHECK_EQ(ufs_rmdirat(ufs, dir, name), want, msg);
+}
+
+/* The same three requests built by hand, as a client without libufs could
+** send them: [0] the fd, then `len` bytes of name. */
+static void
+at_server_answers(unsigned fd, const char *name, unsigned len, int want,
+                  const char *what)
+{
+    static const unsigned func[3] = {
+        UFSREQ_DIROPENAT, UFSREQ_REMOVEAT, UFSREQ_RMDIRAT
+    };
+    char     data[UFSREQ_MAX_INLINE];
+    char     resp[UFSREQ_MAX_INLINE];
+    char     msg[160];
+    unsigned rlen;
+
+    data[0] = (char)fd;
+    memcpy(data + 1, name, len);
+    for (unsigned i = 0; i < 3U; i++) {
+        snprintf(msg, sizeof msg, "%s: server, request %04X", what, func[i]);
+        CHECK_EQ(dh_request(func[i], data, len + 1U, resp, &rlen), want, msg);
+    }
+}
+
+/* /p/q/d and /v/d hold the same names: a file x and an empty directory s.
+** /v holds an x and an s of its own as well. */
+static int
+at_build(UFS *ufs)
+{
+    static const char *const dirs[] = {
+        "/p", "/p/q", "/p/q/d", "/p/q/d/s", "/v", "/v/s", "/v/d", "/v/d/s"
+    };
+
+    for (unsigned i = 0; i < sizeof dirs / sizeof dirs[0]; i++)
+        if (ufs_mkdir(ufs, dirs[i]) != UFSD_RC_OK) return 0;
+    return nm_put_file(ufs, "/p/q/d/x", 100U, 1)
+           && nm_put_file(ufs, "/v/x", 100U, 2)
+           && nm_put_file(ufs, "/v/d/x", 100U, 3);
+}
+
+/* The opened directory is renamed and a link to another one takes its
+** name. */
+static void
+test_at_renamed(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *q, *d, *old;
+
+    CHECK(ufs != NULL && at_build(ufs), "renamed: setup");
+    q = ufs_diropen(ufs, "/p/q", NULL);
+    d = ufs_ldiropen(ufs, "/p/q/d");
+    CHECK(q != NULL && d != NULL, "renamed: handles on /p/q and /p/q/d");
+    CHECK(at_lists(d, "x"), "renamed: ldiropen lists the directory");
+
+    CHECK_EQ(ufs_rename(ufs, "/p/q/d", "/p/q/old"), UFSD_RC_OK, "renamed: d");
+    CHECK_EQ(ufs_symlink(ufs, "/v", "/p/q/d"), UFSD_RC_OK, "renamed: link");
+
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_OK, "renamed: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_OK, "renamed: rmdirat");
+    CHECK(!at_exists(ufs, "/p/q/old/x"), "renamed: x went from the opened directory");
+    CHECK(!at_exists(ufs, "/p/q/old/s"), "renamed: s went from the opened directory");
+    CHECK(nm_file_is(ufs, "/v/x", 100U, 2), "renamed: /v/x is as it was");
+    CHECK(at_exists(ufs, "/v/s"), "renamed: /v/s is as it was");
+
+    CHECK(ufs_diropenat(ufs, q, "d") == NULL, "renamed: the name is a link now");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "renamed: diropenat on it");
+    CHECK_EQ(ufs_rmdirat(ufs, q, "d"), UFSD_RC_NOTDIR, "renamed: rmdirat on it");
+    CHECK(ufs_ldiropen(ufs, "/p/q/d") == NULL, "renamed: ldiropen does not follow");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "renamed: ldiropen on it");
+    CHECK(ufs_ldiropen(ufs, "/p/q/d/") == NULL, "renamed: nor with a slash");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "renamed: ldiropen on link/");
+    old = ufs_ldiropen(ufs, "/p/q/d/.");
+    CHECK(at_lists(old, "d"), "renamed: link/. opens what the link leads to");
+    ufs_dirclose(&old);
+    old = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(at_lists(old, "x"), "renamed: diropen follows it to /v");
+    ufs_dirclose(&old);
+    old = ufs_ldiropen(ufs, "/p/q/d/d");
+    CHECK(at_lists(old, "x"), "renamed: a link in the directory part is followed");
+    ufs_dirclose(&old);
+
+    CHECK_EQ(ufs_removeat(ufs, q, "d"), UFSD_RC_OK, "renamed: removeat takes the link");
+    CHECK(!at_exists(ufs, "/p/q/d"), "renamed: the link is gone");
+    CHECK(nm_file_is(ufs, "/v/x", 100U, 2), "renamed: what it led to is not");
+
+    ufs_dirclose(&d);
+    ufs_dirclose(&q);
+    check_clean(0, "renamed");
+    ufsfree(&ufs);
+}
+
+/* The same with a directory further up in the path. */
+static void
+test_at_renamed_above(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *d, *s;
+
+    CHECK(ufs != NULL && at_build(ufs), "above: setup");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 100U, 4), "above: /p/q/d/s/y");
+    CHECK(nm_put_file(ufs, "/v/d/s/y", 100U, 5), "above: /v/d/s/y");
+    d = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(d != NULL, "above: handle on /p/q/d");
+
+    CHECK_EQ(ufs_rename(ufs, "/p/q", "/p/old"), UFSD_RC_OK, "above: q");
+    CHECK_EQ(ufs_symlink(ufs, "/v", "/p/q"), UFSD_RC_OK, "above: link");
+    CHECK(nm_file_is(ufs, "/p/q/d/x", 100U, 3), "above: the path leads to /v now");
+
+    s = ufs_diropenat(ufs, d, "s");
+    CHECK(at_lists(s, "y"), "above: diropenat opens the child of the opened one");
+    CHECK_EQ(ufs_removeat(ufs, s, "y"), UFSD_RC_OK, "above: removeat in the child");
+    ufs_dirclose(&s);
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_OK, "above: rmdirat");
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_OK, "above: removeat");
+    CHECK(!at_exists(ufs, "/p/old/d/x"), "above: x went from the opened directory");
+    CHECK(!at_exists(ufs, "/p/old/d/s"), "above: s too");
+    CHECK(nm_file_is(ufs, "/v/d/x", 100U, 3), "above: /v/d/x is as it was");
+    CHECK(nm_file_is(ufs, "/v/d/s/y", 100U, 5), "above: /v/d/s/y is as it was");
+
+    ufs_dirclose(&d);
+    check_clean(0, "above");
+    ufsfree(&ufs);
+}
+
+/* A filesystem is mounted over the opened directory: the calls stay in the
+** directory they were opened on, which the mount now covers. */
+static void
+test_at_mounted_over(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *q, *d, *s;
+    UFSDLIST  st;
+
+    CHECK(ufs != NULL && at_build(ufs), "over: setup");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 100U, 4), "over: /p/q/d/s/y");
+    q = ufs_diropen(ufs, "/p/q", NULL);
+    d = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(q != NULL && d != NULL, "over: handles on /p/q and /p/q/d");
+
+    CHECK_EQ(ufs_stat(ufs, "/p/q", &st), UFSD_RC_OK, "over: inode of /p/q");
+    format_vol(1, NREC1, "/p/q/d");
+    CHECK(um_mount(ufs, &g_disk[1], "/p/q/d"), "over: mounted on /p/q/d");
+    g_stc.mountpt[1].pino = st.inode_number;
+
+    /* the same names in the mounted filesystem */
+    CHECK_EQ(ufs_mkdir(ufs, "/p/q/d/s"), UFSD_RC_OK, "over: mounted s");
+    CHECK(nm_put_file(ufs, "/p/q/d/x", 100U, 6), "over: mounted x");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 100U, 7), "over: mounted s/y");
+
+    s = ufs_diropenat(ufs, d, "s");
+    CHECK(at_lists(s, "y"), "over: diropenat opens the covered s");
+    CHECK_EQ(ufs_removeat(ufs, s, "y"), UFSD_RC_OK, "over: removeat in it");
+    ufs_dirclose(&s);
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_OK, "over: rmdirat");
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_OK, "over: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, q, "d"), UFSD_RC_INVALID,
+             "over: the covered directory is a mount point to its parent");
+
+    CHECK(nm_file_is(ufs, "/p/q/d/x", 100U, 6), "over: mounted x is as it was");
+    CHECK(nm_file_is(ufs, "/p/q/d/s/y", 100U, 7), "over: mounted s/y is as it was");
+    check_clean(1, "over: the mounted filesystem");
+
+    um_unmount(1U);
+    CHECK(!at_exists(ufs, "/p/q/d/x"), "over: x went from the covered directory");
+    CHECK(!at_exists(ufs, "/p/q/d/s"), "over: s too");
+    CHECK(at_exists(ufs, "/p/q/d"), "over: the directory itself is there");
+
+    ufs_dirclose(&d);
+    ufs_dirclose(&q);
+    check_clean(0, "over");
+    ufsfree(&ufs);
+}
+
+/* What the name may be, and what kind of entry each call takes. */
+static void
+test_at_names(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *d, *s;
+    UFSDDESC  other;
+    UFS       second;
+    UFSFILE  *fp;
+    char      name[UFS_FNAME_MAX + 2];
+    char      resp[UFSREQ_MAX_INLINE];
+    unsigned  rlen, fd;
+
+    CHECK(ufs != NULL && at_build(ufs), "names: setup");
+    d = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(d != NULL, "names: handle");
+
+    at_all_answer(ufs, d, "", UFSD_RC_INVALID, "names: empty");
+    at_all_answer(ufs, d, ".", UFSD_RC_INVALID, "names: dot");
+    at_all_answer(ufs, d, "..", UFSD_RC_INVALID, "names: dot dot");
+    at_all_answer(ufs, d, "s/", UFSD_RC_INVALID, "names: trailing slash");
+    at_all_answer(ufs, d, "/x", UFSD_RC_INVALID, "names: absolute");
+    at_all_answer(ufs, d, "s/y", UFSD_RC_INVALID, "names: two entries");
+    at_server_answers(d->rec, "", 0U, UFSD_RC_INVALID, "names: empty");
+    at_server_answers(d->rec, ".", 1U, UFSD_RC_INVALID, "names: dot");
+    at_server_answers(d->rec, "..", 2U, UFSD_RC_INVALID, "names: dot dot");
+    at_server_answers(d->rec, "/x", 2U, UFSD_RC_INVALID, "names: slash");
+    at_server_answers(d->rec, "../x", 4U, UFSD_RC_INVALID, "names: path");
+    at_server_answers(d->rec, "x\0y", 3U, UFSD_RC_INVALID, "names: NUL inside");
+    at_server_answers(d->rec, "x\0", 2U, UFSD_RC_INVALID, "names: NUL at the end");
+    CHECK_EQ(dh_request(UFSREQ_REMOVEAT, "", 0U, resp, &rlen), UFSD_RC_INVALID,
+             "names: server, no data at all");
+    CHECK(at_exists(ufs, "/p/q/d/x") && at_exists(ufs, "/p/q/d/s"),
+          "names: nothing was removed");
+
+    at_all_answer(ufs, d, "none", UFSD_RC_NOFILE, "names: no such entry");
+    CHECK_EQ(ufs_removeat(ufs, d, "s"), UFSD_RC_ISDIR, "kind: removeat a directory");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "x"), UFSD_RC_NOTDIR, "kind: rmdirat a file");
+    CHECK(ufs_diropenat(ufs, d, "x") == NULL, "kind: diropenat a file");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTDIR, "kind: diropenat a file, rc");
+    CHECK(nm_put_file(ufs, "/p/q/d/s/y", 10U, 1), "kind: s/y");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_NOTEMPTY, "kind: rmdirat, not empty");
+
+    /* The handle must be a directory of this session. */
+    fp = ufs_fopen(ufs, "/p/q/d/x", "r");
+    CHECK(fp != NULL, "handle: a file is open");
+    at_server_answers((unsigned)fp->fd, "x", 1U, UFSD_RC_BADFD, "handle: a file's fd");
+    ufs_fclose(&fp);
+    at_server_answers(UFSD_MAX_FD, "x", 1U, UFSD_RC_BADFD, "handle: fd 64");
+    at_server_answers(255U, "x", 1U, UFSD_RC_BADFD, "handle: fd 255");
+    s  = ufs_diropen(ufs, "/p", NULL);
+    fd = s != NULL ? s->rec : 0U;
+    ufs_dirclose(&s);
+    at_server_answers(fd, "x", 1U, UFSD_RC_BADFD, "handle: a closed fd");
+    second = *ufs;
+    second.token ^= 0x100U;
+    at_all_answer(&second, d, "x", UFSD_RC_BADFD, "handle: of another session");
+    other = *d;
+    memset(other.eye, 0, sizeof other.eye);
+    at_all_answer(ufs, &other, "x", UFSD_RC_INVALID, "handle: not a handle");
+    at_all_answer(ufs, NULL, "x", UFSD_RC_INVALID, "handle: NULL");
+    at_all_answer(ufs, d, NULL, UFSD_RC_INVALID, "name: NULL");
+    CHECK(at_exists(ufs, "/p/q/d/x"), "handle: nothing was removed");
+
+    /* A name of 255 characters, which no absolute path can carry. */
+    memset(name, 'n', UFS_FNAME_MAX);
+    name[UFS_FNAME_MAX] = '\0';
+    CHECK_EQ(ufs_chgdir(ufs, "/p/q/d"), UFSD_RC_OK, "255: chgdir");
+    CHECK(nm_put_file(ufs, name, 10U, 7), "255: a file");
+    CHECK_EQ(ufs_removeat(ufs, d, name), UFSD_RC_OK, "255: removeat");
+    CHECK(!at_exists(ufs, name), "255: the file is gone");
+    CHECK_EQ(ufs_mkdir(ufs, name), UFSD_RC_OK, "255: a directory");
+    s = ufs_diropenat(ufs, d, name);
+    CHECK(at_lists(s, ".."), "255: diropenat");
+    ufs_dirclose(&s);
+    CHECK_EQ(ufs_rmdirat(ufs, d, name), UFSD_RC_OK, "255: rmdirat");
+    CHECK(!at_exists(ufs, name), "255: the directory is gone");
+    memset(name, 'n', UFS_FNAME_MAX + 1);
+    name[UFS_FNAME_MAX + 1] = '\0';
+    at_all_answer(ufs, d, name, UFSD_RC_NAMETOOLONG, "256 characters");
+
+    CHECK_EQ(ufs_chgdir(ufs, "/"), UFSD_RC_OK, "names: back to /");
+    ufs_dirclose(&d);
+    check_clean(0, "names");
+    ufsfree(&ufs);
+}
+
+/* Search and write right, the sticky bit, a read-only and an owned mount.
+** The handle is opened first: what counts is what holds at the call. */
+static void
+test_at_rights(void)
+{
+    UFS      *ufs = start(0);
+    UFSDDESC *d, *s;
+
+    CHECK(ufs != NULL && at_build(ufs), "rights: setup");
+    CHECK_EQ(ufs_mkdir(ufs, "/p/q/d/closed"), UFSD_RC_OK, "rights: closed");
+    CHECK_EQ(ufs_chmod(ufs, "/p/q/d/closed", 0700), UFSD_RC_OK, "rights: 0700");
+    d = ufs_diropen(ufs, "/p/q/d", NULL);
+    CHECK(d != NULL, "rights: handle, as uid 0");
+
+    g_sess.uid = 100U;
+    g_sess.gid = 100U;
+
+    /* 0755, owned by root: search and read, no write */
+    s = ufs_diropenat(ufs, d, "s");
+    CHECK(s != NULL, "rights: diropenat needs no write right");
+    ufs_dirclose(&s);
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_EACCES, "rights: removeat, no w");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_EACCES, "rights: rmdirat, no w");
+    CHECK(ufs_diropenat(ufs, d, "closed") == NULL, "rights: no r on the entry");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_EACCES, "rights: diropenat, no r");
+
+    g_sess.uid = 0U;
+    CHECK_EQ(ufs_chmod(ufs, "/p/q/d", 0700), UFSD_RC_OK, "rights: d 0700");
+    g_sess.uid = 100U;
+    at_all_answer(ufs, d, "x", UFSD_RC_EACCES, "rights: no search on the handle");
+
+    g_sess.uid = 0U;
+    CHECK_EQ(ufs_chmod(ufs, "/p/q/d", 01777), UFSD_RC_OK, "rights: d 1777");
+    g_sess.uid = 100U;
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_PERM, "sticky: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_PERM, "sticky: rmdirat");
+
+    g_sess.uid = 0U;
+    g_sess.gid = 0U;
+    g_disk[0].mount_mode = UFSD_MOUNT_RO;
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_ROFS, "read-only: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_ROFS, "read-only: rmdirat");
+    s = ufs_diropenat(ufs, d, "s");
+    CHECK(s != NULL, "read-only: diropenat");
+    ufs_dirclose(&s);
+    g_disk[0].mount_mode = UFSD_MOUNT_RW;
+
+    strcpy(g_disk[0].mount_owner, "ALICE");
+    CHECK_EQ(ufs_removeat(ufs, d, "x"), UFSD_RC_EACCES, "owner: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, d, "s"), UFSD_RC_EACCES, "owner: rmdirat");
+    g_disk[0].mount_owner[0] = '\0';
+
+    CHECK(at_exists(ufs, "/p/q/d/x") && at_exists(ufs, "/p/q/d/s"),
+          "rights: nothing was removed");
+    ufs_dirclose(&d);
+    check_clean(0, "rights");
+    ufsfree(&ufs);
+}
+
+/* Mount points, a directory that is removed, a filesystem that is
+** unmounted. */
+static void
+test_at_gone(void)
+{
+    UFS      *ufs = start(1);
+    UFSDDESC *root, *d, *md;
+
+    CHECK(ufs != NULL, "gone: session and /m");
+    CHECK(nm_put_file(ufs, "/m/keep", 100U, 1), "gone: /m/keep");
+    root = ufs_diropen(ufs, "/", NULL);
+    CHECK(root != NULL, "mount: handle on /");
+
+    CHECK(ufs_diropenat(ufs, root, "m") == NULL, "mount: diropenat does not cross");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_XDEV, "mount: diropenat");
+    CHECK_EQ(ufs_rmdirat(ufs, root, "m"), UFSD_RC_INVALID, "mount: rmdirat");
+    CHECK_EQ(ufs_removeat(ufs, root, "m"), UFSD_RC_ISDIR, "mount: removeat");
+    CHECK(nm_file_is(ufs, "/m/keep", 100U, 1), "mount: what is mounted is there");
+    md = ufs_ldiropen(ufs, "/m");
+    CHECK(at_lists(md, "keep"), "mount: ldiropen opens the mounted root");
+    ufs_dirclose(&md);
+
+    /* removed directory: its inode is soon another directory */
+    CHECK_EQ(ufs_mkdir(ufs, "/d"), UFSD_RC_OK, "removed: /d");
+    d = ufs_diropen(ufs, "/d", NULL);
+    CHECK(d != NULL, "removed: handle");
+    CHECK_EQ(ufs_rmdirat(ufs, root, "d"), UFSD_RC_OK, "removed: rmdirat of it");
+    CHECK_EQ(ufs_mkdir(ufs, "/e"), UFSD_RC_OK, "removed: /e");
+    CHECK(nm_put_file(ufs, "/e/x", 100U, 2), "removed: /e/x");
+    at_all_answer(ufs, d, "x", UFSD_RC_NOFILE, "removed");
+    CHECK(nm_file_is(ufs, "/e/x", 100U, 2), "removed: the new directory is untouched");
+    ufs_dirclose(&d);
+
+    /* unmounted filesystem */
+    CHECK_EQ(ufs_mkdir(ufs, "/m/sub"), UFSD_RC_OK, "unmounted: /m/sub");
+    md = ufs_diropen(ufs, "/m", NULL);
+    CHECK(md != NULL, "unmounted: handle on /m");
+    um_unmount(1U);
+    at_all_answer(ufs, md, "keep", UFSD_RC_IO, "unmounted");
+    ufs_dirclose(&md);
+    CHECK(at_exists(ufs, "/m"), "unmounted: the mount point is still there");
+
+    ufs_dirclose(&root);
+    check_clean(0, "gone");
+    ufsfree(&ufs);
+}
+
 int
 main(void)
 {
@@ -3595,5 +4006,11 @@ main(void)
     test_cwd_write_errors();
     test_unmount();
     test_removed_open_at_close();
+    test_at_renamed();
+    test_at_renamed_above();
+    test_at_mounted_over();
+    test_at_names();
+    test_at_rights();
+    test_at_gone();
     return mbt_test_summary("TSTUFSNM");
 }

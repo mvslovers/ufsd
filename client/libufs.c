@@ -21,6 +21,9 @@
 **   GETCWD  rsp: [0..]=path(NUL-terminated)
 **   DIROPEN  req: [0..]=path(NUL-term)
 **            rsp: [0..3]=dir_fd(int)
+**   LDIROPEN as DIROPEN
+**   DIROPENAT/REMOVEAT/RMDIRAT
+**            req: [0]=dir_fd(one byte), [1..]=name of one entry, no NUL
 **   DIRREAD  req: [0..3]=dir_fd(int)
 **            rsp: [0..3]=ino(0=end), [4..7]=filesize, [8..9]=mode, [12..71]=name
 **   DIRCLOSE req: [0..3]=dir_fd(int)
@@ -156,6 +159,16 @@ fp_fail(UFSFILE *fp, int rc)
     fp->error  = (rc != UFSD_RC_OK) ? rc : LIBUFS_RC_SSI;
 }
 
+/* An empty request of one function for one session. */
+static void
+call_init(UFSCALL *call, unsigned func, unsigned token)
+{
+    memset(call, 0, sizeof(*call));
+    memcpy(call->eye, UFSCALL_EYE, 4);
+    call->func  = func;
+    call->token = token;
+}
+
 /* ============================================================
 ** path_req
 **
@@ -177,10 +190,7 @@ path_req(unsigned func, unsigned token, const char *path)
     pathlen = strlen(path);
     if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) return UFSD_RC_INVALID;
 
-    memset(&ufscall, 0, sizeof(ufscall));
-    memcpy(ufscall.eye, UFSCALL_EYE, 4);
-    ufscall.func     = func;
-    ufscall.token    = token;
+    call_init(&ufscall, func, token);
     ufscall.data_len = pathlen + 1U;
     memcpy(ufscall.data, path, pathlen + 1U);
 
@@ -1002,16 +1012,20 @@ dirread_one(UFSDDESC *ddesc, LIBUFS_DIRCENT *out, char *name)
     return 1;  /* got an entry */
 }
 
-UFSDDESC *
-ufs_diropen(UFS *ufs, const char *path, const char *pattern)
+/* ============================================================
+** dir_load
+**
+** Send the request that opens a directory (DIROPEN, LDIROPEN, DIROPENAT, all
+** answered alike), read all entries and sort them.
+** ============================================================ */
+static UFSDDESC *
+dir_load(UFS *ufs, UFSCALL *call)
 {
-    UFSCALL   ufscall;
     UFSDDESC *ddesc;
     LIBUFS_DIRCENT  *entries;
     char     *names;
     char      name[UFS_FNAME_MAX + 1];
     LIBUFS_DIRCENT   entry;
-    unsigned  pathlen;
     unsigned  cap;
     unsigned  n;
     unsigned  ncap;
@@ -1020,31 +1034,17 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
     int       fd;
     int       rc;
 
-    (void)pattern;  /* Phase 1: no pattern matching */
-
-    if (!ufs || !path) return NULL;
-
-    pathlen = strlen(path);
-    if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) return NULL;
-
-    memset(&ufscall, 0, sizeof(ufscall));
-    memcpy(ufscall.eye, UFSCALL_EYE, 4);
-    ufscall.func     = UFSREQ_DIROPEN;
-    ufscall.token    = ufs->token;
-    ufscall.data_len = pathlen + 1U;
-    memcpy(ufscall.data, path, pathlen + 1U);
-
-    if (libufs_issue(&ufscall) != LIBUFS_TOK) {
+    if (libufs_issue(call) != LIBUFS_TOK) {
         ufs->last_rc = -1;
         return NULL;
     }
-    if (ufscall.rc != UFSD_RC_OK) {
-        ufs->last_rc = ufscall.rc;      /* UFSD_RC_EACCES: not a directory to list */
+    if (call->rc != UFSD_RC_OK) {
+        ufs->last_rc = call->rc;      /* UFSD_RC_EACCES: not a directory to list */
         return NULL;
     }
-    if (ufscall.data_len < sizeof(int))      return NULL;
+    if (call->data_len < sizeof(int))      return NULL;
 
-    fd = *(int *)ufscall.data;
+    fd = *(int *)call->data;
     if (fd < 0) return NULL;
 
     ddesc = (UFSDDESC *)calloc(1, sizeof(UFSDDESC));
@@ -1114,6 +1114,119 @@ ufs_diropen(UFS *ufs, const char *path, const char *pattern)
     ddesc->cur      = 0;
 
     return ddesc;
+}
+
+/* DIROPEN and LDIROPEN: the request carries the path with its NUL. */
+static UFSDDESC *
+diropen_path(UFS *ufs, unsigned func, const char *path)
+{
+    UFSCALL  ufscall;
+    unsigned pathlen;
+
+    if (!ufs || !path) return NULL;
+
+    pathlen = strlen(path);
+    if (pathlen >= (unsigned)UFSREQ_MAX_INLINE) {
+        /* ufs_diropen has never set last_rc here, and keeps that */
+        if (func != UFSREQ_DIROPEN) ufs->last_rc = UFSD_RC_INVALID;
+        return NULL;
+    }
+
+    call_init(&ufscall, func, ufs->token);
+    ufscall.data_len = pathlen + 1U;
+    memcpy(ufscall.data, path, pathlen + 1U);
+
+    return dir_load(ufs, &ufscall);
+}
+
+UFSDDESC *
+ufs_diropen(UFS *ufs, const char *path, const char *pattern)
+{
+    (void)pattern;  /* Phase 1: no pattern matching */
+
+    return diropen_path(ufs, UFSREQ_DIROPEN, path);
+}
+
+UFSDDESC *
+ufs_ldiropen(UFS *ufs, const char *path)
+{
+    return diropen_path(ufs, UFSREQ_LDIROPEN, path);
+}
+
+/* ============================================================
+** Directory-relative calls
+**
+** One entry of an open directory: the request carries the directory fd and
+** the name, without a NUL, so that a name of 255 characters fits.
+** ============================================================ */
+
+/* Build such a request.  The fd means something in the session that opened
+** the directory only: with another session's handle it would name another
+** directory, so that is refused here. */
+static int
+at_call(UFSCALL *call, unsigned func, const UFS *ufs, const UFSDDESC *dir,
+        const char *name)
+{
+    unsigned len;
+
+    if (!dir || !name || memcmp(dir->eye, "LIBUFSDD", 8) != 0)
+        return UFSD_RC_INVALID;
+    if (dir->token != ufs->token) return UFSD_RC_BADFD;
+
+    len = strlen(name);
+    if (len > (unsigned)UFS_FNAME_MAX) return UFSD_RC_NAMETOOLONG;
+    if (len == 0U || strchr(name, '/') != NULL || ufsd_is_dot(name))
+        return UFSD_RC_INVALID;
+
+    call_init(call, func, ufs->token);
+    call->data[0]  = (char)dir->rec;
+    memcpy(call->data + 1, name, len);
+    call->data_len = len + 1U;
+    return UFSD_RC_OK;
+}
+
+UFSDDESC *
+ufs_diropenat(UFS *ufs, const UFSDDESC *dir, const char *name)
+{
+    UFSCALL ufscall;
+    int     rc;
+
+    if (!ufs) return NULL;
+
+    rc = at_call(&ufscall, UFSREQ_DIROPENAT, ufs, dir, name);
+    if (rc != UFSD_RC_OK) {
+        ufs->last_rc = rc;
+        return NULL;
+    }
+    return dir_load(ufs, &ufscall);
+}
+
+/* REMOVEAT and RMDIRAT: nothing but the return code comes back. */
+static int
+at_req(unsigned func, UFS *ufs, const UFSDDESC *dir, const char *name)
+{
+    UFSCALL ufscall;
+    int     rc;
+
+    if (!ufs) return -1;
+
+    rc = at_call(&ufscall, func, ufs, dir, name);
+    if (rc == UFSD_RC_OK)
+        rc = (libufs_issue(&ufscall) != LIBUFS_TOK) ? -1 : ufscall.rc;
+    ufs->last_rc = rc;
+    return rc;
+}
+
+int
+ufs_removeat(UFS *ufs, const UFSDDESC *dir, const char *name)
+{
+    return at_req(UFSREQ_REMOVEAT, ufs, dir, name);
+}
+
+int
+ufs_rmdirat(UFS *ufs, const UFSDDESC *dir, const char *name)
+{
+    return at_req(UFSREQ_RMDIRAT, ufs, dir, name);
 }
 
 UFSDLIST *

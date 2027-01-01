@@ -14,6 +14,29 @@ A system on 2.0.0 (`TUFS200`), on any release of the 1.5.x line (`TUFS150` to
 2.0.0-rc2 (`TUFS2R2`), upgrades directly: 2.1.0 deletes these eight functions
 and nothing older (see `docs/installation.md`, section 10).
 
+### Added
+
+- **Open and remove relative to an open directory** (ufsd#645). `libufs` has
+  four new functions. `ufs_diropenat`, `ufs_removeat` and `ufs_rmdirat` take
+  an open directory and the name of one entry in it, so that what they act on
+  stays the same when that directory, or one above it, is renamed and
+  something else takes its name. `ufs_ldiropen` is `ufs_diropen` that does not
+  follow a symbolic link in the last component of the path.
+  - The name is exactly one entry: an empty name, `.`, `..` or a name with a
+    `/` is refused ("invalid", 20), by the server as well. Names of 255
+    characters work.
+  - A symbolic link is never followed: `ufs_removeat` removes the link itself,
+    `ufs_diropenat` and `ufs_rmdirat` answer "not a directory" (36).
+  - On a mount point `ufs_diropenat` answers 80, `ufs_rmdirat` 20 and
+    `ufs_removeat` "is a directory" (40).
+  - If the open directory has been removed the answer is "not found" (28), if
+    its filesystem has been unmounted "I/O error" (52).
+  - Permissions and read-only mounts apply as for `ufs_diropen`, `ufs_remove`
+    and `ufs_rmdir`, and are checked on every call.
+  - The structures of `libufs.h` are unchanged, so a program built with
+    `libufs` 2.0 keeps working. A program that uses the new functions needs a
+    UFSD 2.1.0 server; a 2.0.0 server answers them with "not implemented" (24).
+
 ## 2.0.0
 
 There is no release 1.6.0 and no release 1.7.0: what was planned for them

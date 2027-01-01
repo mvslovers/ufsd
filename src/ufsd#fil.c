@@ -39,6 +39,11 @@
 **           rsp: the whole name of a long entry (see ufsd.h)
 **   DIRCLOSE req: [0..3]=dir_fd(int)
 **
+**   LDIROPEN as DIROPEN, but a symbolic link in the last component is not
+**   followed
+**   DIROPENAT/REMOVEAT/RMDIRAT req: [0]=dir_fd(one byte), [1..]=name of one
+**           entry, no NUL (include/ufsd.h); answered as DIROPEN, REMOVE, RMDIR
+**
 **   LSTAT   as STAT, but a symbolic link in the last component is not followed
 **   SYMLINK/READLINK: src/ufsd#sym.c
 **
@@ -214,21 +219,107 @@ do_mkdir(UFSD_STC *stc, UFSD_SESSION *sess,
     return ufsd_fs_sync(disk);
 }
 
+/* The disk of an open file or directory, NULL when its filesystem has been
+** unmounted since the open (ufsd#umn.c).  Every access through a descriptor
+** gets the disk here. */
+static UFSD_DISK *
+handle_disk(const UFSD_STC *stc, const UFSD_GFILE *gfile)
+{
+    if (gfile->disk_idx < 0 || gfile->disk_idx >= (int)stc->ndisks)
+        return NULL;
+    return stc->disks[gfile->disk_idx];
+}
+
+/* The handle behind directory fd `fd` of this session, NULL when fd is not one
+** (UFSD_RC_BADFD): out of range, not open, or open on a file. */
+static UFSD_GFILE *
+dir_gfile(const UFSD_ANCHOR *anchor, const UFSD_SESSION *sess, unsigned fd)
+{
+    UFSD_GFILE *gfile;
+
+    if (fd >= UFSD_MAX_FD) return NULL;
+    if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return NULL;
+    gfile = &anchor->gfiles[sess->fd_table[fd].gfile_idx];
+    if (!(gfile->flags & UFSD_GF_USED)) return NULL;
+    if (!(gfile->flags & UFSD_GF_DIR))  return NULL;
+    return gfile;
+}
+
+/* ============================================================
+** req_target
+**
+** What a request of DIROPEN, REMOVE, RMDIR or one of their relatives names.
+** DIROPEN, LDIROPEN, REMOVE and RMDIR carry a path; only DIROPEN follows a
+** symbolic link in its last component.  DIROPENAT, REMOVEAT and RMDIRAT carry
+** a directory fd and one name.  That name is resolved by ufsd_resolve too,
+** started at the directory the handle is open on, so the search right on it is
+** checked and a mount point is crossed as in a path.  Nothing the client's
+** library checked is taken for granted.
+** ============================================================ */
+static int
+req_target(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
+           const UFSREQ *req, UFSD_RESOLVED *r)
+{
+    UFSD_UFS          from;     /* the start of the walk: only cwd_ino and
+                                ** disk_idx are read */
+    UFSD_UFS         *ufs;
+    const UFSD_GFILE *gfile;
+    char              name[UFSREQ_MAX_INLINE];
+    unsigned          len;
+    int               rc;
+
+    ufs = (UFSD_UFS *)sess->ufs;
+    if (!ufs) return UFSD_RC_BADSESS;
+
+    if (req->func != UFSREQ_DIROPENAT && req->func != UFSREQ_REMOVEAT
+        && req->func != UFSREQ_RMDIRAT) {
+        if (!ufsd_req_string_ok(req, 0U) || req->data[0] == '\0')
+            return UFSD_RC_INVALID;
+        return ufsd_resolve(stc, ufs, sess, req->data,
+                            req->func == UFSREQ_DIROPEN ? 0U
+                                                        : UFSD_RES_NOFOLLOW,
+                            r);
+    }
+
+    /* Exactly one entry: not empty, no NUL, no '/', not "." or "..". */
+    if (req->data_len < 2U || req->data_len > UFSREQ_MAX_INLINE)
+        return UFSD_RC_INVALID;
+    len = req->data_len - 1U;
+    memcpy(name, req->data + 1, len);
+    name[len] = '\0';
+    if (strlen(name) != len || strchr(name, '/') != NULL || ufsd_is_dot(name))
+        return UFSD_RC_INVALID;
+
+    gfile = dir_gfile(anchor, sess, (unsigned char)req->data[0]);
+    if (!gfile)                      return UFSD_RC_BADFD;
+    if (!handle_disk(stc, gfile))    return UFSD_RC_IO;
+    if (gfile->flags & UFSD_GF_GONE) return UFSD_RC_NOFILE;
+
+    from.cwd_ino  = gfile->ino;
+    from.disk_idx = gfile->disk_idx;
+    rc = ufsd_resolve(stc, &from, sess, name, UFSD_RES_NOFOLLOW, r);
+    if (rc != UFSD_RC_OK) return rc;
+
+    /* One name and not "..": no parent means that it is a mount point.  RMDIR
+    ** refuses that itself; the other two answer here. */
+    if (r->parent_ino == 0U && req->func != UFSREQ_RMDIRAT)
+        return req->func == UFSREQ_DIROPENAT ? UFSD_RC_XDEV : UFSD_RC_ISDIR;
+    return UFSD_RC_OK;
+}
+
 /* ============================================================
 ** do_rmdir
 **
-** Remove an empty directory.
+** Remove an empty directory: RMDIR and RMDIRAT.
 ** ============================================================ */
 static int
 do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
          UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
-    UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
     UFSD_DINODE  pdino;
     UFSD_RESOLVED r;
-    const char  *path;
     const char  *dir_name;
     unsigned     parent_ino;
     unsigned     dir_ino;
@@ -238,16 +329,9 @@ do_rmdir(UFSD_STC *stc, const UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     (void)resp_data;
     (void)resp_data_len;
 
-    ufs = (UFSD_UFS *)sess->ufs;
-    if (!ufs) return UFSD_RC_BADSESS;
-
-    if (!ufsd_req_string_ok(req, 0U)) return UFSD_RC_INVALID;
-    path = req->data;
-    if (path[0] == '\0') return UFSD_RC_INVALID;
-
     /* A link in the last component is not followed: RMDIR on a link is
     ** ENOTDIR below, it never removes the directory the link leads to. */
-    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
+    rc = req_target(stc, anchor, sess, req, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     parent_ino = r.parent_ino;
@@ -342,18 +426,16 @@ do_chgdir(UFSD_STC *stc, UFSD_SESSION *sess,
 /* ============================================================
 ** do_remove
 **
-** Remove a regular file.
+** Remove a file or a symbolic link: REMOVE and REMOVEAT.
 ** ============================================================ */
 static int
 do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
           UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
-    UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
     UFSD_DINODE  pdino;
     UFSD_RESOLVED r;
-    const char  *path;
     const char  *file_name;
     unsigned     parent_ino;
     unsigned     file_ino;
@@ -363,16 +445,9 @@ do_remove(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     (void)resp_data;
     (void)resp_data_len;
 
-    ufs = (UFSD_UFS *)sess->ufs;
-    if (!ufs) return UFSD_RC_BADSESS;
-
-    if (!ufsd_req_string_ok(req, 0U)) return UFSD_RC_INVALID;
-    path = req->data;
-    if (path[0] == '\0') return UFSD_RC_INVALID;
-
     /* A link in the last component is not followed: REMOVE on a link
     ** removes the link and leaves what it leads to alone. */
-    rc = ufsd_resolve(stc, ufs, sess, path, UFSD_RES_NOFOLLOW, &r);
+    rc = req_target(stc, anchor, sess, req, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk       = r.disk;
     parent_ino = r.parent_ino;
@@ -597,17 +672,6 @@ do_fopen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     *(int *)resp_data = (int)fd;
     *resp_data_len    = sizeof(int);
     return UFSD_RC_OK;
-}
-
-/* The disk of an open file or directory, NULL when its filesystem has been
-** unmounted since the open (ufsd#umn.c).  Every access through a descriptor
-** gets the disk here. */
-static UFSD_DISK *
-handle_disk(const UFSD_STC *stc, const UFSD_GFILE *gfile)
-{
-    if (gfile->disk_idx < 0 || gfile->disk_idx >= (int)stc->ndisks)
-        return NULL;
-    return stc->disks[gfile->disk_idx];
 }
 
 /* ============================================================
@@ -1033,9 +1097,9 @@ do_getcwd(UFSD_STC *stc, UFSD_SESSION *sess,
 /* ============================================================
 ** do_diropen
 **
-** AP-1f: Open a directory for listing.  Resolves path to inode,
-** verifies it is a directory, allocates a GFT entry with the
-** UFSD_GF_DIR flag, and assigns a session fd slot.
+** AP-1f: Open a directory for listing: DIROPEN, LDIROPEN and DIROPENAT.
+** Resolves the target to an inode, verifies it is a directory, allocates a
+** GFT entry with the UFSD_GF_DIR flag, and assigns a session fd slot.
 **
 ** Response: resp_data[0..3] = dir_fd (int).
 ** ============================================================ */
@@ -1043,12 +1107,10 @@ static int
 do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
            UFSREQ *req, char *resp_data, unsigned *resp_data_len)
 {
-    UFSD_UFS    *ufs;
     UFSD_DISK   *disk;
     UFSD_DINODE  dino;
     UFSD_GFILE  *gfile;
     UFSD_RESOLVED r;
-    const char  *path;
     unsigned     dir_ino;
     unsigned     gidx;
     unsigned     fd;
@@ -1056,14 +1118,7 @@ do_diropen(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     int          j;
     int          rc;
 
-    ufs = (UFSD_UFS *)sess->ufs;
-    if (!ufs) return UFSD_RC_BADSESS;
-
-    if (!ufsd_req_string_ok(req, 0U)) return UFSD_RC_INVALID;
-    path = req->data;
-    if (path[0] == '\0') return UFSD_RC_INVALID;
-
-    rc = ufsd_resolve(stc, ufs, sess, path, 0U, &r);
+    rc = req_target(stc, anchor, sess, req, &r);
     if (rc != UFSD_RC_OK) return rc;
     disk    = r.disk;
     didx    = r.didx;
@@ -1127,7 +1182,6 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_DINODE  edino;
     UFSD_DIRITEM item;
     int          fd;
-    unsigned     gidx;
     unsigned     found_ino;
     unsigned     at;
     int          rc;
@@ -1137,13 +1191,8 @@ do_dirread(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (req->data_len < 4U) return UFSD_RC_INVALID;
     fd = (int)*(unsigned *)req->data;
 
-    if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;
-    if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
-
-    gidx  = sess->fd_table[fd].gfile_idx;
-    gfile = &anchor->gfiles[gidx];
-    if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
-    if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+    gfile = dir_gfile(anchor, sess, (unsigned)fd);
+    if (!gfile) return UFSD_RC_BADFD;
     disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
     if (gfile->flags & UFSD_GF_GONE) {
@@ -1260,7 +1309,6 @@ do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     UFSD_DINODE  dino;
     UFSD_DIRITEM item;
     int          fd;
-    unsigned     gidx;
     unsigned     pos;
     int          rc;
 
@@ -1270,13 +1318,8 @@ do_dirname(UFSD_STC *stc, UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     fd  = (int)*(unsigned *)req->data;
     pos = *(unsigned *)(req->data + 4);
 
-    if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;
-    if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
-
-    gidx  = sess->fd_table[fd].gfile_idx;
-    gfile = &anchor->gfiles[gidx];
-    if (!(gfile->flags & UFSD_GF_USED)) return UFSD_RC_BADFD;
-    if (!(gfile->flags & UFSD_GF_DIR))  return UFSD_RC_BADFD;
+    gfile = dir_gfile(anchor, sess, (unsigned)fd);
+    if (!gfile) return UFSD_RC_BADFD;
     disk = handle_disk(stc, gfile);
     if (!disk) return UFSD_RC_IO;
     if (gfile->flags & UFSD_GF_GONE)    return UFSD_RC_NOFILE;
@@ -1311,12 +1354,9 @@ do_dirclose(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
     if (req->data_len < 4U) return UFSD_RC_INVALID;
     fd = (int)*(unsigned *)req->data;
 
-    if (fd < 0 || fd >= UFSD_MAX_FD) return UFSD_RC_BADFD;
-    if (sess->fd_table[fd].gfile_idx == UFSD_FD_UNUSED) return UFSD_RC_BADFD;
+    if (!dir_gfile(anchor, sess, (unsigned)fd)) return UFSD_RC_BADFD;
 
     gidx = sess->fd_table[fd].gfile_idx;
-    if (!(anchor->gfiles[gidx].flags & UFSD_GF_DIR)) return UFSD_RC_BADFD;
-
     ufsd_gft_release(anchor, gidx);
     sess->fd_table[fd].gfile_idx = UFSD_FD_UNUSED;
     sess->fd_table[fd].flags     = 0;
@@ -1437,12 +1477,14 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         return do_mkdir(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_RMDIR:
+    case UFSREQ_RMDIRAT:
         return do_rmdir(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_CHGDIR:
         return do_chgdir(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_REMOVE:
+    case UFSREQ_REMOVEAT:
         return do_remove(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_FOPEN:
@@ -1467,6 +1509,8 @@ ufsd_fil_dispatch(UFSD_ANCHOR *anchor, UFSD_SESSION *sess,
         return do_getcwd(stc, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_DIROPEN:
+    case UFSREQ_LDIROPEN:
+    case UFSREQ_DIROPENAT:
         return do_diropen(stc, anchor, sess, req, resp_data, resp_data_len);
 
     case UFSREQ_DIRREAD:

@@ -538,19 +538,37 @@ first code of step B (reading format 2, #233, and the shared group cache, #254).
 `BASE_UFSD` and `BASE_LIBUFS` are the lengths of this commit, measured on it
 (199,048 and 26,816 bytes).
 
-The code limits are absolute, not a delta over this commit. The board's fixed
-upper bound for the UFSD module of 2.0.0 is 233,472 bytes (set on 2026-12-23,
-lowered on 2026-12-24; see "Rules", 1); `LIMIT_UFSD` was that figure until S3,
-225,280 from S3 and is 192,512 since S4. It is a total
-and does not move with the base commit, so the step
-B code that the commit already holds (#233, #254) is inside it and not counted
-twice. At the base 34,424 bytes are left for the rest of steps B and C
-(233,472 - 199,048 = 34,424). libufs: the allowance of 25,000 + 4,096 that the plan set
-at `b6cce58`, moved only by what `FTRUNCATE` added (measured the same way at
-`829b404`, the commit before its merge: 26,384; libufs +432), so 29,096 + 432 =
-**29,528** (`LIMIT_LIBUFS`). If the base moves, measure the new commit the same
+The code limits are absolute, not a delta over this commit. Since 2.1.0 they
+are **196,608** bytes for the UFSD module (`LIMIT_UFSD`) and **32,768** for
+libufs (`LIMIT_LIBUFS`), see below. For 2.0.0, the board's fixed upper bound for
+the UFSD module was 233,472 bytes (set on 2026-12-23, lowered on 2026-12-24;
+see "Rules", 1); `LIMIT_UFSD` was that figure until S3, 225,280 from S3 and
+192,512 from S4. It is a total and does not move with the base commit, so the
+step B code that the commit already holds (#233, #254) is inside it and not
+counted twice. At the base 34,424 bytes were left for the rest of steps B and C
+(233,472 - 199,048 = 34,424). libufs in 2.0.0: the allowance of 25,000 + 4,096
+that the plan set at `b6cce58`, moved only by what `FTRUNCATE` added (measured
+the same way at `829b404`, the commit before its merge: 26,384; libufs +432), so
+29,096 + 432 = 29,528. If the base moves, measure the new commit the same
 way and replace the Ist column, the SHA here and the three base lines in the
 script together; the limits change only with a decision recorded here.
+
+**Both code limits raised for 2.1.0 (#645, board, 2027-01-01).** The reason is
+the four calls that open and remove relative to an open directory:
+`ufs_ldiropen`, `ufs_diropenat`, `ufs_removeat` and `ufs_rmdirat`. Measured
+with `tools/mem-budget.py --peaks --check`, bytes:
+
+| Figure | `main` at `8519c62` | with the four calls | Limit before | Limit since 2.1.0 |
+|---|---|---|---|---|
+| `code.UFSD` | 192,192 | 192,680 (+488) | 192,512 | **196,608** (48 pages of 4,096) |
+| `code.libufs` | 29,552 | 31,192 (+1,640) | 29,528 | **32,768** (8 pages) |
+
+libufs was already 24 bytes over its limit on `main`; nothing showed it, because
+CI did not run the script. No other limit changes, and every other figure is
+within its limit. 3,928 bytes are left under the UFSD limit and 1,576 under the
+libufs limit. **The limits are not targets**: storage stays the first
+requirement, and every further rise needs a decision of the board again. CI is
+to check the limits on every pull request before 2.1.0 is released (#466).
 
 **Format 1 leaves the server (#322, board 2026-12-24).** The base above is
 what the plan's tables were measured against and stays so; what the load module
@@ -639,19 +657,21 @@ that follow from it, and the script's `vsize()`:
 
 ### Rules
 
-1. **Code**: the UFSD load module is at most 192,512 bytes (`LIMIT_UFSD`, 47
-   pages of 4,096). The fixed upper bound the board set for 2.0.0 is 233,472;
-   S3 (220,392 measured) and S4 (185,432) lowered the limit from there by the
-   rule at the end of this item. The bound was
-   higher on 2026-12-23 (the 172,944 of `b6cce58` plus step B at most 57,344
-   plus step C at most 12,288) and the board lowered it on 2026-12-24 so that
-   the saving of the stdio step (S4) is not given away. The limit is a total and
-   does not move with the base commit: step B code that the base already holds
-   (#233, #254, #235) and `FTRUNCATE` (+2,624) are inside it. No rise is
-   planned. **Every PR that saves code (S3, S4) lowers `LIMIT_UFSD` in the same
-   PR to the measured length rounded up to the next page, plus one page**
-   (`--peaks --check` must stay green). If a bug fix breaks the limit, that goes
-   to the board as a decision; the limit is never raised silently.
+1. **Code**: the UFSD load module is at most 196,608 bytes (`LIMIT_UFSD`, 48
+   pages of 4,096) and libufs at most 32,768 (`LIMIT_LIBUFS`, 8 pages), both
+   since 2.1.0 (board, 2027-01-01, above). **They are not targets, and every
+   further rise needs a decision of the board again.** The fixed upper bound the
+   board set for 2.0.0 was 233,472; S3 (220,392 measured) and S4 (185,432)
+   lowered the UFSD limit from there to 192,512 by the rule at the end of this
+   item. The bound was higher on 2026-12-23 (the 172,944 of `b6cce58` plus step
+   B at most 57,344 plus step C at most 12,288) and the board lowered it on
+   2026-12-24 so that the saving of the stdio step (S4) is not given away. A
+   limit is a total and does not move with the base commit: step B code that the
+   base already holds (#233, #254, #235) and `FTRUNCATE` (+2,624) are inside it.
+   **Every PR that saves code (S3, S4) lowers `LIMIT_UFSD` in the same PR to the
+   measured length rounded up to the next page, plus one page**
+   (`--peaks --check` must stay green). If a bug fix breaks a limit, that goes
+   to the board as a decision; a limit is never raised silently.
 2. **No static data area and no stack frame above 4,096 bytes** (checked:
    `frame.max`, `data.max`). Today the resident modules have no writable static
    (`tools/check-module-data.py`), the largest data area of any module is 4 bytes,
@@ -673,12 +693,12 @@ that follow from it, and the script's `vsize()`:
 
 **Code** (bytes; M)
 
-| Row | Ist | Limit 2.0.0 | Basis of the limit |
+| Row | Ist | Limit | Basis of the limit |
 |---|---|---|---|
-| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 233,472 as set by the board; 192,512 (`LIMIT_UFSD`) since S4 | below |
+| UFSD load module (private region) | 199,048 (own objects 105,392, libc370 93,284) | 196,608 (`LIMIT_UFSD`) since 2.1.0; before: 233,472 as set by the board, 192,512 since S4 | below; 2.1.0: the four calls relative to an open directory (#645) |
 | UFSDSSIR (loaded into CSA) | 28,240 (libc370 24,864) | gone with the SSI; the SVC routine is at most 4,096 | C.2, C.8 |
 | UFSDCLNP, UFSFMT (batch, not resident) | 43,256; 112,432 | reported, not limited: a batch job has a region of its own | |
-| libufs, in every client program | 26,816 (own 15,520) | 29,528 (`LIMIT_LIBUFS`: 29,096 + 432 for `FTRUNCATE`) | the new calls: `ufs_flock`, `chmod`, `chown`, the SVC transport |
+| libufs, in every client program | 26,816 (own 15,520) | 32,768 (`LIMIT_LIBUFS`) since 2.1.0; 29,528 in 2.0.0: 29,096 + 432 for `FTRUNCATE` | 2.0.0: the new calls `ufs_flock`, `chmod`, `chown`, the SVC transport; 2.1.0: the four calls relative to an open directory (#645) |
 
 How the first limit of 40,960 for the UFSD module compared with what was known (bytes; the limit is 69,632 since 2026-12-23, below):
 
@@ -1526,7 +1546,7 @@ Step D starts when a Unix layer that will use it is ready to.
 | Default disk format of UFSFMT from 2.0.0 | Format 2; format 1 with `FORMAT 1` |
 | Storage layer | One per format behind an internal interface (B.2); the server carries format 2 only (board, 2026-12-24) |
 | Format 1 in the server | Removed in 2.0.0. A format 1 disk is refused with a message that names UFSMIGR and is never written. UFSMIGR, a batch program that runs without the server, copies it to a format 2 disk (board, 2026-12-24) |
-| Memory limit of the UFSD load module | 233,472 bytes (lowered by the board, 2026-12-24), 225,280 since S3; not raised |
+| Memory limits of the code | Since 2.1.0: UFSD load module 196,608 bytes, libufs 32,768 (board, 2027-01-01). 2.0.0: 233,472 for UFSD (lowered by the board, 2026-12-24), 225,280 from S3, 192,512 from S4; libufs 29,528. Every further rise needs a decision of the board |
 | `/etc/passwd` source | `/etc` as a client sees it: the root, or a filesystem mounted at `/etc`; it holds no passwords, those stay with RAKF |
 | File locks | Whole-file advisory locks in 2.0.0; byte ranges later |
 | Mount limit | 64 in 2.0.0 |

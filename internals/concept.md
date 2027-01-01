@@ -504,6 +504,7 @@ a clean `/P` with no clients in flight completes in a fraction of a second.
 - **Session:** `ufs_sys_new`, `ufs_sys_term`, `ufs_signon`, `ufs_signoff`, `ufs_setuser`
 - **File I/O:** `ufs_fopen`, `ufs_fclose`, `ufs_fread`, `ufs_fwrite`, `ufs_fgetc`, `ufs_fputc`, `ufs_fputs`, `ufs_fgets`, `ufs_fseek`, `ufs_feof`, `ufs_ferror`
 - **Directory:** `ufs_mkdir`, `ufs_rmdir`, `ufs_chgdir`, `ufs_remove`, `ufs_get_cwd`, `ufs_diropen`, `ufs_dirread`, `ufs_dirclose`
+- **Directory-relative (ufsd#645):** `ufs_ldiropen`, `ufs_diropenat`, `ufs_removeat`, `ufs_rmdirat`. The `...at` requests carry the directory fd in one byte and one name; the server resolves the name with `ufsd_resolve`, started at the directory of the handle
 - **Optimizations:** 4K read-ahead + 4K write-behind buffers (~8K per file handle), 4K CSA buffer pool path for large reads/writes
 
 ## 11. Source Modules

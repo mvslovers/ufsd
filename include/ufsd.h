@@ -496,10 +496,14 @@ struct ufsd_anchor {
 #define UFSREQ_SYMLINK      0x0036U  /* create a symbolic link       */
 #define UFSREQ_RENAME       0x0034U  /* rename within one filesystem */
 #define UFSREQ_LINK         0x0035U  /* hard link                    */
+#define UFSREQ_REMOVEAT     0x0037U  /* REMOVE of one entry of an open directory */
+#define UFSREQ_RMDIRAT      0x0038U  /* RMDIR of one entry of an open directory  */
 #define UFSREQ_DIROPEN      0x0040U  /* AP-1f: open directory            */
 #define UFSREQ_DIRREAD      0x0041U  /* AP-1f: read directory entry      */
 #define UFSREQ_DIRCLOSE     0x0042U  /* AP-1f: close directory handle    */
 #define UFSREQ_DIRNAME      0x0043U  /* the whole name of a long entry   */
+#define UFSREQ_LDIROPEN     0x0044U  /* DIROPEN, final symlink not followed */
+#define UFSREQ_DIROPENAT    0x0045U  /* DIROPEN of one entry of an open dir */
 #define UFSREQ_GETCWD       0x0050U  /* AP-1f: get current work dir  */
 #define UFSREQ_STAT         0x0060U  /* stat file/dir metadata       */
 #define UFSREQ_READLINK     0x0061U  /* read the target of a symlink */
@@ -684,7 +688,12 @@ struct ufsd_session {
 **
 ** DIRNAME req: [0..3]=dir_fd(int), [4..7]=position (the one DIRREAD gave)
 **         rsp: the name of the entry that starts at or after the position,
-**              NUL-terminated, at most UFSD_NAME_MAX_ANY + 1 bytes */
+**              NUL-terminated, at most UFSD_NAME_MAX_ANY + 1 bytes
+**
+** DIROPENAT, REMOVEAT and RMDIRAT req: [0]=directory fd (one byte), from [1]
+**         the name of one entry, without a NUL; data_len - 1 is its length.
+**         A byte for the fd, so that a name of 255 characters fits.  rsp as
+**         DIROPEN, REMOVE and RMDIR. */
 #define UFSD_DIRREAD_RLEN       98U
 #define UFSD_DIRREAD_RLEN_LONG  102U
 #define UFSD_STAT_NOTOKEN       0xFFFFFFFFU

@@ -348,10 +348,14 @@ ufsd_dispatch(UFSD_ANCHOR *anchor, UFSREQ *req)
     case UFSREQ_FLOCK:
     case UFSREQ_MKDIR:
     case UFSREQ_RMDIR:
+    case UFSREQ_RMDIRAT:
     case UFSREQ_CHGDIR:
     case UFSREQ_REMOVE:
+    case UFSREQ_REMOVEAT:
     case UFSREQ_GETCWD:   /* AP-1f */
     case UFSREQ_DIROPEN:  /* AP-1f */
+    case UFSREQ_LDIROPEN:
+    case UFSREQ_DIROPENAT:
     case UFSREQ_DIRREAD:  /* AP-1f */
     case UFSREQ_DIRCLOSE: /* AP-1f */
     case UFSREQ_DIRNAME:

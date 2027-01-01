@@ -2564,6 +2564,139 @@ test_identity(void)
     close_session(&ufs);
 }
 
+/* The directory-relative calls (ufsd#645): what goes on the wire, what is
+** refused before any request is built, and the answer of a server that does
+** not know the requests. */
+static void
+test_at_wire(void)
+{
+    static const char *const bad[] = { "", ".", "..", "a/b", "/a", "a/" };
+    UFS      *ufs;
+    UFSDDESC *dd, *at;
+    UFSDDESC  other;
+    char      name[UFS_FNAME_MAX + 2];
+
+    printf("\n--- directory-relative calls ---\n");
+
+    ufs = new_session();
+    if (!ufs) return;
+
+    /* LDIROPEN: the request of DIROPEN with another code */
+    begin();
+    s_ok_u32(5U);
+    s_ok_u32(0U);
+    dd = ufs_ldiropen(ufs, "/d");
+    EXPECT_CALLS(2, "ldiropen");
+    CHECK(dd != NULL, "ldiropen: handle");
+    CHECK_EQ(g_seen[0].func, 0x0044, "ldiropen: LDIROPEN");
+    CHECK_EQ(g_seen[0].data_len, 3, "ldiropen: path and NUL");
+    CHECK(memcmp(g_seen[0].data, "/d", 3) == 0, "ldiropen: the path");
+    if (!dd) {
+        close_session(&ufs);
+        return;
+    }
+
+    {
+        char longpath[UFSREQ_MAX_INLINE + 1];
+
+        memset(longpath, 'p', UFSREQ_MAX_INLINE);
+        longpath[UFSREQ_MAX_INLINE] = '\0';
+        begin();
+        CHECK(ufs_ldiropen(ufs, longpath) == NULL, "ldiropen long: refused");
+        CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "ldiropen long: last_rc");
+        EXPECT_CALLS(0, "ldiropen long");
+    }
+
+    /* DIROPENAT: the fd in one byte, the name without a NUL */
+    begin();
+    s_ok_u32(6U);
+    s_dirent(11U, 10U, 0x81A4U, "x");
+    s_ok_u32(0U);
+    at = ufs_diropenat(ufs, dd, "sub");
+    EXPECT_CALLS(3, "diropenat");
+    CHECK(at != NULL, "diropenat: handle");
+    CHECK_EQ(g_seen[0].func, 0x0045, "diropenat: DIROPENAT");
+    CHECK_EQ(g_seen[0].data_len, 4, "diropenat: fd and three characters");
+    CHECK(memcmp(g_seen[0].data, "\005sub", 4) == 0, "diropenat: fd and name");
+    CHECK_EQ(get_u32(g_seen[1].data), 6, "diropenat: reads the new handle");
+    if (at) {
+        CHECK(ufs_dirread(at) != NULL, "diropenat: its entries");
+        begin();
+        s_ok_u32(0U);
+        ufs_dirclose(&at);
+    }
+
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_removeat(ufs, dd, "x"), UFSD_RC_OK, "removeat: ok");
+    CHECK_EQ(g_seen[0].func, 0x0037, "removeat: REMOVEAT");
+    CHECK_EQ(g_seen[0].data_len, 2, "removeat: length");
+    CHECK(memcmp(g_seen[0].data, "\005x", 2) == 0, "removeat: fd and name");
+
+    begin();
+    s_rc(UFSD_RC_NOTEMPTY);
+    CHECK_EQ(ufs_rmdirat(ufs, dd, "s"), UFSD_RC_NOTEMPTY, "rmdirat: the server's rc");
+    CHECK_EQ(g_seen[0].func, 0x0038, "rmdirat: RMDIRAT");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTEMPTY, "rmdirat: last_rc");
+
+    /* 255 characters fill the inline area to the last byte; 256 are refused */
+    memset(name, 'n', UFS_FNAME_MAX);
+    name[UFS_FNAME_MAX] = '\0';
+    begin();
+    s_rc(UFSD_RC_OK);
+    CHECK_EQ(ufs_removeat(ufs, dd, name), UFSD_RC_OK, "255: sent");
+    CHECK_EQ(g_seen[0].data_len, UFSREQ_MAX_INLINE, "255: fd and 255 characters");
+    CHECK(memcmp(g_seen[0].data + 1, name, UFS_FNAME_MAX) == 0, "255: whole name");
+    memset(name, 'n', UFS_FNAME_MAX + 1);
+    name[UFS_FNAME_MAX + 1] = '\0';
+    begin();
+    CHECK_EQ(ufs_removeat(ufs, dd, name), UFSD_RC_NAMETOOLONG, "256: refused");
+    EXPECT_CALLS(0, "256: no request");
+
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        begin();
+        CHECK_EQ(ufs_removeat(ufs, dd, bad[i]), UFSD_RC_INVALID, "name: removeat");
+        CHECK_EQ(ufs_rmdirat(ufs, dd, bad[i]), UFSD_RC_INVALID, "name: rmdirat");
+        CHECK(ufs_diropenat(ufs, dd, bad[i]) == NULL, "name: diropenat");
+        CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "name: diropenat, last_rc");
+        EXPECT_CALLS(0, "name: no request");
+    }
+
+    /* a handle of another session names another directory here */
+    other = *dd;
+    other.token ^= 1U;
+    begin();
+    CHECK_EQ(ufs_removeat(ufs, &other, "x"), UFSD_RC_BADFD, "other session: refused");
+    EXPECT_CALLS(0, "other session: no request");
+
+    /* a server before 2.1.0 */
+    begin();
+    s_rc(UFSD_RC_NOTIMPL);
+    s_rc(UFSD_RC_NOTIMPL);
+    s_rc(UFSD_RC_NOTIMPL);
+    s_rc(UFSD_RC_NOTIMPL);
+    CHECK(ufs_ldiropen(ufs, "/d") == NULL, "old server: ldiropen");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_NOTIMPL, "old server: ldiropen rc");
+    CHECK(ufs_diropenat(ufs, dd, "s") == NULL, "old server: diropenat");
+    CHECK_EQ(ufs_removeat(ufs, dd, "x"), UFSD_RC_NOTIMPL, "old server: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, dd, "s"), UFSD_RC_NOTIMPL, "old server: rmdirat");
+    EXPECT_CALLS(4, "old server");
+
+    begin();
+    s_ok_u32(0U);
+    ufs_dirclose(&dd);
+
+    /* a closed handle is NULL, not a bad fd */
+    begin();
+    CHECK_EQ(ufs_removeat(ufs, dd, "x"), UFSD_RC_INVALID, "closed: removeat");
+    CHECK_EQ(ufs_rmdirat(ufs, dd, "s"), UFSD_RC_INVALID, "closed: rmdirat");
+    CHECK(ufs_diropenat(ufs, dd, "s") == NULL, "closed: diropenat");
+    CHECK_EQ(ufs_last_rc(ufs), UFSD_RC_INVALID, "closed: diropenat, last_rc");
+    EXPECT_CALLS(0, "closed: no request");
+
+    close_session(&ufs);
+}
+
 int
 main(void)
 {
@@ -2589,6 +2722,7 @@ main(void)
     test_ftruncate_wire();
     test_flock_wire();
     test_identity();
+    test_at_wire();
 
     CHECK_EQ(g_badcall, 0, "every UFSCALL libufs built was well formed");
 
