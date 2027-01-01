@@ -2,7 +2,7 @@ schema = 3
 
 [project]
 name = "ufsd"
-version = "2.1.0-dev"
+version = "2.1.0"
 kind = "application"
 
 [toolchain]
@@ -1102,7 +1102,7 @@ readme = "docs/installation.md"
 # alone just measures the ownership wall above.
 prefix = "TUFS"  # the FMID follows from the version
 # The derivation from the version would name one predecessor (TUFS200), so this
-# line spells out every level that the next release replaces (ufsd#641): 2.0.0,
+# line spells out every level that this release replaces (ufsd#641): 2.0.0,
 # every 1.5.x, and both release candidates of 2.0.0, which were published under
 # ids of their own, TUFS2R1 for 2.0.0-rc1 (ufsd#418) and TUFS2R2 for 2.0.0-rc2
 # (ufsd#618), so that the upgrade runs directly from any of them. A FMID that is
