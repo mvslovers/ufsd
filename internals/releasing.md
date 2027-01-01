@@ -59,7 +59,7 @@ prefix = "TUFS"     # 1.5.0 -> FMID TUFS150, DELETE(TUFS140)
 a second digit. At patch 9 cut the next minor, at minor 9 the next major;
 ufsd 1.3.10 cannot be expressed and must not be released.
 
-Current: **`TUFS210`** for 2.1.0; `main` is version `2.1.0-dev`. `mbt.toml` has no
+Current: **`TUFS210`** for 2.1.0; `main` is version `2.1.0`. `mbt.toml` has no
 `fmid` line, so the FMID is derived from the version. 2.0.0 was released under
 `TUFS200` (there is no 1.6.0 and no 1.7.0, ufsd#258). The two candidates of
 2.0.0 were published under ids of their own, so that `TUFS200` stayed free for the release: 2.0.0-rc1 under **`TUFS2R1`** (board,
