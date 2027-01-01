@@ -874,7 +874,7 @@ each in its own way:
     [#cmd("ufs_fread"), #cmd("ufs_fwrite"), #cmd("ufs_fputs"),
       #cmd("ufs_fgets")], [Fewer items than asked for, or NULL, or the end-of-file
       value. #cmd("ufs_ferror") on the handle gives the cause.],
-    [#cmd("ufs_diropen"), and from release 2.1.0 #cmd("ufs_ldiropen"), #cmd("ufs_diropenat")], [NULL. From release 2.0.0 the return code is in #cmd("ufs_last_rc"), except for what is refused before a request is sent (see below).],
+    [#cmd("ufs_diropen"), and from release 2.1.0 #cmd("ufs_ldiropen"), #cmd("ufs_diropenat")], [NULL. From release 2.0.0 the return code is in #cmd("ufs_last_rc"), apart from the cases named below.],
     [#cmd("ufsnew")], [NULL, and no return code.],
   )
 ]
@@ -910,8 +910,11 @@ refused before it is sent (for example a path that is too long for
 and to 52 (IO) if UFSD accepted the open and then the memory for the entries or a
 read failed. Releases before 2.0.0 did so only for the 52: after a refused open
 the value stayed as it was. A path of 256 characters or more is refused before a
-request is sent, and leaves the value as it was. #cmd("ufs_ldiropen") stores 20
-(INVALID) for such a path.
+request is sent, and leaves the value as it was. #cmd("ufs_ldiropen") and
+#cmd("ufs_diropenat") (release 2.1.0) set it for a failure in the same way, with
+two differences: #cmd("ufs_ldiropen") stores 20 (INVALID) for a path of 256
+characters or more, and #cmd("ufs_diropenat") stores the code also when the
+library refuses the call before it sends a request.
 
 #screen(raw(read("../ex/ug-libufs/pit.txt")))
 
