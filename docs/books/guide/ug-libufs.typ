@@ -335,7 +335,9 @@ For the last component it depends on what the call does:
       to. #cmd("ufs_chgdir") and #cmd("ufs_diropen") on a link to a file get 36
       (NOTDIR), #cmd("ufs_fopen") on a link to a directory gets 40 (ISDIR).],
     [#cmd("ufs_ldiropen") (release 2.1.0)], [Is not followed. The call opens a
-      directory only, and a link gets 36 (NOTDIR).],
+      directory only, and a link gets 36 (NOTDIR), also with a slash after its
+      name (#cmd("link/")). In #cmd("link/.") the link is not the last component:
+      it is followed, and the call opens the directory that it leads to.],
     [#cmd("ufs_utime"), #cmd("ufs_statfs")], [Is followed. The call acts on
       what the link leads to.],
     [#cmd("ufs_lstat"), #cmd("ufs_readlink"), #cmd("ufs_remove")], [Is not
@@ -638,6 +640,9 @@ Keep the following in mind:
   (@ug-libufs-perm). To remove an entry, the session needs write and search on the
   open directory. That it could open the directory is not enough. A read only mount refuses the
   removal with 68 (ROFS).
+- If a file system is mounted over the directory after you have opened it, the
+  three calls that take the handle go on working in the directory that you
+  opened. A path to it then leads to the mounted file system.
 - If the open directory itself has been removed, the calls get 28 (NOFILE). If
   its file system has been unmounted, they get 52 (IO).
 - The listing of a handle is read when the directory is opened. An entry that you

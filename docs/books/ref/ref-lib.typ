@@ -860,6 +860,10 @@ not follow a symbolic link in the last component of #cmd("path"). The links in
 the other components are followed. The handle is read and closed with
 #cmd("ufs_dirread") and #cmd("ufs_dirclose"). There is no pattern argument.
 
+A slash at the end of the path changes nothing: #cmd("link/") is refused like
+#cmd("link"). In #cmd("link/.") the link is not the last component, so it is
+followed, and the call opens the directory that it leads to.
+
 *Return value:* the handle, or NULL. The codes in #cmd("ufs_last_rc") are those
 of #cmd("ufs_diropen"), and in addition #cmd("UFSD_RC_NOTDIR") for a symbolic
 link, #cmd("UFSD_RC_INVALID") for an empty path or one of 256 characters or
@@ -908,6 +912,10 @@ two calls too.
 
 A symbolic link is never followed. The permission bits and the mount are checked
 at every call, the search right on #cmd("dir") included (@ref-lib-perm).
+
+The handle stays with the directory that was opened. If a file system is mounted
+over that directory afterwards, the three calls go on working in the directory
+under the mount, while a path to it leads to the mounted file system.
 
 #tab(caption: [A mount point as the name])[
   #table(columns: (1.6in, 1fr),
