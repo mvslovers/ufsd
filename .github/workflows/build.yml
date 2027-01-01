@@ -55,3 +55,84 @@ jobs:
         run: |
           python3 tools/check-svc-mirror.py --self-test
           python3 tools/check-svc-mirror.py
+
+  # The limits of internals/plan-2.0.md, "Memory budget".  On a pull request
+  # the checkout is the merge with main, so two changes that fit alone but not
+  # together are caught here.
+  #
+  # The script runs `mbt clean` and builds again, and build3.yml runs on a
+  # runner of its own, so this job sets up the toolchain itself.  The steps
+  # follow build3.yml of mbt: cc370 and libc370 float on main, maclib370 is
+  # the newest release, and the cache key is the same.  `needs: build` lets
+  # that job fill the cache first; the build below is for a miss (cc370 or
+  # libc370 moved in between).
+  memory-budget:
+    name: Memory budget
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install mbt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release list -R mvslovers/mbt --limit 100 --json tagName,isDraft \
+                --jq '[.[] | select(.isDraft | not) | .tagName | select(startswith("v3."))][0]')
+          [ -n "$TAG" ] || { echo "no mbt 3 release on mvslovers/mbt" >&2; exit 3; }
+          VER="${TAG#v}"
+          cd "$RUNNER_TEMP"
+          gh release download "$TAG" -R mvslovers/mbt -p "mbt-$VER-linux-amd64.tar.gz" -p "mbt-$VER-sha256.txt"
+          sha256sum -c --ignore-missing "mbt-$VER-sha256.txt"
+          tar -xzf "mbt-$VER-linux-amd64.tar.gz"
+          install -D "mbt-$VER-linux-amd64/mbt" "$HOME/.mbt-bin/mbt"
+          # not ~/.local: the toolchain cache restores that directory
+          echo "$HOME/.mbt-bin" >> "$GITHUB_PATH"
+
+      - name: Clone toolchain (cc370 + libc370)
+        run: |
+          git clone -q --depth 1 https://github.com/mvslovers/cc370.git /tmp/cc370
+          git clone -q --depth 1 https://github.com/mvslovers/libc370.git /tmp/libc370
+          echo "TC_KEY=$(git -C /tmp/cc370 rev-parse HEAD)-$(git -C /tmp/libc370 rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Cache toolchain
+        id: tc-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local
+          key: cc370-${{ runner.os }}-${{ env.TC_KEY }}
+
+      - name: Install maclib370
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh release view -R mvslovers/maclib370 --json tagName -q .tagName)
+          d="$HOME/.local/cc370/maclib370"
+          rm -rf "$d" && mkdir -p "$d"
+          cd "$RUNNER_TEMP"
+          gh release download "$v" -R mvslovers/maclib370 -p "maclib370-*.tar.gz" -p SHA256SUMS --clobber
+          sha256sum -c --ignore-missing SHA256SUMS
+          tar -xzf maclib370-*.tar.gz -C "$d"
+
+      - name: Build + install toolchain
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex
+          make -C /tmp/cc370 install PREFIX="$HOME/.local"
+          export PATH="$HOME/.local/bin:$PATH"
+          make -C /tmp/libc370 install
+
+      - name: Toolchain on PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mbt deps
+
+      # --peaks: also the server's heap high-water mark per request, from a
+      # host build (gcc) of the file layer.
+      - name: Check the memory budget
+        run: python3 tools/mem-budget.py --peaks --check

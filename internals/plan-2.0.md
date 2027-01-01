@@ -590,6 +590,9 @@ python3 tools/mem-budget.py --peaks --check   # everything below; exit 1 over a 
 python3 tools/mem-budget.py --mvs-probe F.c   # the MVS heap probe of "Pages"
 ```
 
+The job `memory-budget` of `.github/workflows/build.yml` runs the first command on
+every pull request, on the merge with `main`, and on every push to `main`.
+
 The script runs `mbt clean` and `mbt build --all -v` (it removes `build/` and `dist/`
 and rebuilds `build/`), then repeats each
 `cc370` with `-S` and each `ld370` with `--map`, and reads: module lengths
