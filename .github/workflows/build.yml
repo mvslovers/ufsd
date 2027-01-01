@@ -101,7 +101,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.local
-          key: cc370-${{ runner.os }}-${{ env.TC_KEY }}
+          key: cc370-${{ runner.os }}-${{ env.TC_KEY }}-diag466
 
       - name: Install maclib370
         env:
