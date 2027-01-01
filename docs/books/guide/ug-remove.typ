@@ -661,7 +661,7 @@ refuses to package a pre-release without one (#cmd("[smp] fmid") in
 under the id that #cmd("mbt") derives for 2.0.0, which is #cmd("TUFS200"): the
 main way names it. That case has not been run.) The examples of this section
 were run with release 2.0.0 and the lists of that release, and with a package
-of this tree under the throwaway id #cmd("TUFS160"); the screens are from these
+of this tree under the throwaway id #cmd("TUFS160")\; the screens are from these
 runs. If
 you installed such a package by SMP, the system holds an id that no release of
 this book knows. Neither the dummy function of step 2 nor the lists of step 3
