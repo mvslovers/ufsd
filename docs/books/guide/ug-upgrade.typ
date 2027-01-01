@@ -11,6 +11,16 @@ upgrade therefore has more steps than the installation of a new release:
 new disks, a conversion, a new member. This chapter walks the whole way once,
 from release 1.5.3 to release 2.0.0, and the way back.
 
+#idx("TUFS200")
+*The current release is 2.1.0,* and the way from a release 1.x to it is this one:
+in step 4, install 2.1.0. The chapter and its screens were made with 2.0.0. With
+2.1.0 the names of the files begin with #cmd("ufsd-2.1.0-"), and the release is
+#cmd("TUFS210") where the chapter shows #cmd("TUFS200"). Release 2.1.0 deletes
+what 2.0.0 deletes, and 2.0.0 (#cmd("TUFS200")) too. With the #cmd("DELETE") list
+of 2.1.0, the SMP part of the upgrade was run over 1.5.4; the other steps were
+run with 2.0.0 only. A system on 2.0.0 needs none of this chapter
+(@ug-install-from200).
+
 *On TK5 Update 6* the starting point is a different one: UFSD 1.5.2 is there,
 and SMP does not know it. Read @ug-upgrade-tk5 first.
 
@@ -471,7 +481,9 @@ the #cmd("APPLY") step was flushed. The way is this:
   because some of the ids in it were never there, as @ug-remove-uclin says.
 + Take the two received functions out of the #cmd("SMPPTS"). The job ends with
   the return code 4. #cmd("HMA4081") is the message for #cmd("TUFS200"), which the
-  fallback had already removed from the zones:
+  fallback had already removed from the zones. If you installed 2.1.0, the job
+  names #cmd("TUFS210") in place of #cmd("TUFS200")\; this way back has not been
+  run with 2.1.0:
 
 #screen(```
 //UFSDREJ  JOB (SYS),'UFSD REJECT',CLASS=A,MSGCLASS=H,MSGLEVEL=(1,1)

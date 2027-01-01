@@ -1,7 +1,7 @@
- LIST CDS  SYSMOD(TUFS200) .
+ LIST CDS  SYSMOD(TUFS210) .
 SMPCDS   SYSMOD ENTRIES
   NAME
-TUFS200   TYPE            = FUNCTION
+TUFS210   TYPE            = FUNCTION
           DELBY           = TUFSDEL
 
  LIST CDS  SYSMOD(TUFSDEL) .
@@ -10,8 +10,8 @@ SMPCDS   SYSMOD ENTRIES
 TUFSDEL   TYPE            = FUNCTION
           STATUS          = REC  APP  ACC
           FMID            = TUFSDEL
-          DATE/TIME REC   = 26.363  10:14:14
-                    APP   = 26.363  10:16:24
-                    ACC   = 26.363  10:17:12
+          DATE/TIME REC   = 27.001  13:30:11
+                    APP   = 27.001  13:30:37
+                    ACC   = 27.001  13:30:58
           DELETE VER(001) = TUFS110   TUFS120   TUFS130   TUFS140   TUFS150   TUFS151   TUFS152   TUFS153   TUFS154
-                            TUFS2R1   TUFS2R2   TUFS200
+                            TUFS2R1   TUFS2R2   TUFS200   TUFS210
