@@ -301,6 +301,39 @@ UFSDDESC *ufs_diropen(UFS *ufs, const char *path,
 UFSDLIST *ufs_dirread(UFSDDESC *ddesc)                          asm("UFS#DRD");
 void      ufs_dirclose(UFSDDESC **pddesc)                       asm("UFS#DCLS");
 
+/* Like ufs_diropen, but a symbolic link in the last component of the path is
+** not followed: the call fails with UFSD_RC_NOTDIR.  (Links in the directory
+** part of the path are followed, as everywhere.) */
+UFSDDESC *ufs_ldiropen(UFS *ufs, const char *path)              asm("UFS#DOPL");
+
+/* One entry of an open directory.  The three calls name the entry by the
+** handle of its directory and its name, so that what they act on does not
+** change when that directory, or one above it, is renamed and something else
+** takes its name.
+**
+** dir is a directory opened with the same ufs (else UFSD_RC_BADFD).  name is
+** exactly one entry: an empty name, ".", ".." or a name with a '/' is
+** UFSD_RC_INVALID.  A symbolic link is never followed: ufs_removeat removes
+** the link itself, ufs_diropenat and ufs_rmdirat answer UFSD_RC_NOTDIR.
+**
+** On a mount point ufs_diropenat answers UFSD_RC_XDEV, ufs_rmdirat
+** UFSD_RC_INVALID and ufs_removeat UFSD_RC_ISDIR, which is also its answer
+** for any directory.  UFSD_RC_NOFILE: no such entry, or the open directory has
+** been removed.  UFSD_RC_IO: its filesystem has been unmounted.  Permissions
+** and read-only mounts apply as for ufs_diropen, ufs_remove and ufs_rmdir,
+** and are checked on every call, the search right on dir included.  A UFSD
+** before 2.1.0 answers UFSD_RC_NOTIMPL and changes nothing.
+**
+** ufs_diropenat returns NULL on a failure (ufs_last_rc says why); the handle
+** it returns is used and closed like any other, dir stays open.  The other
+** two return UFSD_RC_OK or the code of the failure. */
+UFSDDESC *ufs_diropenat(UFS *ufs, const UFSDDESC *dir,
+                        const char *name)                       asm("UFS#DOPA");
+int       ufs_removeat(UFS *ufs, const UFSDDESC *dir,
+                       const char *name)                        asm("UFS#REMA");
+int       ufs_rmdirat(UFS *ufs, const UFSDDESC *dir,
+                      const char *name)                         asm("UFS#RDA");
+
 /* File open / close / sync */
 UFSFILE *ufs_fopen(UFS *ufs, const char *path,
                    const char *mode)                            asm("UFS#FOPN");
@@ -360,7 +393,8 @@ int      ufs_stat(UFS *ufs, const char *path, UFSDLIST *out)          asm("UFS#S
 /* Symbolic links.  A path that crosses a link follows it (at most 8 links
 ** per path, then UFSD_RC_LOOP); ufs_stat, ufs_fopen, ufs_chgdir and
 ** ufs_diropen follow a link in the last component too, ufs_lstat,
-** ufs_readlink, ufs_remove and ufs_symlink do not. */
+** ufs_ldiropen, ufs_readlink, ufs_remove and ufs_symlink do not, and the
+** calls on one entry of an open directory never follow it. */
 int      ufs_symlink(UFS *ufs, const char *target,
                      const char *path)                          asm("UFS#SYML");
 int      ufs_readlink(UFS *ufs, const char *path, char *buf,
