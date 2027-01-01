@@ -724,8 +724,9 @@ What the system looks like between the two jobs, and after the second:
     [FMID in the distribution zone (ACDS)], [not found],
       [#cmd("REC APP ACC RGN")],
     [Previous release (upgrade)], [CDS: only the mark #cmd("DELBY"). ACDS:
-      still #cmd("REC APP ACC RGN"), but nothing for a release candidate that was
-      never accepted (@ug-install-fromrc1).], [The mark, in both zones.],
+      still #cmd("REC APP ACC RGN"), but nothing for a release that was never
+      accepted, 2.0.0 or a release candidate (@ug-install-from200,
+      @ug-install-fromrc1).], [The mark, in both zones.],
     [#cmd("UFSD.AUFSDLOD")], [First install: empty. Upgrade: the modules of
       the last accepted release; empty if there was none.], [The new modules.],
     [#cmd("UFSD.UFSDLOAD")], [present], [scratched],
@@ -1112,7 +1113,7 @@ change, and the SYSMOD removes its predecessor itself.
 - *Expect RC 04 from the APPLY and let it stand.* A deleted FMID that
   was accepted has no backup entry in #cmd("SYS1.SMPSCDS") and never will. The step reports
   success, and then a 4. The screen is from the install of 2.0.0 over 1.5.3; with
-2.1.0 it names #cmd("TUFS210") where it shows #cmd("TUFS200"):
+  2.1.0 it names #cmd("TUFS210") where it shows #cmd("TUFS200"):
 
 #screen(raw(read("../ex/ug-install/apply-upgrade.txt")))
 

@@ -770,21 +770,23 @@ modules where they are.
 
 *Step 3.* Submit the job of @ug-remove-free with #cmd("TUFS160") added to the
 #cmd("DEL") statements of both UCLIN blocks and to the #cmd("LIST") statements.
-In the job that was run, with the lists of 2.0.0, #cmd("TUFS160") is the
-second #cmd("DEL") statement of each block, right after #cmd("TUFSDEL") and ahead
-of #cmd("TUFS200"). In the #cmd("LIST") step it follows #cmd("TUFSDEL") in the
-same way (#cmd("LIST CDS") for #cmd("TUFSDEL") and #cmd("TUFS160"), then
-#cmd("LIST ACDS") for both), and the thirteen pairs for #cmd("TUFS210") down to
-#cmd("TUFS110") come after. Each zone now takes fifteen #cmd("DEL") statements,
-#cmd("TUFSDEL") and the fourteen ids, and the #cmd("LIST") step has thirty
-statements. Both UCLIN steps end with return code 00, and all fifteen
-#cmd("DEL") statements of each report #cmd("HMA2550").
-The second zone needs no statement beyond these. The step #cmd("UCLCDS") begins
-like this:
+#cmd("TUFS160") is the second #cmd("DEL") statement of each block, right after
+#cmd("TUFSDEL") and ahead of #cmd("TUFS210"). In the #cmd("LIST") step it
+follows #cmd("TUFSDEL") in the same way (#cmd("LIST CDS") for #cmd("TUFSDEL")
+and #cmd("TUFS160"), then #cmd("LIST ACDS") for both), and the thirteen pairs for
+#cmd("TUFS210") down to #cmd("TUFS110") come after. Each zone takes fifteen
+#cmd("DEL") statements, #cmd("TUFSDEL") and the fourteen ids, and the
+#cmd("LIST") step has thirty statements.
+
+The job that was run had the lists of 2.0.0, which do not name
+#cmd("TUFS210"): fourteen #cmd("DEL") statements for each zone and twenty-eight
+#cmd("LIST") statements. Both UCLIN steps ended with return code 00, and all
+fourteen #cmd("DEL") statements of each reported #cmd("HMA2550"). The second
+zone needed no statement beyond these. The step #cmd("UCLCDS") began like this:
 
 #screen(raw(read("../ex/ug-remove/dev-uclcds.txt")))
 
-Step #cmd("UCLACDS") gives the same. Read the #cmd("LIST") as in
+Step #cmd("UCLACDS") gave the same. Read the #cmd("LIST") of your job as in
 @ug-remove-list: all thirty statements must show their id as not found, and
 the step ends with return code 04. A stanza with #cmd("TYPE = FUNCTION") for
 #cmd("TUFS160") is an entry that is still there, in whichever zone it shows.
