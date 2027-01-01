@@ -22,10 +22,12 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       Releases before 2.0.0: 16.],
     [Sessions], [64], [One session for each client program.],
     [Open files in a session], [64], [The count is shown as #cmd("FDS=n/64") by
-      #cmd("SESSIONS"). Open directories (#cmd("ufs_diropen")) count as files.],
+      #cmd("SESSIONS"). Open directories (#cmd("ufs_diropen"), and from release
+      2.1.0 #cmd("ufs_ldiropen") and #cmd("ufs_diropenat")) count as files.],
     [Open files in all sessions], [256], [The table of open files. Open
       directories count, too. #cmd("ufs_fopen") gets #cmd("UFSD_RC_NOREQ") and
-      #cmd("ufs_diropen") returns NULL when it is full.],
+      #cmd("ufs_diropen") returns NULL when it is full, and so do
+      #cmd("ufs_ldiropen") and #cmd("ufs_diropenat") (release 2.1.0).],
     [Request blocks], [32], [In the common storage. #cmd("STATS") shows how many
       are free.],
     [Buffers of 4096 bytes], [16], [In the common storage. They carry the data of
@@ -54,7 +56,8 @@ that UFSD gives to its clients. Where a limit is checked, the message is named.
       request. #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir"),
       #cmd("ufs_remove") and #cmd("ufs_stat") return 20 (INVALID) for a path of 256
       characters or more\; the first four also set #cmd("last_rc"). #cmd("ufs_diropen")
-      returns NULL. From release 2.0.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
+      returns NULL, and so does #cmd("ufs_ldiropen") (release 2.1.0), which also
+      sets #cmd("last_rc") to 20. From release 2.0.0, #cmd("ufs_lstat") is like #cmd("ufs_stat")
       and #cmd("ufs_readlink") like #cmd("ufs_remove"). #cmd("ufs_fopen") takes 255
       characters from release 2.0.0 (251 before) and returns NULL for a longer path. UFSD 1.5.0 cut a path of 256 characters or more to 255
       in #cmd("ufs_chgdir"), #cmd("ufs_mkdir"), #cmd("ufs_rmdir") and
@@ -735,7 +738,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [48], [0030], [NOINODES], [No free inode.],
     [52], [0034], [IO], [An input/output error. An indirect block of a file that
       cannot be read gives it as well (@ref-lim-file), and a directory of a path that cannot be read (@ref-lib-links).],
-    [56], [0038], [BADFD], [The file descriptor is not valid.],
+    [56], [0038], [BADFD], [The file descriptor is not valid. From release 2.1.0
+      also a directory handle of another session (@ref-lib-at).],
     [60], [003C], [NOTEMPTY], [The directory is not empty. From release 2.0.0
       also when UFSD cannot tell, because a block pointer of the directory is
       damaged (@ref-lim-badptr).],
@@ -748,7 +752,8 @@ passes the code to the program. In the trace (#cmd("TRACE DUMP"),
     [76], [004C], [LOOP], [From release 2.0.0: a path crosses more than 8 symbolic
       links (@ref-lib-links).],
     [80], [0050], [XDEV], [Release 2.0.0 and later. The two names of a
-      #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems.],
+      #cmd("ufs_rename") or #cmd("ufs_link") are on different file systems. From
+      release 2.1.0 also #cmd("ufs_diropenat") of a mount point.],
     [84], [0054], [PERM], [Release 2.0.0 and later. The operation is not
       permitted: #cmd("ufs_link") of a directory, #cmd("ufs_setuser") or
       #cmd("ufs_setids") from a caller that is not authorized
@@ -775,4 +780,5 @@ XDEV, PERM, MLINK, BUSY and WOULDBLOCK) among them.
 A server of a release before 2.0.0 answers a request that release 2.0.0 adds with
 NOTIMPL, and it has none of the codes that release 2.0.0 adds. The requests and
 the codes are the rows marked "release 2.0.0" in these tables and in the table of
-the function codes (@ref-lib-codes).
+the function codes (@ref-lib-codes). In the same way, a server before release
+2.1.0 answers the requests that release 2.1.0 adds with NOTIMPL.

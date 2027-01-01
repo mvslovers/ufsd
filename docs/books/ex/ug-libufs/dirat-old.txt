@@ -1,0 +1,3 @@
+ldiropen to-inbox        rc=24
+diropen  to-inbox        open: . .. a.txt b.txt empty link
+ldiropen inbox           rc=24
